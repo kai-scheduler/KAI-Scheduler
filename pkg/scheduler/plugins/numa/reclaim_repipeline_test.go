@@ -84,7 +84,7 @@ func TestReclaimRepipelineDoesNotGoNegative(t *testing.T) {
 	}
 	jobsInfoMap, tasksToNodeMap, _ := jobs_fake.BuildJobsAndTasksMaps(jobs, vectorMap)
 	nodesInfoMap := nodes_fake.BuildNodesInfoMap(
-		map[string]nodes_fake.TestNodeBasic{"node0": {CPUMillis: 16000, CPUMemory: 16000}},
+		map[string]nodes_fake.TestNodeBasic{"node0": {CPUMillis: 16000, CPUMemory: 16e9}},
 		tasksToNodeMap, nil, vectorMap)
 	node := nodesInfoMap["node0"]
 
