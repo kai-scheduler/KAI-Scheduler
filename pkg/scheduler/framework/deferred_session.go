@@ -45,6 +45,7 @@ type sessionAction struct {
 	actionName    string
 	sequence      int
 	batch         int
+	plannedAt     time.Time
 	task          *pod_info.PodInfo
 	request       *schedulingv1alpha2.BindRequest
 	message       string
@@ -134,6 +135,7 @@ func (ssn *Session) acceptAction(op Operation, actionName string, batch int) {
 		actionName: actionName,
 		sequence:   ssn.actionJournal.nextSequence,
 		batch:      batch,
+		plannedAt:  time.Now(),
 	}
 	switch operation := op.(type) {
 	case evictOperation:
@@ -150,11 +152,23 @@ func (ssn *Session) acceptAction(op Operation, actionName string, batch int) {
 		action.message = operation.message
 		if initial := ssn.actionJournal.initial[id]; initial != nil && initial.Status != pod_status.Pending && old != nil && old.kind == evict {
 			// The moved victim models its replacement, not a rebind of this UID.
+			metrics.RecordSessionAction(action.kind, action.actionName, "planned")
+			metrics.RecordSessionAction(action.kind, action.actionName, "canceled")
 			return
 		}
 	case restoreOperation:
+		if old != nil {
+			metrics.RecordSessionAction(old.kind, old.actionName, "canceled")
+		}
 		ssn.actionJournal.effects[id] = operation.effect
 		return
+	}
+	metrics.RecordSessionAction(action.kind, action.actionName, "planned")
+	if old != nil && action.kind != evict {
+		metrics.RecordSessionAction(old.kind, old.actionName, "canceled")
+		if old.kind == evict && ssn.isCancellable(action.task) && old.previous != nil {
+			metrics.RecordSessionAction(old.previous.kind, old.previous.actionName, "canceled")
+		}
 	}
 	ssn.actionJournal.effects[id] = action
 }
@@ -170,6 +184,8 @@ func (ssn *Session) restoresOriginalPlacement(task *pod_info.PodInfo, hostname s
 
 // FlushActions joins every worker before publishing results or releasing session state.
 func (ssn *Session) FlushActions(ctx context.Context) error {
+	drainStart := time.Now()
+	defer metrics.ObserveSessionActionDuration("all", "all", "drain", drainStart)
 	ssn.initActionJournal()
 	if ssn.actionJournal.closed {
 		return nil
@@ -189,6 +205,11 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 		job := ssn.ClusterInfo.PodGroupInfos[action.task.Job]
 		task := job.GetAllPodsMap()[id]
 		if action.kind == evict && ssn.isCancellable(task) {
+			metrics.RecordSessionAction(action.kind, action.actionName, "canceled")
+			log.InfraLogger.V(4).Infof("Session action sequence=%d kind=%s action=%s pod=%s/%s uid=%s resolution=canceled-virtual-placement", action.sequence, action.kind, action.actionName, task.Namespace, task.Name, task.UID)
+			if action.previous != nil {
+				metrics.RecordSessionAction(action.previous.kind, action.previous.actionName, "canceled")
+			}
 			initial := ssn.actionJournal.initial[id]
 			_ = job.UpdateTaskStatus(task, initial.Status)
 			task.NodeName = initial.NodeName
@@ -203,6 +224,7 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 			continue
 		}
 		if action.kind == pipeline {
+			metrics.RecordSessionAction(action.kind, action.actionName, "surviving")
 			pipelines = append(pipelines, action)
 			continue
 		}
@@ -210,6 +232,8 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 		if action.kind == allocate {
 			allocatedJobs[task.Job] = true
 		}
+		metrics.RecordSessionAction(action.kind, action.actionName, "surviving")
+		log.InfraLogger.V(4).Infof("Session action sequence=%d kind=%s action=%s pod=%s/%s uid=%s resolution=dispatch", action.sequence, action.kind, action.actionName, action.task.Namespace, action.task.Name, action.task.UID)
 	}
 	for id := range ssn.actionJournal.initialStartTimestamps {
 		if !allocatedJobs[id] {
@@ -239,13 +263,21 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 	close(queue)
 	var workers sync.WaitGroup
 	workerCount := min(max(1, ssn.ActionWorkerCount), len(actions))
+	metrics.SetSessionActionQueue(len(actions), workerCount)
+	defer metrics.SetSessionActionQueue(0, 0)
 	for range workerCount {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
 			for action := range queue {
+				metrics.ObserveSessionActionDuration(action.kind, action.actionName, "queue", action.plannedAt)
+				started := time.Now()
 				out := result{action: action}
+				if ctx.Err() == nil {
+					metrics.RecordSessionAction(action.kind, action.actionName, "dispatched")
+				}
 				out.err = retryAction(ctx, func() error {
+					metrics.RecordSessionAction(action.kind, action.actionName, "api_attempt")
 					if action.kind == allocate {
 						var err error
 						out.request, err = ssn.Cache.CreateBindRequest(ctx, action.request.DeepCopy())
@@ -257,6 +289,7 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 							return err
 						}
 						if !sameBindIntent(action.request, out.request) {
+							metrics.RecordSessionAction(action.kind, action.actionName, "intent_conflict")
 							return fmt.Errorf("BindRequest %s/%s has a different intent", action.request.Namespace, action.request.Name)
 						}
 						return nil
@@ -269,18 +302,29 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 					if !retryableActionError(err) && !apierrors.IsConflict(err) {
 						return err
 					}
+					if apierrors.IsConflict(err) {
+						metrics.RecordSessionAction(action.kind, action.actionName, "identity_conflict")
+					}
 					pod, getErr := ssn.Cache.KubeClient().CoreV1().Pods(action.task.Namespace).Get(ctx, action.task.Name, metav1.GetOptions{})
 					if apierrors.IsNotFound(getErr) || getErr == nil && pod.UID != action.task.Pod.UID {
 						return nil
 					}
 					return err
+				}, func(err error) {
+					outcome := "retry"
+					if apierrors.IsTooManyRequests(err) {
+						outcome = "throttled"
+					}
+					metrics.RecordSessionAction(action.kind, action.actionName, outcome)
 				})
 				if out.err == nil && action.kind == allocate {
 					out.publishErr = ssn.Cache.PublishBindRequest(out.request)
 					if out.publishErr != nil {
+						metrics.RecordSessionAction(action.kind, action.actionName, "publish_failed")
 						log.InfraLogger.Errorf("Failed to publish BindRequest for %s/%s: %v", action.task.Namespace, action.task.Name, out.publishErr)
 					}
 				}
+				metrics.ObserveSessionActionDuration(action.kind, action.actionName, "api", started)
 				results <- out
 			}
 		}()
@@ -299,6 +343,7 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 		job := ssn.ClusterInfo.PodGroupInfos[action.task.Job]
 		task := job.GetAllPodsMap()[action.task.UID]
 		if out.err != nil {
+			metrics.RecordSessionAction(action.kind, action.actionName, "failed")
 			if action.kind == allocate && !errors.Is(out.err, context.Canceled) && !errors.Is(out.err, context.DeadlineExceeded) {
 				if err := ssn.Cache.FinalizeBindRequest(action.task, action.task.NodeName, out.err); err != nil {
 					failures = append(failures, err)
@@ -332,15 +377,18 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 				}
 			}
 		}
+		metrics.RecordSessionAction(action.kind, action.actionName, "succeeded")
 	}
 	for key := range committedEvictions {
 		ssn.Cache.RecordPodGroupEvictionEvent(ssn.ClusterInfo.PodGroupInfos[key.podGroup], key.action)
 	}
 	for _, action := range pipelines {
 		if ctx.Err() != nil {
+			metrics.RecordSessionAction(action.kind, action.actionName, "failed")
 			continue
 		}
 		ssn.Cache.TaskPipelined(action.task, action.message)
+		metrics.RecordSessionAction(action.kind, action.actionName, "succeeded")
 	}
 	if len(actions) == 0 && ctx.Err() != nil {
 		failures = append(failures, ctx.Err())

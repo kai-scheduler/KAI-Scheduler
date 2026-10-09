@@ -80,6 +80,7 @@ func init() {
 }
 
 func InitMetrics(namespace string) {
+	initDeferredMetrics(namespace)
 	e2eSchedulingLatency = promauto.NewGauge(
 		prometheus.GaugeOpts{
 			Namespace: namespace,
@@ -629,5 +630,3 @@ func IncScenarioSearchScenario[A ~string](action A, generator string, state stri
 func Duration(start time.Time) time.Duration {
 	return time.Since(start)
 }
-
-func CurrentAction() string { return currentAction }
