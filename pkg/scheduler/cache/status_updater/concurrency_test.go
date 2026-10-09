@@ -21,6 +21,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 	fakecorev1 "k8s.io/client-go/kubernetes/typed/core/v1/fake"
 	faketesting "k8s.io/client-go/testing"
@@ -98,6 +99,7 @@ var _ = Describe("Status Updater Concurrency - large scale: increase queue size"
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "pod-" + strconv.Itoa(i),
 						Namespace: "default",
+						UID:       types.UID("pod-" + strconv.Itoa(i)),
 					},
 				},
 				&v1.PodCondition{
