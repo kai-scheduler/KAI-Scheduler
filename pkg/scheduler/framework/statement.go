@@ -65,115 +65,81 @@ func (s *Statement) Rollback(cp Checkpoint) error {
 
 func (s *Statement) Evict(reclaimeeTask *pod_info.PodInfo, message string,
 	evictionMetadata eviction_info.EvictionMetadata) error {
-	// Update status in session
-	job, jobFound := s.ssn.ClusterInfo.PodGroupInfos[reclaimeeTask.Job]
-	if !jobFound {
-		log.InfraLogger.Errorf("Failed to find Job <%s> in session <%s>",
-			reclaimeeTask.Job, s.sessionID)
-		return fmt.Errorf("failed to find job <%s> in session", reclaimeeTask.Job)
+	job, node, err := s.validateEviction(reclaimeeTask)
+	if err != nil {
+		return err
 	}
-
-	node, nodeFound := s.ssn.ClusterInfo.Nodes[reclaimeeTask.NodeName]
-	if !nodeFound {
-		log.InfraLogger.Errorf("Failed to find node: %v", reclaimeeTask.NodeName)
-		return fmt.Errorf("node doesn't exist in sesssion: <%s>", reclaimeeTask.NodeName)
+	previous := s.captureEvictionState(reclaimeeTask)
+	if err := s.applyEviction(reclaimeeTask, job, node, previous); err != nil {
+		return err
 	}
-
-	previousStatus := reclaimeeTask.Status
-	previousFractionalGpuGroups := cloneFractionalGpuGroups(reclaimeeTask.FractionalGpuGroups)
-	previousNumaPlacement := reclaimeeTask.NUMAPlacement.Clone()
-	previousIsVirtualStatus := reclaimeeTask.IsVirtualStatus
-	var previousResourceClaimInfo bindrequest_info.ResourceClaimInfo
-	if reclaimeeTask.ResourceClaimInfo != nil {
-		previousResourceClaimInfo = reclaimeeTask.ResourceClaimInfo.Clone()
-	}
-
-	if err := job.UpdateTaskStatus(reclaimeeTask, pod_status.Releasing); err != nil {
-		log.InfraLogger.Errorf("Failed to update task <%v/%v> status to %v in Session <%v>: %v",
-			reclaimeeTask.Namespace, reclaimeeTask.Name, pod_status.Releasing, s.sessionID, err)
-		return fmt.Errorf("failed to update task status for <%v/%v>", reclaimeeTask.Namespace, reclaimeeTask.Name)
-	}
-	// Mark the eviction as this session's before re-indexing, so the node leaves the victim
-	// out of its inter-pod affinity index (see node_info.excludedFromPodAffinity).
-	reclaimeeTask.IsVirtualStatus = true
-	if err := node.UpdateTask(reclaimeeTask); err != nil {
-		reclaimeeTask.IsVirtualStatus = previousIsVirtualStatus
-		log.InfraLogger.Errorf("Failed to update task <%v/%v> status to %v in Session <%v>: %v",
-			reclaimeeTask.Namespace, reclaimeeTask.Name, pod_status.Releasing, s.sessionID, err)
-		return fmt.Errorf("failed to update task <%v/%v>", reclaimeeTask.Namespace, reclaimeeTask.Name)
-	}
-
-	for _, eh := range s.ssn.eventHandlers {
-		if eh.DeallocateFunc != nil {
-			eh.DeallocateFunc(&Event{
-				Task: reclaimeeTask,
-			})
-		}
-	}
-
-	s.operations = append(s.operations,
-		evictOperation{
-			taskInfo:                    reclaimeeTask,
-			previousStatus:              previousStatus,
-			previousNode:                node,
-			previousFractionalGpuGroups: previousFractionalGpuGroups,
-			previousNumaPlacement:       previousNumaPlacement,
-			message:                     message,
-			evictionMetadata:            evictionMetadata,
-			reverseOperation: func() error {
-				return s.unevict(
-					reclaimeeTask, previousStatus, node, previousFractionalGpuGroups,
-					previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus)
-			},
-		},
-	)
+	s.notifyDeallocated(reclaimeeTask)
+	s.recordEviction(reclaimeeTask, node, previous, message, evictionMetadata)
 	log.InfraLogger.V(6).Do(func() {
 		log.InfraLogger.Infof("Statement evicted task: <%v/%v> from node: <%v>",
 			reclaimeeTask.Namespace, reclaimeeTask.Name, node.Name)
 	})
-
 	return nil
 }
 
-func (s *Statement) commitEvict(reclaimee *pod_info.PodInfo, evictOp evictOperation) error {
-	reclaimeePodGroup, found := s.ssn.ClusterInfo.PodGroupInfos[reclaimee.Job]
-	if !found {
-		return fmt.Errorf("could not reclaim pod <%v/%v> because could not find its podGroup <%v>",
-			reclaimee.Namespace, reclaimee.Name, reclaimee.Job)
+func (s *Statement) validateEviction(task *pod_info.PodInfo) (*podgroup_info.PodGroupInfo, *node_info.NodeInfo, error) {
+	job, jobFound := s.ssn.ClusterInfo.PodGroupInfos[task.Job]
+	if !jobFound {
+		log.InfraLogger.Errorf("Failed to find Job <%s> in session <%s>",
+			task.Job, s.sessionID)
+		return nil, nil, fmt.Errorf("failed to find job <%s> in session", task.Job)
 	}
 
-	previousStatus := reclaimee.Status
-	previousFractionalGpuGroups := cloneFractionalGpuGroups(reclaimee.FractionalGpuGroups)
-	previousNumaPlacement := reclaimee.NUMAPlacement.Clone()
-	previousResourceClaimInfo := reclaimee.ResourceClaimInfo
-	previousIsVirtualStatus := reclaimee.IsVirtualStatus
-	if err := s.ssn.Cache.Evict(reclaimee.Pod, reclaimeePodGroup, evictOp.evictionMetadata, evictOp.message); err != nil {
-		log.InfraLogger.Errorf("Failed to evict task <%v/%v>: %v.", reclaimee.Namespace, reclaimee.Name, err)
-		if e := s.unevict(
-			reclaimee, previousStatus, evictOp.previousNode, previousFractionalGpuGroups,
-			previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus); e != nil {
-			log.InfraLogger.Errorf("Failed to un-evict task <%v/%v>: %v.",
-				reclaimee.Namespace, reclaimee.Name, e)
-		}
-		return err
+	node, nodeFound := s.ssn.ClusterInfo.Nodes[task.NodeName]
+	if !nodeFound {
+		log.InfraLogger.Errorf("Failed to find node: %v", task.NodeName)
+		return nil, nil, fmt.Errorf("node doesn't exist in sesssion: <%s>", task.NodeName)
 	}
-	reclaimee.IsVirtualStatus = false
+	return job, node, nil
+}
 
-	evictionTime := time.Now()
-	reclaimeePodGroup.LastEvictionTimestamp = &evictionTime
+func (s *Statement) captureEvictionState(task *pod_info.PodInfo) *taskState {
+	previous := captureTaskState(task)
+	return previous
+}
 
+func (s *Statement) applyEviction(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo,
+	node *node_info.NodeInfo, previous *taskState) error {
+	if err := job.UpdateTaskStatus(task, pod_status.Releasing); err != nil {
+		log.InfraLogger.Errorf("Failed to update task <%v/%v> status to %v in Session <%v>: %v",
+			task.Namespace, task.Name, pod_status.Releasing, s.sessionID, err)
+		return fmt.Errorf("failed to update task status for <%v/%v>", task.Namespace, task.Name)
+	}
+	// Mark the eviction as this session's before re-indexing, so the node leaves the victim
+	// out of its inter-pod affinity index (see node_info.excludedFromPodAffinity).
+	task.IsVirtualStatus = true
+	if err := node.UpdateTask(task); err != nil {
+		task.IsVirtualStatus = previous.isVirtualStatus
+		log.InfraLogger.Errorf("Failed to update task <%v/%v> status to %v in Session <%v>: %v",
+			task.Namespace, task.Name, pod_status.Releasing, s.sessionID, err)
+		return fmt.Errorf("failed to update task <%v/%v>", task.Namespace, task.Name)
+	}
 	return nil
 }
 
-func (s *Statement) unevict(
-	reclaimee *pod_info.PodInfo, previousStatus pod_status.PodStatus, node *node_info.NodeInfo,
-	previousFractionalGpuGroups []schedulingv1alpha2.FractionalGpuGroup,
-	previousNumaPlacement pod_info.NUMAPlacement,
-	previousResourceClaimInfo bindrequest_info.ResourceClaimInfo, previousIsVirtualStatus bool) error {
+func (s *Statement) recordEviction(task *pod_info.PodInfo, node *node_info.NodeInfo,
+	previous *taskState, message string, metadata eviction_info.EvictionMetadata) {
+	s.operations = append(s.operations, evictOperation{
+		previousState:    previous,
+		taskInfo:         task,
+		message:          message,
+		evictionMetadata: metadata,
+		reverseOperation: func() error {
+			return s.unevict(task, node, previous)
+		},
+	})
+}
+
+func (s *Statement) unevict(reclaimee *pod_info.PodInfo, node *node_info.NodeInfo, previous *taskState) error {
 	// Update status in session
 	job, found := s.ssn.ClusterInfo.PodGroupInfos[reclaimee.Job]
 	if found {
-		if err := job.UpdateTaskStatus(reclaimee, previousStatus); err != nil {
+		if err := job.UpdateTaskStatus(reclaimee, previous.status); err != nil {
 			log.InfraLogger.Errorf("Failed to update task <%v/%v> status to %v in Session <%v>: %v",
 				reclaimee.Namespace, reclaimee.Name, pod_status.Releasing, s.sessionID, err)
 		}
@@ -181,10 +147,10 @@ func (s *Statement) unevict(
 		log.InfraLogger.Errorf("Failed to find Job <%s> in Session <%s> index when binding.",
 			reclaimee.Job, s.sessionID)
 	}
-	reclaimee.FractionalGpuGroups = previousFractionalGpuGroups
-	reclaimee.NUMAPlacement = previousNumaPlacement.Clone()
-	reclaimee.IsVirtualStatus = previousIsVirtualStatus
-	reclaimee.ResourceClaimInfo = previousResourceClaimInfo.Clone()
+	reclaimee.FractionalGpuGroups = cloneFractionalGpuGroups(previous.fractionalGpuGroups)
+	reclaimee.NUMAPlacement = previous.numaPlacement.Clone()
+	reclaimee.IsVirtualStatus = previous.isVirtualStatus
+	reclaimee.ResourceClaimInfo = previous.resourceClaimInfo.Clone()
 
 	// Update task in node.
 	if node != nil {
@@ -201,13 +167,31 @@ func (s *Statement) unevict(
 		}
 	}
 
-	for _, eh := range s.ssn.eventHandlers {
-		if eh.AllocateFunc != nil {
-			eh.AllocateFunc(&Event{
-				Task: reclaimee,
-			})
-		}
+	s.notifyAllocated(reclaimee)
+
+	return nil
+}
+
+func (s *Statement) commitEvict(reclaimee *pod_info.PodInfo, evictOp evictOperation) error {
+	reclaimeePodGroup, found := s.ssn.ClusterInfo.PodGroupInfos[reclaimee.Job]
+	if !found {
+		return fmt.Errorf("could not reclaim pod <%v/%v> because could not find its podGroup <%v>",
+			reclaimee.Namespace, reclaimee.Name, reclaimee.Job)
 	}
+
+	previous := captureTaskState(reclaimee)
+	if err := s.ssn.Cache.Evict(reclaimee.Pod, reclaimeePodGroup, evictOp.evictionMetadata, evictOp.message); err != nil {
+		log.InfraLogger.Errorf("Failed to evict task <%v/%v>: %v.", reclaimee.Namespace, reclaimee.Name, err)
+		if e := s.unevict(reclaimee, s.ssn.ClusterInfo.Nodes[evictOp.previousState.nodeName], previous); e != nil {
+			log.InfraLogger.Errorf("Failed to un-evict task <%v/%v>: %v.",
+				reclaimee.Namespace, reclaimee.Name, e)
+		}
+		return err
+	}
+	reclaimee.IsVirtualStatus = false
+
+	evictionTime := time.Now()
+	reclaimeePodGroup.LastEvictionTimestamp = &evictionTime
 
 	return nil
 }
@@ -301,13 +285,7 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 			task.Namespace, task.Name, node.Name, node.IdleVector, node.UsedVector, node.ReleasingVector)
 	})
 
-	for _, eh := range s.ssn.eventHandlers {
-		if eh.AllocateFunc != nil {
-			eh.AllocateFunc(&Event{
-				Task: task,
-			})
-		}
-	}
+	s.notifyAllocated(task)
 
 	s.operations = append(s.operations, pipelineOperation{
 		taskInfo:                    task,
@@ -376,13 +354,7 @@ func (s *Statement) Allocate(task *pod_info.PodInfo, hostname string) error {
 	previousNumaPlacement := task.NUMAPlacement.Clone()
 
 	// Callbacks
-	for _, eh := range s.ssn.eventHandlers {
-		if eh.AllocateFunc != nil {
-			eh.AllocateFunc(&Event{
-				Task: task,
-			})
-		}
-	}
+	s.notifyAllocated(task)
 
 	// Update status in session
 	previousIsVirtualStatus := task.IsVirtualStatus
@@ -467,13 +439,7 @@ func (s *Statement) unallocate(task *pod_info.PodInfo, previousNodeName string,
 
 	task.IsVirtualStatus = previousIsVirtualStatus
 
-	for _, eh := range s.ssn.eventHandlers {
-		if eh.DeallocateFunc != nil {
-			eh.DeallocateFunc(&Event{
-				Task: task,
-			})
-		}
-	}
+	s.notifyDeallocated(task)
 
 	task.NodeName = ""
 	task.NUMAPlacement = previousNumaPlacement.Clone()
@@ -523,13 +489,7 @@ func (s *Statement) unpipeline(
 		return fmt.Errorf("node doesnt exist on cluster")
 	}
 
-	for _, eh := range s.ssn.eventHandlers {
-		if eh.DeallocateFunc != nil {
-			eh.DeallocateFunc(&Event{
-				Task: task,
-			})
-		}
-	}
+	s.notifyDeallocated(task)
 
 	task.NodeName = previousNode
 	task.NUMAPlacement = previousNumaPlacement.Clone()
@@ -658,24 +618,9 @@ func (s *Statement) Commit() error {
 
 // undoEarliestValidOperation will undo the earliest valid operation of the given type
 func (s *Statement) undoEarliestValidOperation(taskToUndo *pod_info.PodInfo, opName string) error {
-	for index, op := range s.operations {
-		if opName != op.Name() || taskToUndo.UID != op.TaskInfo().UID {
-			continue
-		}
-
-		// If the operation was already undone, skip it
-		if !s.operationValid(index) {
-			continue
-		}
-
-		err := s.undoOperation(index)
-		if err != nil {
-			return err
-		}
-
-		return nil
+	if index, found := s.findValidOperation(taskToUndo.UID, opName); found {
+		return s.undoOperation(index)
 	}
-
 	return fmt.Errorf("no operation of type %s found for task %s/%s", opName, taskToUndo.Namespace, taskToUndo.Name)
 }
 
@@ -742,6 +687,15 @@ func (s *Statement) operationValid(i int) bool {
 		}
 	}
 	return true
+}
+
+func (s *Statement) findValidOperation(uid common_info.PodID, kind string) (int, bool) {
+	for index, operation := range s.operations {
+		if operation.Name() == kind && operation.TaskInfo().UID == uid && s.operationValid(index) {
+			return index, true
+		}
+	}
+	return 0, false
 }
 
 func cloneFractionalGpuGroups(
