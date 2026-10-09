@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  Defer session effects and dispatch surviving BindRequests and evictions in parallel
+custom:
+  Author: "enoodle"
+  Issue: "2319"

@@ -22,6 +22,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/rand"
 	"net/http"
 	"time"
@@ -45,11 +46,12 @@ import (
 )
 
 type Scheduler struct {
-	cache           schedcache.Cache
-	config          *conf.SchedulerConfiguration
-	schedulerParams *conf.SchedulerParams
-	schedulePeriod  time.Duration
-	mux             *http.ServeMux
+	cache             schedcache.Cache
+	config            *conf.SchedulerConfiguration
+	schedulerParams   *conf.SchedulerParams
+	schedulePeriod    time.Duration
+	mux               *http.ServeMux
+	actionWorkerCount int
 }
 
 func NewScheduler(
@@ -112,11 +114,12 @@ func NewScheduler(
 	}
 
 	scheduler := &Scheduler{
-		config:          schedulerConf,
-		schedulerParams: schedulerParams,
-		cache:           schedulerCache,
-		schedulePeriod:  schedulerParams.SchedulePeriod,
-		mux:             mux,
+		config:            schedulerConf,
+		schedulerParams:   schedulerParams,
+		cache:             schedulerCache,
+		schedulePeriod:    schedulerParams.SchedulePeriod,
+		mux:               mux,
+		actionWorkerCount: max(1, int(math.Ceil(float64(config.QPS)))),
 	}
 
 	return scheduler, nil
@@ -167,6 +170,7 @@ func (s *Scheduler) runOnce(stopCh <-chan struct{}) {
 	}
 	defer framework.CloseSession(ssn)
 	ssn.Context = ctx
+	ssn.ActionWorkerCount = s.actionWorkerCount
 
 	actions, _ := conf_util.GetActionsFromConfig(s.config)
 	for _, action := range actions {

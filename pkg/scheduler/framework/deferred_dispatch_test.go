@@ -6,7 +6,9 @@ package framework
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,6 +45,7 @@ func TestDeferredDispatchEvictionBatchRequiresSuccessfulDelete(t *testing.T) {
 	for _, successes := range []int{0, 1, 2} {
 		t.Run(string(rune('0'+successes))+" successful deletes", func(t *testing.T) {
 			ssn, task, _, base := deferredTestSessionWithTasks(pod_status.Running, 2)
+			ssn.ActionWorkerCount = 2
 			c := &deferredDispatchCache{deferredTestCache: base}
 			c.delete = func(ctx context.Context, pod *v1.Pod) error {
 				if successes == 2 || successes == 1 && pod.UID == task.Pod.UID {
@@ -70,6 +73,57 @@ func TestDeferredDispatchEvictionBatchRequiresSuccessfulDelete(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDeferredDispatchPublishesBeforeOtherWorkersFinish(t *testing.T) {
+	ssn, _, _, base := deferredTestSessionWithTasks(pod_status.Pending, 2)
+	ssn.ActionWorkerCount = 2
+	blocked, published, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	defer close(release)
+	c := &deferredDispatchCache{deferredTestCache: base}
+	c.create = func(ctx context.Context, request *schedulingv1alpha2.BindRequest) (*schedulingv1alpha2.BindRequest, error) {
+		if request.Spec.PodName == "job0-1" {
+			close(blocked)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return request.DeepCopy(), nil
+	}
+	base.publishHook = func(request *schedulingv1alpha2.BindRequest) error {
+		if request.Spec.PodName == "job0-0" {
+			close(published)
+		}
+		return nil
+	}
+	ssn.Cache = c
+	stmt := deferredTestStatement(ssn)
+	for _, task := range ssn.ClusterInfo.PodGroupInfos["job0"].GetAllPodsMap() {
+		require.NoError(t, stmt.Allocate(task, "node0"))
+	}
+	require.NoError(t, stmt.Commit())
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- ssn.FlushActions(ctx) }()
+	select {
+	case <-blocked:
+	case <-ctx.Done():
+		t.Fatal("second Create did not start")
+	}
+	select {
+	case <-published:
+	case <-ctx.Done():
+		t.Fatal("successful request was not published while another Create was blocked")
+	}
+	assert.Zero(t, base.finalized, "reporting must still wait for every worker")
+	release <- struct{}{}
+	require.NoError(t, <-done)
+	assert.Equal(t, 2, base.published)
+	assert.Equal(t, 2, base.finalized)
+	assert.Zero(t, base.gets, "successful Creates must not trigger Gets")
 }
 
 func TestDeferredDispatchAmbiguousCreateMatchesExistingIntent(t *testing.T) {
@@ -174,4 +228,50 @@ func TestDeferredDispatchAmbiguousDeleteChecksCurrentIdentity(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDeferredDispatchCancellationSkipsQueueAndJoinsWorker(t *testing.T) {
+	ssn, _, _, base := deferredTestSessionWithTasks(pod_status.Pending, 3)
+	ssn.ActionWorkerCount = 1
+	started := make(chan struct{})
+	exited := make(chan struct{})
+	var attempts atomic.Int32
+	c := &deferredDispatchCache{deferredTestCache: base}
+	c.create = func(ctx context.Context, request *schedulingv1alpha2.BindRequest) (*schedulingv1alpha2.BindRequest, error) {
+		attempts.Add(1)
+		close(started)
+		<-ctx.Done()
+		close(exited)
+		return nil, ctx.Err()
+	}
+	ssn.Cache = c
+	stmt := deferredTestStatement(ssn)
+	for _, task := range ssn.ClusterInfo.PodGroupInfos["job0"].GetAllPodsMap() {
+		require.NoError(t, stmt.Allocate(task, "node0"))
+	}
+	require.NoError(t, stmt.Commit())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- ssn.FlushActions(ctx) }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker failed to start")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("canceled flush failed to join")
+	}
+	select {
+	case <-exited:
+	default:
+		t.Fatal("flush returned before worker exit")
+	}
+	assert.Equal(t, int32(1), attempts.Load(), "queued operations must not reach the API after cancellation")
+	assert.Zero(t, base.published)
+	assert.Zero(t, base.finalized)
 }

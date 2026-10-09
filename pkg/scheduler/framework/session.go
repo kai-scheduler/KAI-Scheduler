@@ -71,10 +71,11 @@ type ScenarioGeneratorRegistration struct {
 }
 
 type Session struct {
-	ID            string
-	Cache         cache.Cache
-	Context       context.Context
-	actionJournal *actionJournal
+	ID                string
+	Cache             cache.Cache
+	Context           context.Context
+	ActionWorkerCount int
+	actionJournal     *actionJournal
 
 	ClusterInfo *api.ClusterInfo
 

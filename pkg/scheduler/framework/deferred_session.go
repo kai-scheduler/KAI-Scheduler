@@ -13,6 +13,7 @@ import (
 	"net"
 	"reflect"
 	"sort"
+	"sync"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -230,47 +231,62 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 		publishErr error
 		deleted    bool
 	}
-	results := make([]result, 0, len(actions))
+	queue := make(chan *sessionAction, len(actions))
+	results := make(chan result, len(actions))
 	for _, action := range actions {
-		out := result{action: action}
-		out.err = retryAction(ctx, func() error {
-			if action.kind == allocate {
-				var err error
-				out.request, err = ssn.Cache.CreateBindRequest(ctx, action.request.DeepCopy())
-				if !apierrors.IsAlreadyExists(err) {
-					return err
-				}
-				out.request, err = ssn.Cache.GetBindRequest(ctx, action.request.Namespace, action.request.Name)
-				if err != nil {
-					return err
-				}
-				if !sameBindIntent(action.request, out.request) {
-					return fmt.Errorf("BindRequest %s/%s has a different intent", action.request.Namespace, action.request.Name)
-				}
-				return nil
-			}
-			err := ssn.Cache.DeletePod(ctx, action.task.Pod.DeepCopy())
-			out.deleted = err == nil
-			if err == nil || apierrors.IsNotFound(err) {
-				return nil
-			}
-			if !retryableActionError(err) && !apierrors.IsConflict(err) {
-				return err
-			}
-			pod, getErr := ssn.Cache.KubeClient().CoreV1().Pods(action.task.Namespace).Get(ctx, action.task.Name, metav1.GetOptions{})
-			if apierrors.IsNotFound(getErr) || getErr == nil && pod.UID != action.task.Pod.UID {
-				return nil
-			}
-			return err
-		})
-		if out.err == nil && action.kind == allocate {
-			out.publishErr = ssn.Cache.PublishBindRequest(out.request)
-			if out.publishErr != nil {
-				log.InfraLogger.Errorf("Failed to publish BindRequest for %s/%s: %v", action.task.Namespace, action.task.Name, out.publishErr)
-			}
-		}
-		results = append(results, out)
+		queue <- action
 	}
+	close(queue)
+	var workers sync.WaitGroup
+	workerCount := min(max(1, ssn.ActionWorkerCount), len(actions))
+	for range workerCount {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for action := range queue {
+				out := result{action: action}
+				out.err = retryAction(ctx, func() error {
+					if action.kind == allocate {
+						var err error
+						out.request, err = ssn.Cache.CreateBindRequest(ctx, action.request.DeepCopy())
+						if !apierrors.IsAlreadyExists(err) {
+							return err
+						}
+						out.request, err = ssn.Cache.GetBindRequest(ctx, action.request.Namespace, action.request.Name)
+						if err != nil {
+							return err
+						}
+						if !sameBindIntent(action.request, out.request) {
+							return fmt.Errorf("BindRequest %s/%s has a different intent", action.request.Namespace, action.request.Name)
+						}
+						return nil
+					}
+					err := ssn.Cache.DeletePod(ctx, action.task.Pod.DeepCopy())
+					out.deleted = err == nil
+					if err == nil || apierrors.IsNotFound(err) {
+						return nil
+					}
+					if !retryableActionError(err) && !apierrors.IsConflict(err) {
+						return err
+					}
+					pod, getErr := ssn.Cache.KubeClient().CoreV1().Pods(action.task.Namespace).Get(ctx, action.task.Name, metav1.GetOptions{})
+					if apierrors.IsNotFound(getErr) || getErr == nil && pod.UID != action.task.Pod.UID {
+						return nil
+					}
+					return err
+				})
+				if out.err == nil && action.kind == allocate {
+					out.publishErr = ssn.Cache.PublishBindRequest(out.request)
+					if out.publishErr != nil {
+						log.InfraLogger.Errorf("Failed to publish BindRequest for %s/%s: %v", action.task.Namespace, action.task.Name, out.publishErr)
+					}
+				}
+				results <- out
+			}
+		}()
+	}
+	workers.Wait()
+	close(results)
 	var failures []error
 	type evictionEventKey struct {
 		batch    int
@@ -278,7 +294,7 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 		action   string
 	}
 	committedEvictions := map[evictionEventKey]struct{}{}
-	for _, out := range results {
+	for out := range results {
 		action := out.action
 		job := ssn.ClusterInfo.PodGroupInfos[action.task.Job]
 		task := job.GetAllPodsMap()[action.task.UID]

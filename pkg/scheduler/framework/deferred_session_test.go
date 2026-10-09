@@ -636,3 +636,57 @@ func TestDeferredSessionAlreadyExistsRequiresMatchingIntent(t *testing.T) {
 		})
 	}
 }
+
+func TestDeferredSessionBoundsWorkerConcurrency(t *testing.T) {
+	ssn, _, _, c := deferredTestSessionWithTasks(pod_status.Pending, 4)
+	ssn.ActionWorkerCount = 2
+	stmt := deferredTestStatement(ssn)
+	for _, task := range ssn.ClusterInfo.PodGroupInfos["job0"].GetAllPodsMap() {
+		require.NoError(t, stmt.Allocate(task, "node0"))
+	}
+	require.NoError(t, stmt.Commit())
+	started := make(chan struct{}, 4)
+	release := make(chan struct{})
+	var workersMu sync.Mutex
+	active, peak := 0, 0
+	c.createHook = func(ctx context.Context) error {
+		workersMu.Lock()
+		active++
+		peak = max(peak, active)
+		workersMu.Unlock()
+		started <- struct{}{}
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		workersMu.Lock()
+		active--
+		workersMu.Unlock()
+		return ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- ssn.FlushActions(ctx) }()
+	for i := 0; i < 2; i++ {
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal("parallel workers failed to start")
+		}
+	}
+	workersMu.Lock()
+	assert.Equal(t, 2, active, "independent Creates should run concurrently")
+	workersMu.Unlock()
+	close(release)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-ctx.Done():
+		t.Fatal("flush failed to join workers")
+	}
+	assert.Equal(t, 2, peak)
+	assert.Len(t, c.creates, 4)
+	assert.Equal(t, 4, c.published)
+	assert.Equal(t, 4, c.finalized)
+}
