@@ -52,20 +52,6 @@ func (m *MockCache) EXPECT() *MockCacheMockRecorder {
 	return m.recorder
 }
 
-// Bind mocks base method.
-func (m *MockCache) Bind(podInfo *pod_info.PodInfo, hostname string, bindRequestAnnotations map[string]string, numa NUMAPrediction) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Bind", podInfo, hostname, bindRequestAnnotations, numa)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// Bind indicates an expected call of Bind.
-func (mr *MockCacheMockRecorder) Bind(podInfo, hostname, bindRequestAnnotations, numa any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Bind", reflect.TypeOf((*MockCache)(nil).Bind), podInfo, hostname, bindRequestAnnotations, numa)
-}
-
 // CreateBindRequest mocks base method.
 func (m *MockCache) CreateBindRequest(arg0 context.Context, arg1 *v1alpha2.BindRequest) (*v1alpha2.BindRequest, error) {
 	m.ctrl.T.Helper()
@@ -93,20 +79,6 @@ func (m *MockCache) DeletePod(arg0 context.Context, arg1 *v1.Pod) error {
 func (mr *MockCacheMockRecorder) DeletePod(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeletePod", reflect.TypeOf((*MockCache)(nil).DeletePod), arg0, arg1)
-}
-
-// Evict mocks base method.
-func (m *MockCache) Evict(ssnPod *v1.Pod, job *podgroup_info.PodGroupInfo, evictionMetadata eviction_info.EvictionMetadata, message string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Evict", ssnPod, job, evictionMetadata, message)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// Evict indicates an expected call of Evict.
-func (mr *MockCacheMockRecorder) Evict(ssnPod, job, evictionMetadata, message any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Evict", reflect.TypeOf((*MockCache)(nil).Evict), ssnPod, job, evictionMetadata, message)
 }
 
 // FinalizeBindRequest mocks base method.
@@ -325,16 +297,4 @@ func (m *MockCache) WaitForCacheSync(stopCh <-chan struct{}) {
 func (mr *MockCacheMockRecorder) WaitForCacheSync(stopCh any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WaitForCacheSync", reflect.TypeOf((*MockCache)(nil).WaitForCacheSync), stopCh)
-}
-
-// WaitForWorkers mocks base method.
-func (m *MockCache) WaitForWorkers(stopCh <-chan struct{}) {
-	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "WaitForWorkers", stopCh)
-}
-
-// WaitForWorkers indicates an expected call of WaitForWorkers.
-func (mr *MockCacheMockRecorder) WaitForWorkers(stopCh any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WaitForWorkers", reflect.TypeOf((*MockCache)(nil).WaitForWorkers), stopCh)
 }

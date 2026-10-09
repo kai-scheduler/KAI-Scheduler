@@ -629,3 +629,5 @@ func IncScenarioSearchScenario[A ~string](action A, generator string, state stri
 func Duration(start time.Time) time.Duration {
 	return time.Since(start)
 }
+
+func CurrentAction() string { return currentAction }

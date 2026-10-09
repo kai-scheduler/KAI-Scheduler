@@ -20,6 +20,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
@@ -29,35 +30,41 @@ import (
 )
 
 type relocationAPICache struct {
-	cache.Cache
+	deferredTestCache
 	kube  kubernetes.Interface
 	kai   kaiclient.Interface
 	calls []string
 }
 
-func (c *relocationAPICache) Bind(task *pod_info.PodInfo, hostname string, _ map[string]string, _ cache.NUMAPrediction) error {
-	_, err := c.kai.SchedulingV1alpha2().BindRequests(task.Namespace).Create(context.Background(), &schedulingv1alpha2.BindRequest{
+func (c *relocationAPICache) PrepareBindRequest(task *pod_info.PodInfo, hostname string, _ map[string]string, _ cache.NUMAPrediction) *schedulingv1alpha2.BindRequest {
+	return &schedulingv1alpha2.BindRequest{
 		ObjectMeta: metav1.ObjectMeta{Name: task.Name, Namespace: task.Namespace, OwnerReferences: []metav1.OwnerReference{
 			{APIVersion: "v1", Kind: "Pod", Name: task.Name, UID: task.Pod.UID},
 		}},
 		Spec: schedulingv1alpha2.BindRequestSpec{PodName: task.Name, SelectedNode: hostname,
 			ReceivedResourceType: string(pod_info.ReceivedTypeRegular), ReceivedGPU: &schedulingv1alpha2.ReceivedGPU{Count: 0, Portion: "0"}},
-	}, metav1.CreateOptions{})
-	if err == nil {
-		c.calls = append(c.calls, "BindRequest Create")
 	}
-	return err
 }
 
-func (c *relocationAPICache) Evict(pod *v1.Pod, _ *podgroup_info.PodGroupInfo, _ eviction_info.EvictionMetadata, _ string) error {
-	err := c.kube.CoreV1().Pods(pod.Namespace).Delete(context.Background(), pod.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &pod.UID}})
-	if err == nil {
-		c.calls = append(c.calls, "Pod Delete")
-	}
-	return err
+func (c *relocationAPICache) CreateBindRequest(ctx context.Context, request *schedulingv1alpha2.BindRequest) (*schedulingv1alpha2.BindRequest, error) {
+	c.mu.Lock()
+	c.calls = append(c.calls, "BindRequest Create")
+	c.mu.Unlock()
+	return c.kai.SchedulingV1alpha2().BindRequests(request.Namespace).Create(ctx, request, metav1.CreateOptions{})
 }
-func (c *relocationAPICache) TaskPipelined(*pod_info.PodInfo, string)                         {}
-func (c *relocationAPICache) RecordPodGroupEvictionEvent(*podgroup_info.PodGroupInfo, string) {}
+
+func (c *relocationAPICache) GetBindRequest(ctx context.Context, namespace, name string) (*schedulingv1alpha2.BindRequest, error) {
+	return c.kai.SchedulingV1alpha2().BindRequests(namespace).Get(ctx, name, metav1.GetOptions{})
+}
+
+func (c *relocationAPICache) DeletePod(ctx context.Context, pod *v1.Pod) error {
+	c.mu.Lock()
+	c.calls = append(c.calls, "Pod Delete")
+	c.mu.Unlock()
+	return c.kube.CoreV1().Pods(pod.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &pod.UID}})
+}
+
+func (c *relocationAPICache) KubeClient() kubernetes.Interface { return c.kube }
 
 func TestDeferredSessionAPICommit(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
@@ -78,6 +85,14 @@ func TestDeferredSessionAPICommit(t *testing.T) {
 	}, metav1.CreateOptions{})
 	require.NoError(t, err)
 
+	for session := range 3 {
+		t.Logf("relocating Pod UID %s in session %d", pod.UID, session+1)
+		pod = testSessionRelocation(t, ctx, kube, kai, pod)
+	}
+}
+
+func testSessionRelocation(t *testing.T, ctx context.Context, kube kubernetes.Interface, kai kaiclient.Interface, pod *v1.Pod) *v1.Pod {
+	t.Helper()
 	vectorMap := resource_info.NewResourceVectorMap()
 	task := pod_info.NewTaskInfo(pod, vectorMap)
 	task.Job = "job"
@@ -89,19 +104,23 @@ func TestDeferredSessionAPICommit(t *testing.T) {
 	require.NoError(t, stmt.Allocate(task, "node0"))
 	require.NoError(t, stmt.Commit())
 
-	requests, err := kai.SchedulingV1alpha2().BindRequests(pod.Namespace).List(ctx, metav1.ListOptions{})
-	require.NoError(t, err)
 	task = job.GetAllPodsMap()[task.UID]
 	victim := ssn.Statement()
 	require.NoError(t, victim.Evict(task, "consolidation", eviction_info.EvictionMetadata{Action: "consolidation"}))
 	require.NoError(t, victim.Pipeline(task, "node1", false))
 	require.NoError(t, victim.Commit())
+	require.NoError(t, ssn.FlushActions(ctx))
 
-	if len(requests.Items) == 1 && len(requests.Items[0].OwnerReferences) == 1 {
-		t.Logf("BindRequest %s created for Pod UID %s before relocation", requests.Items[0].Name, requests.Items[0].OwnerReferences[0].UID)
-	}
-	_, getErr := kube.CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
-	t.Logf("API call sequence for Pod UID %s: %v; Pod GET after relocation: %v", pod.UID, c.calls, getErr)
+	requests, err := kai.SchedulingV1alpha2().BindRequests(pod.Namespace).List(ctx, metav1.ListOptions{})
+	require.NoError(t, err)
+	current, getErr := kube.CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
 	assert.Empty(t, requests.Items, "allocation replaced in the same session must not create a BindRequest")
-	assert.NoError(t, getErr, "relocation must preserve the original Pod")
+	assert.Empty(t, c.calls, "relocation must not create a BindRequest or delete the Pod")
+	require.NoError(t, getErr, "relocation must preserve the original Pod")
+	require.Equal(t, pod.UID, current.UID)
+	require.Nil(t, current.DeletionTimestamp)
+	require.Equal(t, pod_status.Pipelined, task.Status)
+	require.Equal(t, "node1", task.NodeName)
+	require.Equal(t, 1, c.pipelined)
+	return current
 }

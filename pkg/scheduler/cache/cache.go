@@ -59,7 +59,6 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb"
 	usageapi "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants/status"
 	k8splugins "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/k8s_internal/plugins"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/metrics"
@@ -182,7 +181,6 @@ type SchedulerCacheParams struct {
 }
 
 type SchedulerCache struct {
-	workersWaitGroup               sync.WaitGroup
 	kubeClient                     kubernetes.Interface
 	kubeAiSchedulerClient          kubeaischedulerver.Interface
 	informerFactory                informers.SharedInformerFactory
@@ -586,89 +584,4 @@ func newEventBroadcaster() record.EventBroadcaster {
 			return string(e.InvolvedObject.UID) + "/" + e.Type + "/" + e.Reason
 		},
 	}))
-}
-
-func (sc *SchedulerCache) Evict(evictedPod *v1.Pod, evictedPodGroup *podgroup_info.PodGroupInfo,
-	evictionMetadata eviction_info.EvictionMetadata, message string) error {
-	pod, err := sc.podLister.Pods(evictedPod.Namespace).Get(evictedPod.Name)
-	if err != nil {
-		return err
-	}
-
-	podGroup, err := sc.podGroupLister.PodGroups(evictedPodGroup.Namespace).Get(
-		evictedPodGroup.Name)
-	if err != nil {
-		return err
-	}
-
-	if isTerminated(pod.Status.Phase) {
-		return fmt.Errorf("received an eviction attempt for a terminated task: <%v/%v>", pod.Namespace, pod.Name)
-	}
-
-	sc.evict(pod, podGroup, evictionMetadata, message)
-	return nil
-}
-
-func (sc *SchedulerCache) evict(evictedPod *v1.Pod, evictedPodGroup *enginev2alpha2.PodGroup, evictionMetadata eviction_info.EvictionMetadata, message string) {
-	sc.workersWaitGroup.Add(1)
-	go func() {
-		defer sc.workersWaitGroup.Done()
-		if len(message) > 0 {
-			sc.StatusUpdater.Evicted(evictedPod, evictedPodGroup, evictionMetadata, message)
-		}
-
-		log.InfraLogger.V(6).Do(func() {
-			log.InfraLogger.Infof("Evicting pod %v/%v, reason: %v, message: %v",
-				evictedPod.Namespace, evictedPod.Name, status.Preempted, message)
-		})
-		err := sc.Evictor.Evict(evictedPod, message)
-		if err != nil {
-			log.InfraLogger.Errorf("Failed to evict pod: %v/%v, error: %v", evictedPod.Namespace, evictedPod.Name, err)
-		}
-	}()
-}
-
-func (sc *SchedulerCache) WaitForWorkers(stopCh <-chan struct{}) {
-	done := make(chan struct{})
-	go func() {
-		sc.workersWaitGroup.Wait()
-		close(done)
-	}()
-	select {
-	case <-stopCh:
-	case <-done:
-	}
-}
-
-// Bind binds task to the target host.
-func (sc *SchedulerCache) Bind(taskInfo *pod_info.PodInfo, hostname string, bindRequestAnnotations map[string]string, numa NUMAPrediction) error {
-	startTime := time.Now()
-	defer metrics.UpdateTaskBindDuration(startTime)
-	sc.StatusUpdater.PreBind(taskInfo.Pod)
-
-	log.InfraLogger.V(3).Infof(
-		"Creating bind request for task <%v/%v> to node <%v> gpuGroup: <%v>, requires: <%v> GPUs",
-		taskInfo.Namespace, taskInfo.Name, hostname, taskInfo.GPUGroupIDs(), taskInfo.ResReqVector)
-	if bindRequestError := sc.createBindRequest(taskInfo, hostname, bindRequestAnnotations, numa); bindRequestError != nil {
-		return sc.StatusUpdater.Bound(taskInfo.Pod, hostname, bindRequestError, sc.getNodPoolName())
-	}
-
-	labelsPatch := sc.nodePoolLabelsChange(taskInfo.Pod.Labels)
-	if len(labelsPatch) > 0 {
-		sc.StatusUpdater.PatchPodLabels(taskInfo.Pod, labelsPatch)
-	}
-
-	return sc.StatusUpdater.Bound(taskInfo.Pod, hostname, nil, sc.getNodPoolName())
-}
-
-func (sc *SchedulerCache) createBindRequest(task *pod_info.PodInfo, node string, annotations map[string]string, numa NUMAPrediction) error {
-	request := sc.PrepareBindRequest(task, node, annotations, numa)
-	created, err := sc.CreateBindRequest(context.TODO(), request)
-	if err != nil {
-		return err
-	}
-	if err := sc.PublishBindRequest(created); err != nil {
-		log.InfraLogger.Warningf("Failed to add BindRequest <%s/%s> to informer store: %v", created.Namespace, created.Name, err)
-	}
-	return nil
 }

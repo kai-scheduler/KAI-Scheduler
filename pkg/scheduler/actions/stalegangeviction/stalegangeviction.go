@@ -77,20 +77,19 @@ func handleStaleJob(ssn *framework.Session, job *podgroup_info.PodGroupInfo) {
 		Action:           string(framework.StaleGangEviction),
 		Preemptor:        nil,
 	}
-	evicted := false
+	statement := ssn.Statement()
 	for _, task := range tasksToEvict {
 		reason := api.GetGangEvictionMessage(task, job)
-		if err := ssn.Evict(task, reason, evictionMetadata); err != nil {
+		if err := statement.Evict(task, reason, evictionMetadata); err != nil {
 			log.InfraLogger.Errorf("Failed to evict task: <%s/%s> of job <%s> err: %v",
 				task.Namespace, task.Name, job.Name, err)
 			continue
 		}
-		evicted = true
 		log.InfraLogger.V(3).Infof("Evicted task: <%v/%v> due its job being a stale job, its status: <%v>",
 			task.Namespace, task.Name, task.Status)
 	}
-	if evicted {
-		ssn.Cache.RecordPodGroupEvictionEvent(job, evictionMetadata.Action)
+	if err := statement.Commit(); err != nil {
+		log.InfraLogger.Errorf("Failed to accept stale gang evictions: %v", err)
 	}
 }
 

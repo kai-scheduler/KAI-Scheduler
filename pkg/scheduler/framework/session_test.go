@@ -82,7 +82,6 @@ func TestSessionClearDropsRetainedReferences(t *testing.T) {
 func TestCloseSessionReleasesSnapshotReferencesWhileSessionIsLive(t *testing.T) {
 	finalized := make(chan struct{})
 	cacheMock := scheduler_cache.NewMockCache(gomock.NewController(t))
-	cacheMock.EXPECT().WaitForWorkers(gomock.Any()).Times(1)
 	ssn := newSessionWithFinalizedBindRequest(t, cacheMock, finalized)
 
 	closeSession(ssn)
@@ -129,7 +128,6 @@ func BenchmarkOpenCloseSessionWithLargeSnapshot(b *testing.B) {
 	cacheMock.EXPECT().Snapshot().AnyTimes().DoAndReturn(func() (*api.ClusterInfo, error) {
 		return newClusterInfoWithBindRequests(benchmarkBindRequestCount), nil
 	})
-	cacheMock.EXPECT().WaitForWorkers(gomock.Any()).AnyTimes()
 
 	runtime.GC()
 	before := heapAlloc()

@@ -70,10 +70,3 @@ func (de *defaultEvictor) UpdatePodCondition(pod *v1.Pod, message string) error 
 	}
 	return nil
 }
-
-func (de *defaultEvictor) Evict(pod *v1.Pod, message string) error {
-	if err := de.UpdatePodCondition(pod, message); err != nil {
-		return err
-	}
-	return de.DeletePod(context.Background(), pod)
-}

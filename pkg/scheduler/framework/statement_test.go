@@ -4,6 +4,7 @@
 package framework
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -28,7 +29,7 @@ import (
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
 
-func TestStatementCommitRecordsOneEvictionEventPerPodGroup(t *testing.T) {
+func TestSessionFinalizationRecordsOneEvictionEventPerStatementAndPodGroup(t *testing.T) {
 	vectorMap := resource_info.NewResourceVectorMap()
 	jobs, tasksToNodes, _ := jobs_fake.BuildJobsAndTasksMaps([]*jobs_fake.TestJobBasic{
 		{
@@ -53,9 +54,11 @@ func TestStatementCommitRecordsOneEvictionEventPerPodGroup(t *testing.T) {
 
 	controller := gomock.NewController(t)
 	cache := schedulercache.NewMockCache(controller)
-	cache.EXPECT().Evict(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(3)
-	cache.EXPECT().RecordPodGroupEvictionEvent(jobs["victim-a"], "preempt").Times(1)
-	cache.EXPECT().RecordPodGroupEvictionEvent(jobs["victim-b"], "preempt").Times(1)
+	cache.EXPECT().DeletePod(gomock.Any(), gomock.Any()).Return(nil).Times(3)
+	cache.EXPECT().FinalizeEviction(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(3)
+	events := 0
+	cache.EXPECT().RecordPodGroupEvictionEvent(jobs["victim-a"], "preempt").Do(func(any, string) { events++ }).Times(1)
+	cache.EXPECT().RecordPodGroupEvictionEvent(jobs["victim-b"], "preempt").Do(func(any, string) { events++ }).Times(1)
 
 	session := &Session{ClusterInfo: &api.ClusterInfo{
 		PodGroupInfos: jobs,
@@ -72,6 +75,9 @@ func TestStatementCommitRecordsOneEvictionEventPerPodGroup(t *testing.T) {
 	}
 
 	require.NoError(t, statement.Commit())
+	assert.Zero(t, events)
+	require.NoError(t, session.FlushActions(context.Background()))
+	assert.Equal(t, 2, events)
 }
 
 func TestStatement_Evict_Unevict(t *testing.T) {
@@ -251,7 +257,7 @@ func TestStatement_Evict(t *testing.T) {
 				podName: "pending_job0-0",
 			},
 			expected{
-				err:              fmt.Errorf("node doesn't exist in sesssion: <>"),
+				err:              fmt.Errorf("cannot evict task pending_job0-0 in status Pending"),
 				jobGpuAllocation: 0,
 			},
 		},
@@ -381,7 +387,7 @@ func TestStatement_Evict_Undo_Undo(t *testing.T) {
 				podName: "pending_job0-0",
 			},
 			expected{
-				err:              fmt.Errorf("node doesn't exist in sesssion: <>"),
+				err:              fmt.Errorf("cannot evict task pending_job0-0 in status Pending"),
 				jobGpuAllocation: 0,
 			},
 		},
@@ -521,7 +527,7 @@ func TestStatement_Pipeline_Unpipeline(t *testing.T) {
 				},
 				Nodes: map[string]nodes_fake.TestNodeBasic{
 					"node0": {
-						GPUs: 2,
+						GPUs: 3,
 					},
 				},
 			},
@@ -673,6 +679,16 @@ func TestStatement_Pipeline_Unpipeline(t *testing.T) {
 				originalPipelinedNodeInfo = extractNodeAssertedInfo(nodesInfoMap[pipelinedTask.NodeName])
 			}
 			originalPipelinedToNodeInfo := extractNodeAssertedInfo(nodesInfoMap[tt.args.nodeToPipeline])
+			if originalPipelineTask.Status == pod_status.Running {
+				err := s.Pipeline(pipelinedTask, tt.args.nodeToPipeline, true)
+				if err == nil {
+					t.Fatal("placing an already running Pod must fail")
+				}
+				assert.Equal(t, originalPipelineTask.Status, pipelinedTask.Status)
+				assert.Equal(t, originalPipelineTask.NodeName, pipelinedTask.NodeName)
+				assert.Empty(t, s.operations)
+				return
+			}
 
 			if err := s.Pipeline(pipelinedTask, tt.args.nodeToPipeline, pipelinedTask.NodeName == ""); err != nil {
 				t.Errorf("Pipeline() error = %v", err)

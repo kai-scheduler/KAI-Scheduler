@@ -4,6 +4,7 @@
 package integration_tests_utils
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -99,6 +100,9 @@ func runSchedulerOneRound(testMetadata *TestTopologyMetadata, controller *Contro
 	for _, action := range schedulerActions {
 		log.InfraLogger.SetAction(string(action.Name()))
 		action.Execute(*ssn)
+	}
+	if err := (*ssn).FlushActions(context.Background()); err != nil {
+		panic(fmt.Sprintf("session finalization failed: %v", err))
 	}
 
 	for _, jobMetadata := range testMetadata.Jobs {

@@ -10,7 +10,6 @@ import (
 )
 
 type Interface interface {
-	Evict(pod *v1.Pod, message string) error
 	DeletePod(ctx context.Context, pod *v1.Pod) error
 	UpdatePodCondition(pod *v1.Pod, message string) error
 }

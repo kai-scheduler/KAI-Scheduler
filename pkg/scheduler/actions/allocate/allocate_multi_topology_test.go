@@ -4,6 +4,7 @@
 package allocate_test
 
 import (
+	"context"
 	"testing"
 
 	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
@@ -30,6 +31,9 @@ func TestHandleTopologyAllocation_MultiTopologiesAcrossSubgroups(t *testing.T) {
 
 	ssn := test_utils.BuildSession(buildMultiTopologySubgroupsTest(), controller)
 	allocate.New().Execute(ssn)
+	if err := ssn.FlushActions(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 
 	job, found := ssn.ClusterInfo.PodGroupInfos[common_info.PodGroupID("pending_job0")]
 	if !found {
@@ -78,6 +82,9 @@ func TestHandleTopologyAllocation_HierarchicalMultiTopologiesAcrossSubgroups(t *
 
 	ssn := test_utils.BuildSession(buildHierarchicalMultiTopologySubgroupsTest(), controller)
 	allocate.New().Execute(ssn)
+	if err := ssn.FlushActions(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 
 	job, found := ssn.ClusterInfo.PodGroupInfos[common_info.PodGroupID("pending_job1")]
 	if !found {

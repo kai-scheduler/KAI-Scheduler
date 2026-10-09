@@ -21,7 +21,6 @@ package framework
 
 import (
 	"fmt"
-	"time"
 
 	"golang.org/x/exp/slices"
 
@@ -40,6 +39,7 @@ type Statement struct {
 	operations []Operation
 	ssn        *Session
 	sessionID  string
+	actionName string
 }
 
 type Checkpoint int
@@ -83,6 +83,19 @@ func (s *Statement) Evict(reclaimeeTask *pod_info.PodInfo, message string,
 }
 
 func (s *Statement) validateEviction(task *pod_info.PodInfo) (*podgroup_info.PodGroupInfo, *node_info.NodeInfo, error) {
+	s.ssn.initActionJournal()
+	if s.ssn.actionJournal.closed || !pod_status.IsActiveAllocatedStatus(task.Status) {
+		return nil, nil, fmt.Errorf("cannot evict task %s in status %s", task.Name, task.Status)
+	}
+	if task.Status == pod_status.Pipelined && !s.ssn.isCancellable(task) {
+		accepted := s.ssn.actionJournal.effects[task.UID]
+		if accepted != nil && accepted.kind == evict {
+			return nil, nil, fmt.Errorf("Pod %s already has an eviction", task.Name)
+		}
+		if _, found := s.findValidOperation(task.UID, evict); found {
+			return nil, nil, fmt.Errorf("Pod %s already has an eviction", task.Name)
+		}
+	}
 	job, jobFound := s.ssn.ClusterInfo.PodGroupInfos[task.Job]
 	if !jobFound {
 		log.InfraLogger.Errorf("Failed to find Job <%s> in session <%s>",
@@ -100,6 +113,11 @@ func (s *Statement) validateEviction(task *pod_info.PodInfo) (*podgroup_info.Pod
 
 func (s *Statement) captureEvictionState(task *pod_info.PodInfo) *taskState {
 	previous := captureTaskState(task)
+	if initial := s.ssn.actionJournal.initial[task.UID]; initial != nil &&
+		initial.Status != pod_status.Pending && !task.IsVirtualStatus && initial.NUMAPlacement.IsEmpty() {
+		// NUMA session-open hooks reconstruct placement after the identity snapshot.
+		initial.NUMAPlacement = task.NUMAPlacement.Clone()
+	}
 	return previous
 }
 
@@ -113,7 +131,14 @@ func (s *Statement) applyEviction(task *pod_info.PodInfo, job *podgroup_info.Pod
 	// Mark the eviction as this session's before re-indexing, so the node leaves the victim
 	// out of its inter-pod affinity index (see node_info.excludedFromPodAffinity).
 	task.IsVirtualStatus = true
-	if err := node.UpdateTask(task); err != nil {
+	var updateErr error
+	if s.ssn.isCancellable(task) {
+		updateErr = node.RemoveTask(task)
+	} else {
+		updateErr = node.UpdateTask(task)
+	}
+	if err := updateErr; err != nil {
+		_ = job.UpdateTaskStatus(task, previous.status)
 		task.IsVirtualStatus = previous.isVirtualStatus
 		log.InfraLogger.Errorf("Failed to update task <%v/%v> status to %v in Session <%v>: %v",
 			task.Namespace, task.Name, pod_status.Releasing, s.sessionID, err)
@@ -172,31 +197,13 @@ func (s *Statement) unevict(reclaimee *pod_info.PodInfo, node *node_info.NodeInf
 	return nil
 }
 
-func (s *Statement) commitEvict(reclaimee *pod_info.PodInfo, evictOp evictOperation) error {
-	reclaimeePodGroup, found := s.ssn.ClusterInfo.PodGroupInfos[reclaimee.Job]
-	if !found {
-		return fmt.Errorf("could not reclaim pod <%v/%v> because could not find its podGroup <%v>",
-			reclaimee.Namespace, reclaimee.Name, reclaimee.Job)
-	}
-
-	previous := captureTaskState(reclaimee)
-	if err := s.ssn.Cache.Evict(reclaimee.Pod, reclaimeePodGroup, evictOp.evictionMetadata, evictOp.message); err != nil {
-		log.InfraLogger.Errorf("Failed to evict task <%v/%v>: %v.", reclaimee.Namespace, reclaimee.Name, err)
-		if e := s.unevict(reclaimee, s.ssn.ClusterInfo.Nodes[evictOp.previousState.nodeName], previous); e != nil {
-			log.InfraLogger.Errorf("Failed to un-evict task <%v/%v>: %v.",
-				reclaimee.Namespace, reclaimee.Name, e)
-		}
+func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEviction bool) error {
+	if err := s.validatePlacement(task, hostname, true); err != nil {
 		return err
 	}
-	reclaimee.IsVirtualStatus = false
-
-	evictionTime := time.Now()
-	reclaimeePodGroup.LastEvictionTimestamp = &evictionTime
-
-	return nil
-}
-
-func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEviction bool) error {
+	if s.ssn.restoresOriginalPlacement(task, hostname) {
+		return s.Unevict(task)
+	}
 	// Only update status in session
 	job, foundJob := s.ssn.ClusterInfo.PodGroupInfos[task.Job]
 	node, foundNode := s.ssn.ClusterInfo.Nodes[hostname]
@@ -271,10 +278,15 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 		}
 	} else if foundOnNode {
 		if err := node.UpdateTask(task); err != nil {
+			_ = job.UpdateTaskStatus(task, previousStatus)
+			task.NodeName = previousNode
 			log.InfraLogger.Errorf("Failed to update task <%v/%v> to node <%v> in Session <%v>: %v",
 				task.Namespace, task.Name, hostname, s.sessionID, err)
+			return err
 		}
 	} else if err := node.AddTask(task); err != nil {
+		_ = job.UpdateTaskStatus(task, previousStatus)
+		task.NodeName = previousNode
 		log.InfraLogger.Errorf("Failed to pipeline task <%v/%v> to node <%v> in Session <%v>: %v",
 			task.Namespace, task.Name, hostname, s.sessionID, err)
 		return err
@@ -314,7 +326,11 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 }
 
 func (s *Statement) Allocate(task *pod_info.PodInfo, hostname string) error {
+	if err := s.validatePlacement(task, hostname, false); err != nil {
+		return err
+	}
 	node := s.ssn.ClusterInfo.Nodes[hostname]
+	previousStatus, previousNodeName := task.Status, task.NodeName
 
 	// Only update status in session
 	job, found := s.ssn.ClusterInfo.PodGroupInfos[task.Job]
@@ -334,6 +350,8 @@ func (s *Statement) Allocate(task *pod_info.PodInfo, hostname string) error {
 
 	if node, found := s.ssn.ClusterInfo.Nodes[hostname]; found {
 		if err := node.AddTask(task); err != nil {
+			_ = job.UpdateTaskStatus(task, previousStatus)
+			task.NodeName = previousNodeName
 			log.InfraLogger.Errorf("Failed to add task <%v/%v> to node <%v> in Session <%v>: %v",
 				task.Namespace, task.Name, hostname, s.sessionID, err)
 			return err
@@ -363,7 +381,14 @@ func (s *Statement) Allocate(task *pod_info.PodInfo, hostname string) error {
 			taskInfo: task.Clone(),
 			nextNode: node.Name,
 			reverseOperation: func() error {
-				return s.unallocate(task, node.Name, previousNumaPlacement, previousIsVirtualStatus)
+				if err := s.unallocate(task, node.Name, previousNumaPlacement, previousIsVirtualStatus); err != nil {
+					return err
+				}
+				if previousStatus == pod_status.Releasing {
+					task.NodeName = previousNodeName
+					return job.UpdateTaskStatus(task, previousStatus)
+				}
+				return nil
 			},
 		},
 	)
@@ -376,37 +401,6 @@ func (s *Statement) Allocate(task *pod_info.PodInfo, hostname string) error {
 	})
 
 	return nil
-}
-
-func (s *Statement) commitAllocate(task *pod_info.PodInfo) error {
-	hostname := task.NodeName
-	node, found := s.ssn.ClusterInfo.Nodes[hostname]
-	if !found {
-		log.InfraLogger.Errorf("Failed to find node: %v", hostname)
-		return fmt.Errorf("node doesn't exist on cluster")
-	}
-
-	var err error
-	defer func() {
-		if err != nil {
-			s.cleanupFailedAllocation(task, node)
-		}
-	}()
-
-	if task.IsFractionAllocation() {
-		for _, gpuGroup := range task.GPUGroupIDs() {
-			if _, found := node.UsedSharedGPUsMemory[gpuGroup]; !found {
-				node.UsedSharedGPUsMemory[gpuGroup] = 0
-			}
-		}
-	}
-
-	if err = s.ssn.BindPod(task); err != nil {
-		log.InfraLogger.Errorf("Failed to bind task <%v/%v>. Error: %v",
-			task.Namespace, task.Name, err)
-	}
-
-	return err
 }
 
 // unallocate the pod for task
@@ -444,10 +438,6 @@ func (s *Statement) unallocate(task *pod_info.PodInfo, previousNodeName string,
 	task.NodeName = ""
 	task.NUMAPlacement = previousNumaPlacement.Clone()
 	return nil
-}
-
-func (s *Statement) commitPipeline(task *pod_info.PodInfo, message string) {
-	s.ssn.Cache.TaskPipelined(task, message)
 }
 
 func (s *Statement) unpipeline(
@@ -498,10 +488,38 @@ func (s *Statement) unpipeline(
 }
 
 func (s *Statement) Unevict(taskToUnevict *pod_info.PodInfo) error {
+	s.ssn.initActionJournal()
+	if s.ssn.actionJournal.closed {
+		return fmt.Errorf("session action journal is closed")
+	}
 	log.InfraLogger.V(6).Do(func() {
 		log.InfraLogger.Infof("Unevicting task: %v", taskToUnevict.Name)
 	})
-	return s.undoEarliestValidOperation(taskToUnevict, evict)
+	if index, found := s.findValidOperation(taskToUnevict.UID, evict); found {
+		return s.undoOperation(index)
+	}
+	action := s.ssn.actionJournal.effects[taskToUnevict.UID]
+	if action == nil || action.kind != evict || taskToUnevict.Status != pod_status.Releasing {
+		return fmt.Errorf("no accepted eviction for %s", taskToUnevict.Name)
+	}
+	previous := action.previousState
+	if err := s.validatePlacement(taskToUnevict, previous.nodeName, true); err != nil {
+		return err
+	}
+	if initial := s.ssn.actionJournal.initial[taskToUnevict.UID]; initial != nil && initial.Status != pod_status.Pending && !s.ssn.restoresOriginalPlacement(taskToUnevict, previous.nodeName) {
+		return fmt.Errorf("cannot restore changed placement of %s", taskToUnevict.Name)
+	}
+	if err := s.unevict(taskToUnevict, s.ssn.ClusterInfo.Nodes[previous.nodeName], previous); err != nil {
+		return err
+	}
+	s.operations = append(s.operations, restoreOperation{task: taskToUnevict, effect: action.previous,
+		reverseOperation: func() error {
+			before := len(s.operations)
+			err := s.Evict(taskToUnevict, action.message, action.metadata)
+			s.operations = s.operations[:before]
+			return err
+		}})
+	return nil
 }
 
 func (s *Statement) ConvertAllAllocatedToPipelined(jobID common_info.PodGroupID) error {
@@ -562,66 +580,20 @@ func (s *Statement) Discard() {
 }
 
 func (s *Statement) Commit() error {
-	if len(s.operations) == 0 {
-		// don't even print the info message
-		return nil
+	s.ssn.initActionJournal()
+	if s.ssn.actionJournal.closed {
+		return fmt.Errorf("session action journal is closed")
 	}
-
-	var err error
-	type evictionEventKey struct {
-		podGroup common_info.PodGroupID
-		action   string
-	}
-	committedEvictions := map[evictionEventKey]*podgroup_info.PodGroupInfo{}
-	defer func() {
-		for key, podGroup := range committedEvictions {
-			s.ssn.Cache.RecordPodGroupEvictionEvent(podGroup, key.action)
-		}
-	}()
-
-	log.InfraLogger.V(4).Infof("Committing operations ...")
+	s.ssn.actionJournal.nextBatch++
+	batch := s.ssn.actionJournal.nextBatch
 	for i, op := range s.operations {
 		if !s.operationValid(i) {
 			continue
 		}
-
-		taskInfo := op.TaskInfo()
-		switch op.Name() {
-		case evict:
-			log.InfraLogger.V(4).Infof("Evicting task: %v/%v", taskInfo.Namespace, taskInfo.Name)
-			evictOp := op.(evictOperation)
-			if err = s.commitEvict(taskInfo, evictOp); err != nil {
-				log.InfraLogger.Errorf("Failed to evict task <%v/%v>, error: <%v>",
-					taskInfo.Namespace, taskInfo.Name, err)
-			} else {
-				key := evictionEventKey{podGroup: taskInfo.Job, action: evictOp.evictionMetadata.Action}
-				committedEvictions[key] = s.ssn.ClusterInfo.PodGroupInfos[taskInfo.Job]
-			}
-		case pipeline:
-			log.InfraLogger.V(4).Infof("Pipelining task: %v/%v", taskInfo.Namespace, taskInfo.Name)
-			s.commitPipeline(taskInfo, op.(pipelineOperation).message)
-		case allocate:
-			log.InfraLogger.V(4).Infof("Allocating task: %v/%v", taskInfo.Namespace, taskInfo.Name)
-			err = s.commitAllocate(taskInfo)
-			if err != nil {
-				log.InfraLogger.Errorf("Failed to allocate task. error: %s", err.Error())
-				s.clearOperations()
-				return err
-			}
-		}
+		s.ssn.acceptAction(op, s.actionName, batch)
 	}
-
 	s.clearOperations()
-
-	return err
-}
-
-// undoEarliestValidOperation will undo the earliest valid operation of the given type
-func (s *Statement) undoEarliestValidOperation(taskToUndo *pod_info.PodInfo, opName string) error {
-	if index, found := s.findValidOperation(taskToUndo.UID, opName); found {
-		return s.undoOperation(index)
-	}
-	return fmt.Errorf("no operation of type %s found for task %s/%s", opName, taskToUndo.Namespace, taskToUndo.Name)
+	return nil
 }
 
 func (s *Statement) undoOperation(index int) error {
@@ -632,6 +604,11 @@ func (s *Statement) undoOperation(index int) error {
 	op := s.operations[index]
 
 	taskToUndo := op.TaskInfo()
+	if job := s.ssn.ClusterInfo.PodGroupInfos[taskToUndo.Job]; job != nil {
+		if current := job.GetAllPodsMap()[taskToUndo.UID]; current != nil {
+			taskToUndo = current
+		}
+	}
 	var err error
 	var redoOperation ReverseOperation
 	switch op.(type) {
@@ -653,6 +630,8 @@ func (s *Statement) undoOperation(index int) error {
 		redoOperation = func() error {
 			return s.undoOperation(op.(undoOperation).operationIndex)
 		}
+	case restoreOperation:
+		redoOperation = func() error { return s.Unevict(taskToUndo) }
 	}
 
 	if err = op.Reverse(); err != nil {
@@ -667,14 +646,6 @@ func (s *Statement) undoOperation(index int) error {
 	)
 
 	return err
-}
-
-func (s *Statement) cleanupFailedAllocation(task *pod_info.PodInfo, node *node_info.NodeInfo) {
-	log.InfraLogger.V(4).Infof("Cleaning up for failed allocation for task: <%v/%v> on node: %v",
-		task.Namespace, task.Name, node.Name)
-
-	// Failed allocation: clear the placement so a retry re-evaluates.
-	_ = s.unallocate(task, node.Name, pod_info.NUMAPlacement{}, false)
 }
 
 func (s *Statement) operationValid(i int) bool {

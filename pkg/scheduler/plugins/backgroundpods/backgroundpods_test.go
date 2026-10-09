@@ -4,6 +4,7 @@
 package backgroundpods_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -156,6 +157,13 @@ func newPlugin() framework.Plugin {
 	return backgroundpods.New(framework.PluginArguments{})
 }
 
+func closePlugin(t *testing.T, plugin framework.Plugin, ssn *framework.Session) {
+	t.Helper()
+	plugin.(interface{ OnSessionPrepareClose(*framework.Session) }).OnSessionPrepareClose(ssn)
+	require.NoError(t, ssn.FlushActions(context.Background()))
+	plugin.OnSessionClose(ssn)
+}
+
 func podByName(t *testing.T, ssn *framework.Session, name string) *pod_info.PodInfo {
 	t.Helper()
 	for _, node := range ssn.ClusterInfo.Nodes {
@@ -201,7 +209,7 @@ func TestBackgroundPodRestoredWhenNodeHasRoom(t *testing.T) {
 
 	plugin := newPlugin()
 	plugin.OnSessionOpen(ssn)
-	plugin.OnSessionClose(ssn)
+	closePlugin(t, plugin, ssn)
 
 	require.Equal(t, pod_status.Running, podByName(t, ssn, "background-job-0").Status,
 		"background pod should be restored, not evicted")
@@ -224,7 +232,7 @@ func TestBackgroundPodEvictedWhenDisplaced(t *testing.T) {
 	require.Equal(t, 0.0, node.NonAllocatedResource("nvidia.com/gpu"),
 		"the pipelined pod should have claimed everything the background pod was holding")
 
-	plugin.OnSessionClose(ssn)
+	closePlugin(t, plugin, ssn)
 
 	require.Equal(t, pod_status.Releasing, podByName(t, ssn, "background-job-0").Status,
 		"background pod should stay evicted")
@@ -242,7 +250,7 @@ func TestOnlyDisplacedBackgroundPodsAreEvicted(t *testing.T) {
 
 	plugin := newPlugin()
 	plugin.OnSessionOpen(ssn)
-	plugin.OnSessionClose(ssn)
+	closePlugin(t, plugin, ssn)
 
 	first := podByName(t, ssn, "background-a-0")
 	second := podByName(t, ssn, "background-b-0")
@@ -267,7 +275,7 @@ func TestBackgroundPodEvictedWhenRestoreBreaksAntiAffinity(t *testing.T) {
 	plugin := newPlugin()
 	plugin.OnSessionOpen(ssn)
 	allocateOnNode(t, ssn, "user-job-0", nodeName)
-	plugin.OnSessionClose(ssn)
+	closePlugin(t, plugin, ssn)
 
 	require.Equal(t, pod_status.Releasing, podByName(t, ssn, "background-job-0").Status,
 		"restoring the background pod would violate the workload's required anti-affinity")
@@ -284,7 +292,7 @@ func TestBackgroundPodRestoredWhenArrivalHasNoConflict(t *testing.T) {
 	plugin := newPlugin()
 	plugin.OnSessionOpen(ssn)
 	allocateOnNode(t, ssn, "user-job-0", nodeName)
-	plugin.OnSessionClose(ssn)
+	closePlugin(t, plugin, ssn)
 
 	require.Equal(t, pod_status.Running, podByName(t, ssn, "background-job-0").Status,
 		"nothing on the node conflicts, so the background pod keeps its place")
@@ -307,7 +315,7 @@ func TestBackgroundPodEvictedWhenArrivalIsOnAnotherNode(t *testing.T) {
 	plugin := newPlugin()
 	plugin.OnSessionOpen(ssn)
 	allocateOnNode(t, ssn, "user-job-0", otherNodeName)
-	plugin.OnSessionClose(ssn)
+	closePlugin(t, plugin, ssn)
 
 	require.Equal(t, pod_status.Releasing, podByName(t, ssn, "background-job-0").Status,
 		"the zone-level anti-affinity is violated by restoring, even though the node itself was untouched")
@@ -326,7 +334,7 @@ func TestUnlabelledPodsAreIgnored(t *testing.T) {
 	require.Equal(t, 0.0, node.ReleasingVector.Get(resource_info.GPUIndex))
 	require.Equal(t, pod_status.Running, podByName(t, ssn, "user-job-0").Status)
 
-	plugin.OnSessionClose(ssn)
+	closePlugin(t, plugin, ssn)
 	require.Equal(t, pod_status.Running, podByName(t, ssn, "user-job-0").Status)
 }
 

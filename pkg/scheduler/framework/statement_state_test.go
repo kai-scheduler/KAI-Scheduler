@@ -7,10 +7,12 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -44,4 +46,21 @@ func TestCaptureTaskStateCopiesMutablePlacement(t *testing.T) {
 	assert.Equal(t, 0, previous.numaPlacement[0].ZoneIndex)
 	assert.Equal(t, resource.MustParse("1"), previous.numaPlacement[0].Amount[v1.ResourceCPU])
 	assert.Equal(t, "gpu0", previous.resourceClaimInfo["claim"].Allocation.Devices.Results[0].Device)
+}
+
+func TestStatementEvictNodeUpdateFailureDoesNotNotifyOrRecord(t *testing.T) {
+	ssn, task, node, _ := deferredTestSession(pod_status.Running)
+	delete(node.PodInfos, pod_info.PodKey(task.Pod))
+	deallocated := 0
+	ssn.eventHandlers = append(ssn.eventHandlers, &EventHandler{
+		DeallocateFunc: func(*Event) { deallocated++ },
+	})
+	statement := deferredTestStatement(ssn)
+
+	require.Error(t, statement.Evict(task, "reclaim", eviction_info.EvictionMetadata{}))
+	assert.Equal(t, pod_status.Running, task.Status)
+	assert.False(t, task.IsVirtualStatus)
+	assert.Zero(t, deallocated)
+	assert.Empty(t, statement.operations)
+	assert.Empty(t, ssn.actionJournal.effects)
 }

@@ -63,6 +63,8 @@ func OpenSession(cache cache.Cache, config *conf.SchedulerConfiguration,
 	}
 
 	if err := ssn.ValidateScenarioGeneratorBudgetKeys(); err != nil {
+		ssn.closePlugins()
+		ssn.releaseNodeScoringPool()
 		return nil, err
 	}
 
@@ -72,6 +74,14 @@ func OpenSession(cache cache.Cache, config *conf.SchedulerConfiguration,
 func CloseSession(ssn *Session) {
 	closeSessionStart := time.Now()
 	defer metrics.UpdateCloseSessionDuration(closeSessionStart)
+	for i := len(ssn.pluginsInOrder) - 1; i >= 0; i-- {
+		if plugin, ok := ssn.pluginsInOrder[i].(interface{ OnSessionPrepareClose(*Session) }); ok {
+			plugin.OnSessionPrepareClose(ssn)
+		}
+	}
+	if err := ssn.FlushActions(ssn.Context); err != nil {
+		log.InfraLogger.Errorf("Session %s action finalization failed: %v", ssn.ID, err)
+	}
 
 	ssn.closePlugins()
 

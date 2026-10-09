@@ -20,6 +20,7 @@ limitations under the License.
 package scheduler
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 	"net/http"
@@ -136,11 +137,20 @@ func (s *Scheduler) Run(stopCh <-chan struct{}) {
 	s.cache.WaitForCacheSync(stopCh)
 
 	go func() {
-		wait.Until(s.runOnce, s.schedulePeriod, stopCh)
+		wait.Until(func() { s.runOnce(stopCh) }, s.schedulePeriod, stopCh)
 	}()
 }
 
-func (s *Scheduler) runOnce() {
+func (s *Scheduler) runOnce(stopCh <-chan struct{}) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-stopCh:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	sessionId := generateSessionID(6)
 	log.InfraLogger.SetSessionID(string(sessionId))
 
@@ -156,6 +166,7 @@ func (s *Scheduler) runOnce() {
 		return
 	}
 	defer framework.CloseSession(ssn)
+	ssn.Context = ctx
 
 	actions, _ := conf_util.GetActionsFromConfig(s.config)
 	for _, action := range actions {
