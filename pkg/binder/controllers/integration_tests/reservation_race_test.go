@@ -119,8 +119,9 @@ var _ = Describe("Reservation pod race condition", Ordered, func() {
 		// This represents the in-flight binding that is about to label the pod.
 		bindReq := &scheudlingv1alpha2.BindRequest{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      "frac-bind-request-1",
-				Namespace: fracNamespaceName,
+				Name:            "frac-bind-request-1",
+				Namespace:       fracNamespaceName,
+				OwnerReferences: []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: fractionPod.Name, UID: fractionPod.UID}},
 			},
 			Spec: scheudlingv1alpha2.BindRequestSpec{
 				PodName:              fractionPod.Name,

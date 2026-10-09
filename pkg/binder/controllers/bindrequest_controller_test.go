@@ -230,6 +230,7 @@ var _ = Describe("BindRequest Controller", func() {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "pod",
 					Namespace: "default",
+					UID:       "test-pod-uid",
 				},
 			}
 			node = &v1.Node{
@@ -242,6 +243,7 @@ var _ = Describe("BindRequest Controller", func() {
 		DescribeTable(
 			"reconcile single pod",
 			func(objects []client.Object, bindRequest *schedulingv1alpha2.BindRequest, expectedError, expectedRequeue, expectBinding bool) {
+				bindRequest.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: pod.Name, UID: pod.UID}}
 				for _, object := range objects {
 					Expect(fakeClient.Create(context.TODO(), object)).Should(Succeed())
 				}
@@ -299,7 +301,7 @@ var _ = Describe("BindRequest Controller", func() {
 					bindRequest.Spec.SelectedNode = node.Name
 					return bindRequest
 				}(),
-				true, false, false,
+				false, false, false,
 			),
 			Entry(
 				"pod already bound to node",
@@ -385,6 +387,7 @@ var _ = Describe("BindRequest Controller", func() {
 
 					bindRequest := baseRequest.DeepCopy()
 					bindRequest.Name = fmt.Sprintf("bind-request-%d", i)
+					bindRequest.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: pod.Name, UID: pod.UID}}
 					bindRequest.Spec.PodName = pod.Name
 					bindRequest.Spec.SelectedNode = node.Name
 					Expect(fakeClient.Create(context.TODO(), bindRequest)).Should(Succeed())
@@ -526,6 +529,7 @@ var _ = Describe("BindRequest Controller", func() {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "repeat-failure-pod",
 						Namespace: "default",
+						UID:       "repeat-failure-uid",
 					},
 				}
 				repeatFailureNode := &v1.Node{
@@ -538,6 +542,7 @@ var _ = Describe("BindRequest Controller", func() {
 
 				bindRequest := baseRequest.DeepCopy()
 				bindRequest.Spec.PodName = repeatFailurePod.Name
+				bindRequest.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: repeatFailurePod.Name, UID: repeatFailurePod.UID}}
 				bindRequest.Spec.SelectedNode = repeatFailureNode.Name
 				Expect(fakeClient.Create(context.TODO(), bindRequest)).Should(Succeed())
 
