@@ -10,6 +10,7 @@
 package cache
 
 import (
+	context "context"
 	reflect "reflect"
 
 	api "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
@@ -19,6 +20,7 @@ import (
 	podgroup_info "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	data_lister "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/cluster_info/data_lister"
 	plugins "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/k8s_internal/plugins"
+	v1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	gomock "go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
 	informers "k8s.io/client-go/informers"
@@ -64,6 +66,35 @@ func (mr *MockCacheMockRecorder) Bind(podInfo, hostname, bindRequestAnnotations,
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Bind", reflect.TypeOf((*MockCache)(nil).Bind), podInfo, hostname, bindRequestAnnotations, numa)
 }
 
+// CreateBindRequest mocks base method.
+func (m *MockCache) CreateBindRequest(arg0 context.Context, arg1 *v1alpha2.BindRequest) (*v1alpha2.BindRequest, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateBindRequest", arg0, arg1)
+	ret0, _ := ret[0].(*v1alpha2.BindRequest)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreateBindRequest indicates an expected call of CreateBindRequest.
+func (mr *MockCacheMockRecorder) CreateBindRequest(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateBindRequest", reflect.TypeOf((*MockCache)(nil).CreateBindRequest), arg0, arg1)
+}
+
+// DeletePod mocks base method.
+func (m *MockCache) DeletePod(arg0 context.Context, arg1 *v1.Pod) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeletePod", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeletePod indicates an expected call of DeletePod.
+func (mr *MockCacheMockRecorder) DeletePod(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeletePod", reflect.TypeOf((*MockCache)(nil).DeletePod), arg0, arg1)
+}
+
 // Evict mocks base method.
 func (m *MockCache) Evict(ssnPod *v1.Pod, job *podgroup_info.PodGroupInfo, evictionMetadata eviction_info.EvictionMetadata, message string) error {
 	m.ctrl.T.Helper()
@@ -76,6 +107,49 @@ func (m *MockCache) Evict(ssnPod *v1.Pod, job *podgroup_info.PodGroupInfo, evict
 func (mr *MockCacheMockRecorder) Evict(ssnPod, job, evictionMetadata, message any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Evict", reflect.TypeOf((*MockCache)(nil).Evict), ssnPod, job, evictionMetadata, message)
+}
+
+// FinalizeBindRequest mocks base method.
+func (m *MockCache) FinalizeBindRequest(arg0 *pod_info.PodInfo, arg1 string, arg2 error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FinalizeBindRequest", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// FinalizeBindRequest indicates an expected call of FinalizeBindRequest.
+func (mr *MockCacheMockRecorder) FinalizeBindRequest(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinalizeBindRequest", reflect.TypeOf((*MockCache)(nil).FinalizeBindRequest), arg0, arg1, arg2)
+}
+
+// FinalizeEviction mocks base method.
+func (m *MockCache) FinalizeEviction(arg0 *v1.Pod, arg1 *podgroup_info.PodGroupInfo, arg2 eviction_info.EvictionMetadata, arg3 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FinalizeEviction", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// FinalizeEviction indicates an expected call of FinalizeEviction.
+func (mr *MockCacheMockRecorder) FinalizeEviction(arg0, arg1, arg2, arg3 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinalizeEviction", reflect.TypeOf((*MockCache)(nil).FinalizeEviction), arg0, arg1, arg2, arg3)
+}
+
+// GetBindRequest mocks base method.
+func (m *MockCache) GetBindRequest(arg0 context.Context, arg1, arg2 string) (*v1alpha2.BindRequest, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetBindRequest", arg0, arg1, arg2)
+	ret0, _ := ret[0].(*v1alpha2.BindRequest)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetBindRequest indicates an expected call of GetBindRequest.
+func (mr *MockCacheMockRecorder) GetBindRequest(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetBindRequest", reflect.TypeOf((*MockCache)(nil).GetBindRequest), arg0, arg1, arg2)
 }
 
 // GetDataLister mocks base method.
@@ -132,6 +206,34 @@ func (m *MockCache) KubeInformerFactory() informers.SharedInformerFactory {
 func (mr *MockCacheMockRecorder) KubeInformerFactory() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "KubeInformerFactory", reflect.TypeOf((*MockCache)(nil).KubeInformerFactory))
+}
+
+// PrepareBindRequest mocks base method.
+func (m *MockCache) PrepareBindRequest(podInfo *pod_info.PodInfo, hostname string, annotations map[string]string, numa NUMAPrediction) *v1alpha2.BindRequest {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PrepareBindRequest", podInfo, hostname, annotations, numa)
+	ret0, _ := ret[0].(*v1alpha2.BindRequest)
+	return ret0
+}
+
+// PrepareBindRequest indicates an expected call of PrepareBindRequest.
+func (mr *MockCacheMockRecorder) PrepareBindRequest(podInfo, hostname, annotations, numa any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PrepareBindRequest", reflect.TypeOf((*MockCache)(nil).PrepareBindRequest), podInfo, hostname, annotations, numa)
+}
+
+// PublishBindRequest mocks base method.
+func (m *MockCache) PublishBindRequest(arg0 *v1alpha2.BindRequest) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PublishBindRequest", arg0)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// PublishBindRequest indicates an expected call of PublishBindRequest.
+func (mr *MockCacheMockRecorder) PublishBindRequest(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PublishBindRequest", reflect.TypeOf((*MockCache)(nil).PublishBindRequest), arg0)
 }
 
 // RecordJobStatusEvent mocks base method.

@@ -389,7 +389,8 @@ var _ = Describe("Cache", func() {
 
 				taskInfo := pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap())
 
-				err := cache.Bind(taskInfo, "node-1", map[string]string{}, NUMAPrediction{})
+				request := cache.PrepareBindRequest(taskInfo, "node-1", map[string]string{}, NUMAPrediction{})
+				_, err := cache.CreateBindRequest(context.Background(), request)
 				Expect(err).To(HaveOccurred())
 			})
 		})

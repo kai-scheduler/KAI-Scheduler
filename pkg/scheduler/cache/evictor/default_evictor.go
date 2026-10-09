@@ -30,19 +30,20 @@ func New(kubeClient kubernetes.Interface, updatePodCondition bool) *defaultEvict
 
 // +kubebuilder:rbac:groups="",resources=pods,verbs=delete
 
-func (de *defaultEvictor) Evict(pod *v1.Pod, message string) error {
-	if de.shouldUpdatePodCondition {
-		err := de.updatePodCondition(pod, message)
-		if err != nil {
-			return err
-		}
+// DeletePod deletes only the original Pod, without updating conditions or reporting Events.
+func (de *defaultEvictor) DeletePod(ctx context.Context, pod *v1.Pod) error {
+	if pod.UID == "" {
+		return fmt.Errorf("cannot evict pod %s/%s without UID", pod.Namespace, pod.Name)
 	}
-
-	return de.kubeClient.CoreV1().Pods(pod.Namespace).Delete(context.Background(), pod.Name,
-		metav1.DeleteOptions{})
+	return de.kubeClient.CoreV1().Pods(pod.Namespace).Delete(ctx, pod.Name,
+		metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &pod.UID}})
 }
 
-func (de *defaultEvictor) updatePodCondition(pod *v1.Pod, message string) error {
+// UpdatePodCondition reports eviction only for the original Pod identity.
+func (de *defaultEvictor) UpdatePodCondition(pod *v1.Pod, message string) error {
+	if !de.shouldUpdatePodCondition {
+		return nil
+	}
 	condition := &v1.PodCondition{
 		Type:    v1.DisruptionTarget,
 		Status:  v1.ConditionTrue,
@@ -58,7 +59,7 @@ func (de *defaultEvictor) updatePodCondition(pod *v1.Pod, message string) error 
 			return err
 		}
 
-		patchData := []byte(fmt.Sprintf(`{"status": %s}`, string(podStatusPatchBytes)))
+		patchData := []byte(fmt.Sprintf(`{"metadata":{"uid":%q},"status":%s}`, pod.UID, string(podStatusPatchBytes)))
 		_, err = de.kubeClient.CoreV1().Pods(pod.Namespace).Patch(
 			context.Background(), pod.Name, types.StrategicMergePatchType, patchData, metav1.PatchOptions{},
 			"status",
@@ -68,4 +69,11 @@ func (de *defaultEvictor) updatePodCondition(pod *v1.Pod, message string) error 
 		}
 	}
 	return nil
+}
+
+func (de *defaultEvictor) Evict(pod *v1.Pod, message string) error {
+	if err := de.UpdatePodCondition(pod, message); err != nil {
+		return err
+	}
+	return de.DeletePod(context.Background(), pod)
 }

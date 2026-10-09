@@ -30,6 +30,7 @@ import (
 	nrtinformers "github.com/k8stopologyawareschedwg/noderesourcetopology-api/pkg/generated/informers/externalversions"
 	"go.uber.org/multierr"
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -344,15 +345,9 @@ func (sc *SchedulerCache) WaitForCacheSync(stopCh <-chan struct{}) {
 	}
 }
 
-func (sc *SchedulerCache) Evict(evictedPod *v1.Pod, evictedPodGroup *podgroup_info.PodGroupInfo,
-	evictionMetadata eviction_info.EvictionMetadata, message string) error {
+// DeletePod persists an eviction without mutating scheduler state or reporting Events.
+func (sc *SchedulerCache) DeletePod(ctx context.Context, evictedPod *v1.Pod) error {
 	pod, err := sc.podLister.Pods(evictedPod.Namespace).Get(evictedPod.Name)
-	if err != nil {
-		return err
-	}
-
-	podGroup, err := sc.podGroupLister.PodGroups(evictedPodGroup.Namespace).Get(
-		evictedPodGroup.Name)
 	if err != nil {
 		return err
 	}
@@ -360,8 +355,18 @@ func (sc *SchedulerCache) Evict(evictedPod *v1.Pod, evictedPodGroup *podgroup_in
 	if isTerminated(pod.Status.Phase) {
 		return fmt.Errorf("received an eviction attempt for a terminated task: <%v/%v>", pod.Namespace, pod.Name)
 	}
+	return sc.Evictor.DeletePod(ctx, evictedPod)
+}
 
-	sc.evict(pod, podGroup, evictionMetadata, message)
+// FinalizeEviction reports a surviving, accepted Delete request.
+func (sc *SchedulerCache) FinalizeEviction(pod *v1.Pod, job *podgroup_info.PodGroupInfo,
+	metadata eviction_info.EvictionMetadata, message string) error {
+	if err := sc.Evictor.UpdatePodCondition(pod, message); err != nil && !apierrors.IsNotFound(err) {
+		log.InfraLogger.Errorf("Failed eviction condition update for %s/%s UID %s: %v", pod.Namespace, pod.Name, pod.UID, err)
+	}
+	if message != "" {
+		sc.StatusUpdater.Evicted(pod, job.PodGroup, metadata, message)
+	}
 	return nil
 }
 
@@ -373,52 +378,11 @@ func (sc *SchedulerCache) RecordPodGroupEvictionEvent(podGroup *podgroup_info.Po
 	metrics.IncPodGroupEvictionEvents(podGroup.PodGroup, nodepool, action)
 }
 
-func (sc *SchedulerCache) evict(evictedPod *v1.Pod, evictedPodGroup *enginev2alpha2.PodGroup, evictionMetadata eviction_info.EvictionMetadata, message string) {
-	sc.workersWaitGroup.Add(1)
-	go func() {
-		defer sc.workersWaitGroup.Done()
-		if len(message) > 0 {
-			sc.StatusUpdater.Evicted(evictedPod, evictedPodGroup, evictionMetadata, message)
-		}
-
-		log.InfraLogger.V(6).Do(func() {
-			log.InfraLogger.Infof("Evicting pod %v/%v, reason: %v, message: %v",
-				evictedPod.Namespace, evictedPod.Name, status.Preempted, message)
-		})
-		err := sc.Evictor.Evict(evictedPod, message)
-		if err != nil {
-			log.InfraLogger.Errorf("Failed to evict pod: %v/%v, error: %v", evictedPod.Namespace, evictedPod.Name, err)
-		}
-	}()
-}
-
-func (sc *SchedulerCache) WaitForWorkers(stopCh <-chan struct{}) {
-	done := make(chan struct{})
-	go func() {
-		sc.workersWaitGroup.Wait()
-		close(done)
-	}()
-	select {
-	case <-stopCh:
-	case <-done:
-	}
-}
-
-// Bind binds task to the target host.
-func (sc *SchedulerCache) Bind(taskInfo *pod_info.PodInfo,
-	hostname string,
-	bindRequestAnnotations map[string]string,
-	numa NUMAPrediction,
-) error {
-	startTime := time.Now()
-	defer metrics.UpdateTaskBindDuration(startTime)
+// FinalizeBindRequest reports scheduler-owned binding results after dispatch.
+func (sc *SchedulerCache) FinalizeBindRequest(taskInfo *pod_info.PodInfo, hostname string, bindError error) error {
 	sc.StatusUpdater.PreBind(taskInfo.Pod)
-
-	log.InfraLogger.V(3).Infof(
-		"Creating bind request for task <%v/%v> to node <%v> gpuGroup: <%v>, requires: <%v> GPUs",
-		taskInfo.Namespace, taskInfo.Name, hostname, taskInfo.GPUGroupIDs(), taskInfo.ResReqVector)
-	if bindRequestError := sc.createBindRequest(taskInfo, hostname, bindRequestAnnotations, numa); bindRequestError != nil {
-		return sc.StatusUpdater.Bound(taskInfo.Pod, hostname, bindRequestError, sc.getNodPoolName())
+	if bindError != nil {
+		return sc.StatusUpdater.Bound(taskInfo.Pod, hostname, bindError, sc.getNodPoolName())
 	}
 
 	labelsPatch := sc.nodePoolLabelsChange(taskInfo.Pod.Labels)
@@ -432,7 +396,8 @@ func (sc *SchedulerCache) Bind(taskInfo *pod_info.PodInfo,
 // +kubebuilder:rbac:groups="scheduling.run.ai",resources=bindrequests,verbs=create;update;patch
 // +kubebuilder:rbac:groups="",resources=pods/finalizers,verbs=create;delete;update;patch;get;list
 
-func (sc *SchedulerCache) createBindRequest(podInfo *pod_info.PodInfo, nodeName string, bindRequestAnnotations map[string]string, numa NUMAPrediction) error {
+// PrepareBindRequest freezes plugin-selected placement for external workers.
+func (sc *SchedulerCache) PrepareBindRequest(podInfo *pod_info.PodInfo, nodeName string, bindRequestAnnotations map[string]string, numa NUMAPrediction) *schedulingv1alpha2.BindRequest {
 	labels := map[string]string{
 		"selected-node": nodeName,
 	}
@@ -472,21 +437,22 @@ func (sc *SchedulerCache) createBindRequest(podInfo *pod_info.PodInfo, nodeName 
 		},
 	}
 
-	createdBindRequest, err := sc.kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests(
-		podInfo.Namespace).Create(context.TODO(), bindRequest, metav1.CreateOptions{})
-	if err != nil {
-		return err
-	}
+	return bindRequest.DeepCopy()
+}
 
-	// Expose scheduler-created BindRequests to the next snapshot before the informer watch catches up.
-	if err := sc.kubeAiSchedulerInformerFactory.Scheduling().V1alpha2().BindRequests().Informer().GetStore().Add(
-		createdBindRequest.DeepCopy(),
-	); err != nil {
-		log.InfraLogger.Warningf("Failed to add BindRequest <%s/%s> to informer store: %v",
-			createdBindRequest.Namespace, createdBindRequest.Name, err)
-	}
+// CreateBindRequest performs only the API operation.
+func (sc *SchedulerCache) CreateBindRequest(ctx context.Context, request *schedulingv1alpha2.BindRequest) (*schedulingv1alpha2.BindRequest, error) {
+	return sc.kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests(request.Namespace).Create(ctx, request, metav1.CreateOptions{})
+}
 
-	return nil
+// GetBindRequest bypasses informer lag when a Create already exists.
+func (sc *SchedulerCache) GetBindRequest(ctx context.Context, namespace, name string) (*schedulingv1alpha2.BindRequest, error) {
+	return sc.kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests(namespace).Get(ctx, name, metav1.GetOptions{})
+}
+
+// PublishBindRequest exposes accepted reservations before the next snapshot.
+func (sc *SchedulerCache) PublishBindRequest(request *schedulingv1alpha2.BindRequest) error {
+	return sc.kubeAiSchedulerInformerFactory.Scheduling().V1alpha2().BindRequests().Informer().GetStore().Add(request.DeepCopy())
 }
 
 func (sc *SchedulerCache) getNodPoolName() string {
@@ -620,4 +586,89 @@ func newEventBroadcaster() record.EventBroadcaster {
 			return string(e.InvolvedObject.UID) + "/" + e.Type + "/" + e.Reason
 		},
 	}))
+}
+
+func (sc *SchedulerCache) Evict(evictedPod *v1.Pod, evictedPodGroup *podgroup_info.PodGroupInfo,
+	evictionMetadata eviction_info.EvictionMetadata, message string) error {
+	pod, err := sc.podLister.Pods(evictedPod.Namespace).Get(evictedPod.Name)
+	if err != nil {
+		return err
+	}
+
+	podGroup, err := sc.podGroupLister.PodGroups(evictedPodGroup.Namespace).Get(
+		evictedPodGroup.Name)
+	if err != nil {
+		return err
+	}
+
+	if isTerminated(pod.Status.Phase) {
+		return fmt.Errorf("received an eviction attempt for a terminated task: <%v/%v>", pod.Namespace, pod.Name)
+	}
+
+	sc.evict(pod, podGroup, evictionMetadata, message)
+	return nil
+}
+
+func (sc *SchedulerCache) evict(evictedPod *v1.Pod, evictedPodGroup *enginev2alpha2.PodGroup, evictionMetadata eviction_info.EvictionMetadata, message string) {
+	sc.workersWaitGroup.Add(1)
+	go func() {
+		defer sc.workersWaitGroup.Done()
+		if len(message) > 0 {
+			sc.StatusUpdater.Evicted(evictedPod, evictedPodGroup, evictionMetadata, message)
+		}
+
+		log.InfraLogger.V(6).Do(func() {
+			log.InfraLogger.Infof("Evicting pod %v/%v, reason: %v, message: %v",
+				evictedPod.Namespace, evictedPod.Name, status.Preempted, message)
+		})
+		err := sc.Evictor.Evict(evictedPod, message)
+		if err != nil {
+			log.InfraLogger.Errorf("Failed to evict pod: %v/%v, error: %v", evictedPod.Namespace, evictedPod.Name, err)
+		}
+	}()
+}
+
+func (sc *SchedulerCache) WaitForWorkers(stopCh <-chan struct{}) {
+	done := make(chan struct{})
+	go func() {
+		sc.workersWaitGroup.Wait()
+		close(done)
+	}()
+	select {
+	case <-stopCh:
+	case <-done:
+	}
+}
+
+// Bind binds task to the target host.
+func (sc *SchedulerCache) Bind(taskInfo *pod_info.PodInfo, hostname string, bindRequestAnnotations map[string]string, numa NUMAPrediction) error {
+	startTime := time.Now()
+	defer metrics.UpdateTaskBindDuration(startTime)
+	sc.StatusUpdater.PreBind(taskInfo.Pod)
+
+	log.InfraLogger.V(3).Infof(
+		"Creating bind request for task <%v/%v> to node <%v> gpuGroup: <%v>, requires: <%v> GPUs",
+		taskInfo.Namespace, taskInfo.Name, hostname, taskInfo.GPUGroupIDs(), taskInfo.ResReqVector)
+	if bindRequestError := sc.createBindRequest(taskInfo, hostname, bindRequestAnnotations, numa); bindRequestError != nil {
+		return sc.StatusUpdater.Bound(taskInfo.Pod, hostname, bindRequestError, sc.getNodPoolName())
+	}
+
+	labelsPatch := sc.nodePoolLabelsChange(taskInfo.Pod.Labels)
+	if len(labelsPatch) > 0 {
+		sc.StatusUpdater.PatchPodLabels(taskInfo.Pod, labelsPatch)
+	}
+
+	return sc.StatusUpdater.Bound(taskInfo.Pod, hostname, nil, sc.getNodPoolName())
+}
+
+func (sc *SchedulerCache) createBindRequest(task *pod_info.PodInfo, node string, annotations map[string]string, numa NUMAPrediction) error {
+	request := sc.PrepareBindRequest(task, node, annotations, numa)
+	created, err := sc.CreateBindRequest(context.TODO(), request)
+	if err != nil {
+		return err
+	}
+	if err := sc.PublishBindRequest(created); err != nil {
+		log.InfraLogger.Warningf("Failed to add BindRequest <%s/%s> to informer store: %v", created.Namespace, created.Name, err)
+	}
+	return nil
 }
