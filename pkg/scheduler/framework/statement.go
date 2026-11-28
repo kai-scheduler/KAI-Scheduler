@@ -34,6 +34,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 type Statement struct {
@@ -118,6 +119,7 @@ func (s *Statement) Evict(reclaimeeTask *pod_info.PodInfo, message string,
 			previousNode:                node,
 			previousFractionalGpuGroups: previousFractionalGpuGroups,
 			previousNumaPlacement:       previousNumaPlacement,
+			previousResourceClaimInfo:   previousResourceClaimInfo,
 			message:                     message,
 			evictionMetadata:            evictionMetadata,
 			reverseOperation: func() error {
@@ -237,7 +239,10 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 
 	// If the task already exist on the node, we assume it was evicted before.
 	// If eviction undo is allowed and there is no special reason we should update on the node, then we need to unevict instead of pipelining it.
-	if foundOnNode && canUndoEviction && !gpuPlacementChanged && !numaPlacementChanged {
+	// Unevicting restores the task's DRA allocation, so a device that another claim got meanwhile is such a reason:
+	// the task is pipelined and gets devices of its own.
+	if foundOnNode && canUndoEviction && !gpuPlacementChanged && !numaPlacementChanged &&
+		!s.devicesTakenSinceEviction(task) {
 		task.FractionalGpuGroups = cloneFractionalGpuGroups(taskOnNode.FractionalGpuGroups)
 		task.NUMAPlacement = taskOnNode.NUMAPlacement.Clone()
 		log.InfraLogger.V(6).Do(func() {
@@ -536,6 +541,85 @@ func (s *Statement) Unevict(taskToUnevict *pod_info.PodInfo) error {
 		log.InfraLogger.Infof("Unevicting task: %v", taskToUnevict.Name)
 	})
 	return s.undoEarliestValidOperation(taskToUnevict, evict)
+}
+
+// devicesTakenSinceEviction tells whether another claim now holds a device that the task's claims held
+// before the task's eviction in this statement. Claims of terminating pods do not count: allocate gives
+// their devices to pipelined pods, as the devices are free once the pods are gone.
+func (s *Statement) devicesTakenSinceEviction(task *pod_info.PodInfo) bool {
+	if task.Pod == nil || len(task.Pod.Spec.ResourceClaims) == 0 {
+		return false
+	}
+	devices := map[deviceID]bool{}
+	for _, claimInfo := range s.resourceClaimInfoBeforeEviction(task) {
+		if claimInfo == nil || claimInfo.Allocation == nil {
+			continue
+		}
+		for _, result := range claimInfo.Allocation.Devices.Results {
+			devices[deviceID{driver: result.Driver, pool: result.Pool, device: result.Device}] = true
+		}
+	}
+	if len(devices) == 0 || s.ssn.Cache == nil {
+		return false
+	}
+	k8sPlugins := s.ssn.InternalK8sPlugins()
+	if k8sPlugins == nil || k8sPlugins.SessionDRAManager == nil {
+		return false
+	}
+	claims, err := k8sPlugins.SessionDRAManager.ResourceClaims().List()
+	if err != nil {
+		log.InfraLogger.Errorf("Failed to list resource claims to unevict task <%v/%v>: %v",
+			task.Namespace, task.Name, err)
+		return false
+	}
+
+	ignored := map[string]bool{}
+	addClaims := func(pod *pod_info.PodInfo) {
+		for i := range pod.Pod.Spec.ResourceClaims {
+			if name, err := resources.GetResourceClaimName(pod.Pod, &pod.Pod.Spec.ResourceClaims[i]); err == nil {
+				ignored[pod.Namespace+"/"+name] = true
+			}
+		}
+	}
+	addClaims(task)
+	for _, pods := range s.ssn.terminating().byNode {
+		for _, pod := range pods {
+			if isTerminating(pod) {
+				addClaims(pod)
+			}
+		}
+	}
+
+	for _, claim := range claims {
+		if claim.Status.Allocation == nil || ignored[claim.Namespace+"/"+claim.Name] {
+			continue
+		}
+		for _, result := range claim.Status.Allocation.Devices.Results {
+			if devices[deviceID{driver: result.Driver, pool: result.Pool, device: result.Device}] {
+				log.InfraLogger.V(6).Do(func() {
+					log.InfraLogger.Infof("Device <%s/%s/%s> of task <%v/%v> was given to claim <%s/%s>",
+						result.Driver, result.Pool, result.Device, task.Namespace, task.Name, claim.Namespace, claim.Name)
+				})
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type deviceID struct {
+	driver, pool, device string
+}
+
+// resourceClaimInfoBeforeEviction returns the claim allocations of the eviction that Unevict undoes.
+func (s *Statement) resourceClaimInfoBeforeEviction(task *pod_info.PodInfo) bindrequest_info.ResourceClaimInfo {
+	for index, op := range s.operations {
+		if op.Name() != evict || op.TaskInfo().UID != task.UID || !s.operationValid(index) {
+			continue
+		}
+		return op.(evictOperation).previousResourceClaimInfo
+	}
+	return nil
 }
 
 func (s *Statement) ConvertAllAllocatedToPipelined(jobID common_info.PodGroupID) error {
