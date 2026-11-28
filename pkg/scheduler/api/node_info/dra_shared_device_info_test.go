@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
@@ -19,6 +20,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_affinity"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	commonconstants "github.com/kai-scheduler/api/constants"
 )
@@ -154,6 +156,39 @@ func TestSharedDRAGPUConsumerFitsWithDRABackedExtendedResource(t *testing.T) {
 	assert.True(t, ni.IsTaskAllocatable(task))
 	assert.True(t, ni.IsTaskAllocatableOnReleasingOrIdle(task))
 	assert.Nil(t, ni.FittingError(task, false))
+}
+
+func TestExclusiveDRAPipelineKeepsReleasingGPUReserved(t *testing.T) {
+	const node, namespace, device = "node0", "test", "gpu-0"
+	ni, vectorMap := newGPUNodeInfo(t, node, "1", 3, 1)
+	holderClaim := sharedGPUClaim("holder-claim", namespace, gpuDeviceClass, node, device)
+	successorClaim := sharedGPUClaim("successor-claim", namespace, gpuDeviceClass, node, device)
+
+	holder := pod_info.NewTaskInfo(draConsumerPod("holder", namespace, node, holderClaim.Name),
+		vectorMap, pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{holderClaim}})
+	holder.Status = pod_status.Releasing
+	require.NoError(t, ni.AddTask(holder))
+	releasing, _ := ni.GetSumOfReleasingGPUs()
+	require.Equal(t, 1.0, releasing)
+
+	unallocatedClaim := successorClaim.DeepCopy()
+	unallocatedClaim.Status.Allocation = nil
+	successorPod := draConsumerPod("successor", namespace, node, successorClaim.Name)
+	successor := pod_info.NewTaskInfo(successorPod, vectorMap,
+		pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{unallocatedClaim}})
+	successor.Status = pod_status.Pipelined
+	require.NoError(t, ni.AddTask(successor))
+	releasing, _ = ni.GetSumOfReleasingGPUs()
+	require.Zero(t, releasing, "the pipeline must reserve the only releasing GPU")
+
+	// Pipeline indexes the pod before the DRA allocation handler fills in its claim.
+	// A later node update indexes the reservation with its allocated device ID.
+	allocatedSuccessor := pod_info.NewTaskInfo(successorPod, vectorMap,
+		pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{successorClaim}})
+	successor.ResourceClaimInfo = allocatedSuccessor.ResourceClaimInfo
+	require.NoError(t, ni.UpdateTask(successor))
+	releasing, _ = ni.GetSumOfReleasingGPUs()
+	assert.Zero(t, releasing, "re-indexing the successor must preserve its exclusive GPU reservation")
 }
 
 // TestAddRemoveTask_SharedDRAClaimSymmetry verifies the used count follows the
