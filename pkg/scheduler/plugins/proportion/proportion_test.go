@@ -867,8 +867,10 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 			result := plugin.getVictimResources(victim)
 			// Should return resources for the single task that exists
 			Expect(len(result)).To(Equal(1))
-			Expect(result[0]).ToNot(BeNil())
-			Expect(result[0].Get(resource_info.CPUIndex)).To(Equal(1000.0))
+			Expect(result[0].Planned).ToNot(BeNil())
+			Expect(result[0].Planned.Get(resource_info.CPUIndex)).To(Equal(1000.0))
+			Expect(result[0].HasNonPipelined).To(BeTrue())
+			Expect(result[0].NonPipelined.Get(resource_info.CPUIndex)).To(Equal(1000.0))
 		})
 
 		It("should correctly split elastic and core tasks when MinAvailable is less than task count", func() {
@@ -909,8 +911,9 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 			// Should return 3 resources: 2 elastic tasks + 1 core task group
 			Expect(len(result)).To(Equal(3))
 			for _, res := range result {
-				Expect(res).ToNot(BeNil())
-				Expect(res.Get(resource_info.CPUIndex)).To(Equal(1000.0))
+				Expect(res.Planned).ToNot(BeNil())
+				Expect(res.Planned.Get(resource_info.CPUIndex)).To(Equal(1000.0))
+				Expect(res.HasNonPipelined).To(BeTrue())
 			}
 		})
 
@@ -946,8 +949,10 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 
 			// Should return 1 resource for all core tasks (no elastic tasks)
 			Expect(len(result)).To(Equal(1))
-			Expect(result[0]).ToNot(BeNil())
-			Expect(result[0].Get(resource_info.CPUIndex)).To(Equal(2000.0)) // Combined resources
+			Expect(result[0].Planned).ToNot(BeNil())
+			Expect(result[0].Planned.Get(resource_info.CPUIndex)).To(Equal(2000.0)) // Combined resources
+			Expect(result[0].HasNonPipelined).To(BeTrue())
+			Expect(result[0].NonPipelined.Get(resource_info.CPUIndex)).To(Equal(2000.0))
 		})
 
 		It("should handle zero MinAvailable", func() {
@@ -982,8 +987,9 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 			// Should return 2 resources (each task individually as elastic)
 			Expect(len(result)).To(Equal(2))
 			for _, res := range result {
-				Expect(res).ToNot(BeNil())
-				Expect(res.Get(resource_info.CPUIndex)).To(Equal(1000.0))
+				Expect(res.Planned).ToNot(BeNil())
+				Expect(res.Planned.Get(resource_info.CPUIndex)).To(Equal(1000.0))
+				Expect(res.HasNonPipelined).To(BeTrue())
 			}
 		})
 	})

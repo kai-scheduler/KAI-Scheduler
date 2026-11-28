@@ -47,12 +47,57 @@ import (
 
 const (
 	mebibytes = 1000 * 1000
+	// pipelinedZeroClampEpsilon clamps sub-picounit floating-point subtraction
+	// dust (e.g. 0.1 + 0.2 - 0.1 - 0.2) back to zero when decrementing Pipelined.
+	pipelinedZeroClampEpsilon = 1e-12
+	// maxRetainedPipelinedDirtyCap bounds the backing slice capacity retained by
+	// pipelinedDirtyUIDs after draining in OnJobSolutionStartFn.
+	maxRetainedPipelinedDirtyCap = 64
 )
 
+// pipelinedResourceQuantities stores a pipelined task's CPU, Memory, and GPU usage
+// by value so tracking many pipelined tasks avoids retaining per-task maps on the heap.
+type pipelinedResourceQuantities struct {
+	cpu    float64
+	memory float64
+	gpu    float64
+}
+
+func pipelinedQuantitiesFromMap(q rs.ResourceQuantities) pipelinedResourceQuantities {
+	return pipelinedResourceQuantities{
+		cpu:    q[rs.CpuResource],
+		memory: q[rs.MemoryResource],
+		gpu:    q[rs.GpuResource],
+	}
+}
+
+func (p pipelinedResourceQuantities) negated() pipelinedResourceQuantities {
+	return pipelinedResourceQuantities{cpu: -p.cpu, memory: -p.memory, gpu: -p.gpu}
+}
+
+func (p pipelinedResourceQuantities) sub(other pipelinedResourceQuantities) pipelinedResourceQuantities {
+	return pipelinedResourceQuantities{
+		cpu:    p.cpu - other.cpu,
+		memory: p.memory - other.memory,
+		gpu:    p.gpu - other.gpu,
+	}
+}
+
+func applyPipelinedDelta(share *rs.ResourceShare, delta float64) {
+	share.Pipelined += delta
+	if delta < 0 && math.Abs(share.Pipelined) < pipelinedZeroClampEpsilon {
+		share.Pipelined = 0
+	}
+}
+
 type proportionPlugin struct {
-	totalResource       rs.ResourceQuantities
-	queues              map[common_info.QueueID]*rs.QueueAttributes
-	jobSimulationQueues map[common_info.QueueID]*rs.QueueAttributes
+	totalResource               rs.ResourceQuantities
+	queues                      map[common_info.QueueID]*rs.QueueAttributes
+	jobSimulationQueues         map[common_info.QueueID]*rs.QueueAttributes
+	sessionAllocatedTasks       map[common_info.PodID]struct{}
+	pipelinedTaskUsage          map[common_info.PodID]pipelinedResourceQuantities
+	jobSimulationPipelinedTasks map[common_info.PodID]struct{}
+	pipelinedDirtyUIDs          []common_info.PodID
 	// Arguments given for the plugin
 	pluginArguments               framework.PluginArguments
 	subGroupOrderFn               common_info.LessFn
@@ -109,6 +154,10 @@ func (pp *proportionPlugin) Name() string {
 
 func (pp *proportionPlugin) OnSessionOpen(ssn *framework.Session) {
 	pp.lastSemiPreemptibleCore = map[common_info.PodGroupID]rs.ResourceQuantities{}
+	pp.sessionAllocatedTasks = nil
+	pp.pipelinedTaskUsage = nil
+	pp.jobSimulationPipelinedTasks = nil
+	pp.pipelinedDirtyUIDs = nil
 	pp.subGroupOrderFn = ssn.SubGroupOrderFn
 	pp.taskOrderFunc = ssn.TaskOrderFn
 	pp.minNodeGPUMemory = ssn.ClusterInfo.MinNodeGPUMemoryMiB
@@ -139,6 +188,11 @@ func (pp *proportionPlugin) OnSessionOpen(ssn *framework.Session) {
 func (pp *proportionPlugin) OnSessionClose(*framework.Session) {
 	pp.totalResource = nil
 	pp.queues = nil
+	pp.jobSimulationQueues = nil
+	pp.sessionAllocatedTasks = nil
+	pp.pipelinedTaskUsage = nil
+	pp.jobSimulationPipelinedTasks = nil
+	pp.pipelinedDirtyUIDs = nil
 }
 
 func (pp *proportionPlugin) OnJobSolutionStartFn() {
@@ -146,6 +200,57 @@ func (pp *proportionPlugin) OnJobSolutionStartFn() {
 	for queueId, queue := range pp.queues {
 		pp.jobSimulationQueues[queueId] = queue.Clone()
 	}
+	if len(pp.pipelinedTaskUsage) == 0 {
+		pp.jobSimulationPipelinedTasks = nil
+		pp.resetPipelinedDirtyUIDs()
+		return
+	}
+	if pp.jobSimulationPipelinedTasks == nil {
+		pp.jobSimulationPipelinedTasks = make(map[common_info.PodID]struct{}, len(pp.pipelinedTaskUsage))
+		for uid := range pp.pipelinedTaskUsage {
+			pp.jobSimulationPipelinedTasks[uid] = struct{}{}
+		}
+		pp.resetPipelinedDirtyUIDs()
+		return
+	}
+	for _, uid := range pp.pipelinedDirtyUIDs {
+		if _, exists := pp.pipelinedTaskUsage[uid]; exists {
+			pp.jobSimulationPipelinedTasks[uid] = struct{}{}
+		} else {
+			delete(pp.jobSimulationPipelinedTasks, uid)
+		}
+	}
+	pp.resetPipelinedDirtyUIDs()
+}
+
+func (pp *proportionPlugin) resetPipelinedDirtyUIDs() {
+	if cap(pp.pipelinedDirtyUIDs) > max(maxRetainedPipelinedDirtyCap, 4*len(pp.pipelinedTaskUsage)) {
+		pp.pipelinedDirtyUIDs = nil
+		return
+	}
+	pp.pipelinedDirtyUIDs = pp.pipelinedDirtyUIDs[:0]
+}
+
+func (pp *proportionPlugin) trackPipelinedTask(uid common_info.PodID, resources pipelinedResourceQuantities) {
+	if pp.pipelinedTaskUsage == nil {
+		pp.pipelinedTaskUsage = map[common_info.PodID]pipelinedResourceQuantities{}
+	}
+	pp.pipelinedTaskUsage[uid] = resources
+	if pp.jobSimulationPipelinedTasks != nil {
+		pp.pipelinedDirtyUIDs = append(pp.pipelinedDirtyUIDs, uid)
+	}
+}
+
+func (pp *proportionPlugin) untrackPipelinedTask(uid common_info.PodID) (pipelinedResourceQuantities, bool) {
+	prev, tracked := pp.pipelinedTaskUsage[uid]
+	if !tracked {
+		return pipelinedResourceQuantities{}, false
+	}
+	delete(pp.pipelinedTaskUsage, uid)
+	if pp.jobSimulationPipelinedTasks != nil {
+		pp.pipelinedDirtyUIDs = append(pp.pipelinedDirtyUIDs, uid)
+	}
+	return prev, true
 }
 
 func (pp *proportionPlugin) CanReclaimResourcesFn(reclaimer *podgroup_info.PodGroupInfo) bool {
@@ -166,7 +271,7 @@ func (pp *proportionPlugin) reclaimableFn(
 	reclaimerInfo := pp.buildReclaimerInfo(
 		scenario.GetPreemptor(), pp.minNodeGPUMemory, podgroup_info.PartialTaskAllocation,
 	)
-	totalVictimsResources := make(map[common_info.QueueID][]resource_info.ResourceVector)
+	totalVictimsResources := make(map[common_info.QueueID][]rec.VictimResources)
 	victims := scenario.GetVictims()
 	for _, victim := range victims {
 		totalJobResources := pp.getVictimResources(victim)
@@ -183,8 +288,8 @@ func (pp *proportionPlugin) reclaimableFn(
 	return pp.reclaimablePlugin.Reclaimable(pp.jobSimulationQueues, &reclaimerInfo, totalVictimsResources)
 }
 
-func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []resource_info.ResourceVector {
-	var victimResources []resource_info.ResourceVector
+func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []rec.VictimResources {
+	var victimResources []rec.VictimResources
 
 	// Semi-preemptible jobs split by the tree's minimal satisfying set so whole elastic subgroups are
 	// reclaimable; all other jobs use the per-PodSet minAvailable split, unchanged.
@@ -197,16 +302,15 @@ func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []resourc
 
 	// Process elastic tasks individually
 	for _, task := range elasticTasks {
-		resources := getResources(pp.allowConsolidatingReclaim, task)
-		if resources == nil {
+		resources, ok := getResources(pp.allowConsolidatingReclaim, pp.jobSimulationPipelinedTasks, task)
+		if !ok {
 			continue
 		}
 		victimResources = append(victimResources, resources)
 	}
 
 	// Process core tasks as a group
-	resources := getResources(pp.allowConsolidatingReclaim, coreTasks...)
-	if resources != nil {
+	if resources, ok := getResources(pp.allowConsolidatingReclaim, pp.jobSimulationPipelinedTasks, coreTasks...); ok {
 		victimResources = append(victimResources, resources)
 	}
 
@@ -264,25 +368,65 @@ func splitVictimTasksByPodSet(tasks []*pod_info.PodInfo, subGroups map[string]*s
 	return elasticTasks, coreTasks
 }
 
-func getResources(ignoreReallocatedTasks bool, pods ...*pod_info.PodInfo) resource_info.ResourceVector {
-	var vectors []resource_info.ResourceVector
+func getResources(
+	ignoreReallocatedTasks bool,
+	pipelinedTasks map[common_info.PodID]struct{},
+	pods ...*pod_info.PodInfo,
+) (rec.VictimResources, bool) {
+	var planned resource_info.ResourceVector
+	var nonPipelined resource_info.ResourceVector
+	hasIncluded := false
+	hasPipelined := false
+	hasNonPipelined := false
+
 	for _, task := range pods {
 		if ignoreReallocatedTasks && pod_status.IsActiveAllocatedStatus(task.Status) {
 			continue
 		}
-		vectors = append(vectors, task.AcceptedResourceVector)
+		hasIncluded = true
+
+		isPipelined := false
+		if len(pipelinedTasks) > 0 {
+			_, isPipelined = pipelinedTasks[task.UID]
+		}
+		if isPipelined {
+			if !hasPipelined && hasNonPipelined && planned != nil {
+				nonPipelined = planned.Clone()
+			}
+			hasPipelined = true
+		} else {
+			hasNonPipelined = true
+			if hasPipelined && task.AcceptedResourceVector != nil {
+				if nonPipelined == nil {
+					nonPipelined = task.AcceptedResourceVector.Clone()
+				} else {
+					nonPipelined.Add(task.AcceptedResourceVector)
+				}
+			}
+		}
+
+		if task.AcceptedResourceVector != nil {
+			if planned == nil {
+				planned = task.AcceptedResourceVector.Clone()
+			} else {
+				planned.Add(task.AcceptedResourceVector)
+			}
+		}
 	}
 
-	if len(vectors) == 0 {
-		return nil
+	if !hasIncluded {
+		return rec.VictimResources{}, false
 	}
 
-	total := vectors[0].Clone()
-	for _, vec := range vectors[1:] {
-		total.Add(vec)
+	if hasNonPipelined && !hasPipelined {
+		nonPipelined = planned
 	}
 
-	return total
+	return rec.VictimResources{
+		Planned:         planned,
+		NonPipelined:    nonPipelined,
+		HasNonPipelined: hasNonPipelined,
+	}, true
 }
 
 // coreResourceQuantities sums the resource vectors of the job's current core (minimal satisfying) tasks.
@@ -308,15 +452,24 @@ func (pp *proportionPlugin) semiPreemptibleCoreDelta(job *podgroup_info.PodGroup
 }
 
 // addToQueues walks the queue hierarchy from queueId up to the root, adding the allocated delta to each
-// queue's Allocated share and the notPreemptible delta to its AllocatedNotPreemptible share.
+// queue's Allocated share, the notPreemptible delta to its AllocatedNotPreemptible share, and the optional
+// pipelined delta to its Pipelined share.
 func (pp *proportionPlugin) addToQueues(
-	queueId common_info.QueueID, allocated, notPreemptible rs.ResourceQuantities,
+	queueId common_info.QueueID,
+	allocated, notPreemptible rs.ResourceQuantities,
+	pipelined pipelinedResourceQuantities,
+	hasPipelined bool,
 ) {
 	for queue, ok := pp.queues[queueId]; ok; queue, ok = pp.queues[queue.ParentQueue] {
 		for _, resource := range rs.AllResources {
 			resourceShare := queue.ResourceShare(resource)
 			resourceShare.Allocated += allocated[resource]
 			resourceShare.AllocatedNotPreemptible += notPreemptible[resource]
+		}
+		if hasPipelined {
+			applyPipelinedDelta(&queue.CPU, pipelined.cpu)
+			applyPipelinedDelta(&queue.Memory, pipelined.memory)
+			applyPipelinedDelta(&queue.GPU, pipelined.gpu)
 		}
 	}
 }
@@ -455,7 +608,10 @@ func (pp *proportionPlugin) updateQueuesCurrentResourceUsage(ssn *framework.Sess
 		}
 
 		for status, tasks := range job.PodStatusIndex {
-			if pod_status.AllocatedStatus(status) {
+			if pod_status.IsActiveAllocatedStatus(status) {
+				isPipelined := status == pod_status.Pipelined
+				isSessionAllocated := pod_status.AllocatedStatus(status)
+				_, queueExists := pp.queues[job.Queue]
 				for _, t := range tasks {
 					resources := utils.QuantifyVector(t.AcceptedResourceVector, t.VectorMap)
 					isPreemptible := job.IsPreemptibleJob()
@@ -463,7 +619,17 @@ func (pp *proportionPlugin) updateQueuesCurrentResourceUsage(ssn *framework.Sess
 						_, isCore := semiCoreTasks[t.UID]
 						isPreemptible = !isCore
 					}
-					pp.updateQueuesResourceUsageForAllocatedJob(job.Queue, resources, isPreemptible)
+					pp.updateQueuesResourceUsageForAllocatedJob(job.Queue, resources, isPreemptible, isPipelined)
+					if queueExists {
+						if isPipelined {
+							pp.trackPipelinedTask(t.UID, pipelinedQuantitiesFromMap(resources))
+						} else if isSessionAllocated {
+							if pp.sessionAllocatedTasks == nil {
+								pp.sessionAllocatedTasks = make(map[common_info.PodID]struct{}, len(ssn.ClusterInfo.PodGroupInfos))
+							}
+							pp.sessionAllocatedTasks[t.UID] = struct{}{}
+						}
+					}
 				}
 			} else if status == pod_status.Pending {
 				for _, t := range tasks {
@@ -481,7 +647,7 @@ func (pp *proportionPlugin) updateQueuesCurrentResourceUsage(ssn *framework.Sess
 }
 
 func (pp *proportionPlugin) updateQueuesResourceUsageForAllocatedJob(queueId common_info.QueueID,
-	resourceQuantities rs.ResourceQuantities, preemptibleJob bool) {
+	resourceQuantities rs.ResourceQuantities, preemptibleJob bool, pipelined bool) {
 
 	for queueAttributes, ok := pp.queues[queueId]; ok; queueAttributes, ok = pp.queues[queueAttributes.ParentQueue] {
 		for _, resource := range rs.AllResources {
@@ -492,6 +658,9 @@ func (pp *proportionPlugin) updateQueuesResourceUsageForAllocatedJob(queueId com
 			qResourceShare.Request += resourceRequestedQuota
 			if !preemptibleJob {
 				qResourceShare.AllocatedNotPreemptible += resourceRequestedQuota
+			}
+			if pipelined {
+				qResourceShare.Pipelined += resourceRequestedQuota
 			}
 		}
 	}
@@ -597,7 +766,35 @@ func (pp *proportionPlugin) queueUsageHandlerFn(
 			notPreemptibleDelta = delta
 		}
 
-		pp.addToQueues(job.Queue, delta, notPreemptibleDelta)
+		var pipelinedDelta pipelinedResourceQuantities
+		hasPipelinedDelta := false
+		if negate {
+			if prevPipelined, tracked := pp.untrackPipelinedTask(event.Task.UID); tracked {
+				pipelinedDelta = prevPipelined.negated()
+				hasPipelinedDelta = true
+			}
+		} else if event.Task.Status == pod_status.Pipelined {
+			// A task already allocated at session open (e.g. a running pod relocated by
+			// consolidation via Evict+Pipeline) represents existing allocated work, not a
+			// tentative new pending placement.
+			if _, wasSessionAllocated := pp.sessionAllocatedTasks[event.Task.UID]; !wasSessionAllocated {
+				currentPipelined := pipelinedQuantitiesFromMap(taskResources)
+				if prevPipelined, tracked := pp.pipelinedTaskUsage[event.Task.UID]; tracked {
+					pipelinedDelta = currentPipelined.sub(prevPipelined)
+				} else {
+					pipelinedDelta = currentPipelined
+				}
+				hasPipelinedDelta = true
+				pp.trackPipelinedTask(event.Task.UID, currentPipelined)
+			}
+		} else if len(pp.pipelinedTaskUsage) > 0 {
+			if prevPipelined, tracked := pp.untrackPipelinedTask(event.Task.UID); tracked {
+				pipelinedDelta = prevPipelined.negated()
+				hasPipelinedDelta = true
+			}
+		}
+
+		pp.addToQueues(job.Queue, delta, notPreemptibleDelta, pipelinedDelta, hasPipelinedDelta)
 
 		log.InfraLogger.V(7).Do(func() {
 			log.InfraLogger.Infof("Proportion %s: job <%v/%v>, task resources <%s>, "+

@@ -352,6 +352,12 @@ var _ = Describe("QueueAttributes", func() {
 			Expect(orig.ChildQueues).To(Equal(clone.ChildQueues))
 			Expect(orig.CreationTimestamp).To(Equal(clone.CreationTimestamp))
 			Expect(orig.QueueResourceShare).To(Equal(clone.QueueResourceShare))
+			Expect(clone.CPU.Pipelined).To(Equal(float64(2)))
+			Expect(clone.Memory.Pipelined).To(Equal(float64(4)))
+			Expect(clone.GPU.Pipelined).To(Equal(float64(6)))
+
+			orig.GPU.Pipelined = 99
+			Expect(clone.GPU.Pipelined).To(Equal(float64(6)))
 		})
 	})
 })

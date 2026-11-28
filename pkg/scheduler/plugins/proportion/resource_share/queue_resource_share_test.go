@@ -77,6 +77,34 @@ func TestQueueResourceShare_GetAllocatedNonPreemptible(t *testing.T) {
 	assert.Equal(t, float64(20), share[GpuResource])
 }
 
+func TestQueueResourceShare_GetPipelinedAndNonPipelinedShare(t *testing.T) {
+	qrs := createQueueResourceShare()
+	assert.True(t, qrs.HasPipelinedResources())
+	pipelined := qrs.GetPipelinedShare()
+	assert.Equal(t, float64(2), pipelined[CpuResource])
+	assert.Equal(t, float64(4), pipelined[MemoryResource])
+	assert.Equal(t, float64(6), pipelined[GpuResource])
+
+	empty := &QueueResourceShare{}
+	assert.False(t, empty.HasPipelinedResources())
+
+	nonPipelined := qrs.GetNonPipelinedAllocatedShare()
+	assert.Equal(t, float64(3), nonPipelined[CpuResource])
+	assert.Equal(t, float64(8), nonPipelined[MemoryResource])
+	assert.Equal(t, float64(13), nonPipelined[GpuResource])
+
+	// Clamps tiny negative floating-point dust to zero.
+	dust := &QueueResourceShare{
+		CPU:    ResourceShare{Allocated: 0.3, Pipelined: 0.3 + 1e-16},
+		Memory: ResourceShare{Allocated: 100, Pipelined: 100},
+		GPU:    ResourceShare{Allocated: 0.3, Pipelined: 0.1 + 0.2},
+	}
+	clamped := dust.GetNonPipelinedAllocatedShare()
+	assert.Equal(t, 0.0, clamped[CpuResource])
+	assert.Equal(t, 0.0, clamped[MemoryResource])
+	assert.Equal(t, 0.0, clamped[GpuResource])
+}
+
 func TestQueueResourceShare_GetMaxAllowedShare(t *testing.T) {
 	qrs := createQueueResourceShare()
 	share := qrs.GetMaxAllowedShare()
@@ -261,6 +289,7 @@ func createQueueResourceShare() *QueueResourceShare {
 			OverQuotaWeight:         4,
 			Allocated:               5,
 			AllocatedNotPreemptible: 6,
+			Pipelined:               2,
 			Request:                 7,
 		},
 		Memory: ResourceShare{
@@ -270,6 +299,7 @@ func createQueueResourceShare() *QueueResourceShare {
 			OverQuotaWeight:         11,
 			Allocated:               12,
 			AllocatedNotPreemptible: 13,
+			Pipelined:               4,
 			Request:                 14,
 		},
 		GPU: ResourceShare{
@@ -279,6 +309,7 @@ func createQueueResourceShare() *QueueResourceShare {
 			OverQuotaWeight:         18,
 			Allocated:               19,
 			AllocatedNotPreemptible: 20,
+			Pipelined:               6,
 			Request:                 21,
 		},
 	}

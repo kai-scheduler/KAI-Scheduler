@@ -19,6 +19,7 @@ func TestEmptyResource(t *testing.T) {
 	assert.Zero(t, r.Deserved)
 	assert.Zero(t, r.MaxAllowed)
 	assert.Zero(t, r.AllocatedNotPreemptible)
+	assert.Zero(t, r.Pipelined)
 	assert.Zero(t, r.OverQuotaWeight)
 }
 
@@ -30,6 +31,7 @@ func TestResourceShareClone(t *testing.T) {
 	assert.Equal(t, r.Allocated, c.Allocated)
 	assert.Equal(t, r.MaxAllowed, c.MaxAllowed)
 	assert.Equal(t, r.AllocatedNotPreemptible, c.AllocatedNotPreemptible)
+	assert.Equal(t, r.Pipelined, c.Pipelined)
 	assert.Equal(t, r.OverQuotaWeight, c.OverQuotaWeight)
 }
 
@@ -75,6 +77,7 @@ func createResourceShare() ResourceShare {
 		OverQuotaWeight:         2,
 		Allocated:               5,
 		AllocatedNotPreemptible: 4,
+		Pipelined:               3,
 		Request:                 17,
 	}
 }

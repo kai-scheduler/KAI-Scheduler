@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Quota and fair-share reclaim no longer count pipelined pods as evidence that a queue is over its share when evicting non-pipelined pods
+custom:
+  Author: "Voskan"
+  Issue: "2800"

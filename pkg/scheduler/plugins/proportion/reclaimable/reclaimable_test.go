@@ -1386,14 +1386,37 @@ func buildQueues(queuesData map[common_info.QueueID]queuesTestData) map[common_i
 	return queues
 }
 
-func reclaimeeResourcesByQueue(reclaimees []*podgroup_info.PodGroupInfo) map[common_info.QueueID][]resource_info.ResourceVector {
-	resources := make(map[common_info.QueueID][]resource_info.ResourceVector)
+func reclaimeeResourcesByQueue(reclaimees []*podgroup_info.PodGroupInfo) map[common_info.QueueID][]VictimResources {
+	resources := make(map[common_info.QueueID][]VictimResources)
 	for _, reclaimee := range reclaimees {
-
 		if _, found := resources[reclaimee.Queue]; !found {
-			resources[reclaimee.Queue] = make([]resource_info.ResourceVector, 0)
+			resources[reclaimee.Queue] = make([]VictimResources, 0)
 		}
-		resources[reclaimee.Queue] = append(resources[reclaimee.Queue], reclaimee.GetTasksActiveAllocatedReqResourceVector())
+		var planned, nonPipelined resource_info.ResourceVector
+		hasNonPipelined := false
+		for _, pod := range reclaimee.GetAllPodsMap() {
+			if !pod_status.IsActiveAllocatedStatus(pod.Status) {
+				continue
+			}
+			if planned == nil {
+				planned = pod.ResReqVector.Clone()
+			} else {
+				planned.Add(pod.ResReqVector)
+			}
+			if pod.Status != pod_status.Pipelined {
+				hasNonPipelined = true
+				if nonPipelined == nil {
+					nonPipelined = pod.ResReqVector.Clone()
+				} else {
+					nonPipelined.Add(pod.ResReqVector)
+				}
+			}
+		}
+		resources[reclaimee.Queue] = append(resources[reclaimee.Queue], VictimResources{
+			Planned:         planned,
+			NonPipelined:    nonPipelined,
+			HasNonPipelined: hasNonPipelined,
+		})
 	}
 
 	return resources

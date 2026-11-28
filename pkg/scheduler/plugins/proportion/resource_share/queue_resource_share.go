@@ -102,6 +102,24 @@ func (qrs *QueueResourceShare) GetAllocatedNonPreemptible() ResourceQuantities {
 	return qrs.buildResourceQuantities(f)
 }
 
+func (qrs *QueueResourceShare) GetPipelinedShare() ResourceQuantities {
+	f := func(rs *ResourceShare) float64 {
+		return rs.Pipelined
+	}
+	return qrs.buildResourceQuantities(f)
+}
+
+func (qrs *QueueResourceShare) HasPipelinedResources() bool {
+	return qrs.CPU.Pipelined != 0 || qrs.Memory.Pipelined != 0 || qrs.GPU.Pipelined != 0
+}
+
+func (qrs *QueueResourceShare) GetNonPipelinedAllocatedShare() ResourceQuantities {
+	f := func(rs *ResourceShare) float64 {
+		return math.Max(0, rs.Allocated-rs.Pipelined)
+	}
+	return qrs.buildResourceQuantities(f)
+}
+
 func (qrs *QueueResourceShare) GetDeservedShare() ResourceQuantities {
 	if qrs.lastDeservedShare == nil {
 		f := func(rs *ResourceShare) float64 {

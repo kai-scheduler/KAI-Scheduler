@@ -16,8 +16,10 @@ type ResourceShare struct {
 	OverQuotaWeight         float64
 	Allocated               float64
 	AllocatedNotPreemptible float64
-	Request                 float64
-	Usage                   float64
+	// Pipelined is the subset of Allocated owned by tentative pipelined placements.
+	Pipelined float64
+	Request   float64
+	Usage     float64
 }
 
 func EmptyResource() ResourceShare {
@@ -32,6 +34,7 @@ func (rs *ResourceShare) Clone() *ResourceShare {
 		OverQuotaWeight:         rs.OverQuotaWeight,
 		Allocated:               rs.Allocated,
 		AllocatedNotPreemptible: rs.AllocatedNotPreemptible,
+		Pipelined:               rs.Pipelined,
 		Request:                 rs.Request,
 		Usage:                   rs.Usage,
 	}
