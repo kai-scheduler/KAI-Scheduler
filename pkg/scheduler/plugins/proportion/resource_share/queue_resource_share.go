@@ -95,6 +95,14 @@ func (qrs *QueueResourceShare) GetAllocatedShare() ResourceQuantities {
 	return qrs.buildResourceQuantities(f)
 }
 
+// GetPipelinedShare returns nil when the queue has no pipelined resources.
+func (qrs *QueueResourceShare) GetPipelinedShare() ResourceQuantities {
+	if qrs.CPU.Pipelined == 0 && qrs.Memory.Pipelined == 0 && qrs.GPU.Pipelined == 0 {
+		return nil
+	}
+	return NewResourceQuantities(qrs.CPU.Pipelined, qrs.Memory.Pipelined, qrs.GPU.Pipelined)
+}
+
 func (qrs *QueueResourceShare) GetAllocatedNonPreemptible() ResourceQuantities {
 	f := func(rs *ResourceShare) float64 {
 		return rs.AllocatedNotPreemptible
