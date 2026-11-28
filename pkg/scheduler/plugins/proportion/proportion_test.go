@@ -63,6 +63,45 @@ func TestBuildReclaimerInfoDoesNotAllocate(t *testing.T) {
 	}
 }
 
+func TestPipelinedAllocationTracksRollback(t *testing.T) {
+	job := &podgroup_info.PodGroupInfo{Queue: "leaf"}
+	ssn := &framework.Session{ClusterInfo: &api.ClusterInfo{
+		PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{"job": job},
+	}}
+	plugin := &proportionPlugin{queues: map[common_info.QueueID]*rs.QueueAttributes{
+		"leaf":   {ParentQueue: "parent"},
+		"parent": {},
+	}}
+	task := &pod_info.PodInfo{
+		Job: "job", Status: pod_status.Pipelined, VectorMap: testVectorMap,
+		AcceptedResourceVector: resource_info.NewResourceVectorWithValues(1000, 1e9, 0.5, testVectorMap),
+	}
+	allocate, deallocate := plugin.allocateHandlerFn(ssn), plugin.deallocateHandlerFn(ssn)
+	usage := rs.NewResourceQuantities(1000, 1e9, 0.5)
+	checkUsage := func(wantAllocated, wantPipelined rs.ResourceQuantities) {
+		t.Helper()
+		for name, queue := range plugin.queues {
+			if got := queue.GetAllocatedShare(); !reflect.DeepEqual(got, wantAllocated) {
+				t.Errorf("%s allocated usage = %v, want %v", name, got, wantAllocated)
+			}
+			if got := queue.GetPipelinedShare(); !reflect.DeepEqual(got, wantPipelined) {
+				t.Errorf("%s pipelined usage = %v, want %v", name, got, wantPipelined)
+			}
+		}
+	}
+
+	allocate(&framework.Event{Task: task})
+	checkUsage(usage, usage)
+
+	task.Status = pod_status.Releasing
+	deallocate(&framework.Event{Task: task, PreviousStatus: pod_status.Pipelined})
+	checkUsage(rs.EmptyResourceQuantities(), nil)
+
+	task.Status = pod_status.Pipelined
+	allocate(&framework.Event{Task: task})
+	checkUsage(usage, usage)
+}
+
 var _ = Describe("Set Fair Share in Proportion", func() {
 	Context("Set fair share for multi hierarchy queues", func() {
 		tests := map[string]struct {
@@ -867,8 +906,8 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 			result := plugin.getVictimResources(victim)
 			// Should return resources for the single task that exists
 			Expect(len(result)).To(Equal(1))
-			Expect(result[0]).ToNot(BeNil())
-			Expect(result[0].Get(resource_info.CPUIndex)).To(Equal(1000.0))
+			Expect(result[0].NonPipelined).ToNot(BeNil())
+			Expect(result[0].NonPipelined.Get(resource_info.CPUIndex)).To(Equal(1000.0))
 		})
 
 		It("should correctly split elastic and core tasks when MinAvailable is less than task count", func() {
@@ -909,8 +948,8 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 			// Should return 3 resources: 2 elastic tasks + 1 core task group
 			Expect(len(result)).To(Equal(3))
 			for _, res := range result {
-				Expect(res).ToNot(BeNil())
-				Expect(res.Get(resource_info.CPUIndex)).To(Equal(1000.0))
+				Expect(res.NonPipelined).ToNot(BeNil())
+				Expect(res.NonPipelined.Get(resource_info.CPUIndex)).To(Equal(1000.0))
 			}
 		})
 
@@ -946,8 +985,8 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 
 			// Should return 1 resource for all core tasks (no elastic tasks)
 			Expect(len(result)).To(Equal(1))
-			Expect(result[0]).ToNot(BeNil())
-			Expect(result[0].Get(resource_info.CPUIndex)).To(Equal(2000.0)) // Combined resources
+			Expect(result[0].NonPipelined).ToNot(BeNil())
+			Expect(result[0].NonPipelined.Get(resource_info.CPUIndex)).To(Equal(2000.0)) // Combined resources
 		})
 
 		It("should handle zero MinAvailable", func() {
@@ -982,8 +1021,8 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 			// Should return 2 resources (each task individually as elastic)
 			Expect(len(result)).To(Equal(2))
 			for _, res := range result {
-				Expect(res).ToNot(BeNil())
-				Expect(res.Get(resource_info.CPUIndex)).To(Equal(1000.0))
+				Expect(res.NonPipelined).ToNot(BeNil())
+				Expect(res.NonPipelined.Get(resource_info.CPUIndex)).To(Equal(1000.0))
 			}
 		})
 	})

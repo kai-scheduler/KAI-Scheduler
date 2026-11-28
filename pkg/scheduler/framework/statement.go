@@ -107,7 +107,8 @@ func (s *Statement) Evict(reclaimeeTask *pod_info.PodInfo, message string,
 	for _, eh := range s.ssn.eventHandlers {
 		if eh.DeallocateFunc != nil {
 			eh.DeallocateFunc(&Event{
-				Task: reclaimeeTask,
+				Task:           reclaimeeTask,
+				PreviousStatus: previousStatus,
 			})
 		}
 	}
@@ -430,6 +431,7 @@ func (s *Statement) commitAllocate(task *pod_info.PodInfo) error {
 // unallocate the pod for task
 func (s *Statement) unallocate(task *pod_info.PodInfo, previousNodeName string,
 	previousNumaPlacement pod_info.NUMAPlacement, previousIsVirtualStatus bool) error {
+	statusBeforeUnallocate := task.Status
 	// Update status in session
 	job, found := s.ssn.ClusterInfo.PodGroupInfos[task.Job]
 	if found {
@@ -460,7 +462,8 @@ func (s *Statement) unallocate(task *pod_info.PodInfo, previousNodeName string,
 	for _, eh := range s.ssn.eventHandlers {
 		if eh.DeallocateFunc != nil {
 			eh.DeallocateFunc(&Event{
-				Task: task,
+				Task:           task,
+				PreviousStatus: statusBeforeUnallocate,
 			})
 		}
 	}
@@ -480,6 +483,7 @@ func (s *Statement) unpipeline(
 	previousNumaPlacement pod_info.NUMAPlacement,
 	previousResourceClaimInfo bindrequest_info.ResourceClaimInfo,
 	previousIsVirtualStatus bool, replacedTaskOnNode *pod_info.PodInfo) error {
+	statusBeforeUnpipeline := task.Status
 	// Only update status in session
 	job, found := s.ssn.ClusterInfo.PodGroupInfos[task.Job]
 	if found {
@@ -516,7 +520,8 @@ func (s *Statement) unpipeline(
 	for _, eh := range s.ssn.eventHandlers {
 		if eh.DeallocateFunc != nil {
 			eh.DeallocateFunc(&Event{
-				Task: task,
+				Task:           task,
+				PreviousStatus: statusBeforeUnpipeline,
 			})
 		}
 	}
