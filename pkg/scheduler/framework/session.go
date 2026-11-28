@@ -167,6 +167,7 @@ func (ssn *Session) Evict(pod *pod_info.PodInfo, message string, evictionMetadat
 	if err := ssn.Cache.Evict(pod.Pod, podGroup, evictionMetadata, message); err != nil {
 		return err
 	}
+	previousStatus := pod.Status
 	if err := ssn.updatePodOnSession(pod, pod_status.Releasing); err != nil {
 		return err
 	}
@@ -176,7 +177,8 @@ func (ssn *Session) Evict(pod *pod_info.PodInfo, message string, evictionMetadat
 	for _, eh := range ssn.eventHandlers {
 		if eh.DeallocateFunc != nil {
 			eh.DeallocateFunc(&Event{
-				Task: pod,
+				Task:           pod,
+				PreviousStatus: previousStatus,
 			})
 		}
 	}

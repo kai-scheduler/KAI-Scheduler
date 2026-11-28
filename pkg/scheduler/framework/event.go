@@ -21,10 +21,13 @@ package framework
 
 import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 )
 
 type Event struct {
 	Task *pod_info.PodInfo
+	// PreviousStatus is the status whose allocation is being removed by DeallocateFunc.
+	PreviousStatus pod_status.PodStatus
 }
 
 type EventHandler struct {
