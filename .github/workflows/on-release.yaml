@@ -72,10 +72,10 @@ jobs:
           cp charts/kai-scheduler-$PACKAGE_VERSION.tgz /mnt/images/
 
 
-  e2e-numa:
-    name: Full NUMA suite
+  e2e-mokka:
+    name: E2E on Mokka
     needs: build-and-push
-    uses: ./.github/workflows/e2e-numa.yaml
+    uses: ./.github/workflows/e2e-mokka.yaml
     with:
       package_version: ${{ needs.build-and-push.outputs.package_version }}
 

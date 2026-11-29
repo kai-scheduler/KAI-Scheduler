@@ -17,7 +17,7 @@ inputs:
     required: false
     default: 'v1.34.0'
   feature_config:
-    description: Named feature configuration (default, dra-enabled, numa-full, or mokka-numa)
+    description: Named feature configuration (default, dra-enabled, numa-full, or mokka)
     required: false
     default: 'default'
 
@@ -46,7 +46,7 @@ runs:
         key: images-${{ github.sha }}
 
     - name: Generate kind config
-      if: inputs.feature_config != 'mokka-numa'
+      if: inputs.feature_config != 'mokka'
       shell: bash
       env:
         FEATURE_CONFIG: ${{ inputs.feature_config }}
@@ -67,7 +67,7 @@ runs:
       with:
         cluster_name: kind
         version: v0.32.0
-        config: ${{ inputs.feature_config == 'mokka-numa' && 'hack/numa/kind.yaml' || '/tmp/kind-config.yaml' }}
+        config: ${{ inputs.feature_config == 'mokka' && 'hack/e2e/mokka/kind.yaml' || '/tmp/kind-config.yaml' }}
         node_image: kindest/node:${{ inputs.k8s_version }}
 
     - name: Keep kindnet Burstable for simulated NUMA nodes
@@ -78,11 +78,11 @@ runs:
 
     - name: Deploy image registry
       env:
-        NUMA_SETUP: ${{ inputs.feature_config }}
+        FEATURE_CONFIG: ${{ inputs.feature_config }}
       shell: bash
       run: |
         kubectl apply -f ./hack/local_registry.yaml
-        if [[ "$NUMA_SETUP" == mokka-numa ]]; then
+        if [[ "$FEATURE_CONFIG" == mokka ]]; then
           kubectl -n kube-registry patch deployment registry --type=merge \
             -p '{"spec":{"template":{"spec":{"nodeSelector":{"mokka.nvidia.com/e2e-cpu":"true"}}}}}'
           kubectl -n kube-registry rollout status deployment/registry --timeout=3m
@@ -103,12 +103,12 @@ runs:
         done
 
     - name: Deploy Mokka and GPU Operator
-      if: inputs.feature_config == 'mokka-numa'
+      if: inputs.feature_config == 'mokka'
       shell: bash
-      run: hack/numa/install.sh
+      run: hack/e2e/mokka/install.sh
 
     - name: Deploy fake gpu operator
-      if: inputs.feature_config != 'mokka-numa'
+      if: inputs.feature_config != 'mokka'
       shell: bash
       env:
         FEATURE_CONFIG: ${{ inputs.feature_config }}

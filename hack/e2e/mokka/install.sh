@@ -19,7 +19,7 @@ done
 
 helm repo add nvidia https://helm.ngc.nvidia.com/nvidia --force-update
 helm upgrade --install gpu-operator nvidia/gpu-operator --version v26.7.3 \
-  --namespace gpu-operator --create-namespace -f hack/numa/gpu-operator.yaml --wait --timeout 15m
+  --namespace gpu-operator --create-namespace -f hack/e2e/mokka/gpu-operator.yaml --wait --timeout 15m
 kubectl wait --for="jsonpath={.status.allocatable.nvidia\\.com/gpu}=8" \
   nodes -l mokka.nvidia.com/e2e-gpu=true --timeout=10m
 

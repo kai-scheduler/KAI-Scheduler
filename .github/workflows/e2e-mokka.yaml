@@ -1,6 +1,6 @@
 # Copyright 2026 NVIDIA CORPORATION
 # SPDX-License-Identifier: Apache-2.0
-name: Mokka NUMA E2E
+name: E2E on Mokka
 on:
   workflow_call:
     inputs:
@@ -8,8 +8,8 @@ on:
         type: string
         required: true
 jobs:
-  e2e-numa:
-    name: Run NUMA E2E Tests on Mokka
+  e2e-mokka:
+    name: Run selected suites
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -18,7 +18,7 @@ jobs:
         with:
           package_version: ${{ inputs.package_version }}
           k8s_version: v1.35.0
-          feature_config: mokka-numa
+          feature_config: mokka
       - name: Fetch published KAI chart
         if: github.event_name == 'release'
         env:
@@ -35,7 +35,7 @@ jobs:
         env:
           PACKAGE_VERSION: ${{ inputs.package_version }}
         run: |
-          bash hack/numa/place-addons.sh
+          bash hack/e2e/mokka/place-addons.sh
           chart="/mnt/images/kai-scheduler-$PACKAGE_VERSION.tgz"
           if [[ "$GITHUB_EVENT_NAME" == release ]]; then chart="$RUNNER_TEMP/kai-scheduler"; fi
           helm upgrade --install kai-scheduler "$chart" \
@@ -45,15 +45,17 @@ jobs:
             --set scheduler.plugins.numa.enabled=true --set binder.runtimeClassName=nvidia \
             --set global.gpuSharing=true --set global.gpuSharingMode=NonMemoryEnforced \
             --set prometheus.enabled=true --wait --timeout 10m
-      - name: Run full NUMA suite
+      # List migrated suites as separate steps here so they share the prepared cluster.
+      - name: Run NUMA suite
         run: |
           go tool ginkgo --keep-going --trace -vv --timeout 45m --json-report=numa.json ./test/e2e/suites/numa
           # A missing topology can skip a selected spec while Ginkgo still exits successfully.
           jq -e '.[0] | .PreRunStats.TotalSpecs as $total |
             $total > 0 and ([.SpecReports[] | select(.LeafNodeType == "It" and .State == "passed")] | length) == $total' numa.json
-      - uses: actions/upload-artifact@v6
+      - name: Upload NUMA report
+        uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: numa-mokka-report
+          name: mokka-e2e-numa-report
           path: numa.json
           if-no-files-found: ignore
