@@ -458,6 +458,7 @@ jobs:
         if: steps.resolve_version.outputs.skip != 'true'
         uses: ./.github/actions/setup-e2e-cluster
         with:
+          feature_config: mokka
           package_version: ${{ needs.build.outputs.package_version }}
 
       - name: Install previous version of KAI-scheduler
@@ -468,8 +469,6 @@ jobs:
           echo "Installing kai-scheduler $UPGRADE_FROM_VERSION from OCI registry..."
           helm upgrade -i kai-scheduler oci://ghcr.io/kai-scheduler/kai-scheduler/kai-scheduler -n kai-scheduler --create-namespace \
             --set "global.gpuSharing=true" --wait --version "$UPGRADE_FROM_VERSION"
-          kubectl create clusterrole pods-patcher --verb=patch --resource=pods
-          kubectl create rolebinding fake-status-updater --clusterrole=pods-patcher --serviceaccount=gpu-operator:status-updater -n kai-resource-reservation
 
       - name: Run upgrade e2e tests
         if: steps.resolve_version.outputs.skip != 'true'
@@ -490,6 +489,7 @@ jobs:
       - name: Setup e2e cluster
         uses: ./.github/actions/setup-e2e-cluster
         with:
+          feature_config: mokka
           package_version: ${{ needs.build.outputs.package_version }}
 
       - name: Install ArgoCD and in-cluster chart repo
