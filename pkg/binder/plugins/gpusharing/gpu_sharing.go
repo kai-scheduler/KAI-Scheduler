@@ -87,6 +87,9 @@ func (p *GPUSharing) PreBind(
 		}
 		bindingState.BindingPodAnnotations[fmt.Sprintf(cdiContainerAnnotation, containerRef.Container.Name)] = visibleDevices
 	} else {
+		if data.DirectEnvVars == nil {
+			data.DirectEnvVars = map[string]string{}
+		}
 		data.EnvVars[constants.NvidiaVisibleDevices] = visibleDevices
 		data.DirectEnvVars[constants.NvidiaVisibleDevices] = visibleDevices
 		updateLegacyVisibleDevicesEnvVar(containerRef, data, visibleDevices)
