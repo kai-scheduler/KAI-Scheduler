@@ -41,9 +41,17 @@ func TestBindAppliesPluginConfigMaps(t *testing.T) {
 						constants.GpuFractionContainerName:      "gpu",
 					},
 				},
-				Spec: v1.PodSpec{Containers: []v1.Container{{Name: "gpu"}}},
+				Spec: v1.PodSpec{Containers: []v1.Container{{
+					Name: "gpu",
+					Env: []v1.EnvVar{{
+						Name: constants.NvidiaVisibleDevices,
+						ValueFrom: &v1.EnvVarSource{ConfigMapKeyRef: &v1.ConfigMapKeySelector{
+							LocalObjectReference: v1.LocalObjectReference{Name: "sharing-0"},
+							Key:                  constants.NvidiaVisibleDevices,
+						}},
+					}},
+				}}},
 			}
-			common.AddGPUSharingEnvVars(&pod.Spec.Containers[0], "sharing-0")
 			legacy := scenario == "legacy new" || scenario == "legacy retry"
 			if legacy {
 				pod.Spec.Containers[0].Env[0].ValueFrom.ConfigMapKeyRef.Key = "RUNAI-VISIBLE-DEVICES"
