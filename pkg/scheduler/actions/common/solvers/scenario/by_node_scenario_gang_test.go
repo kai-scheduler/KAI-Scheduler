@@ -98,3 +98,24 @@ func TestByNodeScenario_VictimsTasksFromNodes_RecordedSurplusNotReturnedAgain(t 
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func TestByNodeScenario_VictimsTasksFromNodes_RecordedOnNodeNotReturnedAgain(t *testing.T) {
+	recordedNode1 := newScenarioTestTask("recorded-node1", "elastic", "node1")
+	potentialNode1 := newScenarioTestTask("potential-node1", "elastic", "node1")
+	elasticJob := podgroup_info.NewPodGroupInfo("n1/elastic", recordedNode1, potentialNode1)
+	session := &framework.Session{
+		ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
+			"n1/elastic": elasticJob,
+		}},
+	}
+	recorded := elasticJob.CloneWithTasks([]*pod_info.PodInfo{recordedNode1})
+	bns := NewByNodeScenario(session, podgroup_info.NewPodGroupInfo("pending"), nil, nil,
+		[]*podgroup_info.PodGroupInfo{recorded})
+	bns.AddPotentialVictimsTasks([]*pod_info.PodInfo{potentialNode1})
+
+	got := victimNames(bns.VictimsTasksFromNodes([]string{"node1"}))
+	want := map[string]bool{"potential-node1": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

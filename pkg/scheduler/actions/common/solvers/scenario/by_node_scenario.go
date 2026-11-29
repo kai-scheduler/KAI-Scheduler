@@ -97,12 +97,12 @@ func (bns *ByNodeScenario) jobVictimsFromNodes(
 	for i, batch := range batches {
 		tasks := maps.Values(batch.GetAllPodsMap())
 		switch {
+		case slices.Contains(bns.recordedVictimsRepresentatives, batch):
+			markBatched(batched, tasks, true)
 		case hasTaskOnNodes(tasks, nodeSet):
 			picked = append(picked, tasks...)
 			markBatched(batched, tasks, true)
 			lastPicked = i == len(batches)-1
-		case slices.Contains(bns.recordedVictimsRepresentatives, batch):
-			markBatched(batched, tasks, true)
 		default:
 			rest = append(rest, tasks...)
 			markBatched(batched, tasks, false)
