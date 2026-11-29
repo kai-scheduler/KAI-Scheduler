@@ -166,11 +166,13 @@ $$H_i = \frac{U_i}{T}$$
 
 Here $U_i$ is the queue's resource usage over the window and $T$ is the cluster's resource capacity integrated over the same window, with the same time decay. Top-level queues use $U'_i = H_i$.
 
+This works better than a naive normalization ($U'_i = \frac{U_i}{\sum{U}}$), because it doesn't result in heavy penalty when total usage ($\sum{U_i}$) is relatively low: in other words, queues are not penalized heavily for utilizing uncontended resources.
+
 For a parent queue $p$ with a positive fair share of the resource, let $f_p$ be that fair share divided by the scheduler's current allocatable cluster capacity. For each child $i$, the scheduler uses
 
 $$U'_i = \frac{H_i}{\max\left(f_p, H_p, \sum_{j \in \mathrm{children}(p)} H_j\right)}.$$
 
-The current fair share approximates the parent's entitlement over the window, so a small amount of usage in an idle parent carries a small penalty. The sum includes the historical usage of queues that moved into the parent during the window. The scheduler repeats the calculation at each level for CPU, memory and GPUs independently.
+While a parent's children stay the same over the window, $H_p = \sum_j H_j$, so dividing by $H_p$ alone would be the naive normalization applied among siblings. The current fair share approximates the parent's entitlement over the window and takes the place of cluster capacity at this level, so a small amount of usage in an idle parent carries a small penalty. The sum includes the historical usage of queues that moved into the parent during the window. The scheduler repeats the calculation at each level for CPU, memory and GPUs independently.
 
 
 ### Penalizing queues with historical usage
