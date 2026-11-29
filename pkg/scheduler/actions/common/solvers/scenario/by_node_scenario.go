@@ -91,24 +91,41 @@ func (bns *ByNodeScenario) jobVictimsFromNodes(
 	jobID common_info.PodGroupID, nodeSet map[string]struct{},
 ) []*pod_info.PodInfo {
 	batches := bns.victimsJobsTaskGroups[jobID]
-	var selected []*pod_info.PodInfo
-	finalBatchSelected := false
+	var picked, rest []*pod_info.PodInfo
+	evicted := map[common_info.PodID]bool{}
+	lastPicked := false
 	for i, batch := range batches {
-		batchTasks := maps.Values(batch.GetAllPodsMap())
-		if hasTaskOnNodes(batchTasks, nodeSet) {
-			selected = append(selected, batchTasks...)
-			finalBatchSelected = i == len(batches)-1
+		tasks := maps.Values(batch.GetAllPodsMap())
+		switch {
+		case hasTaskOnNodes(tasks, nodeSet):
+			picked = append(picked, tasks...)
+			markEvicted(evicted, tasks)
+			lastPicked = i == len(batches)-1
+		case slices.Contains(bns.recordedVictimsRepresentatives, batch):
+			markEvicted(evicted, tasks)
+		default:
+			rest = append(rest, tasks...)
 		}
 	}
 
-	if !finalBatchSelected || !bns.batchesCoverJob(jobID, batches) {
-		return selected
+	if lastPicked && len(rest) > 0 && bns.leavesJobStale(jobID, evicted) {
+		return append(picked, rest...)
 	}
-	var all []*pod_info.PodInfo
-	for _, batch := range batches {
-		all = append(all, maps.Values(batch.GetAllPodsMap())...)
+	return picked
+}
+
+func (bns *ByNodeScenario) leavesJobStale(jobID common_info.PodGroupID, evicted map[common_info.PodID]bool) bool {
+	job, found := bns.session.ClusterInfo.PodGroupInfos[jobID]
+	if !found || job.IsStale() {
+		return false
 	}
-	return all
+	var left []*pod_info.PodInfo
+	for uid, task := range job.GetAllPodsMap() {
+		if pod_status.IsActiveAllocatedStatus(task.Status) && !evicted[uid] {
+			left = append(left, task)
+		}
+	}
+	return job.CloneWithTasks(left).IsStale()
 }
 
 func hasTaskOnNodes(tasks []*pod_info.PodInfo, nodeSet map[string]struct{}) bool {
@@ -120,6 +137,12 @@ func hasTaskOnNodes(tasks []*pod_info.PodInfo, nodeSet map[string]struct{}) bool
 	return false
 }
 
+func markEvicted(evicted map[common_info.PodID]bool, tasks []*pod_info.PodInfo) {
+	for _, task := range tasks {
+		evicted[task.UID] = true
+	}
+}
+
 func (bns *ByNodeScenario) potentialVictimsJobsFromNodes(nodeNames []string) []common_info.PodGroupID {
 	victimsJobs := map[common_info.PodGroupID]bool{}
 	for _, node := range nodeNames {
@@ -129,26 +152,4 @@ func (bns *ByNodeScenario) potentialVictimsJobsFromNodes(nodeNames []string) []c
 	}
 
 	return maps.Keys(victimsJobs)
-}
-
-func (bns *ByNodeScenario) batchesCoverJob(jobID common_info.PodGroupID, batches []*podgroup_info.PodGroupInfo) bool {
-	job, found := bns.session.ClusterInfo.PodGroupInfos[jobID]
-	if !found {
-		return false
-	}
-	inBatches := map[common_info.PodID]struct{}{}
-	for _, batch := range batches {
-		for uid := range batch.GetAllPodsMap() {
-			inBatches[uid] = struct{}{}
-		}
-	}
-	for uid, task := range job.GetAllPodsMap() {
-		if !pod_status.IsActiveAllocatedStatus(task.Status) {
-			continue
-		}
-		if _, found := inBatches[uid]; !found {
-			return false
-		}
-	}
-	return true
 }
