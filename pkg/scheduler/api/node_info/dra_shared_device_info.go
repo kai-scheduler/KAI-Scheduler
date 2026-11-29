@@ -17,20 +17,25 @@ func draDeviceKey(result resourceapi.DeviceRequestAllocationResult) string {
 	return result.Driver + "/" + result.Pool + "/" + result.Device
 }
 
-// allocatedGPUDeviceKeys returns the keys of all GPU devices allocated to the
-// task via DRA ResourceClaims. Non-GPU devices and admin access allocations are
-// ignored: they are not part of the GPU accounting that this dedup protects.
+// allocatedGPUDeviceKeys returns a key per GPU device allocated to the task via
+// DRA ResourceClaims. Non-GPU devices and admin access allocations are ignored:
+// they are not part of the GPU accounting that this dedup protects.
+//
+// The key includes the claim: only pods that share one ResourceClaim share its
+// device. Two claims allocated to the same device (a pod pipelined onto the
+// device of a terminating pod) each take the device and are counted separately.
 func (ni *NodeInfo) allocatedGPUDeviceKeys(task *pod_info.PodInfo) []string {
 	var keys []string
-	for _, claimAllocation := range task.ResourceClaimInfo {
+	for podClaimName, claimAllocation := range task.ResourceClaimInfo {
 		if claimAllocation == nil || claimAllocation.Allocation == nil {
 			continue
 		}
+		claimKey := task.Namespace + "/" + resourceClaimName(task, podClaimName)
 		for _, result := range claimAllocation.Allocation.Devices.Results {
 			if !resources.IsGPUDeviceClass(result.Driver) || ptr.Deref(result.AdminAccess, false) {
 				continue
 			}
-			keys = append(keys, draDeviceKey(result))
+			keys = append(keys, claimKey+"/"+draDeviceKey(result))
 		}
 	}
 	return keys
@@ -118,4 +123,22 @@ func (ni *NodeInfo) releaseSharedDRAGpus(task *pod_info.PodInfo, resourcesToTrac
 	if stillShared > 0 {
 		resourcesToTrack.Set(resource_info.GPUIndex, current-stillShared)
 	}
+}
+
+// resourceClaimName returns the name of the ResourceClaim behind the pod's claim
+// entry. It falls back to the pod's claim name, which is unique within the pod.
+func resourceClaimName(task *pod_info.PodInfo, podClaimName string) string {
+	if task.Pod == nil {
+		return podClaimName
+	}
+	for i := range task.Pod.Spec.ResourceClaims {
+		podClaim := &task.Pod.Spec.ResourceClaims[i]
+		if podClaim.Name != podClaimName {
+			continue
+		}
+		if name, err := resources.GetResourceClaimName(task.Pod, podClaim); err == nil && name != "" {
+			return name
+		}
+	}
+	return podClaimName
 }
