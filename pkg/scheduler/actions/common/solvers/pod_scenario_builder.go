@@ -250,7 +250,7 @@ func (asb *PodAccumulatedScenarioBuilder) addNextPotentialVictims() bool {
 	}
 
 	if asb.lastScenario != nil {
-		asb.lastScenario.AddPotentialVictimsTasks(potentialVictimTasks)
+		asb.lastScenario.AddPotentialVictimsBatch(potentialVictimTasks, !jobHasMoreTasks)
 	}
 	return true
 }
