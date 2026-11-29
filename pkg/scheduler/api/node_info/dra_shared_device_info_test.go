@@ -350,8 +350,6 @@ func TestAddTask_DRAAdminAccessResultNotTreatedAsSharedDevice(t *testing.T) {
 		"gpu-0 is used by train only and must be counted")
 }
 
-// A claim whose name is not known yet is never treated as shared, even when two
-// pods use the same pod-level claim name for the same device.
 func TestAddTask_UnresolvedDRAClaimNamesNotShared(t *testing.T) {
 	ni, vectorMap := newGPUNodeInfo(t, "node0", "2", 2, 0)
 	claim := sharedGPUClaim("gpu-claim", "test", gpuDeviceClass, "node0", "gpu-0")

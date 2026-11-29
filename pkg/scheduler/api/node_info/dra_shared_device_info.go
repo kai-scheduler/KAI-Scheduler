@@ -12,17 +12,13 @@ import (
 	"github.com/kai-scheduler/api/utilities/resources"
 )
 
-// claimDeviceKey identifies a GPU device held through one ResourceClaim. Pods
-// that share a claim share its device and get the same key. Two claims allocated
-// to one device (a pod pipelined onto the device of a terminating pod) get
-// different keys, so each of them counts the device.
+// Only pods sharing one ResourceClaim share its device. Separate claims on one
+// device (a pod pipelined onto a terminating pod's device) each count it.
 func claimDeviceKey(claimKey string, result resourceapi.DeviceRequestAllocationResult) string {
 	return claimKey + "/" + result.Driver + "/" + result.Pool + "/" + result.Device
 }
 
-// resourceClaimKey returns namespace/name of the ResourceClaim behind the pod's
-// claim entry. If the claim name is unknown, the key is unique to the pod, so
-// its device is never treated as shared.
+// An unresolved claim gets a key unique to the pod, so it is never treated as shared.
 func resourceClaimKey(task *pod_info.PodInfo, podClaimName string) string {
 	for i := range task.Pod.Spec.ResourceClaims {
 		podClaim := &task.Pod.Spec.ResourceClaims[i]
@@ -37,10 +33,9 @@ func resourceClaimKey(task *pod_info.PodInfo, podClaimName string) string {
 	return string(task.UID) + "/" + podClaimName
 }
 
-// allocatedGPUDeviceKeys returns the claimDeviceKey of each GPU device allocated
-// to the task via DRA ResourceClaims. Non-GPU devices and admin access
-// allocations are ignored: they are not part of the GPU accounting that this
-// dedup protects.
+// allocatedGPUDeviceKeys returns the keys of all GPU devices allocated to the
+// task via DRA ResourceClaims. Non-GPU devices and admin access allocations are
+// ignored: they are not part of the GPU accounting that this dedup protects.
 func (ni *NodeInfo) allocatedGPUDeviceKeys(task *pod_info.PodInfo) []string {
 	var keys []string
 	for podClaimName, claimAllocation := range task.ResourceClaimInfo {
