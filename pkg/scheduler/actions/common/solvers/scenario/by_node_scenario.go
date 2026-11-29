@@ -92,36 +92,44 @@ func (bns *ByNodeScenario) jobVictimsFromNodes(
 ) []*pod_info.PodInfo {
 	batches := bns.victimsJobsTaskGroups[jobID]
 	var picked, rest []*pod_info.PodInfo
-	evicted := map[common_info.PodID]bool{}
+	batched := map[common_info.PodID]bool{}
 	lastPicked := false
 	for i, batch := range batches {
 		tasks := maps.Values(batch.GetAllPodsMap())
 		switch {
 		case hasTaskOnNodes(tasks, nodeSet):
 			picked = append(picked, tasks...)
-			markEvicted(evicted, tasks)
+			markBatched(batched, tasks, true)
 			lastPicked = i == len(batches)-1
 		case slices.Contains(bns.recordedVictimsRepresentatives, batch):
-			markEvicted(evicted, tasks)
+			markBatched(batched, tasks, true)
 		default:
 			rest = append(rest, tasks...)
+			markBatched(batched, tasks, false)
 		}
 	}
 
-	if lastPicked && len(rest) > 0 && bns.leavesJobStale(jobID, evicted) {
+	if lastPicked && len(rest) > 0 && bns.leavesJobStale(jobID, batched) {
 		return append(picked, rest...)
 	}
 	return picked
 }
 
-func (bns *ByNodeScenario) leavesJobStale(jobID common_info.PodGroupID, evicted map[common_info.PodID]bool) bool {
+func (bns *ByNodeScenario) leavesJobStale(jobID common_info.PodGroupID, batched map[common_info.PodID]bool) bool {
 	job, found := bns.session.ClusterInfo.PodGroupInfos[jobID]
 	if !found || job.IsStale() {
 		return false
 	}
 	var left []*pod_info.PodInfo
 	for uid, task := range job.GetAllPodsMap() {
-		if pod_status.IsActiveAllocatedStatus(task.Status) && !evicted[uid] {
+		if !pod_status.IsActiveAllocatedStatus(task.Status) {
+			continue
+		}
+		evicted, inBatch := batched[uid]
+		if !inBatch {
+			return false
+		}
+		if !evicted {
 			left = append(left, task)
 		}
 	}
@@ -137,9 +145,9 @@ func hasTaskOnNodes(tasks []*pod_info.PodInfo, nodeSet map[string]struct{}) bool
 	return false
 }
 
-func markEvicted(evicted map[common_info.PodID]bool, tasks []*pod_info.PodInfo) {
+func markBatched(batched map[common_info.PodID]bool, tasks []*pod_info.PodInfo, evicted bool) {
 	for _, task := range tasks {
-		evicted[task.UID] = true
+		batched[task.UID] = evicted
 	}
 }
 
