@@ -27,6 +27,7 @@ import (
 const (
 	CdiDeviceNameBase      = "k8s.device-plugin.nvidia.com/gpu=%s"
 	cdiContainerAnnotation = "nvidia.cdi.k8s.io/container.%s"
+	legacyVisibleDevices   = "RUNAI-VISIBLE-DEVICES"
 )
 
 type GPUSharing struct {
@@ -48,13 +49,13 @@ func (p *GPUSharing) Name() string {
 }
 
 func (p *GPUSharing) PreBind(
-	ctx context.Context, pod *v1.Pod, node *v1.Node, bindRequest *v1alpha2.BindRequest, state *state.BindingState,
+	_ context.Context, pod *v1.Pod, node *v1.Node, bindRequest *v1alpha2.BindRequest, bindingState *state.BindingState,
 ) error {
 	if !common.IsSharedGPUAllocation(bindRequest) {
 		return nil
 	}
 
-	reservedGPUIds := slices.Clone(state.ReservedGPUIds)
+	reservedGPUIds := slices.Clone(bindingState.FractionalBindingData.ReservedGPUIds)
 	if p.gpuDevicePluginUsesCdi {
 		for index, gpuIndex := range reservedGPUIds {
 			reservedGPUIds[index] = fmt.Sprintf(CdiDeviceNameBase, gpuIndex)
@@ -66,27 +67,31 @@ func (p *GPUSharing) PreBind(
 		return fmt.Errorf("failed to get fraction container ref: %w", err)
 	}
 
-	err = addNvFractionsAnnotationIfMissing(pod, node, bindRequest, containerRef, state)
+	err = addNvFractionsAnnotationIfMissing(pod, node, bindRequest, containerRef, bindingState)
 	if err != nil {
 		return fmt.Errorf("failed to add NvFractions annotation: %w", err)
 	}
 
-	err = p.createCapabilitiesConfigMapIfMissing(ctx, pod, containerRef)
-	if err != nil {
-		return fmt.Errorf("failed to create capabilities configmap: %w", err)
+	data := bindingState.FractionalBindingData
+	data.ContainerRef = containerRef
+	if data.EnvVars == nil {
+		data.EnvVars = map[string]string{}
 	}
+	data.EnvVars[common.GPUPortion] = bindRequest.Spec.ReceivedGPU.Portion
+	data.EnvVars[common.NumOfGpusEnvVarBC] = bindRequest.Spec.ReceivedGPU.Portion
 
-	err = p.createDirectEnvMapIfMissing(ctx, pod, containerRef)
-	if err != nil {
-		return fmt.Errorf("failed to create env configmap: %w", err)
+	visibleDevices := strings.Join(reservedGPUIds, ",")
+	if p.nriPluginEnabled {
+		if bindingState.BindingPodAnnotations == nil {
+			bindingState.BindingPodAnnotations = map[string]string{}
+		}
+		bindingState.BindingPodAnnotations[fmt.Sprintf(cdiContainerAnnotation, containerRef.Container.Name)] = visibleDevices
+	} else {
+		data.EnvVars[constants.NvidiaVisibleDevices] = visibleDevices
+		data.DirectEnvVars[constants.NvidiaVisibleDevices] = visibleDevices
+		updateLegacyVisibleDevicesEnvVar(containerRef, data, visibleDevices)
 	}
-
-	nVisibleDevicesStr := strings.Join(reservedGPUIds, ",")
-	if err = p.setVisibleDevices(ctx, pod, containerRef, state, nVisibleDevicesStr); err != nil {
-		return err
-	}
-
-	return common.SetGPUPortion(ctx, p.kubeClient, pod, containerRef, bindRequest.Spec.ReceivedGPU.Portion)
+	return nil
 }
 
 func addNvFractionsAnnotationIfMissing(pod *v1.Pod, node *v1.Node, bindRequest *v1alpha2.BindRequest,
@@ -131,36 +136,14 @@ func addNvFractionsAnnotationIfMissing(pod *v1.Pod, node *v1.Node, bindRequest *
 	return nil
 }
 
-func (p *GPUSharing) setVisibleDevices(ctx context.Context, pod *v1.Pod,
-	containerRef *resources.PodContainerRef, state *state.BindingState, visibleDevices string) error {
-	if !p.nriPluginEnabled {
-		return common.SetNvidiaVisibleDevices(ctx, p.kubeClient, pod, containerRef, visibleDevices)
+func updateLegacyVisibleDevicesEnvVar(containerRef *resources.PodContainerRef, data *state.FractionalBindingData, visibleDevices string) {
+	for _, envVar := range containerRef.Container.Env {
+		if envVar.Name == constants.NvidiaVisibleDevices && envVar.ValueFrom != nil &&
+			envVar.ValueFrom.ConfigMapKeyRef != nil && envVar.ValueFrom.ConfigMapKeyRef.Key == legacyVisibleDevices {
+			data.EnvVars[legacyVisibleDevices] = visibleDevices
+			break
+		}
 	}
-	if state.BindingPodAnnotations == nil {
-		state.BindingPodAnnotations = map[string]string{}
-	}
-	state.BindingPodAnnotations[fmt.Sprintf(cdiContainerAnnotation, containerRef.Container.Name)] = visibleDevices
-	return nil
-}
-
-func (p *GPUSharing) createCapabilitiesConfigMapIfMissing(ctx context.Context, pod *v1.Pod,
-	containerRef *resources.PodContainerRef) error {
-	capabilitiesConfigMapName, err := gpusharingconfigmap.ExtractCapabilitiesConfigMapName(pod, containerRef)
-	if err != nil {
-		return fmt.Errorf("failed to get capabilities configmap name: %w", err)
-	}
-	err = gpusharingconfigmap.UpsertJobConfigMap(ctx, p.kubeClient, pod, capabilitiesConfigMapName, map[string]string{})
-	return err
-}
-
-func (p *GPUSharing) createDirectEnvMapIfMissing(ctx context.Context, pod *v1.Pod,
-	containerRef *resources.PodContainerRef) error {
-	directEnvVarsMapName, err := gpusharingconfigmap.ExtractDirectEnvVarsConfigMapName(pod, containerRef)
-	if err != nil {
-		return err
-	}
-	directEnvVars := make(map[string]string)
-	return gpusharingconfigmap.UpsertJobConfigMap(ctx, p.kubeClient, pod, directEnvVarsMapName, directEnvVars)
 }
 
 func (p *GPUSharing) PostBind(
