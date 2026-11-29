@@ -10,6 +10,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 )
@@ -73,29 +74,54 @@ func (bns *ByNodeScenario) AddPotentialVictimsTasksWithRepresentative(
 	}
 }
 
+// VictimsTasksFromNodes returns the victim batches that have a pod on one of the given nodes.
+// A job's batches come from repeated GetTasksToEvict calls: surplus pods first, then the
+// rest of the job as one final batch. If that final batch is picked, the whole job is
+// returned, so its surplus on other nodes is not left running below minAvailable.
 func (bns *ByNodeScenario) VictimsTasksFromNodes(nodeNames []string) []*pod_info.PodInfo {
-	var tasks []*pod_info.PodInfo
-	victimsJobs := bns.potentialVictimsJobsFromNodes(nodeNames)
-
 	nodeSet := make(map[string]struct{}, len(nodeNames))
 	for _, n := range nodeNames {
 		nodeSet[n] = struct{}{}
 	}
 
-	for _, jobID := range victimsJobs {
-		for _, jobTaskGroup := range bns.victimsJobsTaskGroups[jobID] {
-			allTasks := maps.Values(jobTaskGroup.GetAllPodsMap())
+	var tasks []*pod_info.PodInfo
+	for _, jobID := range bns.potentialVictimsJobsFromNodes(nodeNames) {
+		tasks = append(tasks, bns.jobVictimsFromNodes(jobID, nodeSet)...)
+	}
+	return tasks
+}
 
-			for _, task := range allTasks {
-				if _, ok := nodeSet[task.NodeName]; ok {
-					tasks = append(tasks, allTasks...)
-					break
-				}
-			}
+func (bns *ByNodeScenario) jobVictimsFromNodes(
+	jobID common_info.PodGroupID, nodeSet map[string]struct{},
+) []*pod_info.PodInfo {
+	batches := bns.victimsJobsTaskGroups[jobID]
+	var selected []*pod_info.PodInfo
+	finalBatchSelected := false
+	for i, batch := range batches {
+		batchTasks := maps.Values(batch.GetAllPodsMap())
+		if hasTaskOnNodes(batchTasks, nodeSet) {
+			selected = append(selected, batchTasks...)
+			finalBatchSelected = i == len(batches)-1
 		}
 	}
 
-	return tasks
+	if !finalBatchSelected || !bns.batchesCoverJob(jobID, batches) {
+		return selected
+	}
+	var all []*pod_info.PodInfo
+	for _, batch := range batches {
+		all = append(all, maps.Values(batch.GetAllPodsMap())...)
+	}
+	return all
+}
+
+func hasTaskOnNodes(tasks []*pod_info.PodInfo, nodeSet map[string]struct{}) bool {
+	for _, task := range tasks {
+		if _, found := nodeSet[task.NodeName]; found {
+			return true
+		}
+	}
+	return false
 }
 
 func (bns *ByNodeScenario) potentialVictimsJobsFromNodes(nodeNames []string) []common_info.PodGroupID {
@@ -107,4 +133,28 @@ func (bns *ByNodeScenario) potentialVictimsJobsFromNodes(nodeNames []string) []c
 	}
 
 	return maps.Keys(victimsJobs)
+}
+
+// batchesCoverJob reports whether the batches hold every active pod of the job. When they do,
+// the last batch is the job's final eviction and not just one more surplus pod.
+func (bns *ByNodeScenario) batchesCoverJob(jobID common_info.PodGroupID, batches []*podgroup_info.PodGroupInfo) bool {
+	job, found := bns.session.ClusterInfo.PodGroupInfos[jobID]
+	if !found {
+		return false
+	}
+	inBatches := map[common_info.PodID]struct{}{}
+	for _, batch := range batches {
+		for uid := range batch.GetAllPodsMap() {
+			inBatches[uid] = struct{}{}
+		}
+	}
+	for uid, task := range job.GetAllPodsMap() {
+		if !pod_status.IsActiveAllocatedStatus(task.Status) {
+			continue
+		}
+		if _, found := inBatches[uid]; !found {
+			return false
+		}
+	}
+	return true
 }
