@@ -74,10 +74,6 @@ func (bns *ByNodeScenario) AddPotentialVictimsTasksWithRepresentative(
 	}
 }
 
-// VictimsTasksFromNodes returns the victim batches that have a pod on one of the given nodes.
-// A job's batches come from repeated GetTasksToEvict calls: surplus pods first, then the
-// rest of the job as one final batch. If that final batch is picked, the whole job is
-// returned, so its surplus on other nodes is not left running below minAvailable.
 func (bns *ByNodeScenario) VictimsTasksFromNodes(nodeNames []string) []*pod_info.PodInfo {
 	nodeSet := make(map[string]struct{}, len(nodeNames))
 	for _, n := range nodeNames {
@@ -135,8 +131,6 @@ func (bns *ByNodeScenario) potentialVictimsJobsFromNodes(nodeNames []string) []c
 	return maps.Keys(victimsJobs)
 }
 
-// batchesCoverJob reports whether the batches hold every active pod of the job. When they do,
-// the last batch is the job's final eviction and not just one more surplus pod.
 func (bns *ByNodeScenario) batchesCoverJob(jobID common_info.PodGroupID, batches []*podgroup_info.PodGroupInfo) bool {
 	job, found := bns.session.ClusterInfo.PodGroupInfos[jobID]
 	if !found {
