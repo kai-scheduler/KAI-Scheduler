@@ -14,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_affinity"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -347,4 +348,26 @@ func TestAddTask_DRAAdminAccessResultNotTreatedAsSharedDevice(t *testing.T) {
 	assert.NoError(t, ni.AddTask(trainTask))
 	assert.Equal(t, 2.0, ni.UsedVector.Get(resource_info.GPUIndex),
 		"gpu-0 is used by train only and must be counted")
+}
+
+// A claim whose name is not known yet is never treated as shared, even when two
+// pods use the same pod-level claim name for the same device.
+func TestAddTask_UnresolvedDRAClaimNamesNotShared(t *testing.T) {
+	ni, vectorMap := newGPUNodeInfo(t, "node0", "2", 2, 0)
+	claim := sharedGPUClaim("gpu-claim", "test", gpuDeviceClass, "node0", "gpu-0")
+
+	for _, name := range []string{"pod-a", "pod-b"} {
+		pod := draConsumerPod(name, "test", "node0", "gpu")
+		pod.Spec.ResourceClaims[0] = v1.PodResourceClaim{Name: "gpu", ResourceClaimTemplateName: ptr.To("gpu-template")}
+		task := pod_info.NewTaskInfo(pod, vectorMap, pod_info.TaskInfoOptions{
+			DraPodClaims: []*resourceapi.ResourceClaim{claim},
+		})
+		task.ResourceClaimInfo = bindrequest_info.ResourceClaimInfo{
+			"gpu": {Name: "gpu", Allocation: claim.Status.Allocation.DeepCopy()},
+		}
+		require.NoError(t, ni.AddTask(task))
+	}
+
+	assert.Equal(t, 2.0, ni.UsedVector.Get(resource_info.GPUIndex),
+		"pods whose claim names are unknown must each count the device")
 }
