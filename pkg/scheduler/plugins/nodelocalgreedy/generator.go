@@ -12,7 +12,6 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/api/constants"
 )
@@ -92,6 +91,9 @@ func (g *nodeLocalGreedyGenerator) nextValidAccumulatedScenario() *scenario.ByNo
 	return g.builder.GetValidAccumulatedScenario()
 }
 
+// nodeLocalScenarios builds one scenario per node of the last added victims batch. The victims
+// picked for a node change only when a batch with a pod on that node is added, so other nodes
+// would rebuild scenarios that were already emitted.
 func nodeLocalScenarios(session *framework.Session, base *scenario.ByNodeScenario) []*scenario.ByNodeScenario {
 	if base == nil {
 		return nil
@@ -105,7 +107,7 @@ func nodeLocalScenarios(session *framework.Session, base *scenario.ByNodeScenari
 
 	var scenarios []*scenario.ByNodeScenario
 	seen := map[string]struct{}{}
-	for _, nodeName := range nodeNamesOfJob(base.LatestPotentialVictim()) {
+	for _, nodeName := range nodeNamesOfLastBatch(base) {
 		victimTasks := base.VictimsTasksFromNodes([]string{nodeName})
 		if len(victimTasks) == 0 {
 			continue
@@ -128,12 +130,14 @@ func nodeLocalScenarios(session *framework.Session, base *scenario.ByNodeScenari
 	return scenarios
 }
 
-func nodeNamesOfJob(job *podgroup_info.PodGroupInfo) []string {
-	if job == nil {
+func nodeNamesOfLastBatch(sn *scenario.ByNodeScenario) []string {
+	potentialVictims := sn.PotentialVictimsTasks()
+	lastBatch := sn.GetVictimJobRepresentativeById(potentialVictims[len(potentialVictims)-1])
+	if lastBatch == nil {
 		return nil
 	}
 	seen := map[string]struct{}{}
-	for _, task := range job.GetAllPodsMap() {
+	for _, task := range lastBatch.GetAllPodsMap() {
 		if task.NodeName == "" {
 			continue
 		}

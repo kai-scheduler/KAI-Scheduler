@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  NodeLocalGreedy no longer rebuilds one-node scenarios it already tried as the victim list grows
+custom:
+  Author: "gshaibi"
+  Issue: "2427"
