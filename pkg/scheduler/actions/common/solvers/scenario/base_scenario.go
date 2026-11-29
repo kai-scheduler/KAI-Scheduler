@@ -29,6 +29,9 @@ type BaseScenario struct {
 	victimsJobsTaskGroups map[common_info.PodGroupID][]*podgroup_info.PodGroupInfo
 
 	recordedVictimsRepresentatives []*podgroup_info.PodGroupInfo
+
+	// finalVictimBatches marks batches that may leave their job with no active tasks.
+	finalVictimBatches map[*podgroup_info.PodGroupInfo]bool
 }
 
 func NewBaseScenario(
@@ -51,6 +54,7 @@ func newBaseScenario(
 		recordedVictimsJobs:   make([]*podgroup_info.PodGroupInfo, len(recordedVictimsJobs)),
 		recordedVictimsTasks:  nil,
 		victimsJobsTaskGroups: make(map[common_info.PodGroupID][]*podgroup_info.PodGroupInfo),
+		finalVictimBatches:    make(map[*podgroup_info.PodGroupInfo]bool),
 	}
 
 	for _, task := range pendingTasks {
@@ -112,25 +116,34 @@ func (s *BaseScenario) PotentialVictimsTasks() []*pod_info.PodInfo {
 	return s.potentialVictimsTasks
 }
 
+// AddPotentialVictimsTasks adds a batch that may be its job's final one.
 func (s *BaseScenario) AddPotentialVictimsTasks(tasks []*pod_info.PodInfo) {
-	if len(tasks) == 0 {
-		return
-	}
+	s.AddPotentialVictimsBatch(tasks, true)
+}
 
-	s.potentialVictimsTasks = append(s.potentialVictimsTasks, tasks...)
-	s.appendTasksAsVictimJob(tasks, nil)
+// AddPotentialVictimsBatch adds one GetTasksToEvict batch. final is false when the job keeps active tasks after it.
+func (s *BaseScenario) AddPotentialVictimsBatch(tasks []*pod_info.PodInfo, final bool) {
+	s.AddPotentialVictimsTasksWithRepresentative(tasks, nil, final)
 }
 
 // AddPotentialVictimsTasksWithRepresentative reuses a representative another scenario built from the same tasks.
 func (s *BaseScenario) AddPotentialVictimsTasksWithRepresentative(
-	tasks []*pod_info.PodInfo, representative *podgroup_info.PodGroupInfo,
+	tasks []*pod_info.PodInfo, representative *podgroup_info.PodGroupInfo, final bool,
 ) {
 	if len(tasks) == 0 {
 		return
 	}
 
 	s.potentialVictimsTasks = append(s.potentialVictimsTasks, tasks...)
-	s.appendTasksAsVictimJob(tasks, representative)
+	batch := s.appendTasksAsVictimJob(tasks, representative)
+	if final {
+		s.finalVictimBatches[batch] = true
+	}
+}
+
+// IsFinalVictimBatch tells whether the batch may leave its job with no active tasks.
+func (s *BaseScenario) IsFinalVictimBatch(batch *podgroup_info.PodGroupInfo) bool {
+	return s.finalVictimBatches[batch]
 }
 
 // appendTasksAsVictimJob clones the representative from tasks unless a matching one is given.

@@ -4,8 +4,9 @@
 package scenario
 
 import (
+	"slices"
+
 	"golang.org/x/exp/maps"
-	"golang.org/x/exp/slices"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -57,17 +58,17 @@ func (bns *ByNodeScenario) addPotentialVictimTask(task *pod_info.PodInfo) {
 }
 
 func (bns *ByNodeScenario) AddPotentialVictimsTasks(tasks []*pod_info.PodInfo) {
-	bns.BaseScenario.AddPotentialVictimsTasks(tasks)
+	bns.AddPotentialVictimsBatch(tasks, true)
+}
 
-	for _, task := range tasks {
-		bns.addPotentialVictimTask(task)
-	}
+func (bns *ByNodeScenario) AddPotentialVictimsBatch(tasks []*pod_info.PodInfo, final bool) {
+	bns.AddPotentialVictimsTasksWithRepresentative(tasks, nil, final)
 }
 
 func (bns *ByNodeScenario) AddPotentialVictimsTasksWithRepresentative(
-	tasks []*pod_info.PodInfo, representative *podgroup_info.PodGroupInfo,
+	tasks []*pod_info.PodInfo, representative *podgroup_info.PodGroupInfo, final bool,
 ) {
-	bns.BaseScenario.AddPotentialVictimsTasksWithRepresentative(tasks, representative)
+	bns.BaseScenario.AddPotentialVictimsTasksWithRepresentative(tasks, representative, final)
 
 	for _, task := range tasks {
 		bns.addPotentialVictimTask(task)
@@ -90,46 +91,40 @@ func (bns *ByNodeScenario) VictimsTasksFromNodes(nodeNames []string) []*pod_info
 func (bns *ByNodeScenario) jobVictimsFromNodes(
 	jobID common_info.PodGroupID, nodeSet map[string]struct{},
 ) []*pod_info.PodInfo {
-	batches := bns.victimsJobsTaskGroups[jobID]
-	var picked, rest []*pod_info.PodInfo
-	batched := map[common_info.PodID]bool{}
-	lastPicked := false
-	for i, batch := range batches {
+	var picked, rest, recorded []*pod_info.PodInfo
+	finalPicked := false
+	for _, batch := range bns.victimsJobsTaskGroups[jobID] {
 		tasks := maps.Values(batch.GetAllPodsMap())
 		switch {
 		case slices.Contains(bns.recordedVictimsRepresentatives, batch):
-			markBatched(batched, tasks, true)
+			recorded = append(recorded, tasks...)
 		case hasTaskOnNodes(tasks, nodeSet):
 			picked = append(picked, tasks...)
-			markBatched(batched, tasks, true)
-			lastPicked = i == len(batches)-1
+			finalPicked = finalPicked || bns.finalVictimBatches[batch]
 		default:
 			rest = append(rest, tasks...)
-			markBatched(batched, tasks, false)
 		}
 	}
 
-	if lastPicked && len(rest) > 0 && bns.leavesJobStale(jobID, batched) {
+	// Only the final batch can leave the job below its gang minimum.
+	if finalPicked && len(rest) > 0 && bns.leavesJobStale(jobID, slices.Concat(picked, recorded)) {
 		return append(picked, rest...)
 	}
 	return picked
 }
 
-func (bns *ByNodeScenario) leavesJobStale(jobID common_info.PodGroupID, batched map[common_info.PodID]bool) bool {
+func (bns *ByNodeScenario) leavesJobStale(jobID common_info.PodGroupID, evicted []*pod_info.PodInfo) bool {
 	job, found := bns.session.ClusterInfo.PodGroupInfos[jobID]
 	if !found || job.IsStale() {
 		return false
 	}
+	evictedUIDs := make(map[common_info.PodID]struct{}, len(evicted))
+	for _, task := range evicted {
+		evictedUIDs[task.UID] = struct{}{}
+	}
 	var left []*pod_info.PodInfo
 	for uid, task := range job.GetAllPodsMap() {
-		if !pod_status.IsActiveAllocatedStatus(task.Status) {
-			continue
-		}
-		evicted, inBatch := batched[uid]
-		if !inBatch {
-			return false
-		}
-		if !evicted {
+		if _, isEvicted := evictedUIDs[uid]; !isEvicted && pod_status.IsActiveAllocatedStatus(task.Status) {
 			left = append(left, task)
 		}
 	}
@@ -143,12 +138,6 @@ func hasTaskOnNodes(tasks []*pod_info.PodInfo, nodeSet map[string]struct{}) bool
 		}
 	}
 	return false
-}
-
-func markBatched(batched map[common_info.PodID]bool, tasks []*pod_info.PodInfo, evicted bool) {
-	for _, task := range tasks {
-		batched[task.UID] = evicted
-	}
 }
 
 func (bns *ByNodeScenario) potentialVictimsJobsFromNodes(nodeNames []string) []common_info.PodGroupID {

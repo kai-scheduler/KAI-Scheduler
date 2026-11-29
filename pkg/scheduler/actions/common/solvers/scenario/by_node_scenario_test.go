@@ -593,7 +593,7 @@ func TestByNodeScenario_SubScenarioReusesRepresentatives(t *testing.T) {
 	victimRepresentative := base.GetVictimJobRepresentativeById(victimTask)
 
 	sub := base.NewSubScenario()
-	sub.AddPotentialVictimsTasksWithRepresentative([]*pod_info.PodInfo{victimTask}, victimRepresentative)
+	sub.AddPotentialVictimsTasksWithRepresentative([]*pod_info.PodInfo{victimTask}, victimRepresentative, true)
 
 	if got := sub.GetVictimJobRepresentativeById(recordedTask); got != recordedRepresentative {
 		t.Errorf("recorded victim representative was cloned again")
@@ -661,5 +661,33 @@ func TestByNodeScenario_VictimsTasksFromNodes_ElasticSurplusOnlyStaysNodeLocal(t
 	want := map[string]bool{"surplus-node1": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestByNodeScenario_VictimsTasksFromNodes_NonFinalBatchSkipsStaleCheck(t *testing.T) {
+	surplusNode2 := newScenarioTestTask("surplus-node2", "elastic", "node2")
+	coreNode1a := newScenarioTestTask("core-node1-a", "elastic", "node1")
+	coreNode1b := newScenarioTestTask("core-node1-b", "elastic", "node1")
+	elasticJob := podgroup_info.NewPodGroupInfo("n1/elastic", surplusNode2, coreNode1a, coreNode1b)
+	elasticJob.GetAllPodSets()[podgroup_info.DefaultSubGroup].SetMinAvailable(2)
+	session := &framework.Session{
+		ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
+			"n1/elastic": elasticJob,
+		}},
+	}
+
+	for _, final := range []bool{true, false} {
+		bns := NewByNodeScenario(session, podgroup_info.NewPodGroupInfo("pending"), nil, nil, nil)
+		bns.AddPotentialVictimsBatch([]*pod_info.PodInfo{surplusNode2}, false)
+		bns.AddPotentialVictimsBatch([]*pod_info.PodInfo{coreNode1a, coreNode1b}, final)
+
+		got := victimNames(bns.VictimsTasksFromNodes([]string{"node1"}))
+		want := map[string]bool{"core-node1-a": true, "core-node1-b": true}
+		if final {
+			want["surplus-node2"] = true
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("final=%v: got %v, want %v", final, got, want)
+		}
 	}
 }

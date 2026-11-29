@@ -99,7 +99,9 @@ func (sse *subScenarioEmitter) next() *scenario.ByNodeScenario {
 
 	sub := sse.base.NewSubScenario()
 	for bi := range pickedBatches {
-		sub.AddPotentialVictimsTasksWithRepresentative(sse.batches[bi].tasks, sse.batches[bi].representative)
+		batch := sse.batches[bi]
+		sub.AddPotentialVictimsTasksWithRepresentative(batch.tasks, batch.representative,
+			sse.base.IsFinalVictimBatch(batch.representative))
 	}
 	return sub
 }
