@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Consolidation no longer evicts several pods onto one releasing DRA GPU that a pipelined pod already took
+custom:
+  Author: "gshaibi"
+  Issue: "2814"
