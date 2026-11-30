@@ -147,7 +147,7 @@ func (r *PodReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	}
 
 	if created {
-		metrics.IncPodGroupsCreated(r.podGrouper.GetPluginName(topOwner), topOwner.GetAPIVersion()+"/"+topOwner.GetKind())
+		metrics.IncPodGroupsCreated(metadata.PluginName, topOwner.GetAPIVersion()+"/"+topOwner.GetKind())
 	}
 
 	err = r.assignPodToGroupAndSubGroup(ctx, &pod, metadata)

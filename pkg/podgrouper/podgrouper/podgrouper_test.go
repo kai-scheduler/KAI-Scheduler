@@ -210,6 +210,7 @@ kind: Pod
 					Name:       "pod-job",
 					UID:        "",
 				},
+				PluginName: "Default Grouper",
 			},
 		},
 		{
@@ -297,6 +298,8 @@ kind: Pod
 					Name:       "argo-pod",
 					UID:        "uid-pod",
 				},
+				// The Workflow is skipped, so the metadata comes from the pod plugin, not the skip grouper.
+				PluginName: "Default Grouper",
 			},
 		},
 	}
@@ -453,6 +456,17 @@ func (failingGrouper) GetPodGroupMetadata(
 	return nil, fmt.Errorf("failed to group")
 }
 
+// delegatingGrouper hands the workload to another plugin, like the skip top owner grouper does.
+type delegatingGrouper struct{ delegate grouper.Grouper }
+
+func (delegatingGrouper) Name() string { return "test-delegating-plugin" }
+
+func (g delegatingGrouper) GetPodGroupMetadata(
+	topOwner *unstructured.Unstructured, pod *v1.Pod, otherOwners ...*metav1.PartialObjectMetadata,
+) (*podgroup.Metadata, error) {
+	return grouper.GetPodGroupMetadata(g.delegate, topOwner, pod, otherOwners...)
+}
+
 type singlePluginHub struct{ plugin grouper.Grouper }
 
 func (h singlePluginHub) GetPodGrouperPlugin(_ metav1.GroupVersionKind) grouper.Grouper {
@@ -460,20 +474,36 @@ func (h singlePluginHub) GetPodGrouperPlugin(_ metav1.GroupVersionKind) grouper.
 }
 
 func TestGetPGMetadataCountsPluginErrors(t *testing.T) {
-	client := fake.NewClientBuilder().Build()
-	podGrouper := podgrouper.NewPodgrouper(client, client, singlePluginHub{plugin: failingGrouper{}})
-	topOwner := &unstructured.Unstructured{Object: map[string]interface{}{
-		"apiVersion": "test.kai.scheduler/v1",
-		"kind":       "TestWorkload",
-	}}
+	tests := []struct {
+		name   string
+		plugin grouper.Grouper
+	}{
+		{
+			name:   "plugin fails",
+			plugin: failingGrouper{},
+		},
+		{
+			name:   "plugin delegated to fails",
+			plugin: delegatingGrouper{delegate: failingGrouper{}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := fake.NewClientBuilder().Build()
+			podGrouper := podgrouper.NewPodgrouper(client, client, singlePluginHub{plugin: tt.plugin})
+			topOwner := &unstructured.Unstructured{Object: map[string]interface{}{
+				"apiVersion": "test.kai.scheduler/v1",
+				"kind":       "TestWorkload",
+			}}
+			before := pluginErrors(t, "test-failing-plugin")
 
-	assert.Equal(t, "test-failing-plugin", podGrouper.GetPluginName(topOwner))
-	before := pluginErrors(t, "test-failing-plugin")
+			_, err := podGrouper.GetPGMetadata(context.Background(), &pod, topOwner, nil)
 
-	_, err := podGrouper.GetPGMetadata(context.Background(), &pod, topOwner, nil)
-
-	assert.Error(t, err)
-	assert.Equal(t, before+1, pluginErrors(t, "test-failing-plugin"))
+			assert.EqualError(t, err, "failed to group")
+			assert.Equal(t, before+1, pluginErrors(t, "test-failing-plugin"))
+			assert.Equal(t, float64(0), pluginErrors(t, "test-delegating-plugin"))
+		})
+	}
 }
 
 func pluginErrors(t *testing.T, plugin string) float64 {

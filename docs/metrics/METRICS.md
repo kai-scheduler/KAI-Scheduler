@@ -87,10 +87,12 @@ Zero-valued series for `pod_group_evicted_pods_total` and `pod_group_eviction_ev
 
 Metrics exposed by the pod-grouper, which creates a PodGroup for each workload. Like the other metrics, they carry the metrics namespace prefix (`kai_` by default).
 
+The pod-grouper serves these metrics on its metrics endpoint (`--metrics-bind-address`, `:8080` by default), but KAI does not deploy a Service or ServiceMonitor for it yet. They are not scraped out of the box and do not carry the Prometheus scrape labels listed under [Common Label Definitions](#common-label-definitions).
+
 | Metric Name | Type | Labels | Description |
 |---|---|---|---|
-| `podgrouper_podgroups_created_total` | Counter | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `plugin`, `owner_gvk` | Total number of PodGroups created by the pod-grouper, by the grouper plugin that handled the workload and the top owner's kind. PodGroup updates are not counted. |
-| `podgrouper_errors_total` | Counter | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `plugin` | Total number of errors returned by a grouper plugin while computing PodGroup metadata. A pod whose workload keeps failing is retried, so a persistent failure keeps incrementing the counter. |
+| `podgrouper_podgroups_created_total` | Counter | `plugin`, `owner_gvk` | Total number of PodGroups created by the pod-grouper, by the grouper plugin that computed the PodGroup and the top owner's kind. When the top owner is a wrapper that the pod-grouper skips (for example a TrainJob), `plugin` is the plugin of the wrapped workload. PodGroup updates are not counted. |
+| `podgrouper_errors_total` | Counter | `plugin` | Total number of errors returned by a grouper plugin while computing PodGroup metadata, by the plugin that failed. A pod whose workload keeps failing is retried, so a persistent failure keeps incrementing the counter. |
 
 ---
 

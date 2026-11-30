@@ -169,11 +169,6 @@ type fakePodGrouper struct {
 	getPodOwnersFn     func(ctx context.Context, pod *v1.Pod) (*unstructured.Unstructured, []*metav1.PartialObjectMetadata, error)
 	getPGMetadataCalls int
 	getPodOwnersCalls  int
-	pluginName         string
-}
-
-func (f *fakePodGrouper) GetPluginName(_ *unstructured.Unstructured) string {
-	return f.pluginName
 }
 
 func (f *fakePodGrouper) GetPGMetadata(ctx context.Context, pod *v1.Pod, topOwner *unstructured.Unstructured, allOwners []*metav1.PartialObjectMetadata) (*podgroup.Metadata, error) {
@@ -832,7 +827,6 @@ func TestReconcileCountsCreatedPodGroupsOnce(t *testing.T) {
 		"kind":       "TestMetricsWorkload",
 	}}
 	fakeGrouper := &fakePodGrouper{
-		pluginName: "test-metrics-plugin",
 		getPodOwnersFn: func(ctx context.Context, pod *v1.Pod) (*unstructured.Unstructured, []*metav1.PartialObjectMetadata, error) {
 			return topOwner, nil, nil
 		},
@@ -842,6 +836,7 @@ func TestReconcileCountsCreatedPodGroupsOnce(t *testing.T) {
 				Namespace:    pod.Namespace,
 				MinAvailable: 1,
 				Queue:        "test-queue",
+				PluginName:   "test-metrics-plugin",
 			}, nil
 		},
 	}
