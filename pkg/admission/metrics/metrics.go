@@ -6,6 +6,8 @@ package metrics
 import (
 	"context"
 	"errors"
+	"strings"
+	"sync"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -13,7 +15,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/admission/plugins"
-	"github.com/kai-scheduler/api/constants"
 )
 
 // Values of the webhook label.
@@ -34,32 +35,43 @@ const (
 )
 
 const (
-	operationCreate = "create"
-	operationUpdate = "update"
-	operationDelete = "delete"
+	operationCreate  = "create"
+	operationUpdate  = "update"
+	operationDelete  = "delete"
+	operationUnknown = "unknown"
 
 	resultAllowed  = "allowed"
 	resultRejected = "rejected"
 )
 
 var (
-	requestsTotal = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Namespace: constants.DefaultMetricsNamespace,
-			Name:      "admission_requests_total",
-			Help:      "Total number of admission requests handled by the KAI webhooks, by webhook, operation and result",
-		}, []string{"webhook", "operation", "result"})
+	initOnce sync.Once
 
-	rejectionsTotal = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Namespace: constants.DefaultMetricsNamespace,
-			Name:      "admission_rejections_total",
-			Help:      "Total number of admission requests rejected by the KAI webhooks, by webhook and reason",
-		}, []string{"webhook", "reason"})
+	requestsTotal   *prometheus.CounterVec
+	rejectionsTotal *prometheus.CounterVec
 )
 
-func init() {
-	metrics.Registry.MustRegister(requestsTotal, rejectionsTotal)
+// InitMetrics creates the admission metrics with the given metrics namespace and registers them in the
+// controller-runtime registry served on the metrics endpoint. It must be called before the instrumented
+// webhooks handle requests. Later calls have no effect.
+func InitMetrics(namespace string) {
+	initOnce.Do(func() {
+		requestsTotal = prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Namespace: namespace,
+				Name:      "admission_requests_total",
+				Help:      "Total number of admission requests handled by the KAI webhooks, by webhook, operation and result",
+			}, []string{"webhook", "operation", "result"})
+
+		rejectionsTotal = prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Namespace: namespace,
+				Name:      "admission_rejections_total",
+				Help:      "Total number of admission requests rejected by the KAI webhooks, by webhook and reason",
+			}, []string{"webhook", "reason"})
+
+		metrics.Registry.MustRegister(requestsTotal, rejectionsTotal)
+	})
 }
 
 // observe records the outcome of a handled admission request. A non-nil err means the request was rejected.
@@ -93,8 +105,18 @@ func InstrumentDefaulter[T runtime.Object](webhook, defaultReason string, inner 
 
 func (d *instrumentedDefaulter[T]) Default(ctx context.Context, obj T) error {
 	err := d.inner.Default(ctx, obj)
-	observe(d.webhook, operationCreate, d.defaultReason, err)
+	observe(d.webhook, operationFromContext(ctx), d.defaultReason, err)
 	return err
+}
+
+// operationFromContext returns the operation of the admission request in ctx. Unlike a validator, a defaulter
+// has a single method for all the operations it handles, so the operation can only come from the request.
+func operationFromContext(ctx context.Context) string {
+	req, err := admission.RequestFromContext(ctx)
+	if err != nil {
+		return operationUnknown
+	}
+	return strings.ToLower(string(req.Operation))
 }
 
 type instrumentedValidator[T runtime.Object] struct {

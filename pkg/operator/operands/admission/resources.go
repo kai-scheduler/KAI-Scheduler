@@ -430,6 +430,11 @@ func buildArgsList(kaiConfig *kaiv1.Config, config *kaiv1admission.Admission, nr
 		fmt.Sprintf(":%d", *config.Webhook.MetricsPort),
 	}
 
+	// Like the scheduler, admission uses the metrics namespace configured for the queue controller.
+	if qc := kaiConfig.Spec.QueueController; qc != nil && qc.MetricsNamespace != nil {
+		args = append(args, "--metrics-namespace", *qc.MetricsNamespace)
+	}
+
 	if config.GPUSharing != nil && *config.GPUSharing {
 		args = append(args, "--gpu-sharing-enabled=true")
 	}
