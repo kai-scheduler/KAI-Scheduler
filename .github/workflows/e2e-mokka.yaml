@@ -9,7 +9,7 @@ on:
         required: true
 jobs:
   e2e-mokka:
-    name: Run selected suites
+    name: Run NUMA suite
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
