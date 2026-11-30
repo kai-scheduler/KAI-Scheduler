@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Admission accepts and validates the GPU compute fraction annotations gpu-compute.min-guaranteed and gpu-compute.fixed (Alpha)
+custom:
+  Author: "SiorMeir"
+  Issue: "2834"
