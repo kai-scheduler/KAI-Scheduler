@@ -17,9 +17,17 @@ import (
 )
 
 func addVictimsLeftStale(session *framework.Session, sn *scenario.ByNodeScenario) {
+	for _, job := range jobsThatMayGoStale(session, sn) {
+		if left := runningPodsLeftStale(job, sn); len(left) > 0 {
+			sn.AddPotentialVictimsTasks(left)
+		}
+	}
+}
+
+func jobsThatMayGoStale(session *framework.Session, sn *scenario.ByNodeScenario) []*podgroup_info.PodGroupInfo {
 	potential := sn.PotentialVictimsTasks()
 	if len(potential) == 0 {
-		return
+		return nil
 	}
 	jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{}
 	evicted := map[*subgroup_info.PodSet]*int{}
@@ -50,11 +58,7 @@ func addVictimsLeftStale(session *framework.Session, sn *scenario.ByNodeScenario
 			}
 		}
 	}
-	for _, job := range mayGoStale {
-		if left := runningPodsLeftStale(job, sn); len(left) > 0 {
-			sn.AddPotentialVictimsTasks(left)
-		}
-	}
+	return mayGoStale
 }
 
 func runningPodsLeftStale(job *podgroup_info.PodGroupInfo, sn *scenario.ByNodeScenario) []*pod_info.PodInfo {
