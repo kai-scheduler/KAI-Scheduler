@@ -53,18 +53,8 @@ func (t *topologyPlugin) subSetNodesFn(
 	}
 
 	t.treeAllocatableCleanup(topologyTree)
-	// Include remaining shared GPU fractions in domain capacity only when at least one task requests 0 < GPU < 1.
-	// This avoids false rejections while keeping pre-filtering permissive; per-pod allocation checks enforce device-level fit.
-	includeSharedFractions := slices.ContainsFunc(tasks, func(task *pod_info.PodInfo) bool {
-		gpuRequest := task.ResReqVector.Get(resource_info.GPUIndex)
-		return gpuRequest > 0 && gpuRequest < 1
-	})
-	calcSubTreeFreeResources(domain, includeSharedFractions)
-	if useRepresentorPodsAccounting(tasks) {
-		if err := t.calcTreeAllocatable(tasks, domain); err != nil {
-			return nil, err
-		}
-	}
+	// Reuse each node's remaining shared GPU capacity for domain totals and Pod capacity estimates.
+	calcTreeCapacity(tasks, domain)
 
 	tasksResources, tasksCount := getTasksAllocationMetadata(tasks)
 
@@ -149,17 +139,19 @@ func (t *topologyPlugin) getJobTopology(subGroup *subgroup_info.SubGroupInfo) (*
 	return topologyTree, true
 }
 
-func (t *topologyPlugin) calcTreeAllocatable(tasks []*pod_info.PodInfo, domain *DomainInfo) error {
-	jobAllocationData, err := initTasksRepresentorMetadataStruct(tasks)
-	if err != nil {
-		return err
+func calcTreeCapacity(tasks []*pod_info.PodInfo, domain *DomainInfo) {
+	var representor *jobAllocationMetaData
+	if useRepresentorPodsAccounting(tasks) {
+		representor = initTasksRepresentorMetadataStruct(tasks)
 	}
-
-	_, err = t.calcSubTreeAllocatable(jobAllocationData, domain)
-	return err
+	includeSharedFractions := slices.ContainsFunc(tasks, func(task *pod_info.PodInfo) bool {
+		gpuRequest := task.ResReqVector.Get(resource_info.GPUIndex)
+		return gpuRequest > 0 && gpuRequest < 1
+	})
+	calcSubTreeCapacity(domain, representor, includeSharedFractions)
 }
 
-func initTasksRepresentorMetadataStruct(tasksToAllocate []*pod_info.PodInfo) (*jobAllocationMetaData, error) {
+func initTasksRepresentorMetadataStruct(tasksToAllocate []*pod_info.PodInfo) *jobAllocationMetaData {
 	var maxPodVector resource_info.ResourceVector
 	for _, podInfo := range tasksToAllocate {
 		if maxPodVector == nil {
@@ -171,60 +163,42 @@ func initTasksRepresentorMetadataStruct(tasksToAllocate []*pod_info.PodInfo) (*j
 	return &jobAllocationMetaData{
 		maxPodResourcesVector: maxPodVector,
 		tasksToAllocate:       tasksToAllocate,
-	}, nil
+	}
 }
 
-func (t *topologyPlugin) calcSubTreeAllocatable(
-	jobAllocationData *jobAllocationMetaData, domain *DomainInfo,
-) (int, error) {
-	if domain == nil {
-		return 0, nil
-	}
-	domain.AllocatablePods = 0 // reset the allocatable pods count for the domain
-
-	if len(domain.Children) == 0 {
-		for _, node := range domain.Nodes {
-			domain.AllocatablePods += calcNodeAccommodation(jobAllocationData, node)
-		}
-		return domain.AllocatablePods, nil
-	}
-
-	for _, child := range domain.Children {
-		childAllocatable, err := t.calcSubTreeAllocatable(jobAllocationData, child)
-		if err != nil {
-			return 0, err
-		}
-		domain.AllocatablePods += childAllocatable
-	}
-	return domain.AllocatablePods, nil
-}
-
-func calcSubTreeFreeResources(domain *DomainInfo, includeSharedFractions bool) resource_info.ResourceVector {
-	if domain == nil {
-		return nil
+func calcSubTreeCapacity(domain *DomainInfo, representor *jobAllocationMetaData, includeSharedFractions bool) {
+	if representor != nil {
+		domain.AllocatablePods = 0
 	}
 
 	if len(domain.Children) == 0 {
 		for _, node := range domain.Nodes {
 			domain.IdleOrReleasingVector.Add(node.IdleVector)
 			domain.IdleOrReleasingVector.Add(node.ReleasingVector)
+
+			var sharedGPUFractions float64
 			if includeSharedFractions {
-				// Sum-based pre-filtering must not omit capacity usable by fractional tasks.
+				sharedGPUFractions = node.AvailableSharedGPUFractions()
 				domain.IdleOrReleasingVector.Set(resource_info.GPUIndex,
-					domain.IdleOrReleasingVector.Get(resource_info.GPUIndex)+node.AvailableSharedGPUFractions())
+					domain.IdleOrReleasingVector.Get(resource_info.GPUIndex)+sharedGPUFractions)
+			}
+			if representor != nil {
+				domain.AllocatablePods += calcNodeAccommodation(representor, node, sharedGPUFractions)
 			}
 		}
-		return domain.IdleOrReleasingVector
+		return
 	}
 
 	for _, child := range domain.Children {
-		subdomainFreeResources := calcSubTreeFreeResources(child, includeSharedFractions)
-		domain.IdleOrReleasingVector.Add(subdomainFreeResources)
+		calcSubTreeCapacity(child, representor, includeSharedFractions)
+		domain.IdleOrReleasingVector.Add(child.IdleOrReleasingVector)
+		if representor != nil {
+			domain.AllocatablePods += child.AllocatablePods
+		}
 	}
-	return domain.IdleOrReleasingVector
 }
 
-func calcNodeAccommodation(jobAllocationMetaData *jobAllocationMetaData, node *node_info.NodeInfo) int {
+func calcNodeAccommodation(jobAllocationMetaData *jobAllocationMetaData, node *node_info.NodeInfo, sharedGPUFractions float64) int {
 	maxPodVector := jobAllocationMetaData.maxPodResourcesVector.Clone()
 
 	onePodOnlyVector := resource_info.NewResourceVector(node.VectorMap)
@@ -242,9 +216,8 @@ func calcNodeAccommodation(jobAllocationMetaData *jobAllocationMetaData, node *n
 	// the job. Sum all available fractions from partially-used devices together with idle
 	// whole GPUs and compare against the total requested GPUs. This may overcount
 	// multi-device requests, but overestimation is acceptable since binding checks are exact.
-	gpuRequest := maxPodVector.Get(resource_info.GPUIndex)
-	if gpuRequest > 0 && gpuRequest < 1 {
-		nonAllocated.Set(resource_info.GPUIndex, nonAllocated.Get(resource_info.GPUIndex)+node.AvailableSharedGPUFractions())
+	if sharedGPUFractions > 0 {
+		nonAllocated.Set(resource_info.GPUIndex, nonAllocated.Get(resource_info.GPUIndex)+sharedGPUFractions)
 	}
 
 	// Zero non-GPU DRA-backed dims: they are not tracked in node vectors, so leaving
@@ -426,7 +399,8 @@ func checkJobDomainFit(job *podgroup_info.PodGroupInfo, subGroup *subgroup_info.
 		return nil
 	}
 
-	if getJobRatioToFreeResources(tasksResources, domain, vectorMap, dbc) > maxAllocatableTasksRatio {
+	jobRatio := getJobRatioToFreeResources(tasksResources, domain, vectorMap, dbc)
+	if !resource_info.LessOrEqualWithTolerance(jobRatio, maxAllocatableTasksRatio) {
 		err := common_info.NewTopologyInsufficientResourcesError(
 			job.Name, subGroup.GetName(), job.Namespace, string(domain.ID), tasksResources, domain.IdleOrReleasingVector, vectorMap)
 		return err

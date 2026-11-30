@@ -69,6 +69,11 @@ func TestUseRepresentorPodsAccounting(t *testing.T) {
 }
 
 func TestTopologyPlugin_subsetNodesFnResourceSizes(t *testing.T) {
+	fractionalRequests := make([]resource_info.ResourceVector, 20)
+	for i := range fractionalRequests {
+		fractionalRequests[i] = resource_info.ResourceVector{float64(100 + i%2), 16, 0.1, 1}
+	}
+
 	tests := []struct {
 		name            string
 		requests        []resource_info.ResourceVector
@@ -87,6 +92,12 @@ func TestTopologyPlugin_subsetNodesFnResourceSizes(t *testing.T) {
 		{name: "homogeneous fractions fit shared GPUs", requests: []resource_info.ResourceVector{{2000, 16, 0.5, 1}, {2000, 16, 0.5, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, sharedFractions: true, expectedFit: true},
 		{name: "heterogeneous fractions fit shared GPUs", requests: []resource_info.ResourceVector{{2000, 16, 0.25, 1}, {2000, 16, 0.5, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, sharedFractions: true, expectedFit: true},
 		{name: "heterogeneous CPU with fractions fits", requests: []resource_info.ResourceVector{{2000, 16, 0.5, 1}, {8000, 16, 0.5, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, sharedFractions: true, expectedFit: true},
+		{
+			name:        "heterogeneous fractional GPU requests fit despite rounding",
+			requests:    fractionalRequests,
+			capacities:  []resource_info.ResourceVector{{4000, 512, 2, 100}},
+			expectedFit: true,
+		},
 		{name: "insufficient shared fractions rejected", requests: []resource_info.ResourceVector{{2000, 16, 0.5, 1}, {2000, 16, 0.75, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, sharedFractions: true},
 		{name: "whole GPUs cannot use shared fractions", requests: []resource_info.ResourceVector{{2000, 16, 1, 1}, {8000, 16, 1, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 1, 100}}, sharedFractions: true},
 	}
@@ -1168,7 +1179,7 @@ func TestTopologyPlugin_calculateRelevantDomainLevels(t *testing.T) {
 	}
 }
 
-func TestTopologyPlugin_calcTreeAllocatable(t *testing.T) {
+func TestCalcTreeCapacity(t *testing.T) {
 	twoRacksOneZoneTree := func() *Info {
 		tree := &Info{
 			Name: "test-topology",
@@ -1710,14 +1721,8 @@ func TestTopologyPlugin_calcTreeAllocatable(t *testing.T) {
 				}
 			}
 
-			plugin := &topologyPlugin{}
-
-			// Call the function under test
-			err := plugin.calcTreeAllocatable(podgroup_info.GetTasksToAllocate(job, nil, nil,
-				podgroup_info.RealTaskAllocation), topologyTree.DomainsByLevel[rootLevel][rootDomainId])
-			if err != nil {
-				t.Errorf("failed to calc tree allocatable. job: %s, error: %v", job.PodGroup.Name, err)
-			}
+			tasks := podgroup_info.GetTasksToAllocate(job, nil, nil, podgroup_info.RealTaskAllocation)
+			calcTreeCapacity(tasks, topologyTree.DomainsByLevel[rootLevel][rootDomainId])
 			maxAllocatablePods := topologyTree.DomainsByLevel[rootLevel][rootDomainId].AllocatablePods
 
 			// Assert
