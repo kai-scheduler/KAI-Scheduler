@@ -14,6 +14,7 @@ import (
 	"github.com/go-logr/logr/funcr"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/multierr"
+	batchv1 "k8s.io/api/batch/v1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -400,6 +401,70 @@ func TestGetPGMetadataLogsTopOwnerIdentityOnly(t *testing.T) {
 	_, err = grouper.GetPGMetadata(ctx, &pod, topOwner, owners)
 	assert.Nil(t, err)
 
-	assert.Contains(t, logs.String(), `"topOwner"="RunaiJob namespace/job"`)
+	assert.Contains(t, logs.String(), `"topOwner"="namespace/job"`)
+	assert.Contains(t, logs.String(), `"topOwnerKind"="RunaiJob`)
 	assert.NotContains(t, logs.String(), "owner-manifest")
+}
+
+func TestGetPodOwners_FetchesTopOwnerWithoutCache(t *testing.T) {
+	scheme := runtime.NewScheme()
+	assert.Nil(t, v1.AddToScheme(scheme))
+	assert.Nil(t, batchv1.AddToScheme(scheme))
+
+	isController := true
+	job := &batchv1.Job{
+		TypeMeta:   metav1.TypeMeta{Kind: "Job", APIVersion: "batch/v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "job", Namespace: "namespace", UID: "job-uid"},
+	}
+	pod := &v1.Pod{
+		TypeMeta: metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "job-pod",
+			Namespace: "namespace",
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: "batch/v1",
+				Kind:       "Job",
+				Name:       "job",
+				UID:        "job-uid",
+				Controller: &isController,
+			}},
+		},
+	}
+
+	cachedClient := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(pod).Build()
+	uncachedClient := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(pod, job).Build()
+	pluginsHub := pluginshub.NewDefaultPluginsHub(uncachedClient, false, true, false, false,
+		queueLabelKey, nodePoolLabelKey, "", "")
+	grouper := podgrouper.NewPodgrouper(cachedClient, uncachedClient, pluginsHub)
+
+	topOwner, owners, err := grouper.GetPodOwners(context.Background(), pod)
+	assert.Nil(t, err)
+	assert.Equal(t, "Job", topOwner.GetKind())
+	assert.Equal(t, "job", topOwner.GetName())
+	assert.Len(t, owners, 1)
+}
+
+func TestGetPodOwners_PodWithoutOwnersIsNotFetched(t *testing.T) {
+	scheme := runtime.NewScheme()
+	assert.Nil(t, v1.AddToScheme(scheme))
+
+	barePod := &v1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "bare-pod", Namespace: "namespace", Labels: map[string]string{"app": "x"}},
+	}
+
+	emptyClient := fake.NewClientBuilder().WithScheme(scheme).Build()
+	pluginsHub := pluginshub.NewDefaultPluginsHub(emptyClient, false, true, false, false,
+		queueLabelKey, nodePoolLabelKey, "", "")
+	grouper := podgrouper.NewPodgrouper(emptyClient, emptyClient, pluginsHub)
+
+	topOwner, owners, err := grouper.GetPodOwners(context.Background(), barePod)
+	assert.Nil(t, err)
+	assert.Equal(t, "Pod", topOwner.GetKind())
+	assert.Equal(t, "v1", topOwner.GetAPIVersion())
+	assert.Equal(t, "bare-pod", topOwner.GetName())
+	assert.Equal(t, "x", topOwner.GetLabels()["app"])
+	assert.Empty(t, owners)
+
+	_, err = grouper.GetPGMetadata(context.Background(), barePod, topOwner, owners)
+	assert.Nil(t, err)
 }
