@@ -73,29 +73,30 @@ func (bns *ByNodeScenario) AddPotentialVictimsTasksWithRepresentative(
 	}
 }
 
+// VictimsTasksFromNodes returns the potential victim batches with a pod on one of the nodes.
+// Recorded victims are left out: the scenario already holds them.
 func (bns *ByNodeScenario) VictimsTasksFromNodes(nodeNames []string) []*pod_info.PodInfo {
 	var tasks []*pod_info.PodInfo
-	victimsJobs := bns.potentialVictimsJobsFromNodes(nodeNames)
-
-	nodeSet := make(map[string]struct{}, len(nodeNames))
-	for _, n := range nodeNames {
-		nodeSet[n] = struct{}{}
-	}
-
-	for _, jobID := range victimsJobs {
-		for _, jobTaskGroup := range bns.victimsJobsTaskGroups[jobID] {
-			allTasks := maps.Values(jobTaskGroup.GetAllPodsMap())
-
-			for _, task := range allTasks {
-				if _, ok := nodeSet[task.NodeName]; ok {
-					tasks = append(tasks, allTasks...)
-					break
-				}
+	for _, jobID := range bns.potentialVictimsJobsFromNodes(nodeNames) {
+		for _, batch := range bns.victimsJobsTaskGroups[jobID] {
+			if !hasTaskOnNodes(batch, nodeNames) || slices.Contains(bns.recordedVictimsRepresentatives, batch) {
+				continue
+			}
+			for _, task := range batch.GetAllPodsMap() {
+				tasks = append(tasks, task)
 			}
 		}
 	}
-
 	return tasks
+}
+
+func hasTaskOnNodes(batch *podgroup_info.PodGroupInfo, nodeNames []string) bool {
+	for _, task := range batch.GetAllPodsMap() {
+		if slices.Contains(nodeNames, task.NodeName) {
+			return true
+		}
+	}
+	return false
 }
 
 func (bns *ByNodeScenario) potentialVictimsJobsFromNodes(nodeNames []string) []common_info.PodGroupID {

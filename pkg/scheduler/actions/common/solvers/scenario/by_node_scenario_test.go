@@ -570,7 +570,8 @@ func newScenarioTestTask(name, podGroup, node string) *pod_info.PodInfo {
 				commonconstants.PodGroupAnnotationForPod: podGroup,
 			},
 		},
-		Spec: v1.PodSpec{NodeName: node},
+		Spec:   v1.PodSpec{NodeName: node},
+		Status: v1.PodStatus{Phase: v1.PodRunning},
 	}, resource_info.NewResourceVectorMap())
 }
 
@@ -599,5 +600,66 @@ func TestByNodeScenario_SubScenarioReusesRepresentatives(t *testing.T) {
 	}
 	if got := sub.GetVictimJobRepresentativeById(victimTask); got != victimRepresentative {
 		t.Errorf("potential victim representative was cloned again")
+	}
+}
+
+func victimNames(tasks []*pod_info.PodInfo) map[string]bool {
+	names := map[string]bool{}
+	for _, task := range tasks {
+		names[task.Name] = true
+	}
+	return names
+}
+
+func TestByNodeScenario_VictimsTasksFromNodes_ElasticCoreStaysNodeLocal(t *testing.T) {
+	surplusNode2 := newScenarioTestTask("surplus-node2", "elastic", "node2")
+	coreNode1a := newScenarioTestTask("core-node1-a", "elastic", "node1")
+	coreNode1b := newScenarioTestTask("core-node1-b", "elastic", "node1")
+	elasticJob := podgroup_info.NewPodGroupInfo("n1/elastic", surplusNode2, coreNode1a, coreNode1b)
+	elasticJob.GetAllPodSets()[podgroup_info.DefaultSubGroup].SetMinAvailable(2)
+	session := &framework.Session{
+		ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
+			"n1/elastic": elasticJob,
+		}},
+	}
+	bns := NewByNodeScenario(session, podgroup_info.NewPodGroupInfo("pending"), nil, nil, nil)
+	bns.AddPotentialVictimsTasks([]*pod_info.PodInfo{surplusNode2})
+	bns.AddPotentialVictimsTasks([]*pod_info.PodInfo{coreNode1a, coreNode1b})
+
+	// The solver adds the surplus if the core alone would leave the job stale.
+	got := victimNames(bns.VictimsTasksFromNodes([]string{"node1"}))
+	want := map[string]bool{"core-node1-a": true, "core-node1-b": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("node1: got %v, want %v", got, want)
+	}
+
+	// Picking only the surplus leaves the core alone.
+	got = victimNames(bns.VictimsTasksFromNodes([]string{"node2"}))
+	want = map[string]bool{"surplus-node2": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("node2: got %v, want %v", got, want)
+	}
+}
+
+func TestByNodeScenario_VictimsTasksFromNodes_ElasticSurplusOnlyStaysNodeLocal(t *testing.T) {
+	surplusNode1 := newScenarioTestTask("surplus-node1", "elastic", "node1")
+	surplusNode2 := newScenarioTestTask("surplus-node2", "elastic", "node2")
+	coreNode3 := newScenarioTestTask("core-node3", "elastic", "node3")
+	elasticJob := podgroup_info.NewPodGroupInfo("n1/elastic", surplusNode1, surplusNode2, coreNode3)
+	elasticJob.GetAllPodSets()[podgroup_info.DefaultSubGroup].SetMinAvailable(1)
+	session := &framework.Session{
+		ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
+			"n1/elastic": elasticJob,
+		}},
+	}
+	// The scenario stopped before reaching the core: the last batch is a surplus pod.
+	bns := NewByNodeScenario(session, podgroup_info.NewPodGroupInfo("pending"), nil, nil, nil)
+	bns.AddPotentialVictimsTasks([]*pod_info.PodInfo{surplusNode2})
+	bns.AddPotentialVictimsTasks([]*pod_info.PodInfo{surplusNode1})
+
+	got := victimNames(bns.VictimsTasksFromNodes([]string{"node1"}))
+	want := map[string]bool{"surplus-node1": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

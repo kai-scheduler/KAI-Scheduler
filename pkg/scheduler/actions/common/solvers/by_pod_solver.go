@@ -65,6 +65,8 @@ func newByPodSolver(
 // not perform evictions that will not result in successful allocation of the pending job. This also helps the scheduler
 // avoid evictions which are not relevant to the specific scenario.
 func (s *byPodSolver) solve(session *framework.Session, scenario *scenario.ByNodeScenario) *solutionResult {
+	addVictimsLeftStale(session, scenario)
+
 	statement := session.Statement()
 
 	pendingJob := scenario.GetPreemptor()

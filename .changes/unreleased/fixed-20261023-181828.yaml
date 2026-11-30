@@ -1,6 +1,6 @@
 kind: Fixed
 body: |-
-  Select victim batches intersecting target nodes
+  NodeLocalGreedy no longer evicts an elastic job's pods on other nodes when freeing one node
 custom:
   Author: "parthivsaikia"
   Issue: "2427"
