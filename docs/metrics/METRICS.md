@@ -89,7 +89,7 @@ Zero-valued series for `pod_group_evicted_pods_total` and `pod_group_eviction_ev
 | `queue_cpu_usage` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | CPU usage of the queue. Units depend on configured UsageDB (typically cores or cost units). |
 | `queue_memory_usage` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | Memory usage of the queue. Units depend on configured UsageDB (typically GB or cost units). |
 | `queue_gpu_usage` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | GPU usage of the queue. Units depend on configured UsageDB (typically device count or cost units). |
-| `pod_group_first_start_wait_seconds` | Histogram | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | Seconds from PodGroup creation until the scheduler first started it (the first allocation that commits). Later starts, such as after an eviction, are not observed. Buckets: [1s, 2s, 4s, ..., 131072s] (exponential). |
+| `pod_group_time_to_first_allocation_seconds` | Histogram | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | Seconds from PodGroup creation until its first allocation: the first time the scheduler allocates it and the allocation commits. Later allocations, such as after an eviction, are not observed. Buckets: [1s, 2s, 4s, ..., 131072s] (exponential). |
 
 ---
 

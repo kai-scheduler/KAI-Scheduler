@@ -64,7 +64,7 @@ var (
 	queueGPUUsage                                  *prometheus.GaugeVec
 	usageQueryLatency                              *prometheus.HistogramVec
 	podGroupEvictedPodsTotal                       *prometheus.CounterVec
-	podGroupFirstStartWaitSeconds                  *prometheus.HistogramVec
+	podGroupTimeToFirstAllocationSeconds           *prometheus.HistogramVec
 	podGroupEvictionEventsTotal                    *prometheus.CounterVec
 	scenarioSearchJobsTotal                        *prometheus.CounterVec
 	scenarioSearchActionBudgetConfiguredSeconds    *prometheus.GaugeVec
@@ -238,11 +238,11 @@ func InitMetrics(namespace string) {
 			"owner_group", "owner_kind", "owner_name", "owner_uid",
 		})
 
-	podGroupFirstStartWaitSeconds = promauto.NewHistogramVec(
+	podGroupTimeToFirstAllocationSeconds = promauto.NewHistogramVec(
 		prometheus.HistogramOpts{
 			Namespace: namespace,
-			Name:      "pod_group_first_start_wait_seconds",
-			Help:      "Seconds from pod group creation until the scheduler first started it, per queue.",
+			Name:      "pod_group_time_to_first_allocation_seconds",
+			Help:      "Seconds from pod group creation until its first allocation, per queue.",
 			Buckets:   prometheus.ExponentialBuckets(1, 2, 18),
 		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
 
@@ -590,10 +590,10 @@ func deleteEvictedPodSeries(podGroup *enginev2alpha2.PodGroup, nodepool, action,
 	podGroupEvictedPodsTotal.DeleteLabelValues(labelValues...)
 }
 
-// ObservePodGroupFirstStartWait records how long a pod group waited from its creation until the scheduler
-// first started it. See UpdateQueueFairShare for the meaning of each label.
-func ObservePodGroupFirstStartWait(queueName, queueMetadataName, queueDisplayName string, wait time.Duration) {
-	podGroupFirstStartWaitSeconds.WithLabelValues(queueName, queueMetadataName, queueDisplayName).
+// ObservePodGroupTimeToFirstAllocation records the seconds from a pod group's creation until its first
+// allocation. See UpdateQueueFairShare for the meaning of each label.
+func ObservePodGroupTimeToFirstAllocation(queueName, queueMetadataName, queueDisplayName string, wait time.Duration) {
+	podGroupTimeToFirstAllocationSeconds.WithLabelValues(queueName, queueMetadataName, queueDisplayName).
 		Observe(wait.Seconds())
 }
 

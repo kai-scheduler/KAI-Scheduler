@@ -23,7 +23,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 )
 
-func TestFirstStartWaitIsObservedOnlyWhenAJobFirstStarts(t *testing.T) {
+func TestTimeToFirstAllocationIsObservedOnlyForTheFirstAllocation(t *testing.T) {
 	test_utils.InitTestingInfrastructure()
 	controller := NewController(t)
 	defer controller.Finish()
@@ -38,7 +38,7 @@ func TestFirstStartWaitIsObservedOnlyWhenAJobFirstStarts(t *testing.T) {
 	}{
 		{
 			name:         "pending job that never started",
-			queue:        "first-start-queue",
+			queue:        "first-allocation-queue",
 			tasks:        []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}},
 			wantObserved: true,
 		},
@@ -94,11 +94,11 @@ func TestFirstStartWaitIsObservedOnlyWhenAJobFirstStarts(t *testing.T) {
 			labels := map[string]string{
 				"queue_name": displayName, "queue_metadata_name": tt.queue, "queue_display_name": displayName,
 			}
-			countBefore, sumBefore := firstStartWaitSamples(t, labels)
+			countBefore, sumBefore := timeToFirstAllocationSamples(t, labels)
 
 			allocate.New().Execute(ssn)
 
-			countAfter, sumAfter := firstStartWaitSamples(t, labels)
+			countAfter, sumAfter := timeToFirstAllocationSamples(t, labels)
 			if !tt.wantObserved {
 				require.Equal(t, countBefore, countAfter)
 				return
@@ -120,12 +120,12 @@ func findJob(t *testing.T, ssn *framework.Session, name string) *podgroup_info.P
 	return nil
 }
 
-func firstStartWaitSamples(t *testing.T, labels map[string]string) (uint64, float64) {
+func timeToFirstAllocationSamples(t *testing.T, labels map[string]string) (uint64, float64) {
 	t.Helper()
 	families, err := prometheus.DefaultGatherer.Gather()
 	require.NoError(t, err)
 	for _, family := range families {
-		if family.GetName() != "pod_group_first_start_wait_seconds" {
+		if family.GetName() != "pod_group_time_to_first_allocation_seconds" {
 			continue
 		}
 		for _, metric := range family.GetMetric() {

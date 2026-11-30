@@ -65,7 +65,7 @@ func (alloc *allocateAction) Execute(ssn *framework.Session) {
 			err := stmt.Commit()
 			if err == nil && !pipelined && !alreadyAllocated {
 				if job.LastStartTimestamp == nil {
-					observeFirstStartWait(ssn, job)
+					observeTimeToFirstAllocation(ssn, job)
 				}
 				setLastStartTimestamp(job)
 			}
@@ -115,12 +115,12 @@ func attemptToAllocateJob(ssn *framework.Session, stmt *framework.Statement, job
 	return true, pipelined
 }
 
-func observeFirstStartWait(ssn *framework.Session, job *podgroup_info.PodGroupInfo) {
+func observeTimeToFirstAllocation(ssn *framework.Session, job *podgroup_info.PodGroupInfo) {
 	queue, found := ssn.ClusterInfo.Queues[job.Queue]
 	if !found || job.CreationTimestamp.IsZero() {
 		return
 	}
-	metrics.ObservePodGroupFirstStartWait(queue.Name, string(queue.UID), queue.DisplayName,
+	metrics.ObservePodGroupTimeToFirstAllocation(queue.Name, string(queue.UID), queue.DisplayName,
 		time.Since(job.CreationTimestamp.Time))
 }
 
