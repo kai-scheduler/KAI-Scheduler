@@ -1,6 +1,6 @@
 kind: Fixed
 body: |-
-  Reclaim and preempt no longer evict pods twice when NodeLocalGreedy re-adds recorded victims as potential victims
+  Reclaim and preempt no longer evict a pod twice when a scenario returns its recorded victims again as potential victims
 custom:
   Author: "sam-huang1223"
   Issue: "2299"
