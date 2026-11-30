@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Roll back dependent placements and restore resource accounting when an eviction fails.
+custom:
+  Author: "enoodle"
+  Issue: "2842"
