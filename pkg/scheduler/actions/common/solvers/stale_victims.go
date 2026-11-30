@@ -5,7 +5,6 @@ package solvers
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -61,6 +60,13 @@ func jobsThatMayGoStale(session *framework.Session, sn *scenario.ByNodeScenario)
 	return mayGoStale
 }
 
+func podSetName(task *pod_info.PodInfo) string {
+	if task.SubGroupName != "" {
+		return task.SubGroupName
+	}
+	return podgroup_info.DefaultSubGroup
+}
+
 func runningPodsLeftStale(job *podgroup_info.PodGroupInfo, sn *scenario.ByNodeScenario) []*pod_info.PodInfo {
 	if job.IsStale() {
 		return nil
@@ -86,15 +92,5 @@ func runningPodsLeftStale(job *podgroup_info.PodGroupInfo, sn *scenario.ByNodeSc
 	if len(left) == 0 || !job.CloneWithTasks(kept).IsStale() {
 		return nil
 	}
-	slices.SortFunc(left, func(a, b *pod_info.PodInfo) int {
-		return strings.Compare(string(a.UID), string(b.UID))
-	})
 	return left
-}
-
-func podSetName(task *pod_info.PodInfo) string {
-	if task.SubGroupName != "" {
-		return task.SubGroupName
-	}
-	return podgroup_info.DefaultSubGroup
 }
