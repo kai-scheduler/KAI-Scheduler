@@ -514,7 +514,8 @@ func (s *Statement) unpipeline(
 				task.Namespace, task.Name, hostname, s.sessionID, err)
 		}
 		if replacedTaskOnNode != nil {
-			node.RestoreReplacedSharedPodInfo(replacedTaskOnNode)
+			// ConsolidateSharedPodInfoToDifferentGPU never released the replaced record's resources, so only restore the record.
+			node.PodInfos[pod_info.PodKey(replacedTaskOnNode.Pod)] = replacedTaskOnNode
 		}
 	} else {
 		log.InfraLogger.Errorf("Failed to find Node <%s> in Session <%s> index when binding.",
