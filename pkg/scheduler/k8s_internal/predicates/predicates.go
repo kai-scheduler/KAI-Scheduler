@@ -186,5 +186,15 @@ func NewSessionScorePredicates(ssn *framework.Session) *k8s_internal.SessionScor
 			ssn, plugin.(*interpodaffinity.InterPodAffinity))
 	}
 
+	if plugin := initiatedPlugins.NodeAffinity; plugin == nil {
+		scoreFns.PreNodeAffinity = emptyPreScoreFn("NodeAffinity")
+		scoreFns.NodeAffinity = emptyScoreFn("NodeAffinity")
+	} else {
+		scoreFns.PreNodeAffinity = k8s_internal.PreScorePluginConverter(
+			ssn, plugin.(*nodeaffinity.NodeAffinity))
+		scoreFns.NodeAffinity = k8s_internal.ScorePluginConverter(
+			ssn, plugin.(*nodeaffinity.NodeAffinity))
+	}
+
 	return scoreFns
 }
