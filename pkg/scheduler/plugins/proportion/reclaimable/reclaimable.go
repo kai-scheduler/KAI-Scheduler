@@ -66,8 +66,19 @@ func (r *Reclaimable) Reclaimable(
 	reclaimer *ReclaimerInfo,
 	reclaimeeResourcesByQueue map[common_info.QueueID][]resource_info.ResourceVector,
 ) bool {
+	return r.ReclaimableWithQuotaExemptVictims(queues, reclaimer, nil, reclaimeeResourcesByQueue)
+}
+
+// ReclaimableWithQuotaExemptVictims is Reclaimable where the exempt victims are evicted without checking their
+// queues' quota. They are subtracted first, so the other victims are checked against what their queues keep.
+func (r *Reclaimable) ReclaimableWithQuotaExemptVictims(
+	queues map[common_info.QueueID]*rs.QueueAttributes,
+	reclaimer *ReclaimerInfo,
+	exemptResourcesByQueue map[common_info.QueueID][]resource_info.ResourceVector,
+	reclaimeeResourcesByQueue map[common_info.QueueID][]resource_info.ResourceVector,
+) bool {
 	reclaimable, reclaimedQueuesRemainingResources, involvedResources :=
-		r.reclaimResourcesFromReclaimees(queues, reclaimer, reclaimeeResourcesByQueue)
+		r.reclaimResourcesFromReclaimees(queues, reclaimer, exemptResourcesByQueue, reclaimeeResourcesByQueue)
 	if !reclaimable {
 		return false
 	}
@@ -77,16 +88,24 @@ func (r *Reclaimable) Reclaimable(
 func (r *Reclaimable) reclaimResourcesFromReclaimees(
 	queues map[common_info.QueueID]*rs.QueueAttributes,
 	reclaimer *ReclaimerInfo,
+	exemptResourcesByQueue map[common_info.QueueID][]resource_info.ResourceVector,
 	reclaimeesResourcesByQueue map[common_info.QueueID][]resource_info.ResourceVector,
 ) (
 	bool, map[common_info.QueueID]rs.ResourceQuantities, map[common_info.QueueID]map[rs.ResourceName]any,
 ) {
 	involvedResourcesByQueue := map[common_info.QueueID]map[rs.ResourceName]any{}
 	remainingResourcesMap := map[common_info.QueueID]rs.ResourceQuantities{}
+	for exemptQueueID, exemptResources := range exemptResourcesByQueue {
+		addInvolvedResources(involvedResourcesByQueue, exemptQueueID, exemptResources, reclaimer.VectorMap)
+		for _, resources := range exemptResources {
+			r.subtractReclaimedResources(queues, remainingResourcesMap, exemptQueueID, resources, reclaimer.VectorMap, involvedResourcesByQueue)
+		}
+	}
+
 	for reclaimeeQueueID, reclaimeeQueueReclaimedResources := range reclaimeesResourcesByQueue {
 		reclaimerQueue, reclaimeeQueue := r.getLeveledQueues(queues, reclaimer.Queue, reclaimeeQueueID)
 
-		involvedResourcesByQueue[reclaimeeQueueID] = getInvolvedResourcesNames(reclaimeeQueueReclaimedResources, reclaimer.VectorMap)
+		addInvolvedResources(involvedResourcesByQueue, reclaimeeQueueID, reclaimeeQueueReclaimedResources, reclaimer.VectorMap)
 
 		if _, found := remainingResourcesMap[reclaimeeQueue.UID]; !found {
 			remainingResourcesMap[reclaimeeQueue.UID] = queues[reclaimeeQueue.UID].GetAllocatedShare()
@@ -278,6 +297,18 @@ func appendHierarchyPath(path []*rs.QueueAttributes,
 	}
 	slices.Reverse(path)
 	return path
+}
+
+func addInvolvedResources(
+	involvedResourcesByQueue map[common_info.QueueID]map[rs.ResourceName]any, queueID common_info.QueueID,
+	resources []resource_info.ResourceVector, vectorMap *resource_info.ResourceVectorMap,
+) {
+	names := getInvolvedResourcesNames(resources, vectorMap)
+	if existing, found := involvedResourcesByQueue[queueID]; found {
+		maps.Copy(existing, names)
+		return
+	}
+	involvedResourcesByQueue[queueID] = names
 }
 
 func getInvolvedResourcesNames(resources []resource_info.ResourceVector, vectorMap *resource_info.ResourceVectorMap) map[rs.ResourceName]any {

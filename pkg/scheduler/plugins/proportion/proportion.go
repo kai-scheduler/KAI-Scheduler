@@ -38,6 +38,7 @@ import (
 	cp "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/capacity_policy"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/queue_order"
 	rec "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/reclaimable"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/reclaimable/strategies"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_division"
 	rs "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_share"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/utils"
@@ -63,6 +64,7 @@ type proportionPlugin struct {
 	kValue                        float64
 	minNodeGPUMemory              *int64
 	queuePriorityInQuotaReclaim   bool
+	isQuotaExemptVictim           func(*podgroup_info.PodGroupInfo, *pod_info.PodInfo) bool
 	// lastSemiPreemptibleCore tracks the not-preemptible (core) resource vector last applied to the queues
 	// for each semi-preemptible job, so allocate/deallocate events apply only the delta as pods flip
 	// between the core and elastic tiers.
@@ -112,6 +114,7 @@ func (pp *proportionPlugin) OnSessionOpen(ssn *framework.Session) {
 	pp.subGroupOrderFn = ssn.SubGroupOrderFn
 	pp.taskOrderFunc = ssn.TaskOrderFn
 	pp.minNodeGPUMemory = ssn.ClusterInfo.MinNodeGPUMemoryMiB
+	pp.isQuotaExemptVictim = ssn.IsQuotaExemptVictim
 	pp.calculateResourcesProportion(ssn)
 	pp.reclaimablePlugin = rec.New(pp.relcaimerSaturationMultiplier, pp.queuePriorityInQuotaReclaim)
 	capacityPolicy := cp.New(pp.queues, ssn.ClusterInfo.MaxNodeGPUMemoryMiB)
@@ -157,7 +160,26 @@ func (pp *proportionPlugin) reclaimVictimFilterFn(
 	reclaimer *podgroup_info.PodGroupInfo, victim *podgroup_info.PodGroupInfo,
 ) bool {
 	reclaimerInfo := pp.buildReclaimerInfo(reclaimer, pp.minNodeGPUMemory, podgroup_info.PartialTaskAllocation)
-	return pp.reclaimablePlugin.FilterVictim(pp.queues, &reclaimerInfo, victim.Queue)
+	if pp.reclaimablePlugin.FilterVictim(pp.queues, &reclaimerInfo, victim.Queue) {
+		return true
+	}
+	if !pp.canReclaimQuotaExemptVictims(pp.queues, &reclaimerInfo) {
+		return false
+	}
+	for _, task := range victim.GetAllPodsMap() {
+		if pod_status.IsActiveAllocatedStatus(task.Status) && pp.isQuotaExemptVictim(reclaimer, task) {
+			return true
+		}
+	}
+	return false
+}
+
+// canReclaimQuotaExemptVictims allows quota exemptions only for a reclaimer that stays within its queue's deserved quota.
+func (pp *proportionPlugin) canReclaimQuotaExemptVictims(
+	queues map[common_info.QueueID]*rs.QueueAttributes, reclaimerInfo *rec.ReclaimerInfo,
+) bool {
+	reclaimerQueue, found := queues[reclaimerInfo.Queue]
+	return found && strategies.ReclaimerFitsDeservedQuota(reclaimerInfo.RequiredResources, reclaimerInfo.VectorMap, reclaimerQueue)
 }
 
 func (pp *proportionPlugin) reclaimableFn(
@@ -166,10 +188,22 @@ func (pp *proportionPlugin) reclaimableFn(
 	reclaimerInfo := pp.buildReclaimerInfo(
 		scenario.GetPreemptor(), pp.minNodeGPUMemory, podgroup_info.PartialTaskAllocation,
 	)
+	allowExempt := pp.canReclaimQuotaExemptVictims(pp.jobSimulationQueues, &reclaimerInfo)
+	exemptVictimsResources := make(map[common_info.QueueID][]resource_info.ResourceVector)
 	totalVictimsResources := make(map[common_info.QueueID][]resource_info.ResourceVector)
 	victims := scenario.GetVictims()
 	for _, victim := range victims {
-		totalJobResources := pp.getVictimResources(victim)
+		victimTasks := victim
+		if allowExempt {
+			var exemptTasks []*pod_info.PodInfo
+			exemptTasks, victimTasks = pp.splitQuotaExemptTasks(scenario.GetPreemptor(), victim)
+			if len(exemptTasks) > 0 {
+				exemptVictimsResources[victim.Job.Queue] = append(exemptVictimsResources[victim.Job.Queue],
+					pp.getVictimResources(&api.VictimInfo{Job: victim.Job, Tasks: exemptTasks})...)
+			}
+		}
+
+		totalJobResources := pp.getVictimResources(victimTasks)
 		if len(totalJobResources) == 0 {
 			continue
 		}
@@ -180,7 +214,26 @@ func (pp *proportionPlugin) reclaimableFn(
 		)
 	}
 
-	return pp.reclaimablePlugin.Reclaimable(pp.jobSimulationQueues, &reclaimerInfo, totalVictimsResources)
+	return pp.reclaimablePlugin.ReclaimableWithQuotaExemptVictims(
+		pp.jobSimulationQueues, &reclaimerInfo, exemptVictimsResources, totalVictimsResources)
+}
+
+// splitQuotaExemptTasks returns the victim's quota-exempt tasks, and the victim with only its other tasks.
+func (pp *proportionPlugin) splitQuotaExemptTasks(
+	reclaimer *podgroup_info.PodGroupInfo, victim *api.VictimInfo,
+) ([]*pod_info.PodInfo, *api.VictimInfo) {
+	var exempt, other []*pod_info.PodInfo
+	for _, task := range victim.Tasks {
+		if pp.isQuotaExemptVictim(reclaimer, task) {
+			exempt = append(exempt, task)
+		} else {
+			other = append(other, task)
+		}
+	}
+	if len(exempt) == 0 {
+		return nil, victim
+	}
+	return exempt, &api.VictimInfo{Job: victim.Job, Tasks: other}
 }
 
 func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []resource_info.ResourceVector {

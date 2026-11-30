@@ -1398,3 +1398,50 @@ func reclaimeeResourcesByQueue(reclaimees []*podgroup_info.PodGroupInfo) map[com
 
 	return resources
 }
+
+var _ = Describe("Reclaimable - Quota exempt victims", func() {
+	var (
+		reclaimerInfo *ReclaimerInfo
+		queues        map[common_info.QueueID]*rs.QueueAttributes
+		reclaimable   *Reclaimable
+	)
+	gpus := func(count float64) []resource_info.ResourceVector {
+		return []resource_info.ResourceVector{resource_info.NewResource(0, 0, count).ToVector(testVectorMap)}
+	}
+	BeforeEach(func() {
+		reclaimerInfo = &ReclaimerInfo{
+			Name:              "reclaimer",
+			Namespace:         "n1",
+			Queue:             "owner",
+			IsPreemptable:     true,
+			RequiredResources: resource_info.NewResource(0, 0, 2).ToVector(testVectorMap),
+			VectorMap:         testVectorMap,
+		}
+		queues = buildQueues(map[common_info.QueueID]queuesTestData{
+			"owner":    {deserved: 2, fairShare: 2, allocated: 0},
+			"squatter": {deserved: 2, fairShare: 2, allocated: 2},
+		})
+		reclaimable = New(1.0, false)
+	})
+
+	It("does not reclaim an in-quota victim", func() {
+		Expect(reclaimable.Reclaimable(queues, reclaimerInfo,
+			map[common_info.QueueID][]resource_info.ResourceVector{"squatter": gpus(2)})).To(BeFalse())
+	})
+
+	It("reclaims an in-quota victim that is exempt", func() {
+		Expect(reclaimable.ReclaimableWithQuotaExemptVictims(queues, reclaimerInfo,
+			map[common_info.QueueID][]resource_info.ResourceVector{"squatter": gpus(2)}, nil)).To(BeTrue())
+	})
+
+	It("checks the other victims against what their queue keeps after the exempt victims", func() {
+		queues["squatter"].GPU.Deserved = 1
+		queues["squatter"].GPU.FairShare = 1
+		reclaimerInfo.RequiredResources = resource_info.NewResource(0, 0, 1).ToVector(testVectorMap)
+		other := map[common_info.QueueID][]resource_info.ResourceVector{"squatter": gpus(1)}
+
+		Expect(reclaimable.Reclaimable(queues, reclaimerInfo, other)).To(BeTrue())
+		Expect(reclaimable.ReclaimableWithQuotaExemptVictims(queues, reclaimerInfo,
+			map[common_info.QueueID][]resource_info.ResourceVector{"squatter": gpus(1)}, other)).To(BeFalse())
+	})
+})

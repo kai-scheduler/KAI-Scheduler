@@ -175,6 +175,51 @@ func TestPredicate(t *testing.T) {
 	}
 }
 
+func TestQuotaExemptVictim(t *testing.T) {
+	tests := []struct {
+		name      string
+		nodeLabel map[string]string
+		want      bool
+	}{
+		{
+			name:      "victim on a node owned by the reclaimer's queue",
+			nodeLabel: map[string]string{DefaultLabelKey: "team-a"},
+			want:      true,
+		},
+		{
+			name: "victim on an unassigned node",
+		},
+		{
+			name:      "victim on a node owned by the victim's queue",
+			nodeLabel: map[string]string{DefaultLabelKey: "team-b"},
+		},
+		{
+			name:      "victim on a node owned by a queue that does not exist",
+			nodeLabel: map[string]string{DefaultLabelKey: "missing"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reclaimer := &podgroup_info.PodGroupInfo{UID: "reclaimer", Queue: "team-a"}
+			victimJob := &podgroup_info.PodGroupInfo{UID: "victim", Queue: "team-b"}
+			ssn := newSession([]*node_info.NodeInfo{newNode("node-1", tt.nodeLabel)}, reclaimer, victimJob)
+
+			New(framework.PluginArguments{reclaimInQuotaSquattersArg: "true"}).OnSessionOpen(ssn)
+			require.Len(t, ssn.QuotaExemptVictimFns, 1)
+
+			victim := &pod_info.PodInfo{Name: "victim-pod", Job: "victim", NodeName: "node-1"}
+			require.Equal(t, tt.want, ssn.QuotaExemptVictimFns[0](reclaimer, victim))
+		})
+	}
+}
+
+func TestQuotaExemptVictimDisabledByDefault(t *testing.T) {
+	ssn := newSession(nil)
+	New(nil).OnSessionOpen(ssn)
+	require.Empty(t, ssn.QuotaExemptVictimFns)
+}
+
 func TestScoreTier(t *testing.T) {
 	var lowerTiers, nextTier int64
 	for _, tier := range scoreTiers(t) {

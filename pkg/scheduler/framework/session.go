@@ -85,6 +85,7 @@ type Session struct {
 	QueueOrderFns                         []api.CompareQueueFn
 	CanReclaimResourcesFns                []api.CanReclaimResourcesFn
 	ReclaimVictimFilterFns                []api.VictimFilterFn
+	QuotaExemptVictimFns                  []api.QuotaExemptVictimFn
 	PreemptVictimFilterFns                []api.VictimFilterFn
 	ConsolidationVictimFilterFns          []api.VictimFilterFn
 	ReclaimScenarioValidatorFns           []api.ScenarioValidatorFn
@@ -475,6 +476,7 @@ func (ssn *Session) clear() {
 	ssn.QueueOrderFns = nil
 	ssn.CanReclaimResourcesFns = nil
 	ssn.ReclaimVictimFilterFns = nil
+	ssn.QuotaExemptVictimFns = nil
 	ssn.PreemptVictimFilterFns = nil
 	ssn.ConsolidationVictimFilterFns = nil
 	ssn.ReclaimScenarioValidatorFns = nil

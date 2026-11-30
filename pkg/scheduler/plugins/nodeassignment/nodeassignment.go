@@ -4,6 +4,7 @@
 // Package nodeassignment lets admins assign nodes to leaf queues with a node label.
 // Pods prefer nodes owned by their queue, then unassigned nodes, then nodes owned by other queues.
 // Non-preemptible pods of other queues are not allowed on owned nodes.
+// With reclaimInQuotaSquatters, a queue can reclaim other queues' pods from its nodes even when they are within quota.
 package nodeassignment
 
 import (
@@ -25,6 +26,8 @@ const (
 	DefaultLabelKey = "kai.scheduler/assigned-queue"
 	labelKeyArg     = "labelKey"
 
+	reclaimInQuotaSquattersArg = "reclaimInQuotaSquatters"
+
 	foreignNonPreemptibleReason = "node(s) are assigned to another queue; non-preemptible pods of other queues are not allowed"
 
 	// unknownQueue owns nodes whose label is invalid, so no pod is native to them.
@@ -32,8 +35,9 @@ const (
 )
 
 type nodeAssignmentPlugin struct {
-	labelKey string
-	ssn      *framework.Session
+	labelKey                string
+	reclaimInQuotaSquatters bool
+	ssn                     *framework.Session
 	// owners maps an assigned node's name to its owning queue. Unassigned nodes are absent.
 	owners map[string]common_info.QueueID
 }
@@ -43,7 +47,11 @@ func New(arguments framework.PluginArguments) framework.Plugin {
 	if value, found := arguments[labelKeyArg]; found && value != "" {
 		labelKey = value
 	}
-	return &nodeAssignmentPlugin{labelKey: labelKey}
+	reclaimInQuotaSquatters, err := arguments.GetBool(reclaimInQuotaSquattersArg, false)
+	if err != nil {
+		log.InfraLogger.Warningf("Failed to parse %s: %v. Using false", reclaimInQuotaSquattersArg, err)
+	}
+	return &nodeAssignmentPlugin{labelKey: labelKey, reclaimInQuotaSquatters: reclaimInQuotaSquatters}
 }
 
 func (p *nodeAssignmentPlugin) Name() string {
@@ -55,6 +63,9 @@ func (p *nodeAssignmentPlugin) OnSessionOpen(ssn *framework.Session) {
 	p.owners = p.buildOwners(ssn)
 	ssn.AddNodeOrderFn(p.nodeOrderFn)
 	ssn.AddPredicateFn(p.predicateFn)
+	if p.reclaimInQuotaSquatters {
+		ssn.AddQuotaExemptVictimFn(p.isSquatterOnReclaimerNode)
+	}
 }
 
 func (p *nodeAssignmentPlugin) OnSessionClose(_ *framework.Session) {
@@ -124,6 +135,17 @@ func (p *nodeAssignmentPlugin) predicateFn(
 		[]string{foreignNonPreemptibleReason},
 		fmt.Sprintf("node is assigned to queue %s; non-preemptible pods of other queues are not allowed",
 			node.Node.Labels[p.labelKey]))
+}
+
+func (p *nodeAssignmentPlugin) isSquatterOnReclaimerNode(
+	reclaimer *podgroup_info.PodGroupInfo, victim *pod_info.PodInfo,
+) bool {
+	owner, assigned := p.owners[victim.NodeName]
+	if !assigned || !isNative(owner, reclaimer) {
+		return false
+	}
+	victimJob, found := p.ssn.ClusterInfo.PodGroupInfos[victim.Job]
+	return found && !isNative(owner, victimJob)
 }
 
 func isNative(owner common_info.QueueID, job *podgroup_info.PodGroupInfo) bool {

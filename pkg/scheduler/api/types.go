@@ -57,6 +57,9 @@ type CanReclaimResourcesFn func(pendingJob *podgroup_info.PodGroupInfo) bool
 // VictimFilterFn is a function which filters out jobs that cannot a victim candidate for a specific reclaimer/preemptor.
 type VictimFilterFn func(pendingJob *podgroup_info.PodGroupInfo, victim *podgroup_info.PodGroupInfo) bool
 
+// QuotaExemptVictimFn reports whether a reclaim victim task may be evicted even when its queue is within quota.
+type QuotaExemptVictimFn func(reclaimer *podgroup_info.PodGroupInfo, victim *pod_info.PodInfo) bool
+
 // ScenarioValidatorFn is a function which determines the validity of a scenario.
 type ScenarioValidatorFn func(scenario ScenarioInfo) bool
 
