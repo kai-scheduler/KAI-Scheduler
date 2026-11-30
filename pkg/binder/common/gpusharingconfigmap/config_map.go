@@ -71,7 +71,7 @@ func patchConfigMap(
 	logger := log.FromContext(ctx)
 	if different, reason := compareObjectOwners(desiredConfigMap.OwnerReferences, existingConfigMap.OwnerReferences); different {
 		return fmt.Errorf("fractional configmap owner different from the expected pod. configmap %s/%s, pod %s/%s, reason: %s",
-			desiredConfigMap.Namespace, desiredConfigMap.Name, desiredConfigMap.Namespace, desiredConfigMap.Name, reason)
+			desiredConfigMap.Namespace, desiredConfigMap.Name, desiredConfigMap.Namespace, desiredConfigMap.OwnerReferences[0].Name, reason)
 	} else {
 		updatedConfigMap := existingConfigMap.DeepCopy()
 		for k, v := range desiredConfigMap.Data {
