@@ -338,6 +338,17 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 				expectedSteadyFairShare: map[common_info.QueueID]float64{"high": 280, "low-with-quota": 20, "low": 0},
 			},
 			// Children divide their parent's steady fair share by weight, up to their limits.
+			// Quotas above the cluster: as for the fair share, every queue gets its quota first, so nothing is
+			// left to divide by weight and a weighted queue's steady fair share is its quota.
+			"quotas above the cluster": {
+				queues: []*rs.QueueAttributes{
+					queue("a", "", nil, 200, 1, 250, unlimited),
+					queue("b", "", nil, 150, 1, 200, unlimited),
+					queue("no-weight", "", nil, 100, 0, 100, unlimited),
+				},
+				expectedFairShare:       map[common_info.QueueID]float64{"a": 200, "b": 150, "no-weight": 100},
+				expectedSteadyFairShare: map[common_info.QueueID]float64{"a": 200, "b": 150, "no-weight": 100},
+			},
 			"divided level by level and capped at the limit": {
 				queues: []*rs.QueueAttributes{
 					queue("p", "", []common_info.QueueID{"p1", "p2"}, 0, 1, 5, unlimited),
