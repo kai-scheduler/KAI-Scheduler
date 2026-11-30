@@ -1,6 +1,6 @@
 # Scheduling Deep Dive
 
-This guide explains how KAI Scheduler's core concepts work together. Each concept has its own reference documentation ([queues](../queues/README.md), [priority](../priority/README.md), [fairness](../fairness/README.md), [shards](../operator/scheduling-shards.md)); this guide focuses on **how they interact** and builds up from foundational concepts to advanced behavior.
+This guide explains how KAI Scheduler's core concepts work together. Each concept has its own reference documentation ([queues](../../../queues/README.md), [priority](../../../priority/README.md), [fairness](../../../fairness/README.md), [shards](../../../operator/scheduling-shards.md)); this guide focuses on **how they interact** and builds up from foundational concepts to advanced behavior.
 
 ## Table of Contents
 - [Queues and Resource Guarantees](#queues-and-resource-guarantees)
@@ -187,6 +187,6 @@ Each scheduling cycle executes these actions in order:
 4. **Preempt** — Intra-queue priority enforcement. Evicts lower-priority preemptible workloads in the same queue.
 5. **StaleGangEviction** — Enforce gang scheduling requirements. Evict jobs that violate their minMember count.
 
-This is the default order: non-disruptive actions run first (allocate, consolidate), and disruptive actions run only when needed (reclaim, preempt). The action set, execution order, and which actions are enabled can be customized per shard via the `actions` field on the `SchedulingShard` CRD — see [Scheduler Configuration Customization](../developer/designs/scheduler-config-customization.md).
+This is the default order: non-disruptive actions run first (allocate, consolidate), and disruptive actions run only when needed (reclaim, preempt). The action set, execution order, and which actions are enabled can be customized per shard via the `actions` field on the `SchedulingShard` CRD — see [Scheduler Configuration Customization](../../../developer/designs/scheduler-config-customization.md).
 
-For implementation details, see [Action Framework](../developer/action-framework.md).
+For implementation details, see [Action Framework](../../../developer/action-framework.md).

@@ -152,4 +152,4 @@ spec:
 
 ## See Also
 
-- [Scheduling Deep Dive](../scheduling-deep-dive/README.md) — How queues, priority, fairness, preemption, and reclaim interact
+- [Scheduling Deep Dive](../overview/concepts/scheduling-deep-dive/README.md) — How queues, priority, fairness, preemption, and reclaim interact

@@ -72,7 +72,7 @@ In both strategies, the scheduler ensures that the **relative ordering is preser
 The scheduler will prioritize the first strategy.
 > **Note:** because of the hierarchical nature & priority/weight parametes of job queues in KAI, there are scenarios that a queue will have lower resources allocated than its siblings, yet it'll receive no additional resources via reclaim.
 
-Both strategies only ever reclaim over-quota resources — a queue using only its guaranteed quota is normally never a reclaim victim. Enabling the `queuePriorityInQuotaReclaim` plugin argument (see [Configuration](#configuration)) adds a third, opt-in strategy: a queue can reclaim in-quota resources from another queue with strictly lower `Priority`, as long as the reclaimer itself stays within its own deserved quota. See [Scheduling Deep Dive](../scheduling-deep-dive/README.md#the-quota-protection-guarantee) for details.
+Both strategies only ever reclaim over-quota resources — a queue using only its guaranteed quota is normally never a reclaim victim. Enabling the `queuePriorityInQuotaReclaim` plugin argument (see [Configuration](#configuration)) adds a third, opt-in strategy: a queue can reclaim in-quota resources from another queue with strictly lower `Priority`, as long as the reclaimer itself stays within its own deserved quota. See [Scheduling Deep Dive](../overview/concepts/scheduling-deep-dive/README.md#the-quota-protection-guarantee) for details.
 
 ## Configuration
 
@@ -123,4 +123,4 @@ Enable `queuePriorityInQuotaReclaim` per scheduling shard only when queue `Prior
 
 ## See Also
 
-- [Scheduling Deep Dive](../scheduling-deep-dive/README.md) — Visual guide to how fair-share allocation, reclaim, and preemption interact
+- [Scheduling Deep Dive](../overview/concepts/scheduling-deep-dive/README.md) — Visual guide to how fair-share allocation, reclaim, and preemption interact

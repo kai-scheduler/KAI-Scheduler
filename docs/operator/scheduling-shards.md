@@ -235,4 +235,4 @@ kubectl logs -n kai-system deployment/kai-scheduler-gpu-shard
 
 ## See Also
 
-- [Scheduling Deep Dive](../scheduling-deep-dive/README.md) — How scheduling concepts interact within and across shards
+- [Scheduling Deep Dive](../overview/concepts/scheduling-deep-dive/README.md) — How scheduling concepts interact within and across shards

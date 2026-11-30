@@ -57,4 +57,4 @@ The scheduler will preempt lower priority `train-pod` and schedule higher priori
 
 ## See Also
 
-- [Scheduling Deep Dive](../scheduling-deep-dive/README.md) — How workload priority differs from queue priority, and how preemption and reclaim work
+- [Scheduling Deep Dive](../overview/concepts/scheduling-deep-dive/README.md) — How workload priority differs from queue priority, and how preemption and reclaim work
