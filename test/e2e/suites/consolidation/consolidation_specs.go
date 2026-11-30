@@ -19,6 +19,7 @@ import (
 	"k8s.io/utils/ptr"
 	"k8s.io/utils/strings/slices"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/safe_to_disrupt"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/constant"
 	testcontext "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/context"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/capacity"
@@ -30,8 +31,6 @@ import (
 	"github.com/kai-scheduler/api/constants"
 	v2 "github.com/kai-scheduler/api/scheduling/v2"
 )
-
-const safeToDisruptAnnotationKey = "kai.scheduler/safe-to-disrupt"
 
 func DescribeConsolidationSpecs() bool {
 	return Describe("Consolidation", Ordered, func() {
@@ -230,7 +229,7 @@ func DescribeConsolidationSpecs() bool {
 					constants.NvidiaGpuResource: resource.MustParse("1"),
 				},
 			}
-			annotations := map[string]string{safeToDisruptAnnotationKey: "false"}
+			annotations := map[string]string{safe_to_disrupt.AnnotationKey: "false"}
 
 			fillerJobs, _, err := fillers.FillAllNodesWithJobs(
 				ctx, testCtx, testQueue, requirements, annotations, nil, priorityClass,
