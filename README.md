@@ -77,7 +77,7 @@ KAI Scheduler can be installed:
 
 - **From Production (Recommended)**
 - **From Source (Build it Yourself)**
-- **With ArgoCD (GitOps)** - see the [GitOps installation guide](docs/gitops/README.md)
+- **With ArgoCD (GitOps)** - see the [GitOps installation guide](docs/getting-started/installation/gitops.md)
 
 #### Install from Production
 
@@ -113,7 +113,7 @@ Refer to the [Breaking Changes](https://github.com/kai-scheduler/KAI-scheduler/b
 
 ## Quick Start
 
-To start scheduling workloads with KAI Scheduler, please continue to [Quick Start example](docs/quickstart/README.md)
+To start scheduling workloads with KAI Scheduler, please continue to [Quick Start example](docs/getting-started/quickstart/README.md)
 
 ## Agent Skills
 

@@ -18,11 +18,12 @@ To customize scheduling, you can create additional queues or modify existing one
 
 ### Creating Additional Queues
 
-To add custom queues, apply your queue configuration:
+To add custom queues, create a file such as `queues.yaml` that defines them. For the queue fields and configuration options, see the [Scheduling Queues](../../queues/README.md) documentation. For an example, see [default-queues.yaml](default-queues.yaml).
+
+Then apply the file:
 ```
 kubectl apply -f queues.yaml
 ```
-For detailed configuration options, refer to the [Scheduling Queues](../queues/README.md) documentation.
 
 Pods can now be assigned to the new queue and submitted to the cluster for scheduling.
 
@@ -36,19 +37,36 @@ This ensures the pod is placed in the correct scheduling queue and managed by KA
 When submitting workloads, make sure to use a dedicated namespace. Do not use the `kai-scheduler` namespace for workload submission.
 
 ### Submitting Example Pods
+Run the commands in this section from the folder that contains this file. The following commands use a dedicated namespace named `kai-quickstart`. Create it first:
+```
+kubectl create namespace kai-quickstart
+```
+
 #### CPU-Only Pods
 To submit a very simple pod that requests CPU and memory resources, use the following command:
 ```
-kubectl apply -f pods/cpu-only-pod.yaml
+kubectl apply -n kai-quickstart -f pods/cpu-only-pod.yaml
 ```
+
+To check that KAI Scheduler scheduled the pod, run:
+```
+kubectl get pod cpu-only-pod -n kai-quickstart
+```
+The pod is scheduled when its status is `Running`.
 
 #### GPU Pods
 Before you run the below, make sure the [NVIDIA GPU-Operator](https://github.com/NVIDIA/gpu-operator) is installed in the cluster.
 
 To submit a pod that requests a GPU resource, use the following command:
 ```
-kubectl apply -f pods/gpu-pod.yaml
+kubectl apply -n kai-quickstart -f pods/gpu-pod.yaml
 ```
+
+When the pod is `Running`, read its output to confirm that it can see the GPU:
+```
+kubectl logs gpu-pod -n kai-quickstart
+```
+The output is the result of `nvidia-smi`, which lists the GPU assigned to the pod.
 
 #### Fractional GPU Pods
 
@@ -59,4 +77,10 @@ KAI Scheduler can also schedule pods that request part of a GPU. Cluster adminis
 * `NvFractions` uses gpu-fractioning and CUDA memory limit enforcement.
 * `Disabled` rejects fractional GPU workloads.
 
-For installation, configuration, and examples, see [GPU Sharing](../gpu-sharing/README.md).
+For installation, configuration, and examples, see [GPU Sharing](../../gpu-sharing/README.md).
+
+### Cleaning Up
+To delete the example pods, delete the namespace:
+```
+kubectl delete namespace kai-quickstart
+```
