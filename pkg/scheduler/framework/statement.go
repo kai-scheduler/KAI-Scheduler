@@ -20,6 +20,7 @@ limitations under the License.
 package framework
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -121,6 +122,7 @@ func (s *Statement) Evict(reclaimeeTask *pod_info.PodInfo, message string,
 			message:                     message,
 			evictionMetadata:            evictionMetadata,
 			reverseOperation: func() error {
+				reclaimeeTask.NodeName = node.Name
 				return s.unevict(
 					reclaimeeTask, previousStatus, node, previousFractionalGpuGroups,
 					previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus)
@@ -142,19 +144,7 @@ func (s *Statement) commitEvict(reclaimee *pod_info.PodInfo, evictOp evictOperat
 			reclaimee.Namespace, reclaimee.Name, reclaimee.Job)
 	}
 
-	previousStatus := reclaimee.Status
-	previousFractionalGpuGroups := cloneFractionalGpuGroups(reclaimee.FractionalGpuGroups)
-	previousNumaPlacement := reclaimee.NUMAPlacement.Clone()
-	previousResourceClaimInfo := reclaimee.ResourceClaimInfo
-	previousIsVirtualStatus := reclaimee.IsVirtualStatus
 	if err := s.ssn.Cache.Evict(reclaimee.Pod, reclaimeePodGroup, evictOp.evictionMetadata, evictOp.message); err != nil {
-		log.InfraLogger.Errorf("Failed to evict task <%v/%v>: %v.", reclaimee.Namespace, reclaimee.Name, err)
-		if e := s.unevict(
-			reclaimee, previousStatus, evictOp.previousNode, previousFractionalGpuGroups,
-			previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus); e != nil {
-			log.InfraLogger.Errorf("Failed to un-evict task <%v/%v>: %v.",
-				reclaimee.Namespace, reclaimee.Name, e)
-		}
 		return err
 	}
 	reclaimee.IsVirtualStatus = false
@@ -601,7 +591,7 @@ func (s *Statement) Commit() error {
 		return nil
 	}
 
-	var err error
+	var commitErr error
 	type evictionEventKey struct {
 		podGroup common_info.PodGroupID
 		action   string
@@ -612,6 +602,7 @@ func (s *Statement) Commit() error {
 			s.ssn.Cache.RecordPodGroupEvictionEvent(podGroup, key.action)
 		}
 	}()
+	defer s.clearOperations()
 
 	log.InfraLogger.V(4).Infof("Committing operations ...")
 	for i, op := range s.operations {
@@ -624,9 +615,13 @@ func (s *Statement) Commit() error {
 		case evict:
 			log.InfraLogger.V(4).Infof("Evicting task: %v/%v", taskInfo.Namespace, taskInfo.Name)
 			evictOp := op.(evictOperation)
-			if err = s.commitEvict(taskInfo, evictOp); err != nil {
+			if err := s.commitEvict(taskInfo, evictOp); err != nil {
 				log.InfraLogger.Errorf("Failed to evict task <%v/%v>, error: <%v>",
 					taskInfo.Namespace, taskInfo.Name, err)
+				commitErr = errors.Join(commitErr, err)
+				if err := s.rollbackFailedEviction(i, evictOp); err != nil {
+					return errors.Join(commitErr, err)
+				}
 			} else {
 				key := evictionEventKey{podGroup: taskInfo.Job, action: evictOp.evictionMetadata.Action}
 				committedEvictions[key] = s.ssn.ClusterInfo.PodGroupInfos[taskInfo.Job]
@@ -636,18 +631,46 @@ func (s *Statement) Commit() error {
 			s.commitPipeline(taskInfo, op.(pipelineOperation).message)
 		case allocate:
 			log.InfraLogger.V(4).Infof("Allocating task: %v/%v", taskInfo.Namespace, taskInfo.Name)
-			err = s.commitAllocate(taskInfo)
-			if err != nil {
+			if err := s.commitAllocate(taskInfo); err != nil {
 				log.InfraLogger.Errorf("Failed to allocate task. error: %s", err.Error())
-				s.clearOperations()
-				return err
+				return errors.Join(commitErr, err)
 			}
 		}
 	}
 
-	s.clearOperations()
+	return commitErr
+}
 
-	return err
+func (s *Statement) rollbackFailedEviction(evictionIndex int, eviction evictOperation) error {
+	// A later move of the victim, or a placement on the source node, can
+	// depend on this eviction. Undo those operations before restoring the victim.
+	for i := len(s.operations) - 1; i > evictionIndex; i-- {
+		op := s.operations[i]
+		dependsOnEviction := op.TaskInfo().UID == eviction.taskInfo.UID
+		switch placement := op.(type) {
+		case pipelineOperation:
+			dependsOnEviction = dependsOnEviction || placement.nextNode == eviction.previousNode.Name
+		case allocateOperation:
+			dependsOnEviction = dependsOnEviction || placement.nextNode == eviction.previousNode.Name
+		}
+		if dependsOnEviction {
+			if err := s.undoOperation(i); err != nil {
+				return err
+			}
+		}
+	}
+	if err := s.undoOperation(evictionIndex); err != nil {
+		return err
+	}
+
+	// Undoing a pipeline can restore the virtual marker from before commit.
+	// Keep earlier successful evictions marked as committed.
+	for i, op := range s.operations[:evictionIndex] {
+		if committed, ok := op.(evictOperation); ok && s.operationValid(i) {
+			committed.taskInfo.IsVirtualStatus = false
+		}
+	}
+	return nil
 }
 
 // undoEarliestValidOperation will undo the earliest valid operation of the given type
