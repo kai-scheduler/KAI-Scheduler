@@ -152,6 +152,8 @@ func (app *App) Run() error {
 
 	// +kubebuilder:scaffold:builder
 
+	admissionmetrics.InitMetrics(app.Options.MetricsNamespace)
+
 	if err = ctrl.NewWebhookManagedBy(app.manager, &corev1.Pod{}).
 		WithDefaulter(admissionmetrics.InstrumentDefaulter(
 			admissionmetrics.WebhookPodMutator, admissionmetrics.ReasonMutationFailed,
