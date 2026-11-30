@@ -16,90 +16,62 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 )
 
-// addVictimsLeftStale adds a victim job's other running pods to the scenario when its victims would leave it
-// stale. Generators may pick only part of a job, e.g. its pods on one node.
 func addVictimsLeftStale(session *framework.Session, sn *scenario.ByNodeScenario) {
-	if len(sn.PotentialVictimsTasks()) == 0 {
+	potential := sn.PotentialVictimsTasks()
+	if len(potential) == 0 {
 		return
 	}
-	for _, job := range jobsThatMayGoStale(session, sn) {
+	jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{}
+	evicted := map[*subgroup_info.PodSet]*int{}
+	var mayGoStale []*podgroup_info.PodGroupInfo
+	for i, tasks := range [][]*pod_info.PodInfo{potential, sn.RecordedVictimsTasks()} {
+		for _, task := range tasks {
+			job, found := jobs[task.Job]
+			if !found && i == 0 {
+				job = session.ClusterInfo.PodGroupInfos[task.Job]
+				jobs[task.Job] = job
+			}
+			if job == nil || !pod_status.IsActiveUsedStatus(task.Status) {
+				continue
+			}
+			podSet := job.PodSets[podSetName(task)]
+			if podSet == nil {
+				continue
+			}
+			n := evicted[podSet]
+			if n == nil {
+				n = new(int)
+				evicted[podSet] = n
+			}
+			*n++
+			if podSet.GetNumActiveUsedTasks()-*n == int(podSet.GetMinAvailable())-1 &&
+				!slices.Contains(mayGoStale, job) {
+				mayGoStale = append(mayGoStale, job)
+			}
+		}
+	}
+	for _, job := range mayGoStale {
 		if left := runningPodsLeftStale(job, sn); len(left) > 0 {
 			sn.AddPotentialVictimsTasks(left)
 		}
 	}
 }
 
-// jobsThatMayGoStale returns the victim jobs where a pod set that meets its minimum now would drop below it.
-// If no pod set drops, the job keeps its gang state and the full check is skipped.
-func jobsThatMayGoStale(session *framework.Session, sn *scenario.ByNodeScenario) []*podgroup_info.PodGroupInfo {
-	type podSetVictims struct {
-		job   *podgroup_info.PodGroupInfo
-		count int
-	}
-	byPodSet := map[*subgroup_info.PodSet]*podSetVictims{}
-	jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{}
-
-	count := func(task *pod_info.PodInfo, potential bool) {
-		if !pod_status.IsActiveUsedStatus(task.Status) {
-			return
-		}
-		job, found := jobs[task.Job]
-		if !found {
-			if !potential {
-				return
-			}
-			if job = session.ClusterInfo.PodGroupInfos[task.Job]; job == nil {
-				return
-			}
-			jobs[task.Job] = job
-		}
-		podSet := job.PodSets[podSetName(task)]
-		if podSet == nil {
-			return
-		}
-		if v := byPodSet[podSet]; v != nil {
-			v.count++
-		} else {
-			byPodSet[podSet] = &podSetVictims{job: job, count: 1}
-		}
-	}
-	for _, task := range sn.PotentialVictimsTasks() {
-		count(task, true)
-	}
-	for _, task := range sn.RecordedVictimsTasks() {
-		count(task, false)
-	}
-
-	var mayGoStale []*podgroup_info.PodGroupInfo
-	for podSet, v := range byPodSet {
-		active, minAvailable := podSet.GetNumActiveUsedTasks(), int(podSet.GetMinAvailable())
-		if active >= minAvailable && active-v.count < minAvailable && !slices.Contains(mayGoStale, v.job) {
-			mayGoStale = append(mayGoStale, v.job)
-		}
-	}
-	slices.SortFunc(mayGoStale, func(a, b *podgroup_info.PodGroupInfo) int {
-		return strings.Compare(string(a.UID), string(b.UID))
-	})
-	return mayGoStale
-}
-
-// runningPodsLeftStale returns the job's running pods the scenario does not evict, if keeping only them makes
-// the job stale.
 func runningPodsLeftStale(job *podgroup_info.PodGroupInfo, sn *scenario.ByNodeScenario) []*pod_info.PodInfo {
 	if job.IsStale() {
 		return nil
 	}
-	evicted := map[common_info.PodID]struct{}{}
+	evicted := map[common_info.PodID]bool{}
 	for _, tasks := range [][]*pod_info.PodInfo{sn.PotentialVictimsTasks(), sn.RecordedVictimsTasks()} {
 		for _, task := range tasks {
 			if task.Job == job.UID {
-				evicted[task.UID] = struct{}{}
+				evicted[task.UID] = true
 			}
 		}
 	}
 	var kept, left []*pod_info.PodInfo
 	for uid, task := range job.GetAllPodsMap() {
-		if _, found := evicted[uid]; found {
+		if evicted[uid] {
 			continue
 		}
 		kept = append(kept, task)

@@ -6,6 +6,8 @@ package solvers
 import (
 	"testing"
 
+	"golang.org/x/exp/maps"
+
 	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -132,23 +134,44 @@ func TestAddVictimsLeftStale_MultiNodeGangSubScenario(t *testing.T) {
 	require.ElementsMatch(t, []string{"pod-60", "pod-61", "pod-62"}, potentialVictimNames(sub))
 }
 
-// The validator sees the pods added for staleness, so reclaim fairness checks the real cost.
-func TestSolveValidatorSeesVictimsLeftStale(t *testing.T) {
-	ssn, sub, job := newMultiNodeGangCoreOnlySubScenario(t)
-	require.NoError(t, ssn.InitNodeScoringPool())
-	var seen []string
-	validator := func(sn api.ScenarioInfo) bool {
-		for _, task := range sn.GetVictims()[job.UID].Tasks {
-			seen = append(seen, task.Name)
-		}
-		return false
+// Preempt and reclaim grow the core-only scenario to the whole job before the fingerprint, so the whole-job
+// scenario after it is a duplicate. Consolidation moves victims, so it grows nothing and simulates both.
+func TestJobSolverAddsVictimsLeftStaleForPreemptAndReclaimOnly(t *testing.T) {
+	whole := []string{"pod-60", "pod-61", "pod-62"}
+	for action, want := range map[framework.ActionType][][]string{
+		framework.Reclaim:       {whole},
+		framework.Preempt:       {whole},
+		framework.Consolidation: {{"pod-60", "pod-61"}, whole},
+	} {
+		t.Run(string(action), func(t *testing.T) {
+			ssn, coreOnly, job := newMultiNodeGangCoreOnlySubScenario(t)
+			require.NoError(t, ssn.InitNodeScoringPool())
+			wholeJob := coreOnly.NewSubScenario()
+			wholeJob.AddPotentialVictimsTasks(maps.Values(job.GetAllPodsMap()))
+			ssn.AddScenarioGenerator("stale-test", portfolioTestFactory(&portfolioTestGenerator{
+				name: "stale-test", scenarios: []api.ScenarioInfo{coreOnly, wholeJob},
+			}))
+			var seen [][]string
+			validator := func(sn api.ScenarioInfo) bool {
+				var names []string
+				for _, task := range sn.GetVictims()[job.UID].Tasks {
+					names = append(names, task.Name)
+				}
+				seen = append(seen, names)
+				return false
+			}
+			solver := NewJobsSolver(jobSolverResultTestFeasibleNodes(ssn), validator,
+				generatorTestVictimsQueueFactory(ssn, job), action, nil)
+
+			solved, _, _, _ := solver.SolveWithResult(ssn, coreOnly.GetPreemptor())
+
+			require.False(t, solved)
+			require.Len(t, seen, len(want))
+			for i := range want {
+				require.ElementsMatch(t, want[i], seen[i])
+			}
+		})
 	}
-	solver := newByPodSolver(map[string]*node_info.NodeInfo{}, validator, false, framework.Reclaim)
-
-	result := solver.solve(ssn, sub)
-
-	require.False(t, result.solved)
-	require.ElementsMatch(t, []string{"pod-60", "pod-61", "pod-62"}, seen)
 }
 
 // newMultiNodeGangCoreOnlySubScenario returns the first sub-scenario MultiNodeGang's emitter builds for an elastic

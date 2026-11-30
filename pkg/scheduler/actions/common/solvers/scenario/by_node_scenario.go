@@ -73,8 +73,6 @@ func (bns *ByNodeScenario) AddPotentialVictimsTasksWithRepresentative(
 	}
 }
 
-// VictimsTasksFromNodes returns the potential victim batches with a pod on one of the nodes.
-// Recorded victims are left out: the scenario already holds them.
 func (bns *ByNodeScenario) VictimsTasksFromNodes(nodeNames []string) []*pod_info.PodInfo {
 	var tasks []*pod_info.PodInfo
 	for _, jobID := range bns.potentialVictimsJobsFromNodes(nodeNames) {
