@@ -5,6 +5,7 @@ package preempt_test
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	. "go.uber.org/mock/gomock"
@@ -17,6 +18,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
+	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
 // A higher-priority gang of whole-node pods preempts an elastic job of its queue with two pods on
@@ -29,6 +31,7 @@ func TestPreemptEvictsEachVictimOnce(t *testing.T) {
 			controller := NewController(t)
 			defer controller.Finish()
 			ssn := test_utils.BuildSession(elasticVictimsTopology(c.nodes, c.gangSize), controller)
+			keepOnlyNodeLocalGreedy(t, ssn)
 
 			preempt.New().Execute(ssn)
 
@@ -118,5 +121,19 @@ func expectGangOnVictimNodes(t *testing.T, ssn *framework.Session, gangSize int)
 		if _, found := gangNodes[nodeName]; !found {
 			t.Errorf("elastic pods evicted on node %s, which the gang does not use", nodeName)
 		}
+	}
+}
+
+// keepOnlyNodeLocalGreedy leaves NodeLocalGreedy, the generator that calls VictimsTasksFromNodes, as the
+// session's only scenario generator: for a multi-pod job MultiNodeGang runs first (#2750) and solves this
+// layout without it.
+func keepOnlyNodeLocalGreedy(t *testing.T, ssn *framework.Session) {
+	t.Helper()
+	ssn.ScenarioGeneratorRegistrations = slices.DeleteFunc(ssn.ScenarioGeneratorRegistrations,
+		func(registration framework.ScenarioGeneratorRegistration) bool {
+			return registration.Name != commonconstants.GeneratorNodeLocalGreedy
+		})
+	if len(ssn.ScenarioGeneratorRegistrations) != 1 {
+		t.Fatalf("the session registers %d NodeLocalGreedy generators, want 1", len(ssn.ScenarioGeneratorRegistrations))
 	}
 }

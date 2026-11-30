@@ -5,18 +5,22 @@ package reclaim_test
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	. "go.uber.org/mock/gomock"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
+	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
 // A gang of whole-node pods reclaims an elastic job with two pods on every node. Each probe of the
@@ -31,11 +35,40 @@ func TestReclaimEvictsEachVictimOnce(t *testing.T) {
 			defer controller.Finish()
 			topology := elasticVictimsTopology(c.nodes, c.gangSize)
 			ssn := test_utils.BuildSession(topology, controller)
+			keepOnlyNodeLocalGreedy(t, ssn)
 
 			reclaim.New().Execute(ssn)
 
 			expectGangOnVictimNodes(t, ssn, c.gangSize)
+			expectQueueAllocatedMatchesRunningPods(t, ssn, "queue0")
 		})
+	}
+}
+
+// expectQueueAllocatedMatchesRunningPods checks the proportion plugin's accounting: a victim
+// deallocated twice would leave the queue's allocated resources below what its running pods use.
+func expectQueueAllocatedMatchesRunningPods(t *testing.T, ssn *framework.Session, queueName string) {
+	t.Helper()
+	queue := ssn.ClusterInfo.Queues[common_info.QueueID(queueName)]
+	var runningGPUs, runningMilliCPU, runningMemory float64
+	for _, job := range ssn.ClusterInfo.PodGroupInfos {
+		if job.Queue != queue.UID {
+			continue
+		}
+		for _, task := range job.GetAllPodsMap() {
+			if task.Status != pod_status.Running {
+				continue
+			}
+			runningGPUs += task.AcceptedResourceVector.TotalGPUs(task.VectorMap)
+			runningMilliCPU += task.AcceptedResourceVector.Get(resource_info.CPUIndex)
+			runningMemory += task.AcceptedResourceVector.Get(resource_info.MemoryIndex)
+		}
+	}
+	allocated := ssn.QueueAllocatedResources(queue)
+	if allocated.GPUs() != runningGPUs || allocated.Cpu() != runningMilliCPU || allocated.Memory() != runningMemory {
+		t.Errorf("queue %s allocated <gpus %v, cpu %vm, memory %v>, its running pods use <gpus %v, cpu %vm, memory %v>",
+			queue.Name, allocated.GPUs(), allocated.Cpu(), allocated.Memory(),
+			runningGPUs, runningMilliCPU, runningMemory)
 	}
 }
 
@@ -123,5 +156,19 @@ func expectGangOnVictimNodes(t *testing.T, ssn *framework.Session, gangSize int)
 		if _, found := gangNodes[nodeName]; !found {
 			t.Errorf("elastic pods evicted on node %s, which the gang does not use", nodeName)
 		}
+	}
+}
+
+// keepOnlyNodeLocalGreedy leaves NodeLocalGreedy, the generator that calls VictimsTasksFromNodes, as the
+// session's only scenario generator: for a multi-pod job MultiNodeGang runs first (#2750) and solves this
+// layout without it.
+func keepOnlyNodeLocalGreedy(t *testing.T, ssn *framework.Session) {
+	t.Helper()
+	ssn.ScenarioGeneratorRegistrations = slices.DeleteFunc(ssn.ScenarioGeneratorRegistrations,
+		func(registration framework.ScenarioGeneratorRegistration) bool {
+			return registration.Name != commonconstants.GeneratorNodeLocalGreedy
+		})
+	if len(ssn.ScenarioGeneratorRegistrations) != 1 {
+		t.Fatalf("the session registers %d NodeLocalGreedy generators, want 1", len(ssn.ScenarioGeneratorRegistrations))
 	}
 }
