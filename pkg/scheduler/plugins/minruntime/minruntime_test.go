@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -118,14 +119,14 @@ var _ = Describe("MinRuntime Plugin", func() {
 			victim := createPodGroup("victim", "queue", start, minAvailable, podsCount)
 			Expect(ssn.ConsolidationVictimFilter(pendingJob, victim)).To(Equal(allowed))
 		},
-		Entry("protects a rigid job", "2m", int32(1), 1, durationPtr(time.Minute), false),
-		Entry("protects an elastic job", "2m", int32(1), 3, durationPtr(time.Minute), false),
-		Entry("expired consolidation runtime ignores other protections", "30s", int32(1), 1, durationPtr(time.Minute), true),
-		Entry("expired runtime allows elastic jobs", "30s", int32(1), 3, durationPtr(time.Minute), true),
-		Entry("zero runtime ignores other protections", "0s", int32(1), 1, durationPtr(time.Minute), true),
-		Entry("unset runtime uses the existing defaults", "", int32(1), 1, durationPtr(time.Minute), false),
-		Entry("invalid runtime defaults to zero", "invalid", int32(1), 1, durationPtr(time.Minute), true),
-		Entry("negative runtime defaults to zero", "-1m", int32(1), 1, durationPtr(time.Minute), true),
+		Entry("protects a rigid job", "2m", int32(1), 1, ptr.To(time.Minute), false),
+		Entry("protects an elastic job", "2m", int32(1), 3, ptr.To(time.Minute), false),
+		Entry("expired consolidation runtime ignores other protections", "30s", int32(1), 1, ptr.To(time.Minute), true),
+		Entry("expired runtime allows elastic jobs", "30s", int32(1), 3, ptr.To(time.Minute), true),
+		Entry("zero runtime ignores other protections", "0s", int32(1), 1, ptr.To(time.Minute), true),
+		Entry("unset runtime uses the existing defaults", "", int32(1), 1, ptr.To(time.Minute), false),
+		Entry("invalid runtime defaults to zero", "invalid", int32(1), 1, ptr.To(time.Minute), true),
+		Entry("negative runtime defaults to zero", "-1m", int32(1), 1, ptr.To(time.Minute), true),
 		Entry("missing start timestamp", "2m", int32(1), 1, (*time.Duration)(nil), true),
 	)
 
@@ -472,7 +473,3 @@ var _ = Describe("MinRuntime Plugin", func() {
 		})
 	})
 })
-
-func durationPtr(duration time.Duration) *time.Duration {
-	return &duration
-}
