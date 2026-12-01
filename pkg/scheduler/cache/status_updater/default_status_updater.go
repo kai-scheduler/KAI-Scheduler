@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"gomodules.xyz/jsonpatch/v2"
+	jsonpatch "github.com/evanphx/json-patch/v5"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -756,14 +756,14 @@ func getPodGroupPatch(old *enginev2alpha2.PodGroup, new *enginev2alpha2.PodGroup
 		return nil, err
 	}
 
-	patches, err := jsonpatch.CreatePatch(origJSON, mutatedJSON)
+	patch, err := jsonpatch.CreateMergePatch(origJSON, mutatedJSON)
 	if err != nil {
 		return nil, err
 	}
 
-	if len(patches) == 0 {
+	if string(patch) == "{}" {
 		return nil, nil
 	}
 
-	return json.Marshal(patches)
+	return patch, nil
 }
