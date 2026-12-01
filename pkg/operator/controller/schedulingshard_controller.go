@@ -105,14 +105,10 @@ func (r *SchedulingShardReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 
 	defer func() {
 		reconcileStatusErr := statusReconciler.ReconcileStatus(
-			ctx, &status_reconciler.SchedulingShardWithStatusWrapper{SchedulingShard: shard},
+			ctx, &status_reconciler.SchedulingShardWithStatusWrapper{SchedulingShard: shard}, err,
 		)
 		if reconcileStatusErr != nil {
-			if err != nil {
-				err = errors.New(err.Error() + reconcileStatusErr.Error())
-			} else {
-				err = reconcileStatusErr
-			}
+			err = errors.Join(err, reconcileStatusErr)
 		}
 	}()
 
