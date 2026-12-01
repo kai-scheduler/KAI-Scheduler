@@ -808,8 +808,6 @@ func (ni *NodeInfo) setAcceptedResources(pi *pod_info.PodInfo) {
 	}
 }
 
-// lessEqualTaskToNodeResources defers DRA-backed non-GPU dimensions with zero node
-// allocatable to subsequent DRA allocation checks. GPU capacity is checked separately.
 func (ni *NodeInfo) lessEqualTaskToNodeResources(
 	task *pod_info.PodInfo, nodeResourcesVector resource_info.ResourceVector,
 ) bool {
@@ -819,7 +817,6 @@ func (ni *NodeInfo) lessEqualTaskToNodeResources(
 	if !ni.lessEqualVectorsExcludingGPU(task.ResReqVector, nodeResourcesVector) {
 		return false
 	}
-	// Shared DRA GPUs already counted on this node need no additional capacity.
 	return task.ResReqVector.Get(resource_info.GPUIndex) <=
 		nodeResourcesVector.Get(resource_info.GPUIndex)+ni.sharedDRAGpuDiscount(task)
 }
