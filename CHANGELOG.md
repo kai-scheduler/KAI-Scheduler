@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.16.19] - 2026-12-01
+
+### Fixed
+- Do not count DRA admin access GPU claims as GPU usage [#2236](https://github.com/kai-scheduler/KAI-Scheduler/issues/2236) [brokenlander](https://github.com/brokenlander)
+- Persist consecutive BindRequest failure counts and reasons and retry failed status writes [#2418](https://github.com/kai-scheduler/KAI-Scheduler/issues/2418) [NVGreg](https://github.com/NVGreg)
+- Add delete-protection finalizer to standalone DRA ResourceClaims so preempted devices are released [#2582](https://github.com/kai-scheduler/KAI-Scheduler/issues/2582) [gaoyk19](https://github.com/gaoyk19)
+- Scope operator informer cache for owned namespaced resources to KAI namespace [#2675](https://github.com/kai-scheduler/KAI-Scheduler/issues/2675) [NVGreg](https://github.com/NVGreg)
+- Pod-grouper logs pod and owner references instead of full objects, keeping env values out of its logs [#2715](https://github.com/kai-scheduler/KAI-Scheduler/issues/2715) [vrv3814](https://github.com/vrv3814)
+
 ## [v0.16.18] - 2026-11-15
 
 ## [v0.16.17] - 2026-11-10
