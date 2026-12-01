@@ -5,7 +5,6 @@ package gpusharingnodevalidation
 
 import (
 	"fmt"
-	"strconv"
 
 	v1 "k8s.io/api/core/v1"
 
@@ -106,33 +105,24 @@ func willCreateNewGpuGroup(task *pod_info.PodInfo, node *node_info.NodeInfo, ssn
 	gpuForSharingImmediate := gpu_sharing.GetNodePreferableGpuForSharing(fittingGPUs, node, task, false)
 
 	if gpuForSharingImmediate != nil && !gpuForSharingImmediate.IsReleasing {
-		return containsNewGpuGroup(gpuForSharingImmediate.GroupIDs())
+		return containsNewGpuGroup(gpuForSharingImmediate.GroupIDs(), node)
 	}
 
 	gpuForSharingPipelined := gpu_sharing.GetNodePreferableGpuForSharing(fittingGPUs, node, task, true)
 
 	if gpuForSharingPipelined != nil {
-		return containsNewGpuGroup(gpuForSharingPipelined.GroupIDs())
+		return containsNewGpuGroup(gpuForSharingPipelined.GroupIDs(), node)
 	}
 
 	// No GPU assignment possible - conservatively assume new group would be needed
 	return true
 }
 
-// containsNewGpuGroup checks if any of the GPU groups is a newly created one (UUID format).
-func containsNewGpuGroup(groups []string) bool {
+func containsNewGpuGroup(groups []string, node *node_info.NodeInfo) bool {
 	for _, gpuGroup := range groups {
-		if isNewGpuGroup(gpuGroup) {
+		if _, exists := node.UsedSharedGPUsMemory[gpuGroup]; !exists {
 			return true
 		}
 	}
 	return false
-}
-
-// isNewGpuGroup determines if a GPU group ID represents a new group (UUID) vs an existing one (numeric).
-func isNewGpuGroup(gpuGroup string) bool {
-	// New GPU groups are UUIDs (e.g., "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
-	// Existing GPU groups are numeric strings ("0", "1", "2", etc.)
-	_, err := strconv.Atoi(gpuGroup)
-	return err != nil // If not a number, it's a UUID = new group
 }

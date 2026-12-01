@@ -202,3 +202,54 @@ func errorString(err error) string {
 	}
 	return err.Error()
 }
+
+func TestValidateSharedGPUGroupPodSlots(t *testing.T) {
+	const groupID = "b70ef580-1f51-420a-8453-bd229949eb22"
+	tests := []struct {
+		name          string
+		existing      bool
+		availablePods float64
+		releasing     bool
+		wantErr       bool
+	}{
+		{name: "reuse UUID group with last pod slot", existing: true, availablePods: 1},
+		{name: "reuse UUID group with releasing resources", existing: true, availablePods: 1, releasing: true},
+		{name: "new group needs reservation slot", availablePods: 1, wantErr: true},
+		{name: "new group with two slots", availablePods: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			node := newNode("node-a")
+			node.VectorMap = vectorMap
+			node.MemoryOfEveryGpuOnNode = 100
+			node.IdleVector = resource_info.NewResourceVector(vectorMap)
+			node.ReleasingVector = resource_info.NewResourceVector(vectorMap)
+			node.IdleVector.Set(resource_info.PodsIndex, tt.availablePods)
+			node.UsedSharedGPUsMemory = map[string]int64{}
+			node.AllocatedSharedGPUsMemory = map[string]int64{}
+			node.ReleasingSharedGPUsMemory = map[string]int64{}
+			if tt.existing {
+				node.UsedSharedGPUsMemory[groupID] = 50
+				node.AllocatedSharedGPUsMemory[groupID] = 50
+				if tt.releasing {
+					node.AllocatedSharedGPUsMemory[groupID] = 100
+					node.ReleasingSharedGPUsMemory[groupID] = 50
+				}
+			} else {
+				node.IdleVector.Set(resource_info.GPUIndex, 1)
+			}
+			task := &pod_info.PodInfo{
+				Name: "shared-pod", Namespace: "ns", Pod: &v1.Pod{},
+				ResourceRequestType: pod_info.RequestTypeFraction,
+				GpuRequirement:      *resource_info.NewGpuResourceRequirementWithGpus(0.25, 0),
+				ResReqVector:        resource_info.NewResourceVector(vectorMap),
+			}
+			task.ResReqVector.Set(resource_info.PodsIndex, 1)
+			err := Validate(task, node, &framework.Session{})
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Validate() = %v, want error: %v", err, tt.wantErr)
+			}
+		})
+	}
+}
