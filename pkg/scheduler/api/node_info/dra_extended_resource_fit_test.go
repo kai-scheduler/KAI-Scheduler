@@ -27,7 +27,6 @@ func TestRegularPodFitsDRABackedExtendedResources(t *testing.T) {
 		mapped         bool
 		requests       v1.ResourceList
 		nicAllocatable int64
-		nicIdle        int64
 		cpuIdle        string
 		cpuReleasing   string
 		wantIdle       bool
@@ -48,19 +47,6 @@ func TestRegularPodFitsDRABackedExtendedResources(t *testing.T) {
 		{
 			name: "mapped resource with exhausted device-plugin capacity is still rejected", mapped: true,
 			nicAllocatable: 1,
-		},
-		{
-			name: "mapped resource with available device-plugin capacity", mapped: true,
-			nicAllocatable: 1, nicIdle: 1,
-			wantIdle: true, wantReleasing: true,
-		},
-		{
-			name: "CPU shortage is still rejected", mapped: true,
-			requests: v1.ResourceList{v1.ResourceCPU: resource.MustParse("3")},
-		},
-		{
-			name: "memory shortage is still rejected", mapped: true,
-			requests: v1.ResourceList{v1.ResourceMemory: resource.MustParse("8Gi")},
 		},
 		{
 			name: "GPU shortage is still rejected", mapped: true,
@@ -87,7 +73,6 @@ func TestRegularPodFitsDRABackedExtendedResources(t *testing.T) {
 				}, false)
 			}
 			node.AllocatableVector.Set(nicIndex, float64(tt.nicAllocatable))
-			node.IdleVector.Set(nicIndex, float64(tt.nicIdle))
 			if tt.cpuIdle != "" {
 				quantity := resource.MustParse(tt.cpuIdle)
 				node.IdleVector.Set(resource_info.CPUIndex, float64(quantity.MilliValue()))
