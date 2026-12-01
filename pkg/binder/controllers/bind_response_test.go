@@ -56,10 +56,18 @@ func TestReconcileBindingResponse(t *testing.T) {
 					Namespace: "workloads", Name: "fractional-pod", UID: "pod-uid",
 					Annotations: map[string]string{"runai/shared-gpu-configmap": "fractional-pod-gpu"},
 				},
-				Spec:   v1.PodSpec{Containers: []v1.Container{{Name: "worker"}}},
+				Spec: v1.PodSpec{Containers: []v1.Container{{
+					Name: "worker",
+					Env: []v1.EnvVar{{
+						Name: constants.NvidiaVisibleDevices,
+						ValueFrom: &v1.EnvVarSource{ConfigMapKeyRef: &v1.ConfigMapKeySelector{
+							LocalObjectReference: v1.LocalObjectReference{Name: "fractional-pod-gpu-0"},
+							Key:                  constants.NvidiaVisibleDevices,
+						}},
+					}},
+				}}},
 				Status: v1.PodStatus{Phase: v1.PodPending},
 			}
-			common.AddGPUSharingEnvVars(&pod.Spec.Containers[0], "fractional-pod-gpu-0")
 			node := &v1.Node{ObjectMeta: metav1.ObjectMeta{
 				Name: "selected-node", Labels: map[string]string{constants.NvidiaGpuMemory: "8192"},
 			}}
