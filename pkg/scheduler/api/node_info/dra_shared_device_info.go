@@ -12,9 +12,25 @@ import (
 	"github.com/kai-scheduler/api/utilities/resources"
 )
 
-// draDeviceKey uniquely identifies a physical DRA device on the node.
-func draDeviceKey(result resourceapi.DeviceRequestAllocationResult) string {
-	return result.Driver + "/" + result.Pool + "/" + result.Device
+// Only pods sharing one ResourceClaim share its device. Separate claims on one
+// device (a pod pipelined onto a terminating pod's device) each count it.
+func claimDeviceKey(claimKey string, result resourceapi.DeviceRequestAllocationResult) string {
+	return claimKey + "/" + result.Driver + "/" + result.Pool + "/" + result.Device
+}
+
+// An unresolved claim gets a key unique to the pod, so it is never treated as shared.
+func resourceClaimKey(task *pod_info.PodInfo, podClaimName string) string {
+	for i := range task.Pod.Spec.ResourceClaims {
+		podClaim := &task.Pod.Spec.ResourceClaims[i]
+		if podClaim.Name != podClaimName {
+			continue
+		}
+		if name, err := resources.GetResourceClaimName(task.Pod, podClaim); err == nil {
+			return task.Namespace + "/" + name
+		}
+		break
+	}
+	return string(task.UID) + "/" + podClaimName
 }
 
 // allocatedGPUDeviceKeys returns the keys of all GPU devices allocated to the
@@ -22,15 +38,16 @@ func draDeviceKey(result resourceapi.DeviceRequestAllocationResult) string {
 // ignored: they are not part of the GPU accounting that this dedup protects.
 func (ni *NodeInfo) allocatedGPUDeviceKeys(task *pod_info.PodInfo) []string {
 	var keys []string
-	for _, claimAllocation := range task.ResourceClaimInfo {
+	for podClaimName, claimAllocation := range task.ResourceClaimInfo {
 		if claimAllocation == nil || claimAllocation.Allocation == nil {
 			continue
 		}
+		claimKey := resourceClaimKey(task, podClaimName)
 		for _, result := range claimAllocation.Allocation.Devices.Results {
 			if !resources.IsGPUDeviceClass(result.Driver) || ptr.Deref(result.AdminAccess, false) {
 				continue
 			}
-			keys = append(keys, draDeviceKey(result))
+			keys = append(keys, claimDeviceKey(claimKey, result))
 		}
 	}
 	return keys

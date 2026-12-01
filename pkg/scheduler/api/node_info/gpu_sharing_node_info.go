@@ -27,7 +27,7 @@ type GpuSharingNodeInfo struct {
 	AllocatedSharedGPUsMemory map[string]int64
 
 	// DRASharedDeviceRefCount counts how many pods on the node reference each
-	// physical DRA GPU device (keyed by driver/pool/device). A device shared
+	// DRA GPU device per ResourceClaim (keyed by claimDeviceKey). A device shared
 	// by several pods through one ResourceClaim (status.reservedFor with more
 	// than one entry) must contribute to the node's used GPU count only once.
 	DRASharedDeviceRefCount map[string]int
