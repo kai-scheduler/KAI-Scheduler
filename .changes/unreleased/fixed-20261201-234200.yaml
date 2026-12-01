@@ -1,0 +1,3 @@
+kind: Fixed
+body: |-
+  Binder plugins exchange fractional GPU data as an object; configmaps created after all pre-binds
