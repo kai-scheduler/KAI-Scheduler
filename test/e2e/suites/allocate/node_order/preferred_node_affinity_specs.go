@@ -24,7 +24,7 @@ import (
 )
 
 func DescribePreferredNodeAffinitySpecs() bool {
-	return Describe("Preferred Node Affinity", Ordered, func() {
+	return Describe("Preferred Node Affinity", Ordered, Label("nightly"), func() {
 		var (
 			testCtx *testcontext.TestContext
 		)
