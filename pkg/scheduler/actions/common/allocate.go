@@ -18,11 +18,25 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 )
 
+type jobAllocationOptions struct {
+	originalNodes map[common_info.PodID]string
+	unevictOnly   bool
+	explicitTasks []*pod_info.PodInfo
+}
+
 func AllocateJob(ssn *framework.Session, stmt *framework.Statement, nodes []*node_info.NodeInfo,
 	job *podgroup_info.PodGroupInfo, allocationMode podgroup_info.TaskAllocationMode) bool {
+	return allocateJobWithOptions(ssn, stmt, nodes, job, allocationMode, jobAllocationOptions{})
+}
+
+func allocateJobWithOptions(ssn *framework.Session, stmt *framework.Statement, nodes []*node_info.NodeInfo,
+	job *podgroup_info.PodGroupInfo, allocationMode podgroup_info.TaskAllocationMode, opts jobAllocationOptions) bool {
 	ssn.PreJobAllocation(job)
 
-	tasksToAllocate := podgroup_info.GetTasksToAllocate(job, ssn.SubGroupOrderFn, ssn.TaskOrderFn, allocationMode)
+	tasksToAllocate := opts.explicitTasks
+	if len(tasksToAllocate) == 0 {
+		tasksToAllocate = podgroup_info.GetTasksToAllocate(job, ssn.SubGroupOrderFn, ssn.TaskOrderFn, allocationMode)
+	}
 	if len(tasksToAllocate) == 0 {
 		return false
 	}
@@ -41,12 +55,17 @@ func AllocateJob(ssn *framework.Session, stmt *framework.Statement, nodes []*nod
 		}
 		return false
 	}
-	return allocateSubGroupSet(ssn, stmt, nodes, job, job.RootSubGroupSet, tasksToAllocate, isSimulation)
+	prevJobFitErrorsLen := len(job.JobFitErrors)
+	allocated := allocateSubGroupSet(ssn, stmt, nodes, job, job.RootSubGroupSet, tasksToAllocate, isSimulation, opts)
+	if !allocated && opts.unevictOnly {
+		job.JobFitErrors = job.JobFitErrors[:prevJobFitErrorsLen]
+	}
+	return allocated
 }
 
 func allocateSubGroupSet(ssn *framework.Session, stmt *framework.Statement, nodes []*node_info.NodeInfo,
 	job *podgroup_info.PodGroupInfo, subGroupSet *subgroup_info.SubGroupSet, subtreeTasksToAllocate []*pod_info.PodInfo,
-	isSimulation bool,
+	isSimulation bool, opts jobAllocationOptions,
 ) bool {
 	if len(subtreeTasksToAllocate) == 0 {
 		return true
@@ -61,7 +80,7 @@ func allocateSubGroupSet(ssn *framework.Session, stmt *framework.Statement, node
 
 	for _, nodeSet := range nodeSets {
 		cp := stmt.Checkpoint()
-		if allocateMembersOnNodes(ssn, stmt, nodeSet, job, subGroupSet, subtreeTasksToAllocate, isSimulation) {
+		if allocateMembersOnNodes(ssn, stmt, nodeSet, job, subGroupSet, subtreeTasksToAllocate, isSimulation, opts) {
 			return true
 		}
 		if err := stmt.Rollback(cp); err != nil {
@@ -77,18 +96,18 @@ func allocateSubGroupSet(ssn *framework.Session, stmt *framework.Statement, node
 // All members that do have tasks must succeed for this function to return true.
 func allocateMembersOnNodes(ssn *framework.Session, stmt *framework.Statement, nodes node_info.NodeSet,
 	job *podgroup_info.PodGroupInfo, subGroupSet *subgroup_info.SubGroupSet, subtreeTasksToAllocate []*pod_info.PodInfo,
-	isSimulation bool,
+	isSimulation bool, opts jobAllocationOptions,
 ) bool {
 	for _, memberGeneric := range orderedMembers(ssn, subGroupSet.GetMembers()) {
 		switch member := memberGeneric.(type) {
 		case *subgroup_info.PodSet:
 			if !allocatePodSet(ssn, stmt, nodes, job, member,
-				filterTasksForPodSet(member, subtreeTasksToAllocate), isSimulation) {
+				filterTasksForPodSet(member, subtreeTasksToAllocate), isSimulation, opts) {
 				return false
 			}
 		case *subgroup_info.SubGroupSet:
 			if !allocateSubGroupSet(ssn, stmt, nodes, job, member,
-				filterTasksForPodSets(member.GetDescendantPodSets(), subtreeTasksToAllocate), isSimulation) {
+				filterTasksForPodSets(member.GetDescendantPodSets(), subtreeTasksToAllocate), isSimulation, opts) {
 				return false
 			}
 		}
@@ -114,7 +133,7 @@ func subtreePodSetsContainingTasks(subGroupSet *subgroup_info.SubGroupSet, tasks
 
 func allocatePodSet(ssn *framework.Session, stmt *framework.Statement, nodes node_info.NodeSet,
 	job *podgroup_info.PodGroupInfo, podSet *subgroup_info.PodSet, podsetTasksToAllocate []*pod_info.PodInfo,
-	isSimulation bool,
+	isSimulation bool, opts jobAllocationOptions,
 ) bool {
 	if len(podsetTasksToAllocate) == 0 {
 		return true
@@ -131,7 +150,7 @@ func allocatePodSet(ssn *framework.Session, stmt *framework.Statement, nodes nod
 
 	for _, nodeSet := range nodeSets {
 		cp := stmt.Checkpoint()
-		if allocateTasksOnNodeSet(ssn, stmt, nodeSet, job, podsetTasksToAllocate, isSimulation) {
+		if allocateTasksOnNodeSet(ssn, stmt, nodeSet, job, podsetTasksToAllocate, isSimulation, opts) {
 			return true
 		}
 		if err := stmt.Rollback(cp); err != nil {
@@ -142,11 +161,13 @@ func allocatePodSet(ssn *framework.Session, stmt *framework.Statement, nodes nod
 }
 
 func allocateTasksOnNodeSet(ssn *framework.Session, stmt *framework.Statement, nodes node_info.NodeSet,
-	job *podgroup_info.PodGroupInfo, tasksToAllocate []*pod_info.PodInfo, isSimulation bool) bool {
+	job *podgroup_info.PodGroupInfo, tasksToAllocate []*pod_info.PodInfo, isSimulation bool, opts jobAllocationOptions) bool {
 	for index, task := range tasksToAllocate {
-		success := allocateTask(ssn, stmt, nodes, task, isSimulation)
+		success := allocateTask(ssn, stmt, nodes, task, isSimulation, opts)
 		if !success {
-			handleFailedTaskAllocation(job, task, index)
+			if !opts.unevictOnly {
+				handleFailedTaskAllocation(job, task, index)
+			}
 			return false
 		}
 	}
@@ -154,7 +175,7 @@ func allocateTasksOnNodeSet(ssn *framework.Session, stmt *framework.Statement, n
 }
 
 func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*node_info.NodeInfo,
-	task *pod_info.PodInfo, isSimulation bool) (success bool) {
+	task *pod_info.PodInfo, isSimulation bool, opts jobAllocationOptions) (success bool) {
 	job := ssn.ClusterInfo.PodGroupInfos[task.Job]
 	if job == nil {
 		log.InfraLogger.Errorf("Failed to find job <%s> in session <%s>", task.Job, ssn.ID)
@@ -167,9 +188,25 @@ func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*no
 				task.Namespace, task.Name, err)
 		})
 
-		fitErrors := common_info.NewFitErrors()
-		fitErrors.SetError(err.Error())
-		job.AddTaskFitErrors(task, fitErrors)
+		if !opts.unevictOnly {
+			fitErrors := common_info.NewFitErrors()
+			fitErrors.SetError(err.Error())
+			job.AddTaskFitErrors(task, fitErrors)
+		}
+		return false
+	}
+
+	if origNode := findOriginalNode(nodes, task, opts.originalNodes); origNode != nil {
+		if tryUnevictTaskOnOriginalNode(ssn, stmt, task, origNode) {
+			log.InfraLogger.V(6).Do(func() {
+				log.InfraLogger.Infof("Allocation succeeded for task: <%v/%v>", task.Namespace, task.Name)
+			})
+			return true
+		}
+		if opts.unevictOnly {
+			return false
+		}
+	} else if opts.unevictOnly {
 		return false
 	}
 
@@ -352,4 +389,92 @@ func isResizeStandInAllocatable(nodes []*node_info.NodeInfo, tasks []*pod_info.P
 		}
 	}
 	return true
+}
+
+func findOriginalNode(
+	nodes []*node_info.NodeInfo, task *pod_info.PodInfo, originalNodes map[common_info.PodID]string,
+) *node_info.NodeInfo {
+	if len(originalNodes) == 0 {
+		return nil
+	}
+	origNodeName, ok := originalNodes[task.UID]
+	if !ok || origNodeName == "" {
+		return nil
+	}
+	for _, node := range nodes {
+		if node.Name == origNodeName {
+			return node
+		}
+	}
+	return nil
+}
+
+// tryUnevictTaskOnOriginalNode restores a virtually evicted victim in place on its original node.
+// Same-node shifts that record a pipeline op (e.g. changing NUMA zone or GPU group) are rolled back.
+func tryUnevictTaskOnOriginalNode(
+	ssn *framework.Session, stmt *framework.Statement, task *pod_info.PodInfo, origNode *node_info.NodeInfo,
+) bool {
+	fits, mustPipeline := ssn.FittingNode(task, origNode, true)
+	if !fits {
+		return false
+	}
+
+	prevNuma := task.NUMAPlacement.Clone()
+	prevGpuGroups := slices.Clone(task.FractionalGpuGroups)
+	cp := stmt.Checkpoint()
+
+	if !allocateVictimTaskToOriginalNode(ssn, stmt, task, origNode, mustPipeline) {
+		task.NUMAPlacement = prevNuma
+		task.FractionalGpuGroups = prevGpuGroups
+		return false
+	}
+	if stmt.HasValidPipeline(task) {
+		if err := stmt.Rollback(cp); err != nil {
+			log.InfraLogger.Errorf("Failed to rollback statement in session %v, err: %v", ssn.ID, err)
+		}
+		task.NUMAPlacement = prevNuma
+		task.FractionalGpuGroups = prevGpuGroups
+		return false
+	}
+	return true
+}
+
+func allocateVictimTaskToOriginalNode(
+	ssn *framework.Session, stmt *framework.Statement, task *pod_info.PodInfo, node *node_info.NodeInfo,
+	mustPipeline bool,
+) bool {
+	if !mustPipeline {
+		return placeVictimTaskOnOriginalNode(ssn, stmt, task, node, mustPipeline)
+	}
+	var success bool
+	ssn.WithoutTerminatingPods(task, node, func() {
+		success = placeVictimTaskOnOriginalNode(ssn, stmt, task, node, mustPipeline)
+	})
+	return success
+}
+
+func placeVictimTaskOnOriginalNode(
+	ssn *framework.Session, stmt *framework.Statement, task *pod_info.PodInfo, node *node_info.NodeInfo,
+	mustPipeline bool,
+) bool {
+	placement, err := ssn.GetNumaPlacement(task, node)
+	if err != nil {
+		log.InfraLogger.V(6).Do(func() {
+			log.InfraLogger.Infof("Failed to solve NUMA placement for task <%s/%s> on node %s: %v",
+				task.Namespace, task.Name, node.Name, err)
+		})
+		return false
+	}
+	task.NUMAPlacement = placement
+
+	if task.IsFractionRequest() || task.IsGpuMemoryRequest() {
+		taskOnNode, found := node.PodInfos[pod_info.PodKey(task.Pod)]
+		if !found {
+			return false
+		}
+		return gpu_sharing.AllocateFractionalGPUTaskToOriginalGPUs(
+			ssn, stmt, task, node, mustPipeline, taskOnNode.GPUGroupIDs())
+	}
+
+	return pipelineTaskToNode(ssn, stmt, task, node, true)
 }

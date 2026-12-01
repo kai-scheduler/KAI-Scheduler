@@ -47,6 +47,69 @@ func AllocateFractionalGPUTaskToNode(ssn *framework.Session, stmt *framework.Sta
 	return success
 }
 
+// AllocateFractionalGPUTaskToOriginalGPUs places a shared-GPU victim back onto its pre-eviction GPU groups
+// when all of them still fit, avoiding GPU-order plugins shifting the pod to another GPU on the same node.
+func AllocateFractionalGPUTaskToOriginalGPUs(
+	ssn *framework.Session, stmt *framework.Statement, pod *pod_info.PodInfo, node *node_info.NodeInfo,
+	mustPipeline bool, originalGPUIDs []string,
+) bool {
+	if len(originalGPUIDs) == 0 {
+		return AllocateFractionalGPUTaskToNode(ssn, stmt, pod, node, true, mustPipeline)
+	}
+	fittingGPUs := ssn.FittingGPUs(node, pod)
+	fittingSet := map[string]bool{}
+	wholeGPUCount := 0
+	for _, gpuID := range fittingGPUs {
+		if gpuID == pod_info.WholeGpuIndicator {
+			wholeGPUCount++
+		} else {
+			fittingSet[gpuID] = true
+		}
+	}
+
+	for _, gpuID := range originalGPUIDs {
+		if gpuID == pod_info.WholeGpuIndicator {
+			return false
+		}
+		if fittingSet[gpuID] {
+			continue
+		}
+		// When every pod on gpuID was evicted, FittingGPUs represents it as WholeGpuIndicator instead of its group ID.
+		if wholeGPUCount > 0 && canReclaimReleasedOriginalGPU(node, pod, gpuID) {
+			wholeGPUCount--
+			continue
+		}
+		return false
+	}
+	gpuForSharing := GetNodePreferableGpuForSharing(originalGPUIDs, node, pod, true)
+	if gpuForSharing == nil {
+		return false
+	}
+	pod.SetFractionalGpuGroups(gpuForSharing.FractionalGpuGroups)
+	isPipelineOnly := mustPipeline || gpuForSharing.IsReleasing
+	if !allocateSharedGPUTask(ssn, stmt, node, pod, isPipelineOnly, true) {
+		pod.FractionalGpuGroups = nil
+		return false
+	}
+	return true
+}
+
+func canReclaimReleasedOriginalGPU(node *node_info.NodeInfo, pod *pod_info.PodInfo, gpuID string) bool {
+	used := node.UsedSharedGPUsMemory[gpuID]
+	if used == 0 {
+		return false
+	}
+	allocated := node.AllocatedSharedGPUsMemory[gpuID]
+	releasing := node.ReleasingSharedGPUsMemory[gpuID]
+	if allocated != releasing {
+		return false
+	}
+	if node.MemoryOfEveryGpuOnNode-node.GetResourceGpuMemory(&pod.GpuRequirement) < 0 {
+		return false
+	}
+	return node.IsGpuGroupComputeSharingModeCompatible(gpuID, pod)
+}
+
 func GetNodePreferableGpuForSharing(fittingGPUsOnNode []string, node *node_info.NodeInfo, pod *pod_info.PodInfo,
 	isPipelineOnly bool) *nodeGpuForSharing {
 

@@ -96,6 +96,9 @@ type pipelineOperation struct {
 	previousNumaPlacement       pod_info.NUMAPlacement
 	previousResourceClaimInfo   bindrequest_info.ResourceClaimInfo
 	nextNode                    string
+	nextFractionalGpuGroups     []schedulingv1alpha2.FractionalGpuGroup
+	nextNumaPlacement           pod_info.NUMAPlacement
+	nextResourceClaimInfo       bindrequest_info.ResourceClaimInfo
 	message                     string
 	reverseOperation            ReverseOperation
 }

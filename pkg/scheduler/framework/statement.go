@@ -271,7 +271,10 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 		previousResourceClaimInfo = task.ResourceClaimInfo.Clone()
 	}
 
+	var replacedTaskOnNode *pod_info.PodInfo
+	var updatedTaskOnSameNode bool
 	if gpuPlacementChanged {
+		replacedTaskOnNode = taskOnNode
 		log.InfraLogger.V(6).Do(func() {
 			log.InfraLogger.Infof(
 				"Task: <%v/%v> already exists on node: <%v> on gpu index of: <%v>, moving it to index: <%v>",
@@ -284,6 +287,7 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 			return err
 		}
 	} else if foundOnNode {
+		updatedTaskOnSameNode = true
 		if err := node.UpdateTask(task); err != nil {
 			log.InfraLogger.Errorf("Failed to update task <%v/%v> to node <%v> in Session <%v>: %v",
 				task.Namespace, task.Name, hostname, s.sessionID, err)
@@ -307,6 +311,13 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 		}
 	}
 
+	nextFractionalGpuGroups := cloneFractionalGpuGroups(task.FractionalGpuGroups)
+	nextNumaPlacement := task.NUMAPlacement.Clone()
+	var nextResourceClaimInfo bindrequest_info.ResourceClaimInfo
+	if task.ResourceClaimInfo != nil {
+		nextResourceClaimInfo = task.ResourceClaimInfo.Clone()
+	}
+
 	s.operations = append(s.operations, pipelineOperation{
 		taskInfo:                    task,
 		previousStatus:              previousStatus,
@@ -315,11 +326,15 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 		previousNumaPlacement:       previousNumaPlacement,
 		previousResourceClaimInfo:   previousResourceClaimInfo,
 		nextNode:                    hostname,
+		nextFractionalGpuGroups:     nextFractionalGpuGroups,
+		nextNumaPlacement:           nextNumaPlacement,
+		nextResourceClaimInfo:       nextResourceClaimInfo,
 		message:                     fmt.Sprintf("Pod %s/%s was pipelined to node %s", task.Namespace, task.Name, node.Name),
 		reverseOperation: func() error {
 			return s.unpipeline(
 				task, previousNode, previousStatus, previousFractionalGpuGroups,
-				previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus)
+				previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus,
+				replacedTaskOnNode, updatedTaskOnSameNode)
 		},
 	})
 	task.IsVirtualStatus = true
@@ -487,7 +502,9 @@ func (s *Statement) unpipeline(
 	previousFractionalGpuGroups []schedulingv1alpha2.FractionalGpuGroup,
 	previousNumaPlacement pod_info.NUMAPlacement,
 	previousResourceClaimInfo bindrequest_info.ResourceClaimInfo,
-	previousIsVirtualStatus bool) error {
+	previousIsVirtualStatus bool,
+	replacedTaskOnNode *pod_info.PodInfo,
+	updatedTaskOnSameNode bool) error {
 	// Only update status in session
 	job, found := s.ssn.ClusterInfo.PodGroupInfos[task.Job]
 	if found {
@@ -506,15 +523,15 @@ func (s *Statement) unpipeline(
 	task.ResourceClaimInfo = previousResourceClaimInfo.Clone()
 	task.IsVirtualStatus = previousIsVirtualStatus
 
-	if node, found := s.ssn.ClusterInfo.Nodes[hostname]; found {
-		if err := node.RemoveTask(task); err != nil {
-			log.InfraLogger.Errorf("Failed to unpipeline task <%v/%v> from node <%v> in Session <%v>: %v",
-				task.Namespace, task.Name, hostname, s.sessionID, err)
-		}
-	} else {
+	node, foundNode := s.ssn.ClusterInfo.Nodes[hostname]
+	if !foundNode {
 		log.InfraLogger.Errorf("Failed to find Node <%s> in Session <%s> index when binding.",
 			hostname, s.sessionID)
 		return fmt.Errorf("node doesnt exist on cluster")
+	}
+	if err := node.RemoveTask(task); err != nil {
+		log.InfraLogger.Errorf("Failed to unpipeline task <%v/%v> from node <%v> in Session <%v>: %v",
+			task.Namespace, task.Name, hostname, s.sessionID, err)
 	}
 
 	for _, eh := range s.ssn.eventHandlers {
@@ -528,6 +545,16 @@ func (s *Statement) unpipeline(
 	task.NodeName = previousNode
 	task.NUMAPlacement = previousNumaPlacement.Clone()
 
+	if replacedTaskOnNode != nil {
+		// ConsolidateSharedPodInfoToDifferentGPU never released the replaced record's resources, so only restore the record.
+		node.PodInfos[pod_info.PodKey(replacedTaskOnNode.Pod)] = replacedTaskOnNode
+	} else if updatedTaskOnSameNode {
+		if err := node.AddTask(task); err != nil {
+			log.InfraLogger.Errorf("Failed to restore task <%v/%v> on node <%v> in Session <%v>: %v",
+				task.Namespace, task.Name, hostname, s.sessionID, err)
+		}
+	}
+
 	return nil
 }
 
@@ -536,6 +563,38 @@ func (s *Statement) Unevict(taskToUnevict *pod_info.PodInfo) error {
 		log.InfraLogger.Infof("Unevicting task: %v", taskToUnevict.Name)
 	})
 	return s.undoEarliestValidOperation(taskToUnevict, evict)
+}
+
+func (s *Statement) Unpipeline(taskToUnpipeline *pod_info.PodInfo) error {
+	log.InfraLogger.V(6).Do(func() {
+		log.InfraLogger.Infof("Unpipelining task: %v", taskToUnpipeline.Name)
+	})
+	return s.undoEarliestValidOperation(taskToUnpipeline, pipeline)
+}
+
+// HasValidPipeline reports whether the statement currently holds an active pipeline operation for task.
+func (s *Statement) HasValidPipeline(task *pod_info.PodInfo) bool {
+	for i, op := range s.operations {
+		if op.Name() == pipeline && op.TaskInfo().UID == task.UID && s.operationValid(i) {
+			return true
+		}
+	}
+	return false
+}
+
+// Reevict re-applies the original eviction for a victim that was unevicted earlier in the statement.
+func (s *Statement) Reevict(taskToReevict *pod_info.PodInfo) error {
+	for i := len(s.operations) - 1; i >= 0; i-- {
+		op, ok := s.operations[i].(evictOperation)
+		if !ok || op.taskInfo.UID != taskToReevict.UID {
+			continue
+		}
+		if s.operationValid(i) {
+			return nil
+		}
+		return s.Evict(taskToReevict, op.message, op.evictionMetadata)
+	}
+	return fmt.Errorf("no eviction operation found for task %s/%s", taskToReevict.Namespace, taskToReevict.Name)
 }
 
 func (s *Statement) ConvertAllAllocatedToPipelined(jobID common_info.PodGroupID) error {
@@ -692,6 +751,13 @@ func (s *Statement) undoOperation(index int) error {
 	case pipelineOperation:
 		operation := op.(pipelineOperation)
 		redoOperation = func() error {
+			taskToUndo.FractionalGpuGroups = cloneFractionalGpuGroups(operation.nextFractionalGpuGroups)
+			taskToUndo.NUMAPlacement = operation.nextNumaPlacement.Clone()
+			if operation.nextResourceClaimInfo != nil {
+				taskToUndo.ResourceClaimInfo = operation.nextResourceClaimInfo.Clone()
+			} else {
+				taskToUndo.ResourceClaimInfo = nil
+			}
 			return s.Pipeline(taskToUndo, operation.nextNode, false)
 		}
 	case allocateOperation:

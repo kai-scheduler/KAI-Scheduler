@@ -161,6 +161,16 @@ func (s *byPodSolver) tryScenarioWithEvictedVictims(ssn *framework.Session, scen
 	statement *framework.Statement, victimTasks []*pod_info.PodInfo, nodes []*node_info.NodeInfo) (bool, *simulationVictims) {
 	pendingJob := scenario.GetPreemptor()
 
+	originalNodes := make(map[common_info.PodID]string, len(victimTasks))
+	uniqueVictims := make([]*pod_info.PodInfo, 0, len(victimTasks))
+	for _, task := range victimTasks {
+		if _, exists := originalNodes[task.UID]; exists {
+			continue
+		}
+		originalNodes[task.UID] = task.NodeName
+		uniqueVictims = append(uniqueVictims, task)
+	}
+
 	jobsToAllocate := common.GetJobsToAllocate(ssn, victimTasks, pendingJob)
 	isSuccessfulAllocations, _ :=
 		common.TryToVirtuallyAllocatePreemptorAndGetVictims(ssn, statement, nodes, pendingJob,
@@ -168,6 +178,15 @@ func (s *byPodSolver) tryScenarioWithEvictedVictims(ssn *framework.Session, scen
 
 	if !isSuccessfulAllocations {
 		return false, nil
+	}
+	if s.actionType == framework.Preempt || s.actionType == framework.Reclaim {
+		if err := common.ReallocateVictimsPreferringOriginalNodes(
+			ssn, statement, nodes, uniqueVictims, originalNodes,
+		); err != nil {
+			log.InfraLogger.Errorf("Failed to reallocate victims for pending job <%s/%s>: %v",
+				pendingJob.Namespace, pendingJob.Name, err)
+			return false, nil
+		}
 	}
 	actualVictims := newCalculatedVictimsStruct()
 	for _, victimTask := range victimTasks {
