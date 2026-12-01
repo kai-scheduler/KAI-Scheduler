@@ -11,24 +11,9 @@ import (
 	"k8s.io/utils/ptr"
 )
 
-// sliceFeatureEnable says which allocator features may be turned on because a
-// ResourceSlice uses them. A feature set with --feature-gates is left as the
-// gate says.
-type sliceFeatureEnable struct {
-	partitionableDevices bool
-	consumableCapacity   bool
-}
-
 // explicitGates reports whether a feature gate was set with --feature-gates.
 type explicitGates interface {
 	ExplicitlySet(featuregate.Feature) bool
-}
-
-func sliceFeatureEnableFromGates(gates explicitGates) sliceFeatureEnable {
-	return sliceFeatureEnable{
-		partitionableDevices: !gates.ExplicitlySet(kubefeatures.DRAPartitionableDevices),
-		consumableCapacity:   !gates.ExplicitlySet(kubefeatures.DRAConsumableCapacity),
-	}
 }
 
 // sliceAllocatorFeatures turns on PartitionableDevices and ConsumableCapacity
@@ -37,12 +22,15 @@ func sliceFeatureEnableFromGates(gates explicitGates) sliceFeatureEnable {
 // cluster has the feature on, whatever the Kubernetes version. Features that
 // no slice uses keep their gate value, so clusters without such slices keep
 // the allocator they had.
-func sliceAllocatorFeatures(features structured.Features, enable sliceFeatureEnable, slices []*resourceapi.ResourceSlice) structured.Features {
+func sliceAllocatorFeatures(gates explicitGates, features structured.Features, slices []*resourceapi.ResourceSlice) structured.Features {
+	// A feature set with --feature-gates is left as the gate says.
+	enablePartitionable := !gates.ExplicitlySet(kubefeatures.DRAPartitionableDevices)
+	enableConsumable := !gates.ExplicitlySet(kubefeatures.DRAConsumableCapacity)
 	for _, slice := range slices {
-		if enable.partitionableDevices && !features.PartitionableDevices && usesPartitionableDevices(slice) {
+		if enablePartitionable && !features.PartitionableDevices && usesPartitionableDevices(slice) {
 			features.PartitionableDevices = true
 		}
-		if enable.consumableCapacity && !features.ConsumableCapacity && usesConsumableCapacity(slice) {
+		if enableConsumable && !features.ConsumableCapacity && usesConsumableCapacity(slice) {
 			features.ConsumableCapacity = true
 		}
 	}
