@@ -24,6 +24,7 @@ import (
 	faketesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/record"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 	kubeaischedfake "github.com/kai-scheduler/api/client/clientset/versioned/fake"
 	fakeschedulingv2alpha2 "github.com/kai-scheduler/api/client/clientset/versioned/typed/scheduling/v2alpha2/fake"
@@ -326,6 +327,46 @@ var _ = Describe("Status Updater Concurrency - large scale: increase queue size"
 		Expect(patchCalls).To(Equal(1), "Patch should be attempted once")
 		_, inFlightExists := statusUpdater.inFlightPods.Load(key)
 		Expect(inFlightExists).To(BeFalse(), "In-flight update should be dropped after Forbidden error")
+	})
+
+	It("updatePodGroup - annotation removal queued after an unapplied add does not fail on the server", func() {
+		server := &enginev2alpha2.PodGroup{
+			ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: "ns", UID: "uid", ResourceVersion: "1"},
+		}
+		kubeAiSchedClient = kubeaischedfake.NewSimpleClientset(server)
+		statusUpdater = New(kubeClient, kubeAiSchedClient, record.NewFakeRecorder(100), 1, false, nodePoolLabelKey)
+
+		// Update A (stale add) is replaced in the in-flight map before reaching the server.
+		staleJob := &podgroup_info.PodGroupInfo{PodGroup: server.DeepCopy()}
+		staleAt := time.Now()
+		staleJob.StalenessInfo.TimeStamp = &staleAt
+		patchA, err := statusUpdater.updatePodGroupAnnotations(staleJob)
+		Expect(err).NotTo(HaveOccurred())
+		key := statusUpdater.keyForPodGroupPayload(server.Name, server.Namespace, server.UID)
+		statusUpdater.inFlightPodGroups.Store(key, &inflightUpdate{object: staleJob.PodGroup, patchData: patchA})
+
+		// Next session: the sync overlays A's annotation, and the job is no longer stale (remove).
+		live := server.DeepCopy()
+		statusUpdater.SyncPodGroupsWithPendingUpdates([]*enginev2alpha2.PodGroup{live})
+		job := &podgroup_info.PodGroupInfo{}
+		job.SetPodGroup(live)
+		job.StalenessInfo.TimeStamp = nil
+		patchB, err := statusUpdater.updatePodGroupAnnotations(job)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(patchB).NotTo(BeNil())
+		updateB := &inflightUpdate{object: job.PodGroup, patchData: patchB}
+		statusUpdater.inFlightPodGroups.Store(key, updateB)
+		statusUpdater.Run(make(chan struct{}))
+
+		statusUpdater.updatePodGroup(context.Background(), key, updateB)
+
+		_, inFlightExists := statusUpdater.inFlightPodGroups.Load(key)
+		Expect(inFlightExists).To(BeFalse(), "patch must apply instead of being retried")
+		select {
+		case <-statusUpdater.updateQueueOut:
+			Fail("patch must not be re-queued")
+		case <-time.After(100 * time.Millisecond):
+		}
 	})
 
 	It("updatePod - Drops in-flight update after NotFound error on a deleted pod", func() {

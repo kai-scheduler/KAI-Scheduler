@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Operator liveness and readiness probes now use the port from operator.probeBindAddress instead of always 8081
+custom:
+  Author: "Re1lya"
+  Issue: "2822"
