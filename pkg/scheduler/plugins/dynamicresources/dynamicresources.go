@@ -42,13 +42,6 @@ type draPlugin struct {
 	queueLabelKey         string
 	deviceClassByResource *extendedresourcecache.ExtendedResourceCache
 
-	// gateFeatures are the allocator features from the feature gates;
-	// allocatorFeatures adds the ones the session's ResourceSlices use.
-	gateFeatures structured.Features
-	sliceEnable  sliceFeatureEnable
-	// celCaches holds one CEL cache per ConsumableCapacity setting, since
-	// that setting is part of how device selectors compile.
-	celCaches          map[bool]*cel.Cache
 	maxCelCacheEntries int
 }
 
@@ -75,42 +68,7 @@ func New(pluginArgs framework.PluginArguments) framework.Plugin {
 			maxCelCacheEntriesKey, err, defaultMaxCelCacheEntries)
 	}
 
-	gateFeatures := allocatorFeatures(k8s_utils.GetK8sFeatures())
-	drap := &draPlugin{
-		gateFeatures:       gateFeatures,
-		sliceEnable:        sliceFeatureEnableFromGates(feature.DefaultMutableFeatureGate),
-		celCaches:          map[bool]*cel.Cache{},
-		maxCelCacheEntries: maxCelCacheEntries,
-	}
-	drap.setAllocatorFeatures(gateFeatures)
-	return drap
-}
-
-// setAllocatorFeatures sets the features used to build allocators, along with
-// the CEL cache that matches them.
-func (drap *draPlugin) setAllocatorFeatures(features structured.Features) {
-	drap.allocatorFeatures = features
-	cache, found := drap.celCaches[features.ConsumableCapacity]
-	if !found {
-		cache = cel.NewCache(drap.maxCelCacheEntries, cel.Features{EnableConsumableCapacity: features.ConsumableCapacity})
-		drap.celCaches[features.ConsumableCapacity] = cache
-	}
-	drap.celCache = cache
-}
-
-// updateSliceFeatures turns on the allocator features the session's
-// ResourceSlices use, on top of the feature gates.
-func (drap *draPlugin) updateSliceFeatures() {
-	features := drap.gateFeatures
-	if drap.manager != nil {
-		slices, err := drap.manager.ResourceSlices().ListWithDeviceTaintRules()
-		if err != nil {
-			log.InfraLogger.Errorf("Failed to list resource slices for DRA allocator features: %v", err)
-		} else {
-			features = sliceAllocatorFeatures(features, drap.sliceEnable, slices)
-		}
-	}
-	drap.setAllocatorFeatures(features)
+	return &draPlugin{maxCelCacheEntries: maxCelCacheEntries}
 }
 
 func (drap *draPlugin) Name() string {
@@ -130,7 +88,20 @@ func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 		)
 		k8sPlugins.SessionDRAManager = drap.manager
 	}
-	drap.updateSliceFeatures()
+
+	// The plugin is created per session, so the allocator features and the CEL cache that
+	// matches them are computed once here.
+	features := allocatorFeatures(k8s_utils.GetK8sFeatures())
+	if drap.manager != nil {
+		if resourceSlices, err := drap.manager.ResourceSlices().ListWithDeviceTaintRules(); err != nil {
+			log.InfraLogger.Errorf("Failed to list resource slices for DRA allocator features: %v", err)
+		} else {
+			features = sliceAllocatorFeatures(feature.DefaultMutableFeatureGate, features, resourceSlices)
+		}
+	}
+	drap.allocatorFeatures = features
+	drap.celCache = cel.NewCache(drap.maxCelCacheEntries,
+		cel.Features{EnableConsumableCapacity: features.ConsumableCapacity})
 
 	ssn.AddEventHandler(&framework.EventHandler{
 		AllocateFunc:   drap.allocateHandlerFn(ssn),

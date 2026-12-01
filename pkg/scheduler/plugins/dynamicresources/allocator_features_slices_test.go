@@ -15,8 +15,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apiserver/pkg/util/feature"
+	"k8s.io/component-base/featuregate"
 	"k8s.io/dynamic-resource-allocation/cel"
 	"k8s.io/dynamic-resource-allocation/structured"
+	kubefeatures "k8s.io/kubernetes/pkg/features"
 	"k8s.io/utils/ptr"
 
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
@@ -114,14 +116,13 @@ func TestAllocatorFeatures_FromSlices(t *testing.T) {
 	require.False(t, gateFeatures.PartitionableDevices, "vendored default is off")
 	assert.Empty(t, allocateCounterBackedGPU(t, gateFeatures))
 
-	enableAll := sliceFeatureEnable{partitionableDevices: true, consumableCapacity: true}
-	features := sliceAllocatorFeatures(gateFeatures, enableAll, counterBackedGPUSlices("node0"))
+	features := sliceAllocatorFeatures(fakeGates{}, gateFeatures, counterBackedGPUSlices("node0"))
 	assert.True(t, features.PartitionableDevices)
 	assert.False(t, features.ConsumableCapacity, "no slice uses consumable capacity")
 	require.Len(t, allocateCounterBackedGPU(t, features), 1)
 
-	disabled := sliceFeatureEnable{partitionableDevices: false, consumableCapacity: true}
-	features = sliceAllocatorFeatures(gateFeatures, disabled, counterBackedGPUSlices("node0"))
+	features = sliceAllocatorFeatures(fakeGates{kubefeatures.DRAPartitionableDevices: true}, gateFeatures,
+		counterBackedGPUSlices("node0"))
 	assert.False(t, features.PartitionableDevices, "an explicit gate wins over the slices")
 	assert.Empty(t, allocateCounterBackedGPU(t, features))
 }
@@ -152,60 +153,52 @@ func TestSliceAllocatorFeatures(t *testing.T) {
 	perDeviceNode.Spec.NodeName = nil
 	perDeviceNode.Spec.PerDeviceNodeSelection = ptr.To(true)
 
-	enableAll := sliceFeatureEnable{partitionableDevices: true, consumableCapacity: true}
 	tests := []struct {
 		name              string
 		gates             structured.Features
-		enable            sliceFeatureEnable
+		explicit          fakeGates
 		slices            []*resourceapi.ResourceSlice
 		wantPartitionable bool
 		wantConsumable    bool
 	}{
-		{name: "no slices", enable: enableAll},
+		{name: "no slices"},
 		{
 			name:   "plain device",
-			enable: enableAll,
 			slices: []*resourceapi.ResourceSlice{sliceWithDevices(resourceapi.Device{Name: "gpu-0", Capacity: plainCapacity})},
 		},
 		{
 			name:              "shared counters and consuming device",
-			enable:            enableAll,
 			slices:            counterBackedGPUSlices("node0"),
 			wantPartitionable: true,
 		},
 		{
 			name:              "device consumes counters",
-			enable:            enableAll,
 			slices:            counterBackedGPUSlices("node0")[1:],
 			wantPartitionable: true,
 		},
 		{
 			name:              "per-device node selection",
-			enable:            enableAll,
 			slices:            []*resourceapi.ResourceSlice{perDeviceNode},
 			wantPartitionable: true,
 		},
 		{
 			name:              "device on all nodes",
-			enable:            enableAll,
 			slices:            []*resourceapi.ResourceSlice{sliceWithDevices(resourceapi.Device{Name: "gpu-0", AllNodes: ptr.To(true)})},
 			wantPartitionable: true,
 		},
 		{
 			name:           "device allows multiple allocations",
-			enable:         enableAll,
 			slices:         []*resourceapi.ResourceSlice{sliceWithDevices(resourceapi.Device{Name: "gpu-0", AllowMultipleAllocations: ptr.To(true)})},
 			wantConsumable: true,
 		},
 		{
 			name:           "capacity with request policy",
-			enable:         enableAll,
 			slices:         []*resourceapi.ResourceSlice{sliceWithDevices(resourceapi.Device{Name: "gpu-0", Capacity: policyCapacity})},
 			wantConsumable: true,
 		},
 		{
-			name:   "explicit gates keep both off",
-			enable: sliceFeatureEnable{},
+			name:     "explicit gates keep both off",
+			explicit: fakeGates{kubefeatures.DRAPartitionableDevices: true, kubefeatures.DRAConsumableCapacity: true},
 			slices: []*resourceapi.ResourceSlice{
 				counterBackedGPUSlices("node0")[0],
 				sliceWithDevices(resourceapi.Device{Name: "gpu-1", AllowMultipleAllocations: ptr.To(true)}),
@@ -214,42 +207,41 @@ func TestSliceAllocatorFeatures(t *testing.T) {
 		{
 			name:              "gates already on stay on without slices",
 			gates:             structured.Features{PartitionableDevices: true, ConsumableCapacity: true},
-			enable:            sliceFeatureEnable{},
 			wantPartitionable: true,
 			wantConsumable:    true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := sliceAllocatorFeatures(tt.gates, tt.enable, tt.slices)
+			got := sliceAllocatorFeatures(tt.explicit, tt.gates, tt.slices)
 			assert.Equal(t, tt.wantPartitionable, got.PartitionableDevices, "PartitionableDevices")
 			assert.Equal(t, tt.wantConsumable, got.ConsumableCapacity, "ConsumableCapacity")
 		})
 	}
 }
 
-func TestSliceFeatureEnableFromGates(t *testing.T) {
-	gates := feature.DefaultMutableFeatureGate.DeepCopy()
-	assert.Equal(t, sliceFeatureEnable{partitionableDevices: true, consumableCapacity: true},
-		sliceFeatureEnableFromGates(gates))
+// fakeGates reports the listed feature gates as set with --feature-gates.
+type fakeGates map[featuregate.Feature]bool
 
-	require.NoError(t, gates.Set("DRAPartitionableDevices=false"))
-	assert.Equal(t, sliceFeatureEnable{partitionableDevices: false, consumableCapacity: true},
-		sliceFeatureEnableFromGates(gates))
-}
+func (g fakeGates) ExplicitlySet(f featuregate.Feature) bool { return g[f] }
 
-func TestSetAllocatorFeatures_CelCachePerConsumableCapacity(t *testing.T) {
-	drap := &draPlugin{celCaches: map[bool]*cel.Cache{}, maxCelCacheEntries: 10}
+func TestSliceAllocatorFeatures_ExplicitGateIsPerFeature(t *testing.T) {
+	slices := []*resourceapi.ResourceSlice{
+		counterBackedGPUSlices("node0")[0],
+		sliceWithDevices(resourceapi.Device{Name: "gpu-1", AllowMultipleAllocations: ptr.To(true)}),
+	}
 
-	drap.setAllocatorFeatures(structured.Features{})
-	off := drap.celCache
-	require.NotNil(t, off)
+	got := sliceAllocatorFeatures(fakeGates{kubefeatures.DRAPartitionableDevices: true}, structured.Features{}, slices)
+	assert.False(t, got.PartitionableDevices)
+	assert.True(t, got.ConsumableCapacity)
 
-	drap.setAllocatorFeatures(structured.Features{ConsumableCapacity: true})
-	on := drap.celCache
-	assert.NotSame(t, off, on)
-	assert.True(t, drap.allocatorFeatures.ConsumableCapacity)
+	got = sliceAllocatorFeatures(fakeGates{kubefeatures.DRAConsumableCapacity: true}, structured.Features{}, slices)
+	assert.True(t, got.PartitionableDevices)
+	assert.False(t, got.ConsumableCapacity)
 
-	drap.setAllocatorFeatures(structured.Features{})
-	assert.Same(t, off, drap.celCache, "the cache is reused when the setting comes back")
+	real := feature.DefaultMutableFeatureGate.DeepCopy()
+	require.NoError(t, real.Set("DRAPartitionableDevices=false"))
+	got = sliceAllocatorFeatures(real, structured.Features{}, slices)
+	assert.False(t, got.PartitionableDevices)
+	assert.True(t, got.ConsumableCapacity)
 }
