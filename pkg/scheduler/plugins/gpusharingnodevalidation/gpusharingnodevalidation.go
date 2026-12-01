@@ -5,7 +5,6 @@ package gpusharingnodevalidation
 
 import (
 	"fmt"
-	"strconv"
 
 	v1 "k8s.io/api/core/v1"
 
@@ -113,32 +112,25 @@ func newGpuGroupsCount(task *pod_info.PodInfo, node *node_info.NodeInfo, ssn *fr
 	gpuForSharingImmediate := gpu_sharing.GetNodePreferableGpuForSharing(fittingGPUs, node, task, false)
 
 	if gpuForSharingImmediate != nil && !gpuForSharingImmediate.IsReleasing {
-		return countNewGpuGroups(gpuForSharingImmediate.GroupIDs())
+		return countNewGpuGroups(gpuForSharingImmediate.GroupIDs(), node)
 	}
 
 	gpuForSharingPipelined := gpu_sharing.GetNodePreferableGpuForSharing(fittingGPUs, node, task, true)
 
 	if gpuForSharingPipelined != nil {
-		return countNewGpuGroups(gpuForSharingPipelined.GroupIDs())
+		return countNewGpuGroups(gpuForSharingPipelined.GroupIDs(), node)
 	}
 
 	return upperBound
 }
 
-func countNewGpuGroups(groups []string) int {
+func countNewGpuGroups(groups []string, node *node_info.NodeInfo) int {
 	count := 0
 	for _, gpuGroup := range groups {
-		if isNewGpuGroup(gpuGroup) {
-			count++
+		if node.UsedSharedGPUsMemory[gpuGroup] != 0 {
+			continue
 		}
+		count++
 	}
 	return count
-}
-
-// isNewGpuGroup determines if a GPU group ID represents a new group (UUID) vs an existing one (numeric).
-func isNewGpuGroup(gpuGroup string) bool {
-	// New GPU groups are UUIDs (e.g., "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
-	// Existing GPU groups are numeric strings ("0", "1", "2", etc.)
-	_, err := strconv.Atoi(gpuGroup)
-	return err != nil // If not a number, it's a UUID = new group
 }
