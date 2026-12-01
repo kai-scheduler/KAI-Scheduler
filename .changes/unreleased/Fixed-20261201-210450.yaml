@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Terminating pods whose ResourceClaim was already deleted no longer log a PodInfo ctor failure on every scheduling cycle
+custom:
+  Author: "amitaekbote"
+  Issue: "2861"
