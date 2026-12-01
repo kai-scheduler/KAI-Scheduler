@@ -65,10 +65,10 @@ func (p *Plugin) PreBind(
 		return fmt.Errorf("failed to set NvFractions memory limit annotation: %w", err)
 	}
 
-	visibleDevices := bindingState.ReservedGPUIds
+	visibleDevices := bindingState.FractionalBindingData.ReservedGPUIds
 	if p.gpuDevicePluginUsesCdi {
-		visibleDevices = make([]string, len(bindingState.ReservedGPUIds))
-		for i, gpuID := range bindingState.ReservedGPUIds {
+		visibleDevices = make([]string, len(bindingState.FractionalBindingData.ReservedGPUIds))
+		for i, gpuID := range bindingState.FractionalBindingData.ReservedGPUIds {
 			visibleDevices[i] = fmt.Sprintf(cdiDeviceNameFormat, gpuID)
 		}
 	}
