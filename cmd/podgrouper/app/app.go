@@ -181,8 +181,6 @@ func getClientConfigOrDie(opts Options) *rest.Config {
 }
 
 func getCacheOptions(configs controllers.Configs) cache.Options {
-	// A failed pod never runs again, so it needs no PodGroup, but a Job with a large backoff
-	// limit can keep thousands of them, and caching them all can exhaust the pod-grouper's memory.
 	podByObject := cache.ByObject{
 		Field: fields.AndSelectors(
 			fields.OneTermEqualSelector(schedulerNameField, configs.SchedulerName),

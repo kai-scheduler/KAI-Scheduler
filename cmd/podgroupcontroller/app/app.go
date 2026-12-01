@@ -122,10 +122,6 @@ func Run(options *Options, config *rest.Config, ctx context.Context) error {
 }
 
 func getCacheOptions(schedulerName, draAPIVersion string) cache.Options {
-	// A failed pod requests and holds no resources, so it never changes a PodGroup's status,
-	// but a Job with a large backoff limit can keep thousands of them, and caching them all
-	// can exhaust the controller's memory. A pod that turns Failed leaves the cache as a
-	// delete event, which still requeues its PodGroup.
 	podSelector := fields.AndSelectors(
 		fields.OneTermEqualSelector(schedulerNameField, schedulerName),
 		fields.OneTermNotEqualSelector(podPhaseField, string(v1.PodFailed)),
