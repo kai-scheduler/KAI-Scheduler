@@ -4,6 +4,73 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.19.1] - 2026-12-01
+
+### Added
+- KWOK scale scenarios for inference, elastic reclaim, and topology-constrained hero jobs
+- Opt-in preempt and reclaim on a node to make room for in-place resizes the kubelet deferred [#1872](https://github.com/kai-scheduler/KAI-Scheduler/issues/1872) [gshaibi](https://github.com/gshaibi)
+- Helm chart OCI tags without v prefix, enabling semver ranges like ~0.18.0 [#2393](https://github.com/kai-scheduler/KAI-Scheduler/issues/2393) [gshaibi](https://github.com/gshaibi)
+- Adds support for gpu-memory.limit and gpu-fraction.limit for fractions when NvFraction mode is used. [davidLif](https://github.com/davidLif)
+- Model Memory Manager NUMA groups in scheduling and export pod-level observed memory ownership [#2013](https://github.com/kai-scheduler/KAI-Scheduler/issues/2013) [itsomri](https://github.com/itsomri)
+- Graph new workload scale test scenarios in the performance dashboard
+- Allow configuring ServiceMonitor with Helm and do not set prometheus.io/scrape=true annotation when using a ServiceMonitor [#2340](https://github.com/kai-scheduler/KAI-Scheduler/issues/2340) [treydock](https://github.com/treydock)
+
+### Changed
+- Faster Unevict in preempt and reclaim simulation by skipping undo checks for other tasks' operations [#2603](https://github.com/kai-scheduler/KAI-Scheduler/issues/2603) [gshaibi](https://github.com/gshaibi)
+- Bump bundled gpu-fractioning; exact version in the subcharts.yaml release asset
+- Score and sort nodes for a task without per-worker score maps [#2409](https://github.com/kai-scheduler/KAI-Scheduler/issues/2409) [theminjunchoi](https://github.com/theminjunchoi)
+- Replace pod-group eviction metrics with workload labels and an events counter
+- Allow pods that tolerate node.kubernetes.io/unschedulable to schedule on cordoned nodes
+- Bucket pull request E2E tests into balanced parallel jobs with a configurable bucket count [#2277](https://github.com/kai-scheduler/KAI-Scheduler/issues/2277) [SiorMeir](https://github.com/SiorMeir)
+- Updated gpu-fractioning chart dependency to v0.1.5 [#2280](https://github.com/kai-scheduler/KAI-Scheduler/issues/2280) [davidLif](https://github.com/davidLif)
+- Updated gpu-fractioning chart dependency to v0.1.6 [#2290](https://github.com/kai-scheduler/KAI-Scheduler/issues/2290) [danbar2](https://github.com/danbar2)
+- Updated gpu-fractioning chart dependency to v0.1.7 [#2353](https://github.com/kai-scheduler/KAI-Scheduler/issues/2353) [barakle1](https://github.com/barakle1)
+- gpu-fractioning chart dependency declared as a ~0.1.0 range, resolved at build time [#2364](https://github.com/kai-scheduler/KAI-Scheduler/issues/2364) [natasharomm](https://github.com/natasharomm)
+- Consume CRDs and public facing APIs from standalone kai-scheduler/api module [#1917](https://github.com/kai-scheduler/KAI-Scheduler/issues/1917) [SiorMeir](https://github.com/SiorMeir)
+- Moved the third-party component inventory and source-code offer from NOTICE to COPYRIGHT, so NOTICE carries only attribution notices; images ship both files [#2355](https://github.com/kai-scheduler/KAI-Scheduler/issues/2355)
+
+### Fixed
+- Do not count DRA admin access GPU claims as GPU usage [#2236](https://github.com/kai-scheduler/KAI-Scheduler/issues/2236) [brokenlander](https://github.com/brokenlander)
+- Keep replacement subgroups in the job's required topology domain [#2318](https://github.com/kai-scheduler/KAI-Scheduler/issues/2318) [1fanwang](https://github.com/1fanwang)
+- Pod-grouper logs pod and owner references instead of full objects, keeping env values out of its logs [#2715](https://github.com/kai-scheduler/KAI-Scheduler/issues/2715) [vrv3814](https://github.com/vrv3814)
+- Binder no longer logs a misleading bind-success event after a bind failure on the same reconcile
+- Allow PodGroup and Queue controllers to record leader-election events. [#2697](https://github.com/kai-scheduler/KAI-Scheduler/issues/2697) [cr7258](https://github.com/cr7258)
+- Disable fractional GPU RuntimeClass injection when GPU Operator NRI is enabled
+- Accept exact fractional GPU quota matches
+- fipsMode=only now sets GODEBUG on resource-reservation pods, scaling pods and all Helm hook jobs [#2240](https://github.com/kai-scheduler/KAI-Scheduler/issues/2240) [gshaibi](https://github.com/gshaibi)
+- podgrouper strips managedFields from the objects it caches [tiffany-yu-ai](https://github.com/tiffany-yu-ai)
+- Scope operator informer cache for owned namespaced resources to KAI namespace [#2675](https://github.com/kai-scheduler/KAI-Scheduler/issues/2675) [NVGreg](https://github.com/NVGreg)
+- Find Kartas under the GVK label keys the Karta operator stamps
+- Bump go-openapi/swag, golang.org/x/crypto and golang.org/x/mod to fix known CVEs [#2247](https://github.com/kai-scheduler/KAI-Scheduler/issues/2247) [SiorMeir](https://github.com/SiorMeir)
+- Node scale adjuster now accounts for nvFraction annotations when calculating needed GPU devices [#2213](https://github.com/kai-scheduler/KAI-Scheduler/issues/2213) [davidLif](https://github.com/davidLif)
+- Add delete-protection finalizer to standalone DRA ResourceClaims so preempted devices are released [#2582](https://github.com/kai-scheduler/KAI-Scheduler/issues/2582) [gaoyk19](https://github.com/gaoyk19)
+- Ray clusters with in-tree autoscaling use minReplicas, including zero or unset, as the worker gang minimum. [#2242](https://github.com/kai-scheduler/KAI-Scheduler/issues/2242) [Pranjulcr7](https://github.com/Pranjulcr7)
+- PodGrouper uses default grouping when a Karta lacks gang scheduling instructions [#2276](https://github.com/kai-scheduler/KAI-Scheduler/issues/2276) [enoodle](https://github.com/enoodle)
+- Fix fair-share distribution of over-quota resources to prioritize higher-priority queues [#2278](https://github.com/kai-scheduler/KAI-Scheduler/issues/2278) [karangupta982](https://github.com/karangupta982)
+- Fix Topology CRD installation on Kubernetes 1.28 and 1.29 while preserving node label immutability [#2293](https://github.com/kai-scheduler/KAI-Scheduler/issues/2293) [enoodle](https://github.com/enoodle)
+- Scheduler no longer drops Evict events on PodGroups that repeatedly emit Unschedulable, StaleJob or NotReady events [JacobTheJacobs](https://github.com/JacobTheJacobs)
+- Scheduler usage database uses `externalPrometheusUrl` when Prometheus is enabled instead of the missing internal Service [#2551](https://github.com/kai-scheduler/KAI-Scheduler/issues/2551) [ZeXi0308](https://github.com/ZeXi0308)
+- Fix background pod displacement by preserving namespaced PodGroup identities in node snapshots. [#2366](https://github.com/kai-scheduler/KAI-Scheduler/issues/2366) [itsomri](https://github.com/itsomri)
+- Scheduler deletes only failed BindRequests; binder skips terminal ones, drops duplicate reconcile events, keeps reservations during retries [#2343](https://github.com/kai-scheduler/KAI-Scheduler/issues/2343) [davidLif](https://github.com/davidLif)
+- Operator adopts objects left from a recreated Config instead of letting them be deleted, avoiding 401 crashloops [#2371](https://github.com/kai-scheduler/KAI-Scheduler/issues/2371) [theminjunchoi](https://github.com/theminjunchoi)
+- Reduce scheduler cache memory by retaining only ConfigMap identity [#2376](https://github.com/kai-scheduler/KAI-Scheduler/issues/2376) [enoodle](https://github.com/enoodle)
+- CRD upgrade now fails early, naming the CRD, when stale storedVersions would break the apply [#2381](https://github.com/kai-scheduler/KAI-Scheduler/issues/2381) [SiorMeir](https://github.com/SiorMeir)
+- Preserve GPU reservations while binding requests remain retryable [#2358](https://github.com/kai-scheduler/KAI-Scheduler/issues/2358) [NVGreg](https://github.com/NVGreg)
+- Persist consecutive BindRequest failure counts and reasons and retry failed status writes [#2418](https://github.com/kai-scheduler/KAI-Scheduler/issues/2418) [NVGreg](https://github.com/NVGreg)
+- Scheduler no longer writes empty stale/last-start PodGroup annotations that made JSON patches fail repeatedly [#2428](https://github.com/kai-scheduler/KAI-Scheduler/issues/2428) [pujitha24](https://github.com/pujitha24)
+- Allow the kai-config-deployer hook job to run on OpenShift [#2441](https://github.com/kai-scheduler/KAI-Scheduler/issues/2441) [gshaibi](https://github.com/gshaibi)
+- Scheduler, pod-group-controller and resize webhook charge pod-level resources (KEP-2837) like kubelet admission, preventing OutOfcpu over-commit [#2456](https://github.com/kai-scheduler/KAI-Scheduler/issues/2456) [liuxu623](https://github.com/liuxu623)
+- PyTorchJob podgrouper rejects a non-positive segment size on the pod instead of dividing by zero [#2468](https://github.com/kai-scheduler/KAI-Scheduler/issues/2468) [blacksoxx](https://github.com/blacksoxx)
+- Keep queue metric mappings unchanged when a flag value is invalid [#2503](https://github.com/kai-scheduler/KAI-Scheduler/issues/2503) [jackiectl2](https://github.com/jackiectl2)
+- Pipeline past DRA devices, host ports and pod affinity of terminating pods instead of evicting more pods [#2412](https://github.com/kai-scheduler/KAI-Scheduler/issues/2412) [gshaibi](https://github.com/gshaibi)
+- PodGroup allocated GPU status counts every device of multi-device fractional pods [#2528](https://github.com/kai-scheduler/KAI-Scheduler/issues/2528) [ZeXi0308](https://github.com/ZeXi0308)
+- Scheduler no longer counts unrelated extended resources ending in `gpu` (such as HAMi's `nvidia.com/vgpu`) as GPU capacity; only `nvidia.com/gpu` and `amd.com/gpu` map to the GPU slot [#2194](https://github.com/kai-scheduler/KAI-Scheduler/issues/2194) [Abdelsalam-Abbas](https://github.com/Abdelsalam-Abbas)
+- Avoid duplicate full job solver probes [#1749](https://github.com/kai-scheduler/KAI-Scheduler/issues/1749) [enoodle](https://github.com/enoodle)
+- pass podGrouper args through Helm values [saileshd1402](https://github.com/saileshd1402)
+- Apply global.podSecurityContext to the kai-config-deployer hook Job [dttung2905](https://github.com/dttung2905)
+- Binder no longer modifies the configured resource-reservation pod resources (`podResources`) each time it creates a GPU reservation pod [#2554](https://github.com/kai-scheduler/KAI-Scheduler/issues/2554) [manmohanbrahma](https://github.com/manmohanbrahma)
+- A pod that requests a GPU resource (nvidia.com/gpu or amd.com/gpu) is no longer bound to a node whose GPUs come only from DRA when no DeviceClass maps that resource to DRA. [#2646](https://github.com/kai-scheduler/KAI-Scheduler/issues/2646) [mohitvinchoo](https://github.com/mohitvinchoo)
+
 ## [v0.18.0] - 2026-09-23
 
 ### Added
