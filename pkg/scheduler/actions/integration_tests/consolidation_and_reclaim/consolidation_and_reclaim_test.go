@@ -22,6 +22,7 @@ func TestConsolidateAndReclaimIntegrationTest(t *testing.T) {
 func getConsolidateAndReclaimTestsMetadata() []integration_tests_utils.TestTopologyMetadata {
 	return []integration_tests_utils.TestTopologyMetadata{
 		{
+			RoundsUntilMatch: 3,
 			TestTopologyBasic: test_utils.TestTopologyBasic{
 				Name: "4 jobs of queue0 - 3 running 1 pending will consolidate, 1 pending job from queue1 - reclaim",
 				Jobs: []*jobs_fake.TestJobBasic{
