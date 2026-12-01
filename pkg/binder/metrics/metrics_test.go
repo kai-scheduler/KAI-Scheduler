@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
+
+	"github.com/kai-scheduler/api/constants"
 )
 
 func TestBinderMetricsAreServedOnTheControllerRuntimeRegistry(t *testing.T) {
@@ -26,9 +28,9 @@ func TestBinderMetricsAreServedOnTheControllerRuntimeRegistry(t *testing.T) {
 	}
 
 	for _, name := range []string{
-		"kai_binder_bind_requests_total",
+		"kai_binder_bind_attempts_total",
 		"kai_binder_bind_retries_total",
-		"kai_binder_bind_request_to_bound_duration_seconds",
+		"kai_binder_bind_request_bound_duration_seconds",
 		"kai_binder_reservation_pod_allocation_duration_seconds",
 	} {
 		assert.True(t, names[name], "metric %s is not registered", name)
@@ -53,4 +55,20 @@ func TestBinderMetricsRecordValues(t *testing.T) {
 	assert.Equal(t, toBoundBefore+1, BindRequestToBoundSampleCount())
 	assert.Equal(t, allocatedBefore+1, ReservationPodAllocationSampleCount(ReservationAllocated))
 	assert.Equal(t, errorBefore, ReservationPodAllocationSampleCount(ReservationError))
+}
+
+func TestInitMetricsUsesTheGivenNamespace(t *testing.T) {
+	InitMetrics("custom")
+	t.Cleanup(func() { InitMetrics(constants.DefaultMetricsNamespace) })
+
+	RecordBindRequest(ResultSucceeded, ReasonBound)
+
+	families, err := ctrlmetrics.Registry.Gather()
+	require.NoError(t, err)
+	names := map[string]bool{}
+	for _, family := range families {
+		names[family.GetName()] = true
+	}
+	assert.True(t, names["custom_binder_bind_attempts_total"])
+	assert.False(t, names["kai_binder_bind_attempts_total"])
 }

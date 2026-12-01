@@ -18,7 +18,7 @@ const (
 	ResultSucceeded = "succeeded"
 	ResultFailed    = "failed"
 
-	// Reasons for binder_bind_requests_total. Keep this set small and fixed: the reason is a label.
+	// Reasons for binder_bind_attempts_total. Keep this set small and fixed: the reason is a label.
 	ReasonBound            = "bound"
 	ReasonAlreadyBound     = "already_bound"
 	ReasonPodLookupFailed  = "pod_lookup_failed"
@@ -34,50 +34,71 @@ const (
 )
 
 var (
-	bindRequestsTotal = prometheus.NewCounterVec(
+	bindRequestAttemptsTotal        *prometheus.CounterVec
+	bindRetriesTotal                prometheus.Counter
+	bindRequestBoundSeconds         prometheus.Histogram
+	reservationPodAllocationSeconds *prometheus.HistogramVec
+)
+
+// registered holds what InitMetrics last registered, so that a second call can replace it.
+var registered []prometheus.Collector
+
+func init() {
+	InitMetrics(constants.DefaultMetricsNamespace)
+}
+
+// InitMetrics creates the binder metrics under the given namespace and registers them on the
+// controller-runtime registry, replacing any earlier registration. The binder calls it at startup
+// with its --metrics-namespace; until then the metrics use the default namespace.
+func InitMetrics(namespace string) {
+	for _, collector := range registered {
+		metrics.Registry.Unregister(collector)
+	}
+
+	bindRequestAttemptsTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
-			Namespace: constants.DefaultMetricsNamespace,
-			Name:      "binder_bind_requests_total",
+			Namespace: namespace,
+			Name:      "binder_bind_attempts_total",
 			Help:      "Total number of BindRequest reconcile attempts, by result and reason",
 		}, []string{"result", "reason"})
 
 	bindRetriesTotal = prometheus.NewCounter(
 		prometheus.CounterOpts{
-			Namespace: constants.DefaultMetricsNamespace,
+			Namespace: namespace,
 			Name:      "binder_bind_retries_total",
 			Help:      "Total number of failed BindRequest attempts that were requeued for another attempt",
 		})
 
-	bindRequestToBoundSeconds = prometheus.NewHistogram(
+	bindRequestBoundSeconds = prometheus.NewHistogram(
 		prometheus.HistogramOpts{
-			Namespace: constants.DefaultMetricsNamespace,
-			Name:      "binder_bind_request_to_bound_duration_seconds",
+			Namespace: namespace,
+			Name:      "binder_bind_request_bound_duration_seconds",
 			Help:      "Time from BindRequest creation until its pod is bound",
-			Buckets:   prometheus.ExponentialBuckets(0.005, 2, 16), // 5ms to ~164s
+			// BindRequest creation timestamps have one second precision, so finer buckets would be noise.
+			Buckets: prometheus.ExponentialBuckets(1, 2, 9), // 1s to 256s
 		})
 
 	reservationPodAllocationSeconds = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
-			Namespace: constants.DefaultMetricsNamespace,
+			Namespace: namespace,
 			Name:      "binder_reservation_pod_allocation_duration_seconds",
 			Help: "Time the binder waits for a GPU-sharing reservation pod to report its GPU index, " +
 				"by outcome (allocated, timeout, error)",
 			Buckets: prometheus.ExponentialBuckets(0.05, 2, 14), // 50ms to ~410s
 		}, []string{"result"})
-)
 
-func init() {
-	metrics.Registry.MustRegister(
-		bindRequestsTotal,
+	registered = []prometheus.Collector{
+		bindRequestAttemptsTotal,
 		bindRetriesTotal,
-		bindRequestToBoundSeconds,
+		bindRequestBoundSeconds,
 		reservationPodAllocationSeconds,
-	)
+	}
+	metrics.Registry.MustRegister(registered...)
 }
 
 // RecordBindRequest records the outcome of one BindRequest reconcile attempt.
 func RecordBindRequest(result, reason string) {
-	bindRequestsTotal.WithLabelValues(result, reason).Inc()
+	bindRequestAttemptsTotal.WithLabelValues(result, reason).Inc()
 }
 
 // IncBindRetries records a failed BindRequest attempt that was requeued for another attempt.
@@ -87,7 +108,7 @@ func IncBindRetries() {
 
 // ObserveBindRequestToBound records the time from BindRequest creation until its pod was bound.
 func ObserveBindRequestToBound(duration time.Duration) {
-	bindRequestToBoundSeconds.Observe(duration.Seconds())
+	bindRequestBoundSeconds.Observe(duration.Seconds())
 }
 
 // ObserveReservationPodAllocation records how long a GPU reservation pod took to report its GPU

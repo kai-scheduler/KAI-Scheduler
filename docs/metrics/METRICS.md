@@ -85,13 +85,13 @@ Zero-valued series for `pod_group_evicted_pods_total` and `pod_group_eviction_ev
 
 ## Binder Metrics
 
-Metrics related to BindRequest processing and GPU-sharing reservation pods. They are served on the binder's metrics endpoint (`--metrics-bind-address`).
+Metrics related to BindRequest processing and GPU-sharing reservation pods. They are served on the binder's metrics endpoint (`--metrics-bind-address`) under the namespace set by `--metrics-namespace`, which the operator takes from `QueueController.MetricsNamespace` like the scheduler and queue controller. The binder has no ServiceMonitor yet, so these metrics are not scraped by default.
 
 | Metric Name | Type | Labels | Description |
 |---|---|---|---|
-| `binder_bind_requests_total` | Counter | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `result`, `reason` | Cumulative count of BindRequest reconcile attempts by outcome. `result` is `succeeded` or `failed`. `reason` is `bound` or `already_bound` for successes, and `pod_lookup_failed`, `node_lookup_failed`, `bind_failed`, `invalid_crd` or `panic` for failures. |
+| `binder_bind_attempts_total` | Counter | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `result`, `reason` | Cumulative count of BindRequest reconcile attempts by outcome. `result` is `succeeded` or `failed`. `reason` is `bound` or `already_bound` for successes, and `pod_lookup_failed`, `node_lookup_failed`, `bind_failed`, `invalid_crd` or `panic` for failures. |
 | `binder_bind_retries_total` | Counter | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Cumulative count of failed BindRequest attempts that were requeued for another attempt because the BindRequest's backoff limit was not reached yet. |
-| `binder_bind_request_to_bound_duration_seconds` | Histogram | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Duration in seconds from BindRequest creation until the binder bound its pod, including any retries. Buckets: [5ms, 10ms, 20ms, ..., 163.84s] (exponential). |
+| `binder_bind_request_bound_duration_seconds` | Histogram | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Duration in seconds from BindRequest creation until the binder bound its pod, including any retries. Buckets: [1s, 2s, 4s, ..., 256s] (exponential; BindRequest creation timestamps have one second precision). |
 | `binder_reservation_pod_allocation_duration_seconds` | Histogram | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `result` | Duration in seconds the binder waits for a GPU-sharing reservation pod to report its GPU index. `result` is `allocated`, `timeout` or `error`. Buckets: [50ms, 100ms, 200ms, ..., 409.6s] (exponential). |
 
 ---

@@ -11,9 +11,9 @@ import (
 // The readers below return the current value of a binder metric. They are meant for tests that
 // check how much a metric changed.
 
-// BindRequestsCount returns the value of binder_bind_requests_total for the given labels.
+// BindRequestsCount returns the value of binder_bind_attempts_total for the given labels.
 func BindRequestsCount(result, reason string) float64 {
-	return counterValue(bindRequestsTotal.WithLabelValues(result, reason))
+	return counterValue(bindRequestAttemptsTotal.WithLabelValues(result, reason))
 }
 
 // BindRetriesCount returns the value of binder_bind_retries_total.
@@ -22,9 +22,9 @@ func BindRetriesCount() float64 {
 }
 
 // BindRequestToBoundSampleCount returns the number of observations of
-// binder_bind_request_to_bound_duration_seconds.
+// binder_bind_request_bound_duration_seconds.
 func BindRequestToBoundSampleCount() uint64 {
-	return histogramSampleCount(bindRequestToBoundSeconds)
+	return histogramSampleCount(bindRequestBoundSeconds)
 }
 
 // ReservationPodAllocationSampleCount returns the number of observations of
