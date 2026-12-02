@@ -91,7 +91,8 @@ class ReleaseSelectionTest(unittest.TestCase):
                      "--field", "version=v0.18.10")]
                 self.assertEqual(dispatches, expected)
 
-    def test_failure_does_not_stop_other_branches(self):
+    @patch("builtins.print")
+    def test_failure_does_not_stop_other_branches(self, _print):
         Path("SUPPORT.md").write_text("## Support Matrix\n"
                                       "| v0.18 | LTS | - | - | Maintenance |\n"
                                       "| v0.16 | LTS | - | - | Maintenance |\n")
