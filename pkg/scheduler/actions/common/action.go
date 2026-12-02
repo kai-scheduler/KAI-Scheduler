@@ -81,6 +81,35 @@ func TryToVirtuallyAllocatePreemptorAndGetVictims(
 	preempteeTasks []*pod_info.PodInfo,
 	preemptorAllocationMode podgroup_info.TaskAllocationMode,
 ) (bool, []*pod_info.PodInfo) {
+	return tryToVirtuallyAllocatePreemptor(
+		ssn, stmt, nodes, preemptor, jobsToAllocate, preempteeTasks, preemptorAllocationMode, false)
+}
+
+// TryToVirtuallyAllocatePreemptorUpToPreemptor is like TryToVirtuallyAllocatePreemptorAndGetVictims but stops as
+// soon as the preemptor is placed. Victim jobs ordered before the preemptor are still allocated; the ones ordered
+// after it are skipped, so the caller must re-place all victims itself (see ReallocateVictimsPreferringOriginalNodes).
+func TryToVirtuallyAllocatePreemptorUpToPreemptor(
+	ssn *framework.Session, stmt *framework.Statement,
+	nodes []*node_info.NodeInfo,
+	preemptor *podgroup_info.PodGroupInfo,
+	jobsToAllocate *utils.JobsOrderByQueues,
+	preempteeTasks []*pod_info.PodInfo,
+	preemptorAllocationMode podgroup_info.TaskAllocationMode,
+) bool {
+	allocated, _ := tryToVirtuallyAllocatePreemptor(
+		ssn, stmt, nodes, preemptor, jobsToAllocate, preempteeTasks, preemptorAllocationMode, true)
+	return allocated
+}
+
+func tryToVirtuallyAllocatePreemptor(
+	ssn *framework.Session, stmt *framework.Statement,
+	nodes []*node_info.NodeInfo,
+	preemptor *podgroup_info.PodGroupInfo,
+	jobsToAllocate *utils.JobsOrderByQueues,
+	preempteeTasks []*pod_info.PodInfo,
+	preemptorAllocationMode podgroup_info.TaskAllocationMode,
+	stopAfterPreemptor bool,
+) (bool, []*pod_info.PodInfo) {
 	preemptorAllocated := false
 	var newVictims []*pod_info.PodInfo
 
@@ -117,6 +146,9 @@ func TryToVirtuallyAllocatePreemptorAndGetVictims(
 			return false, nil
 		}
 		preemptorAllocated = true
+		if stopAfterPreemptor {
+			break
+		}
 	}
 
 	if !preemptorAllocated {

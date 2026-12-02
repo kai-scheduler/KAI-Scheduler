@@ -38,8 +38,29 @@ import (
 
 type Statement struct {
 	operations []Operation
-	ssn        *Session
-	sessionID  string
+	// undoneBy[i] is the index of the latest undo operation targeting operation i, or -1.
+	// It always has the same length as operations.
+	undoneBy []int
+	// taskOps maps a task UID to the indices (ascending) of its non-undo operations.
+	taskOps   map[common_info.PodID][]int
+	ssn       *Session
+	sessionID string
+}
+
+// appendOperation records op and keeps the validity and per-task indexes in sync.
+func (s *Statement) appendOperation(op Operation) int {
+	idx := len(s.operations)
+	s.operations = append(s.operations, op)
+	s.undoneBy = append(s.undoneBy, -1)
+	if op.Name() != undo {
+		if uid := op.TaskInfo().UID; uid != "" {
+			if s.taskOps == nil {
+				s.taskOps = map[common_info.PodID][]int{}
+			}
+			s.taskOps[uid] = append(s.taskOps[uid], idx)
+		}
+	}
+	return idx
 }
 
 type Checkpoint int
@@ -59,7 +80,28 @@ func (s *Statement) Rollback(cp Checkpoint) error {
 		}
 	}
 
+	for i := len(s.operations) - 1; i >= int(cp); i-- {
+		if undoOp, ok := s.operations[i].(undoOperation); ok {
+			if undoOp.operationIndex < int(cp) {
+				s.undoneBy[undoOp.operationIndex] = undoOp.prevUndoneBy
+			}
+			continue
+		}
+		if uid := s.operations[i].TaskInfo().UID; uid != "" {
+			ops := s.taskOps[uid]
+			for len(ops) > 0 && ops[len(ops)-1] >= int(cp) {
+				ops = ops[:len(ops)-1]
+			}
+			if len(ops) == 0 {
+				delete(s.taskOps, uid)
+			} else {
+				s.taskOps[uid] = ops
+			}
+		}
+	}
+
 	s.operations = s.operations[:cp]
+	s.undoneBy = s.undoneBy[:cp]
 	return nil
 }
 
@@ -111,7 +153,7 @@ func (s *Statement) Evict(reclaimeeTask *pod_info.PodInfo, message string,
 		}
 	}
 
-	s.operations = append(s.operations,
+	s.appendOperation(
 		evictOperation{
 			taskInfo:                    reclaimeeTask,
 			previousStatus:              previousStatus,
@@ -318,7 +360,7 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 		nextResourceClaimInfo = task.ResourceClaimInfo.Clone()
 	}
 
-	s.operations = append(s.operations, pipelineOperation{
+	s.appendOperation(pipelineOperation{
 		taskInfo:                    task,
 		previousStatus:              previousStatus,
 		previousNode:                previousNode,
@@ -399,7 +441,7 @@ func (s *Statement) Allocate(task *pod_info.PodInfo, hostname string) error {
 
 	// Update status in session
 	previousIsVirtualStatus := task.IsVirtualStatus
-	s.operations = append(s.operations,
+	s.appendOperation(
 		allocateOperation{
 			taskInfo: task.Clone(),
 			nextNode: node.Name,
@@ -574,8 +616,8 @@ func (s *Statement) Unpipeline(taskToUnpipeline *pod_info.PodInfo) error {
 
 // HasValidPipeline reports whether the statement currently holds an active pipeline operation for task.
 func (s *Statement) HasValidPipeline(task *pod_info.PodInfo) bool {
-	for i, op := range s.operations {
-		if op.Name() == pipeline && op.TaskInfo().UID == task.UID && s.operationValid(i) {
+	for _, i := range s.taskOps[task.UID] {
+		if s.operations[i].Name() == pipeline && s.operationValid(i) {
 			return true
 		}
 	}
@@ -584,9 +626,11 @@ func (s *Statement) HasValidPipeline(task *pod_info.PodInfo) bool {
 
 // Reevict re-applies the original eviction for a victim that was unevicted earlier in the statement.
 func (s *Statement) Reevict(taskToReevict *pod_info.PodInfo) error {
-	for i := len(s.operations) - 1; i >= 0; i-- {
+	indices := s.taskOps[taskToReevict.UID]
+	for k := len(indices) - 1; k >= 0; k-- {
+		i := indices[k]
 		op, ok := s.operations[i].(evictOperation)
-		if !ok || op.taskInfo.UID != taskToReevict.UID {
+		if !ok {
 			continue
 		}
 		if s.operationValid(i) {
@@ -623,19 +667,35 @@ func (s *Statement) ConvertAllAllocatedToPipelined(jobID common_info.PodGroupID)
 		}
 	}
 
-	var newOperations []Operation
-	for _, op := range s.operations {
-		if !(op.TaskInfo().Job == jobID && op.Name() == allocate) {
-			newOperations = append(newOperations, op)
+	oldOperations := s.operations
+	oldToNew := make(map[int]int, len(oldOperations))
+	s.clearOperations()
+	for oldIdx, op := range oldOperations {
+		if op.Name() == allocate && op.TaskInfo().Job == jobID {
+			continue
 		}
+		if undoOp, ok := op.(undoOperation); ok {
+			newTarget, found := oldToNew[undoOp.operationIndex]
+			if !found {
+				continue
+			}
+			undoOp.operationIndex = newTarget
+			undoOp.prevUndoneBy = s.undoneBy[newTarget]
+			newIdx := s.appendOperation(undoOp)
+			s.undoneBy[newTarget] = newIdx
+			oldToNew[oldIdx] = newIdx
+			continue
+		}
+		oldToNew[oldIdx] = s.appendOperation(op)
 	}
-	s.operations = newOperations
 
 	return nil
 }
 
 func (s *Statement) clearOperations() {
-	s.operations = []Operation{}
+	s.operations = s.operations[:0]
+	s.undoneBy = s.undoneBy[:0]
+	clear(s.taskOps)
 }
 
 func (s *Statement) Discard() {
@@ -711,8 +771,8 @@ func (s *Statement) Commit() error {
 
 // undoEarliestValidOperation will undo the earliest valid operation of the given type
 func (s *Statement) undoEarliestValidOperation(taskToUndo *pod_info.PodInfo, opName string) error {
-	for index, op := range s.operations {
-		if opName != op.Name() || taskToUndo.UID != op.TaskInfo().UID {
+	for _, index := range s.taskOps[taskToUndo.UID] {
+		if opName != s.operations[index].Name() {
 			continue
 		}
 
@@ -774,12 +834,14 @@ func (s *Statement) undoOperation(index int) error {
 		return fmt.Errorf("failed to reverse operation %s: %v", op.Name(), err)
 	}
 
-	s.operations = append(s.operations,
+	undoIdx := s.appendOperation(
 		undoOperation{
 			operationIndex:   index,
+			prevUndoneBy:     s.undoneBy[index],
 			reverseOperation: redoOperation,
 		},
 	)
+	s.undoneBy[index] = undoIdx
 
 	return err
 }
@@ -793,15 +855,11 @@ func (s *Statement) cleanupFailedAllocation(task *pod_info.PodInfo, node *node_i
 }
 
 func (s *Statement) operationValid(i int) bool {
-	for undoIndex, operation := range s.operations {
-		if operation.Name() != undo {
-			continue
-		}
-		if operation.(undoOperation).operationIndex == i {
-			return !s.operationValid(undoIndex)
-		}
+	valid := true
+	for u := s.undoneBy[i]; u >= 0; u = s.undoneBy[u] {
+		valid = !valid
 	}
-	return true
+	return valid
 }
 
 func cloneFractionalGpuGroups(

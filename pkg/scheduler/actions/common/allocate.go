@@ -20,6 +20,8 @@ import (
 
 type jobAllocationOptions struct {
 	originalNodes map[common_info.PodID]string
+	// nodesByName optionally indexes the full node list passed to allocation, for O(1) original-node lookup.
+	nodesByName   map[string]*node_info.NodeInfo
 	unevictOnly   bool
 	explicitTasks []*pod_info.PodInfo
 }
@@ -181,6 +183,10 @@ func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*no
 		log.InfraLogger.Errorf("Failed to find job <%s> in session <%s>", task.Job, ssn.ID)
 		return false
 	}
+	origNode := findOriginalNode(nodes, task, opts)
+	if opts.unevictOnly && origNode == nil {
+		return false
+	}
 	err := ssn.PrePredicateFn(task, job)
 	if err != nil {
 		log.InfraLogger.V(6).Do(func() {
@@ -196,7 +202,7 @@ func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*no
 		return false
 	}
 
-	if origNode := findOriginalNode(nodes, task, opts.originalNodes); origNode != nil {
+	if origNode != nil {
 		if tryUnevictTaskOnOriginalNode(ssn, stmt, task, origNode) {
 			log.InfraLogger.V(6).Do(func() {
 				log.InfraLogger.Infof("Allocation succeeded for task: <%v/%v>", task.Namespace, task.Name)
@@ -206,8 +212,6 @@ func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*no
 		if opts.unevictOnly {
 			return false
 		}
-	} else if opts.unevictOnly {
-		return false
 	}
 
 	log.InfraLogger.V(6).Do(func() {
@@ -392,13 +396,23 @@ func isResizeStandInAllocatable(nodes []*node_info.NodeInfo, tasks []*pod_info.P
 }
 
 func findOriginalNode(
-	nodes []*node_info.NodeInfo, task *pod_info.PodInfo, originalNodes map[common_info.PodID]string,
+	nodes []*node_info.NodeInfo, task *pod_info.PodInfo, opts jobAllocationOptions,
 ) *node_info.NodeInfo {
-	if len(originalNodes) == 0 {
+	if len(opts.originalNodes) == 0 {
 		return nil
 	}
-	origNodeName, ok := originalNodes[task.UID]
+	origNodeName, ok := opts.originalNodes[task.UID]
 	if !ok || origNodeName == "" {
+		return nil
+	}
+	if opts.nodesByName != nil {
+		origNode := opts.nodesByName[origNodeName]
+		if origNode == nil {
+			return nil
+		}
+		if len(nodes) == len(opts.nodesByName) || slices.Contains(nodes, origNode) {
+			return origNode
+		}
 		return nil
 	}
 	for _, node := range nodes {

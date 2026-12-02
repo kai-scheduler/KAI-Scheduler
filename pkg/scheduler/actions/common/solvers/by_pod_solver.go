@@ -172,14 +172,21 @@ func (s *byPodSolver) tryScenarioWithEvictedVictims(ssn *framework.Session, scen
 	}
 
 	jobsToAllocate := common.GetJobsToAllocate(ssn, victimTasks, pendingJob)
-	isSuccessfulAllocations, _ :=
-		common.TryToVirtuallyAllocatePreemptorAndGetVictims(ssn, statement, nodes, pendingJob,
-			jobsToAllocate, victimTasks, podgroup_info.PartialTaskAllocation)
+	reallocateVictims := s.actionType == framework.Preempt || s.actionType == framework.Reclaim
+	var isSuccessfulAllocations bool
+	if reallocateVictims {
+		// Victims are re-placed from scratch below, so placing those ordered after the preemptor is wasted work.
+		isSuccessfulAllocations = common.TryToVirtuallyAllocatePreemptorUpToPreemptor(ssn, statement, nodes,
+			pendingJob, jobsToAllocate, victimTasks, podgroup_info.PartialTaskAllocation)
+	} else {
+		isSuccessfulAllocations, _ = common.TryToVirtuallyAllocatePreemptorAndGetVictims(ssn, statement, nodes,
+			pendingJob, jobsToAllocate, victimTasks, podgroup_info.PartialTaskAllocation)
+	}
 
 	if !isSuccessfulAllocations {
 		return false, nil
 	}
-	if s.actionType == framework.Preempt || s.actionType == framework.Reclaim {
+	if reallocateVictims {
 		if err := common.ReallocateVictimsPreferringOriginalNodes(
 			ssn, statement, nodes, uniqueVictims, originalNodes,
 		); err != nil {

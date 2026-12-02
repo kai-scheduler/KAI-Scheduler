@@ -37,13 +37,21 @@ func ReallocateVictimsPreferringOriginalNodes(
 		return err
 	}
 
-	restoreVictimsOnOriginalNodes(ssn, stmt, nodes, uniqueVictims, originalNodes)
-	reallocateRemainingVictims(ssn, stmt, nodes, uniqueVictims, originalNodes)
+	nodesByName := make(map[string]*node_info.NodeInfo, len(nodes))
+	for _, node := range nodes {
+		nodesByName[node.Name] = node
+	}
+
+	restoreVictimsOnOriginalNodes(ssn, stmt, nodes, nodesByName, uniqueVictims, originalNodes)
+	reallocateRemainingVictims(ssn, stmt, nodes, nodesByName, uniqueVictims, originalNodes)
 	return nil
 }
 
 func resetVictimPlacements(stmt *framework.Statement, uniqueVictims []*pod_info.PodInfo) error {
 	for _, task := range uniqueVictims {
+		if task.Status == pod_status.Releasing {
+			continue
+		}
 		if stmt.HasValidPipeline(task) {
 			if err := stmt.Unpipeline(task); err != nil {
 				return err
@@ -64,21 +72,38 @@ func restoreVictimsOnOriginalNodes(
 	ssn *framework.Session,
 	stmt *framework.Statement,
 	nodes []*node_info.NodeInfo,
+	nodesByName map[string]*node_info.NodeInfo,
 	uniqueVictims []*pod_info.PodInfo,
 	originalNodes map[common_info.PodID]string,
 ) {
+	// A job that failed to restore can only succeed later if some other restoration happened since
+	// (it may have freed room or satisfied an affinity), so retries are skipped otherwise.
+	restorationSeq := 0
+	lastFailedSeq := map[common_info.PodGroupID]int{}
+	firstPass := true
 	for {
 		progress := false
-		victimJobsQueue := buildReleasingVictimJobsQueue(ssn, uniqueVictims)
+		victimJobsQueue := buildReleasingVictimJobsQueueFiltered(ssn, uniqueVictims,
+			func(job *podgroup_info.PodGroupInfo) bool {
+				if firstPass {
+					return true
+				}
+				failedSeq, failed := lastFailedSeq[job.UID]
+				return !failed || failedSeq < restorationSeq
+			})
+		firstPass = false
 		if victimJobsQueue.IsEmpty() {
 			break
 		}
 		for !victimJobsQueue.IsEmpty() {
 			job := victimJobsQueue.PopNextJob()
-			if !restoreJobVictimsOnOriginalNodes(ssn, stmt, nodes, job, originalNodes) {
+			if !restoreJobVictimsOnOriginalNodes(ssn, stmt, nodes, nodesByName, job, originalNodes) {
+				lastFailedSeq[job.UID] = restorationSeq
 				continue
 			}
 			progress = true
+			restorationSeq++
+			delete(lastFailedSeq, job.UID)
 			if jobHasReleasingVictims(job, originalNodes) {
 				victimJobsQueue.PushJob(job)
 			}
@@ -93,6 +118,7 @@ func reallocateRemainingVictims(
 	ssn *framework.Session,
 	stmt *framework.Statement,
 	nodes []*node_info.NodeInfo,
+	nodesByName map[string]*node_info.NodeInfo,
 	uniqueVictims []*pod_info.PodInfo,
 	originalNodes map[common_info.PodID]string,
 ) {
@@ -101,6 +127,7 @@ func reallocateRemainingVictims(
 		job := remainingJobsQueue.PopNextJob()
 		allocateJobWithOptions(ssn, stmt, nodes, job, podgroup_info.VictimReallocation, jobAllocationOptions{
 			originalNodes: originalNodes,
+			nodesByName:   nodesByName,
 			unevictOnly:   false,
 		})
 	}
@@ -110,11 +137,13 @@ func restoreJobVictimsOnOriginalNodes(
 	ssn *framework.Session,
 	stmt *framework.Statement,
 	nodes []*node_info.NodeInfo,
+	nodesByName map[string]*node_info.NodeInfo,
 	job *podgroup_info.PodGroupInfo,
 	originalNodes map[common_info.PodID]string,
 ) bool {
 	if allocateJobWithOptions(ssn, stmt, nodes, job, podgroup_info.VictimReallocation, jobAllocationOptions{
 		originalNodes: originalNodes,
+		nodesByName:   nodesByName,
 		unevictOnly:   true,
 	}) {
 		return true
@@ -125,6 +154,7 @@ func restoreJobVictimsOnOriginalNodes(
 	for _, candidate := range collectElasticVictimCandidates(ssn, job, originalNodes) {
 		if allocateJobWithOptions(ssn, stmt, nodes, job, podgroup_info.VictimReallocation, jobAllocationOptions{
 			originalNodes: originalNodes,
+			nodesByName:   nodesByName,
 			unevictOnly:   true,
 			explicitTasks: []*pod_info.PodInfo{candidate},
 		}) {
@@ -181,12 +211,18 @@ func isElasticPodSetSatisfied(podSet *subgroup_info.PodSet) bool {
 }
 
 func buildReleasingVictimJobsQueue(ssn *framework.Session, victims []*pod_info.PodInfo) utils.JobsOrderByQueues {
+	return buildReleasingVictimJobsQueueFiltered(ssn, victims, nil)
+}
+
+func buildReleasingVictimJobsQueueFiltered(
+	ssn *framework.Session, victims []*pod_info.PodInfo, include func(*podgroup_info.PodGroupInfo) bool,
+) utils.JobsOrderByQueues {
 	jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{}
 	for _, task := range victims {
 		if task.Status != pod_status.Releasing {
 			continue
 		}
-		if job := ssn.ClusterInfo.PodGroupInfos[task.Job]; job != nil {
+		if job := ssn.ClusterInfo.PodGroupInfos[task.Job]; job != nil && (include == nil || include(job)) {
 			jobs[job.UID] = job
 		}
 	}
