@@ -110,7 +110,7 @@ func (su *defaultStatusUpdater) updatePodGroup(
 	if len(updateData.patchData) > 0 {
 		var patched *enginev2alpha2.PodGroup
 		patched, patchErr = su.kaiClient.SchedulingV2alpha2().PodGroups(podGroup.Namespace).Patch(
-			ctx, podGroup.Name, types.JSONPatchType, updateData.patchData, metav1.PatchOptions{}, updateData.subResources...,
+			ctx, podGroup.Name, types.MergePatchType, updateData.patchData, metav1.PatchOptions{}, updateData.subResources...,
 		)
 		if patchErr == nil {
 			updateData.writtenResourceVersions = append(updateData.writtenResourceVersions, patched.ResourceVersion)
@@ -166,7 +166,7 @@ func (su *defaultStatusUpdater) updatePodGroup(
 
 // isTerminalUpdateError reports whether an update error can never succeed on retry.
 func isTerminalUpdateError(err error) bool {
-	return apierrors.IsNotFound(err) || apierrors.IsConflict(err)
+	return apierrors.IsNotFound(err) || apierrors.IsConflict(err) || apierrors.IsForbidden(err)
 }
 
 func (su *defaultStatusUpdater) updateInFlightObject(key updatePayloadKey, objectType string, object *inflightUpdate) {
