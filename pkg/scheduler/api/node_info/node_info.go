@@ -404,7 +404,7 @@ func (ni *NodeInfo) isTaskAllocatableOnNonAllocatedResources(
 		return false
 	}
 
-	if !ni.isValidGpuPortion(&task.GpuRequirement) {
+	if ni.getResourceGpuPortion(&task.GpuRequirement) > 1 {
 		return false
 	}
 	nodeIdleOrReleasingWholeGpus := int64(math.Floor(nodeNonAllocatedVector.Get(resource_info.GPUIndex)))
@@ -738,11 +738,6 @@ func (ni *NodeInfo) getResourceGpuPortion(res *resource_info.GpuResourceRequirem
 	return res.GpuFractionalPortion()
 }
 
-func (ni *NodeInfo) isValidGpuPortion(res *resource_info.GpuResourceRequirement) bool {
-	gpuPortion := ni.getResourceGpuPortion(res)
-	return gpuPortion <= 1 || gpuPortion == float64(int(gpuPortion))
-}
-
 func getNodeGpuMemory(node *v1.Node) (int64, bool) {
 	gpuMemoryLabelValue, err := strconv.ParseInt(node.Labels[GpuMemoryLabel], 10, 64)
 	if err != nil {
@@ -851,7 +846,7 @@ func (ni *NodeInfo) setAcceptedResources(pi *pod_info.PodInfo) {
 func (ni *NodeInfo) lessEqualTaskToNodeResources(
 	task *pod_info.PodInfo, nodeResourcesVector resource_info.ResourceVector,
 ) bool {
-	if !ni.isValidGpuPortion(&task.GpuRequirement) {
+	if ni.getResourceGpuPortion(&task.GpuRequirement) > 1 {
 		return false
 	}
 	if !ni.lessEqualVectorsExcludingGPU(task.ResReqVector, nodeResourcesVector) {
