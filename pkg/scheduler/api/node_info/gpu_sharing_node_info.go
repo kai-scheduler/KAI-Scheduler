@@ -450,6 +450,30 @@ func (ni *NodeInfo) IsTaskFitOnGpuGroup(task *pod_info.PodInfo, gpuGroup string)
 		ni.IsGpuGroupComputeSharingModeCompatible(gpuGroup, task)
 }
 
+// IsTaskFitOnOwnGpuGroups reports whether a virtually evicted shared-GPU task still fits back on the GPU
+// groups it runs on. A GPU whose tasks were all evicted is counted as a whole releasing GPU, which another
+// task may have taken, so each such group also needs a whole idle or releasing GPU to be left.
+func (ni *NodeInfo) IsTaskFitOnOwnGpuGroups(task *pod_info.PodInfo) bool {
+	gpuGroups := task.GPUGroupIDs()
+	if len(gpuGroups) == 0 {
+		return false
+	}
+	wholeGPUs := int(ni.IdleVector.Get(resource_info.GPUIndex) + ni.ReleasingVector.Get(resource_info.GPUIndex))
+	for _, gpuGroup := range gpuGroups {
+		if !ni.enoughResourcesOnGpu(&task.GpuRequirement, gpuGroup) ||
+			!ni.IsGpuGroupComputeSharingModeCompatible(gpuGroup, task) {
+			return false
+		}
+		if ni.isAllGpuReleased(gpuGroup) {
+			if wholeGPUs == 0 {
+				return false
+			}
+			wholeGPUs--
+		}
+	}
+	return true
+}
+
 func (ni *NodeInfo) EnoughIdleResourcesOnGpu(resources *resource_info.GpuResourceRequirement, gpuGroup string) bool {
 	if _, foundOnAllocated := ni.AllocatedSharedGPUsMemory[gpuGroup]; !foundOnAllocated {
 		// If a gpu group is not found in allocated, it's an indication that this group is pipelined

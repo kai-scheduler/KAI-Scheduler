@@ -247,7 +247,7 @@ func restoreVictimTaskOnOwnNode(
 		return false
 	}
 	cp := stmt.Checkpoint()
-	if !allocateTaskToNode(ssn, stmt, task, node, true, mustPipeline) {
+	if !placeVictimTaskOnOwnNode(ssn, stmt, task, node, mustPipeline) {
 		return false
 	}
 	if task.Status == pod_status.Releasing || task.Status == pod_status.Pipelined {
@@ -258,6 +258,27 @@ func restoreVictimTaskOnOwnNode(
 		return false
 	}
 	return true
+}
+
+// placeVictimTaskOnOwnNode places the task on its node. A shared-GPU task goes straight back to its own GPU
+// groups: the GPU picker could prefer a fuller GPU and move it.
+func placeVictimTaskOnOwnNode(
+	ssn *framework.Session, stmt *framework.Statement, task *pod_info.PodInfo, node *node_info.NodeInfo,
+	mustPipeline bool,
+) bool {
+	if !task.IsFractionRequest() && !task.IsGpuMemoryRequest() {
+		return allocateTaskToNode(ssn, stmt, task, node, true, mustPipeline)
+	}
+	if !node.IsTaskFitOnOwnGpuGroups(task) {
+		return false
+	}
+	if !task.NUMAPlacement.IsEmpty() {
+		placement, err := ssn.GetNumaPlacement(task, node)
+		if err != nil || !placement.Equal(task.NUMAPlacement) {
+			return false
+		}
+	}
+	return stmt.Pipeline(task, node.Name, true) == nil
 }
 
 func taskAllocationModeForPipelining(

@@ -194,5 +194,66 @@ func getUnusedNodeVictimTestsMetadata() []integration_tests_utils.TestTopologyMe
 				},
 			},
 		},
+		// Fractional gang: victim_gang-0 must go back to its own GPU group "a" even though the GPU picker
+		// prefers the fuller GPU "b". Only victim_gang-1 moves.
+		{
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name: "fractional gang victim keeps its own GPU group",
+				Jobs: []*jobs_fake.TestJobBasic{
+					{
+						Name:                "victim_gang",
+						RequiredGPUsPerTask: 0.5,
+						Priority:            constants.PriorityTrainNumber,
+						QueueName:           "queue0",
+						RootSubGroupSet:     jobs_fake.DefaultSubGroup(2),
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{NodeName: "node1", State: pod_status.Running, GPUGroups: []string{"a"}},
+							{NodeName: "node0", State: pod_status.Running, GPUGroups: []string{"c"}},
+						},
+					},
+					{
+						Name:                "sharer",
+						RequiredGPUsPerTask: 0.5,
+						Priority:            constants.PriorityBuildNumber,
+						QueueName:           "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{NodeName: "node1", State: pod_status.Running, GPUGroups: []string{"b"}},
+						},
+					},
+					{
+						Name:                "preemptor",
+						RequiredGPUsPerTask: 1,
+						Priority:            constants.PriorityInferenceNumber,
+						QueueName:           "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{State: pod_status.Pending, NodeAffinityNames: []string{"node0"}},
+						},
+					},
+				},
+				Nodes: map[string]nodes_fake.TestNodeBasic{
+					"node0": {GPUs: 1},
+					"node1": {GPUs: 2},
+				},
+				Queues: []test_utils.TestQueueBasic{{Name: "queue0", DeservedGPUs: 4}},
+				TaskExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+					"victim_gang-0": {
+						NodeName: "node1", GPUsRequired: 0.5, GPUGroups: []string{"a"}, Status: pod_status.Running,
+					},
+					"victim_gang-1": {
+						NodeName: "node1", GPUsRequired: 0.5, DontValidateGPUGroup: true, Status: pod_status.Pipelined,
+					},
+					"sharer": {
+						NodeName: "node1", GPUsRequired: 0.5, GPUGroups: []string{"b"}, Status: pod_status.Running,
+					},
+					"preemptor": {NodeName: "node0", GPUsRequired: 1, Status: pod_status.Pipelined},
+				},
+				Mocks: &test_utils.TestMock{
+					CacheRequirements: &test_utils.CacheMocking{
+						NumberOfCacheEvictions:  1,
+						NumberOfPipelineActions: 2,
+					},
+				},
+			},
+		},
 	}
 }
