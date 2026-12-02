@@ -106,7 +106,6 @@ func (mr *minruntimePlugin) preemptFilterFn(pendingJob *podgroup_info.PodGroupIn
 }
 
 func (mr *minruntimePlugin) consolidationFilterFn(pendingJob *podgroup_info.PodGroupInfo, victim *podgroup_info.PodGroupInfo) bool {
-	// Consolidation can move every pod, including the minimum members of elastic jobs.
 	if victim.LastStartTimestamp == nil || victim.LastStartTimestamp.IsZero() {
 		return true
 	}
