@@ -15,6 +15,10 @@ import (
 // Unlimited marks an unlimited Deserved or MaxAllowed.
 const Unlimited = float64(-1)
 
+// residue is the largest amount left over that counts as nothing, so float residue such as 0.1+0.2-0.3 is not
+// handed to the next queue or priority.
+const residue = 1e-9
+
 // Queue holds one queue's quota for a single resource. Divide adds the queue's share to FairShare.
 type Queue struct {
 	ID                string
@@ -68,7 +72,8 @@ type remainingRequestedResource struct {
 }
 
 // DivideOverQuota divides total between queues by priority, highest first, and by weight within a priority, without
-// a deserved phase. Fractions left by rounding go one unit at a time, highest priority first.
+// a deserved phase. Fractions left by rounding go one unit at a time, highest priority first, and never past what a
+// queue can still request.
 func DivideOverQuota(total, kValue float64, queues []*Queue) (remaining float64) {
 	byPriority, priorities := getQueuesByPriority(queues)
 
@@ -126,7 +131,7 @@ func divideUpToFairShare(total, kValue float64, queues []*Queue) (float64, map[s
 				continue
 			}
 			q.FairShare += give
-			total -= give
+			total = subtract(total, give)
 			// A queue that asked for less than its share leaves some unassigned; another round gives it to the rest.
 			anotherRound = anotherRound || requested < fairShare
 		}
@@ -179,8 +184,8 @@ func getResourceToGiveInCurrentRound(fairShare, requested float64, q *Queue,
 	return give
 }
 
-// divideRemainingResource gives at most one unit to each queue, the largest leftover first, then the oldest queue,
-// then by ID, so the result doesn't depend on map order.
+// divideRemainingResource gives each queue at most one unit, or what it can still request if that is less. Queues are
+// served by the largest leftover first, then the oldest queue, then by ID, so the result doesn't depend on map order.
 func divideRemainingResource(total float64, remainingRequested map[string]*remainingRequestedResource) float64 {
 	sorted := make([]*remainingRequestedResource, 0, len(remainingRequested))
 	for _, l := range remainingRequested {
@@ -200,15 +205,22 @@ func divideRemainingResource(total float64, remainingRequested map[string]*remai
 		if total == 0 {
 			break
 		}
-		// A queue never gets more than it can still request, so a fractional request or MaxAllowed caps the unit.
-		give := math.Min(math.Min(1, total), getRemainingRequested(l.queue))
+		give := min(1, total, getRemainingRequested(l.queue))
 		if give <= 0 {
 			continue
 		}
 		l.queue.FairShare += give
-		total -= give
+		total = subtract(total, give)
 	}
 	return total
+}
+
+// subtract returns total-give, or zero when only float residue is left.
+func subtract(total, give float64) float64 {
+	if left := total - give; left > residue {
+		return left
+	}
+	return 0
 }
 
 func isQueueSatisfied(q *Queue) bool {

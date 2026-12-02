@@ -124,7 +124,7 @@ func TestDivide(t *testing.T) {
 
 // The leftover round hands out whole units; a queue whose remaining request or MaxAllowed is smaller than a unit
 // must not be given the whole unit.
-func TestDivideOverQuotaRemainderCapsAtTheRequest(t *testing.T) {
+func TestDivideRemainderCapsAtTheRequest(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		total    float64
@@ -132,6 +132,7 @@ func TestDivideOverQuotaRemainderCapsAtTheRequest(t *testing.T) {
 		expected map[string]float64
 	}{
 		{
+			// Equal queues: the ID breaks the tie, so "c" is the one left with less than its request.
 			name:     "fractional requests",
 			total:    10.2,
 			queues:   []*Queue{queue("a", 1, 0, 1, 3.5), queue("b", 1, 0, 1, 3.5), queue("c", 1, 0, 1, 3.5)},
@@ -146,10 +147,30 @@ func TestDivideOverQuotaRemainderCapsAtTheRequest(t *testing.T) {
 			},
 			expected: map[string]float64{"a": 0.5, "b": 0.5, "c": 0.2},
 		},
+		{
+			name:     "fractional deserved",
+			total:    5.8,
+			queues:   []*Queue{queue("a", 1, 2.5, 1, 3), queue("b", 1, 2.5, 1, 3)},
+			expected: map[string]float64{"a": 3, "b": 2.8},
+		},
+		{
+			name:  "the remainder stays with the higher priority",
+			total: 10.2,
+			queues: []*Queue{
+				queue("a", 2, 0, 1, 3.5), queue("b", 2, 0, 1, 3.5), queue("c", 2, 0, 1, 3.5),
+				queue("low", 1, 0, 1, math.Inf(1)),
+			},
+			expected: map[string]float64{"a": 3.5, "b": 3.5, "c": 3.2, "low": 0},
+		},
+		{
+			name:     "whole numbers are unchanged",
+			total:    10,
+			queues:   []*Queue{queue("a", 1, 0, 1, 4), queue("b", 1, 0, 1, 4), queue("c", 1, 0, 1, 4)},
+			expected: map[string]float64{"a": 4, "b": 3, "c": 3},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			remaining := DivideOverQuota(tc.total, 0, tc.queues)
-			if math.Abs(remaining) > 1e-9 {
+			if remaining := Divide(tc.total, 0, tc.queues); remaining != 0 {
 				t.Errorf("remaining = %v, expected 0", remaining)
 			}
 			for _, q := range tc.queues {
@@ -158,5 +179,31 @@ func TestDivideOverQuotaRemainderCapsAtTheRequest(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// add keeps 0.1+0.2 a run-time float64 sum (0.30000000000000004); as a constant expression it is exactly 0.3.
+func add(a, b float64) float64 { return a + b }
+
+func TestDivideDropsFloatResidue(t *testing.T) {
+	high, low := queue("high", 2, 0, 1, 0.3), queue("low", 1, 0, 1, math.Inf(1))
+	if remaining := Divide(add(0.1, 0.2), 0, []*Queue{high, low}); remaining != 0 {
+		t.Errorf("remaining = %v, expected 0", remaining)
+	}
+	if high.FairShare != 0.3 || low.FairShare != 0 {
+		t.Errorf("fair shares high = %v, low = %v, expected 0.3 and 0", high.FairShare, low.FairShare)
+	}
+}
+
+func TestDivideRemainingResourceDropsFloatResidue(t *testing.T) {
+	q := queue("a", 1, 0, 1, 0.3)
+	remaining := divideRemainingResource(add(0.1, 0.2), map[string]*remainingRequestedResource{
+		"a": {queue: q, remainingAmount: 0.3},
+	})
+	if remaining != 0 {
+		t.Errorf("remaining = %v, expected 0", remaining)
+	}
+	if q.FairShare != 0.3 {
+		t.Errorf("fair share = %v, expected 0.3", q.FairShare)
 	}
 }
