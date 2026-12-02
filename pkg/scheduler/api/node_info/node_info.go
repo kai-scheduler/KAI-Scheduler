@@ -814,14 +814,11 @@ func (ni *NodeInfo) lessEqualTaskToNodeResources(
 	if !ni.isValidGpuPortion(&task.GpuRequirement) {
 		return false
 	}
-	// A task sharing an already-counted DRA device does not need additional
-	// GPU capacity for that device.
-	if discount := ni.sharedDRAGpuDiscount(task); discount > 0 {
-		adjusted := nodeResourcesVector.Clone()
-		adjusted.Set(resource_info.GPUIndex, adjusted.Get(resource_info.GPUIndex)+discount)
-		return task.ResReqVector.LessEqual(adjusted)
+	if !ni.lessEqualVectorsExcludingGPU(task.ResReqVector, nodeResourcesVector) {
+		return false
 	}
-	return task.ResReqVector.LessEqual(nodeResourcesVector)
+	return task.ResReqVector.Get(resource_info.GPUIndex) <=
+		nodeResourcesVector.Get(resource_info.GPUIndex)+ni.sharedDRAGpuDiscount(task)
 }
 
 func isMigResource(rName v1.ResourceName) bool {
