@@ -115,8 +115,6 @@ func (op pipelineOperation) Reverse() error {
 	return op.reverseOperation()
 }
 
-var emptyPodInfo = &pod_info.PodInfo{}
-
 type undoOperation struct {
 	operationIndex   int
 	prevUndoneBy     int
@@ -128,7 +126,10 @@ func (op undoOperation) Name() string {
 }
 
 func (op undoOperation) TaskInfo() *pod_info.PodInfo {
-	return emptyPodInfo
+	return &pod_info.PodInfo{
+		UID: "",
+		Job: "",
+	}
 }
 
 func (op undoOperation) Reverse() error {
