@@ -32,11 +32,13 @@ func IsGPUOperatorCDIEnabled(ctx context.Context, readerClient client.Reader) (b
 		return false, err
 	}
 
-	cdiOnByDefault := clusterPolicyCDIEnabledByDefault(ctx, readerClient)
-	if !ptr.Deref(nvidiaClusterPolicy.Spec.CDI.Enabled, cdiOnByDefault) {
-		return false, nil
+	enabledByDefault := clusterPolicyCDIEnabledByDefault(ctx, readerClient)
+	enabled := ptr.Deref(nvidiaClusterPolicy.Spec.CDI.Enabled, enabledByDefault)
+	// GPU Operator 25.10+ (CRD defaults enabled to true) deprecated spec.cdi.default.
+	if enabledByDefault {
+		return enabled, nil
 	}
-	return cdiOnByDefault || ptr.Deref(nvidiaClusterPolicy.Spec.CDI.Default, false), nil
+	return enabled && ptr.Deref(nvidiaClusterPolicy.Spec.CDI.Default, false), nil
 }
 
 func clusterPolicyCDIEnabledByDefault(ctx context.Context, readerClient client.Reader) bool {
