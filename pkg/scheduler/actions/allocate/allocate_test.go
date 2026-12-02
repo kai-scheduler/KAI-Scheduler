@@ -197,7 +197,7 @@ func getTestsMetadata() []integration_tests_utils.TestTopologyMetadata {
 					"pending_q0_job0": {
 						NodeName:     "node0",
 						GPUsRequired: 1,
-						Status:       pod_status.Running,
+						Status:       pod_status.Binding,
 					},
 					"pending_q1_job0": {
 						GPUsRequired: 3,
