@@ -4,8 +4,6 @@
 package proportion
 
 import (
-	"fmt"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -31,6 +29,7 @@ var _ = Describe("reclaimVictimFilterFn", func() {
 		overQuotaQueue   common_info.QueueID = "over-quota-queue"
 		underQuotaQueue  common_info.QueueID = "under-quota-queue"
 		underQuotaJobUID                     = "under-quota-job"
+		migProfile                           = "nvidia.com/mig-2g.10gb"
 	)
 
 	var (
@@ -82,6 +81,21 @@ var _ = Describe("reclaimVictimFilterFn", func() {
 		return &podgroup_info.PodGroupInfo{UID: uid, Queue: queue}
 	}
 
+	reclaimerRequesting := func(uid common_info.PodGroupID, vm *resource_info.ResourceVectorMap,
+		name v1.ResourceName, count float64,
+	) *podgroup_info.PodGroupInfo {
+		vm.AddResource(name)
+		request := resource_info.NewResourceVector(vm)
+		request.Set(vm.GetIndex(name), count)
+		task := &pod_info.PodInfo{
+			UID: common_info.PodID("task-" + uid), Name: "task-" + string(uid), Job: uid,
+			Status: pod_status.Pending, ResReqVector: request, AcceptedResourceVector: request, VectorMap: vm,
+		}
+		job := podgroup_info.NewPodGroupInfoWithVectorMap(uid, vm, task)
+		job.Queue = reclaimerQueue
+		return job
+	}
+
 	requestedGPUs := func(reclaimer *podgroup_info.PodGroupInfo) float64 {
 		info := pp.buildReclaimerInfo(reclaimer, pp.minNodeGPUMemory, podgroup_info.PartialTaskAllocation)
 		return info.RequiredResources.Get(resource_info.GPUIndex)
@@ -116,15 +130,16 @@ var _ = Describe("reclaimVictimFilterFn", func() {
 		allocate, deallocate = pp.allocateHandlerFn(ssn), pp.deallocateHandlerFn(ssn)
 	})
 
-	It("answers by victim queue for every job of that queue", func() {
-		reclaimer := pendingJob("reclaimer", reclaimerQueue, 2)
-
-		for i := range 3 {
-			overQuotaVictim := victimIn(common_info.PodGroupID(fmt.Sprintf("over-quota-victim-%d", i)), overQuotaQueue)
-			underQuotaVictim := victimIn(common_info.PodGroupID(fmt.Sprintf("under-quota-victim-%d", i)), underQuotaQueue)
-			Expect(pp.reclaimVictimFilterFn(reclaimer, overQuotaVictim)).To(BeTrue())
-			Expect(pp.reclaimVictimFilterFn(reclaimer, underQuotaVictim)).To(BeFalse())
+	It("distinguishes sibling victim queues when the reclaimer shares their parent", func() {
+		const department common_info.QueueID = "department"
+		pp.queues[department] = gpuQueue(department, 10, 5)
+		for _, queue := range []common_info.QueueID{reclaimerQueue, overQuotaQueue, underQuotaQueue} {
+			pp.queues[queue].ParentQueue = department
 		}
+
+		reclaimer := pendingJob("reclaimer", reclaimerQueue, 2)
+		Expect(pp.reclaimVictimFilterFn(reclaimer, victimIn("over", overQuotaQueue))).To(BeTrue())
+		Expect(pp.reclaimVictimFilterFn(reclaimer, victimIn("under", underQuotaQueue))).To(BeFalse())
 	})
 
 	It("follows the victim queue's usage after allocate and deallocate events", func() {
@@ -231,25 +246,23 @@ var _ = Describe("reclaimVictimFilterFn", func() {
 		Expect(pp.reclaimVictimFilterFn(reclaimer, victim)).To(BeFalse())
 	})
 
+	It("distinguishes MIG slice counts in the same vector map", func() {
+		oneSlice := reclaimerRequesting("one-slice", vectorMap, migProfile, 1)
+		threeSlices := reclaimerRequesting("three-slices", vectorMap, migProfile, 3)
+		victim := victimIn("victim", overQuotaQueue)
+
+		// One 2g slice fits the reclaimer's quota of 4. Three slices exceed it, so the
+		// victim's 3 GPUs are compared with its fair share of 4 instead of its quota of 2.
+		Expect(pp.reclaimVictimFilterFn(oneSlice, victim)).To(BeTrue())
+		Expect(pp.reclaimVictimFilterFn(threeSlices, victim)).To(BeFalse())
+	})
+
 	It("does not reuse a result for a reclaimer whose vector map reads the same request differently", func() {
 		// Both requests are 1 of the resource at index 4. With a 2g MIG profile there it counts as 2 GPUs,
 		// which leaves the victim queue's 2 of 4 deserved GPUs protected. With another resource there the
 		// request has no GPUs, so the victim queue is not protected.
-		reclaimerWithVectorMap := func(uid common_info.PodGroupID, resourceAtIndex4 v1.ResourceName) *podgroup_info.PodGroupInfo {
-			jobVectorMap := resource_info.NewResourceVectorMap()
-			jobVectorMap.AddResource(resourceAtIndex4)
-			request := resource_info.ResourceVector{0, 0, 0, 0, 1}
-			task := &pod_info.PodInfo{
-				UID: common_info.PodID("task-" + uid), Name: "task-" + string(uid), Job: uid,
-				Status: pod_status.Pending, ResReqVector: request, AcceptedResourceVector: request,
-				VectorMap: jobVectorMap,
-			}
-			job := podgroup_info.NewPodGroupInfoWithVectorMap(uid, jobVectorMap, task)
-			job.Queue = reclaimerQueue
-			return job
-		}
-		migReclaimer := reclaimerWithVectorMap("mig", "nvidia.com/mig-2g.10gb")
-		otherReclaimer := reclaimerWithVectorMap("other", "example.com/other")
+		migReclaimer := reclaimerRequesting("mig", vectorMap, migProfile, 1)
+		otherReclaimer := reclaimerRequesting("other", resource_info.NewResourceVectorMap(), "example.com/other", 1)
 
 		Expect(pp.reclaimVictimFilterFn(migReclaimer, victimIn("victim-1", underQuotaQueue))).To(BeFalse())
 		Expect(pp.reclaimVictimFilterFn(otherReclaimer, victimIn("victim-2", underQuotaQueue))).To(BeTrue())
