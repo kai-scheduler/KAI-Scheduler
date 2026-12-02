@@ -4,10 +4,13 @@
 package gpu_sharing
 
 import (
+	"slices"
+
 	"k8s.io/apimachinery/pkg/util/uuid"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -47,48 +50,26 @@ func AllocateFractionalGPUTaskToNode(ssn *framework.Session, stmt *framework.Sta
 	return success
 }
 
-// AllocateFractionalGPUTaskToOriginalGPUs places a shared-GPU victim back onto its pre-eviction GPU groups
-// when all of them still fit, avoiding GPU-order plugins shifting the pod to another GPU on the same node.
-func AllocateFractionalGPUTaskToOriginalGPUs(
-	ssn *framework.Session, stmt *framework.Statement, pod *pod_info.PodInfo, node *node_info.NodeInfo,
-	mustPipeline bool, originalGPUIDs []string,
+// CanUnevictFractionalGPUTaskOnOriginalGPUs reports whether a shared-GPU victim still fits on
+// all of its pre-eviction GPU groups without mutating node or task state.
+func CanUnevictFractionalGPUTaskOnOriginalGPUs(
+	pod *pod_info.PodInfo, node *node_info.NodeInfo, originalGPUIDs []string,
 ) bool {
-	if len(originalGPUIDs) == 0 {
-		return AllocateFractionalGPUTaskToNode(ssn, stmt, pod, node, true, mustPipeline)
+	if len(originalGPUIDs) == 0 || len(originalGPUIDs) != int(pod.GpuRequirement.GetNumOfGpuDevices()) {
+		return false
 	}
-	fittingGPUs := ssn.FittingGPUs(node, pod)
-	fittingSet := map[string]bool{}
-	wholeGPUCount := 0
-	for _, gpuID := range fittingGPUs {
-		if gpuID == pod_info.WholeGpuIndicator {
-			wholeGPUCount++
-		} else {
-			fittingSet[gpuID] = true
-		}
-	}
-
-	for _, gpuID := range originalGPUIDs {
-		if gpuID == pod_info.WholeGpuIndicator {
+	wholeGPUCount := int(node.IdleVector.Get(resource_info.GPUIndex)) + int(node.ReleasingVector.Get(resource_info.GPUIndex))
+	for i, gpuID := range originalGPUIDs {
+		if gpuID == pod_info.WholeGpuIndicator || slices.Contains(originalGPUIDs[:i], gpuID) {
 			return false
 		}
-		if fittingSet[gpuID] {
+		if _, exists := node.UsedSharedGPUsMemory[gpuID]; exists && node.IsTaskFitOnGpuGroup(pod, gpuID) {
 			continue
 		}
-		// When every pod on gpuID was evicted, FittingGPUs represents it as WholeGpuIndicator instead of its group ID.
 		if wholeGPUCount > 0 && canReclaimReleasedOriginalGPU(node, pod, gpuID) {
 			wholeGPUCount--
 			continue
 		}
-		return false
-	}
-	gpuForSharing := GetNodePreferableGpuForSharing(originalGPUIDs, node, pod, true)
-	if gpuForSharing == nil {
-		return false
-	}
-	pod.SetFractionalGpuGroups(gpuForSharing.FractionalGpuGroups)
-	isPipelineOnly := mustPipeline || gpuForSharing.IsReleasing
-	if !allocateSharedGPUTask(ssn, stmt, node, pod, isPipelineOnly, true) {
-		pod.FractionalGpuGroups = nil
 		return false
 	}
 	return true

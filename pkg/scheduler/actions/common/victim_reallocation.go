@@ -15,57 +15,77 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/scheduler_util"
 )
 
-// ReallocateVictimsPreferringOriginalNodes re-evaluates victim placements after Pass 1 has placed
-// the preemptor:
-//  1. Undo Pass-1 victim placements while keeping the preemptor placed.
-//  2. Restore every victim that still fits on its original node (Unevict-only), repeating to a fixed
-//     point so co-dependent victims (e.g. inter-pod affinity) can restore together.
-//  3. Re-place any remaining Releasing victims across all feasible nodes, still preferring their
-//     original nodes when re-allocating partially displaced gangs.
-func ReallocateVictimsPreferringOriginalNodes(
+// AllocatePreemptorAndReallocateVictims simulates placing preemptor and re-placing evicted victims
+// in a single forward pass without undoing placements:
+//  1. Place any victim jobs ordered before preemptor in jobsToAllocate (preferring their original
+//     nodes), matching Allocate's queue order so Reclaim does not evict when Allocate would hand
+//     the freed resources back to the victim's queue on the next cycle.
+//  2. Place preemptor.
+//  3. Unevict every remaining Releasing victim that still fits in place on its original node
+//     (same NUMA placement and shared-GPU groups).
+//  4. Re-place any remaining Releasing victims across all feasible nodes.
+func AllocatePreemptorAndReallocateVictims(
 	ssn *framework.Session,
 	stmt *framework.Statement,
 	nodes []*node_info.NodeInfo,
-	uniqueVictims []*pod_info.PodInfo,
-	originalNodes map[common_info.PodID]string,
-) error {
-	if len(uniqueVictims) == 0 {
-		return nil
-	}
-
-	if err := resetVictimPlacements(stmt, uniqueVictims); err != nil {
-		return err
-	}
-
-	nodesByName := make(map[string]*node_info.NodeInfo, len(nodes))
-	for _, node := range nodes {
-		nodesByName[node.Name] = node
-	}
-
-	restoreVictimsOnOriginalNodes(ssn, stmt, nodes, nodesByName, uniqueVictims, originalNodes)
-	reallocateRemainingVictims(ssn, stmt, nodes, nodesByName, uniqueVictims, originalNodes)
-	return nil
-}
-
-func resetVictimPlacements(stmt *framework.Statement, uniqueVictims []*pod_info.PodInfo) error {
-	for _, task := range uniqueVictims {
-		if task.Status == pod_status.Releasing {
+	preemptor *podgroup_info.PodGroupInfo,
+	jobsToAllocate *utils.JobsOrderByQueues,
+	victimTasks []*pod_info.PodInfo,
+	preemptorAllocationMode podgroup_info.TaskAllocationMode,
+) bool {
+	originalNodes := make(map[common_info.PodID]string, len(victimTasks))
+	uniqueVictims := make([]*pod_info.PodInfo, 0, len(victimTasks))
+	potentialVictimsMap := make(map[common_info.PodGroupID]bool, len(victimTasks))
+	for _, task := range victimTasks {
+		potentialVictimsMap[task.Job] = true
+		if _, exists := originalNodes[task.UID]; exists {
 			continue
 		}
-		if stmt.HasValidPipeline(task) {
-			if err := stmt.Unpipeline(task); err != nil {
-				return err
+		originalNodes[task.UID] = task.NodeName
+		uniqueVictims = append(uniqueVictims, task)
+	}
+
+	var nodesByName map[string]*node_info.NodeInfo
+	ensureNodesByName := func() map[string]*node_info.NodeInfo {
+		if nodesByName == nil {
+			nodesByName = make(map[string]*node_info.NodeInfo, len(nodes))
+			for _, node := range nodes {
+				nodesByName[node.Name] = node
 			}
 		}
+		return nodesByName
 	}
-	for _, task := range uniqueVictims {
-		if task.Status != pod_status.Releasing {
-			if err := stmt.Reevict(task); err != nil {
-				return err
+
+	preemptorAllocated := false
+	for !jobsToAllocate.IsEmpty() {
+		jobToAllocate := jobsToAllocate.PopNextJob()
+		if jobToAllocate.UID == preemptor.UID {
+			if !AllocateJob(ssn, stmt, nodes, preemptor, preemptorAllocationMode) {
+				return false
 			}
+			preemptorAllocated = true
+			break
 		}
+		if !potentialVictimsMap[jobToAllocate.UID] {
+			continue
+		}
+		allocateJobWithOptions(ssn, stmt, nodes, jobToAllocate, podgroup_info.VictimReallocation, jobAllocationOptions{
+			originalNodes: originalNodes,
+			nodesByName:   ensureNodesByName(),
+			unevictOnly:   false,
+		})
 	}
-	return nil
+	if !preemptorAllocated {
+		return false
+	}
+	if len(uniqueVictims) == 0 {
+		return true
+	}
+
+	ensureNodesByName()
+	restoreVictimsOnOriginalNodes(ssn, stmt, nodes, nodesByName, uniqueVictims, originalNodes)
+	reallocateRemainingVictims(ssn, stmt, nodes, nodesByName, uniqueVictims, originalNodes)
+	return true
 }
 
 func restoreVictimsOnOriginalNodes(
@@ -76,29 +96,39 @@ func restoreVictimsOnOriginalNodes(
 	uniqueVictims []*pod_info.PodInfo,
 	originalNodes map[common_info.PodID]string,
 ) {
-	// A job that failed to restore can only succeed later if some other restoration happened since
-	// (it may have freed room or satisfied an affinity), so retries are skipped otherwise.
+	// A job that failed on predicates/subsets can only succeed later if some other restoration
+	// happened since (e.g. satisfying inter-pod affinity); resource/quota failures cannot recover.
 	restorationSeq := 0
 	lastFailedSeq := map[common_info.PodGroupID]int{}
+	permanentlyFailed := map[common_info.PodGroupID]bool{}
 	firstPass := true
 	for {
 		progress := false
-		victimJobsQueue := buildReleasingVictimJobsQueueFiltered(ssn, uniqueVictims,
-			func(job *podgroup_info.PodGroupInfo) bool {
-				if firstPass {
-					return true
+		var include func(*podgroup_info.PodGroupInfo) bool
+		if !firstPass {
+			include = func(job *podgroup_info.PodGroupInfo) bool {
+				if permanentlyFailed[job.UID] {
+					return false
 				}
 				failedSeq, failed := lastFailedSeq[job.UID]
 				return !failed || failedSeq < restorationSeq
-			})
+			}
+		}
+		victimJobsQueue := buildReleasingVictimJobsQueueFiltered(ssn, uniqueVictims, include)
 		firstPass = false
 		if victimJobsQueue.IsEmpty() {
 			break
 		}
 		for !victimJobsQueue.IsEmpty() {
 			job := victimJobsQueue.PopNextJob()
-			if !restoreJobVictimsOnOriginalNodes(ssn, stmt, nodes, nodesByName, job, originalNodes) {
-				lastFailedSeq[job.UID] = restorationSeq
+			restored, retryable := restoreJobVictimsOnOriginalNodes(ssn, stmt, nodes, nodesByName, job, originalNodes)
+			if !restored {
+				if retryable {
+					lastFailedSeq[job.UID] = restorationSeq
+				} else {
+					delete(lastFailedSeq, job.UID)
+					permanentlyFailed[job.UID] = true
+				}
 				continue
 			}
 			progress = true
@@ -108,7 +138,7 @@ func restoreVictimsOnOriginalNodes(
 				victimJobsQueue.PushJob(job)
 			}
 		}
-		if !progress {
+		if !progress || len(lastFailedSeq) == 0 {
 			break
 		}
 	}
@@ -140,28 +170,34 @@ func restoreJobVictimsOnOriginalNodes(
 	nodesByName map[string]*node_info.NodeInfo,
 	job *podgroup_info.PodGroupInfo,
 	originalNodes map[common_info.PodID]string,
-) bool {
+) (restored bool, retryable bool) {
 	if allocateJobWithOptions(ssn, stmt, nodes, job, podgroup_info.VictimReallocation, jobAllocationOptions{
-		originalNodes: originalNodes,
-		nodesByName:   nodesByName,
-		unevictOnly:   true,
+		originalNodes:           originalNodes,
+		nodesByName:             nodesByName,
+		unevictOnly:             true,
+		retryableUnevictFailure: &retryable,
 	}) {
-		return true
+		return true, false
 	}
 
 	// Elastic jobs above minAvailable request only one task at a time from GetTasksToAllocate; if that
 	// first task lost its original node, other evicted surplus siblings may still fit on theirs.
 	for _, candidate := range collectElasticVictimCandidates(ssn, job, originalNodes) {
+		candidateRetryable := false
 		if allocateJobWithOptions(ssn, stmt, nodes, job, podgroup_info.VictimReallocation, jobAllocationOptions{
-			originalNodes: originalNodes,
-			nodesByName:   nodesByName,
-			unevictOnly:   true,
-			explicitTasks: []*pod_info.PodInfo{candidate},
+			originalNodes:           originalNodes,
+			nodesByName:             nodesByName,
+			unevictOnly:             true,
+			explicitTasks:           []*pod_info.PodInfo{candidate},
+			retryableUnevictFailure: &candidateRetryable,
 		}) {
-			return true
+			return true, false
+		}
+		if candidateRetryable {
+			retryable = true
 		}
 	}
-	return false
+	return false, retryable
 }
 
 func collectElasticVictimCandidates(
@@ -174,8 +210,8 @@ func collectElasticVictimCandidates(
 	}
 	podSets := job.GetAllPodSets()
 	pq := scheduler_util.NewPriorityQueue(ssn.TaskOrderFn, scheduler_util.QueueCapacityInfinite)
-	for _, task := range job.GetAllPodsMap() {
-		if task.Status != pod_status.Releasing || !task.IsVirtualStatus {
+	for _, task := range job.PodStatusIndex[pod_status.Releasing] {
+		if !task.IsVirtualStatus {
 			continue
 		}
 		if _, ok := originalNodes[task.UID]; !ok {
@@ -234,8 +270,8 @@ func buildReleasingVictimJobsQueueFiltered(
 }
 
 func jobHasReleasingVictims(job *podgroup_info.PodGroupInfo, originalNodes map[common_info.PodID]string) bool {
-	for _, task := range job.GetAllPodsMap() {
-		if task.Status == pod_status.Releasing && task.IsVirtualStatus {
+	for _, task := range job.PodStatusIndex[pod_status.Releasing] {
+		if task.IsVirtualStatus {
 			if _, ok := originalNodes[task.UID]; ok {
 				return true
 			}

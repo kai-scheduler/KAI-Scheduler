@@ -96,9 +96,6 @@ type pipelineOperation struct {
 	previousNumaPlacement       pod_info.NUMAPlacement
 	previousResourceClaimInfo   bindrequest_info.ResourceClaimInfo
 	nextNode                    string
-	nextFractionalGpuGroups     []schedulingv1alpha2.FractionalGpuGroup
-	nextNumaPlacement           pod_info.NUMAPlacement
-	nextResourceClaimInfo       bindrequest_info.ResourceClaimInfo
 	message                     string
 	reverseOperation            ReverseOperation
 }
@@ -117,7 +114,6 @@ func (op pipelineOperation) Reverse() error {
 
 type undoOperation struct {
 	operationIndex   int
-	prevUndoneBy     int
 	reverseOperation ReverseOperation
 }
 

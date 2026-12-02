@@ -160,41 +160,20 @@ func (s *byPodSolver) handleScenarioSolution(
 func (s *byPodSolver) tryScenarioWithEvictedVictims(ssn *framework.Session, scenario *scenario.ByNodeScenario,
 	statement *framework.Statement, victimTasks []*pod_info.PodInfo, nodes []*node_info.NodeInfo) (bool, *simulationVictims) {
 	pendingJob := scenario.GetPreemptor()
-
-	originalNodes := make(map[common_info.PodID]string, len(victimTasks))
-	uniqueVictims := make([]*pod_info.PodInfo, 0, len(victimTasks))
-	for _, task := range victimTasks {
-		if _, exists := originalNodes[task.UID]; exists {
-			continue
-		}
-		originalNodes[task.UID] = task.NodeName
-		uniqueVictims = append(uniqueVictims, task)
-	}
-
 	jobsToAllocate := common.GetJobsToAllocate(ssn, victimTasks, pendingJob)
-	reallocateVictims := s.actionType == framework.Preempt || s.actionType == framework.Reclaim
+
 	var isSuccessfulAllocations bool
-	if reallocateVictims {
-		// Victims are re-placed from scratch below, so placing those ordered after the preemptor is wasted work.
-		isSuccessfulAllocations = common.TryToVirtuallyAllocatePreemptorUpToPreemptor(ssn, statement, nodes,
+	if s.actionType == framework.Preempt || s.actionType == framework.Reclaim {
+		isSuccessfulAllocations = common.AllocatePreemptorAndReallocateVictims(ssn, statement, nodes,
 			pendingJob, jobsToAllocate, victimTasks, podgroup_info.PartialTaskAllocation)
 	} else {
 		isSuccessfulAllocations, _ = common.TryToVirtuallyAllocatePreemptorAndGetVictims(ssn, statement, nodes,
 			pendingJob, jobsToAllocate, victimTasks, podgroup_info.PartialTaskAllocation)
 	}
-
 	if !isSuccessfulAllocations {
 		return false, nil
 	}
-	if reallocateVictims {
-		if err := common.ReallocateVictimsPreferringOriginalNodes(
-			ssn, statement, nodes, uniqueVictims, originalNodes,
-		); err != nil {
-			log.InfraLogger.Errorf("Failed to reallocate victims for pending job <%s/%s>: %v",
-				pendingJob.Namespace, pendingJob.Name, err)
-			return false, nil
-		}
-	}
+
 	actualVictims := newCalculatedVictimsStruct()
 	for _, victimTask := range victimTasks {
 		switch victimTask.Status {
@@ -204,7 +183,7 @@ func (s *byPodSolver) tryScenarioWithEvictedVictims(ssn *framework.Session, scen
 			actualVictims.pipelinedVictims = append(actualVictims.pipelinedVictims, victimTask)
 		}
 	}
-	return isSuccessfulAllocations, actualVictims
+	return true, actualVictims
 }
 
 func getVictimJobsFromVictimTasks(

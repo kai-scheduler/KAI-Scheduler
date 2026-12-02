@@ -8,11 +8,14 @@ import (
 	"slices"
 	"sort"
 
+	"k8s.io/apimachinery/pkg/types"
+
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/gpu_sharing"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
@@ -21,9 +24,10 @@ import (
 type jobAllocationOptions struct {
 	originalNodes map[common_info.PodID]string
 	// nodesByName optionally indexes the full node list passed to allocation, for O(1) original-node lookup.
-	nodesByName   map[string]*node_info.NodeInfo
-	unevictOnly   bool
-	explicitTasks []*pod_info.PodInfo
+	nodesByName             map[string]*node_info.NodeInfo
+	unevictOnly             bool
+	explicitTasks           []*pod_info.PodInfo
+	retryableUnevictFailure *bool
 }
 
 func AllocateJob(ssn *framework.Session, stmt *framework.Statement, nodes []*node_info.NodeInfo,
@@ -46,6 +50,14 @@ func allocateJobWithOptions(ssn *framework.Session, stmt *framework.Statement, n
 	if job.IsResizeStandIn() {
 		return isResizeStandInAllocatable(nodes, tasksToAllocate)
 	}
+	if opts.unevictOnly {
+		for _, task := range tasksToAllocate {
+			origNode := findOriginalNode(nodes, task, opts)
+			if origNode == nil || !origNode.IsTaskAllocatableOnReleasingOrIdle(task) {
+				return false
+			}
+		}
+	}
 	isSimulation := allocationMode != podgroup_info.RealTaskAllocation
 
 	result := ssn.IsJobOverQueueCapacityFn(job, tasksToAllocate)
@@ -61,6 +73,9 @@ func allocateJobWithOptions(ssn *framework.Session, stmt *framework.Statement, n
 	allocated := allocateSubGroupSet(ssn, stmt, nodes, job, job.RootSubGroupSet, tasksToAllocate, isSimulation, opts)
 	if !allocated && opts.unevictOnly {
 		job.JobFitErrors = job.JobFitErrors[:prevJobFitErrorsLen]
+		if opts.retryableUnevictFailure != nil {
+			*opts.retryableUnevictFailure = true
+		}
 	}
 	return allocated
 }
@@ -184,7 +199,7 @@ func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*no
 		return false
 	}
 	origNode := findOriginalNode(nodes, task, opts)
-	if opts.unevictOnly && origNode == nil {
+	if opts.unevictOnly && (origNode == nil || !origNode.IsTaskAllocatableOnReleasingOrIdle(task)) {
 		return false
 	}
 	err := ssn.PrePredicateFn(task, job)
@@ -423,72 +438,80 @@ func findOriginalNode(
 	return nil
 }
 
-// tryUnevictTaskOnOriginalNode restores a virtually evicted victim in place on its original node.
-// Same-node shifts that record a pipeline op (e.g. changing NUMA zone or GPU group) are rolled back.
+// tryUnevictTaskOnOriginalNode restores a virtually evicted victim in place on its original node
+// when it still fits with the same NUMA placement and shared-GPU groups.
 func tryUnevictTaskOnOriginalNode(
 	ssn *framework.Session, stmt *framework.Statement, task *pod_info.PodInfo, origNode *node_info.NodeInfo,
 ) bool {
+	taskOnNode, found := origNode.PodInfos[pod_info.PodKey(task.Pod)]
+	if !found {
+		return false
+	}
 	fits, mustPipeline := ssn.FittingNode(task, origNode, true)
 	if !fits {
 		return false
 	}
 
-	prevNuma := task.NUMAPlacement.Clone()
-	prevGpuGroups := slices.Clone(task.FractionalGpuGroups)
-	cp := stmt.Checkpoint()
+	canRestore := func() bool {
+		if !canRestoreNumaPlacementOnOriginalNode(ssn, task, origNode, taskOnNode) {
+			return false
+		}
+		if task.IsFractionRequest() || task.IsGpuMemoryRequest() {
+			return gpu_sharing.CanUnevictFractionalGPUTaskOnOriginalGPUs(task, origNode, taskOnNode.GPUGroupIDs())
+		}
+		return true
+	}
 
-	if !allocateVictimTaskToOriginalNode(ssn, stmt, task, origNode, mustPipeline) {
-		task.NUMAPlacement = prevNuma
-		task.FractionalGpuGroups = prevGpuGroups
+	var compatible bool
+	if !mustPipeline {
+		compatible = canRestore()
+	} else {
+		ssn.WithoutTerminatingPods(task, origNode, func() {
+			compatible = canRestore()
+		})
+	}
+	if !compatible {
 		return false
 	}
-	if stmt.HasValidPipeline(task) {
-		if err := stmt.Rollback(cp); err != nil {
-			log.InfraLogger.Errorf("Failed to rollback statement in session %v, err: %v", ssn.ID, err)
-		}
-		task.NUMAPlacement = prevNuma
-		task.FractionalGpuGroups = prevGpuGroups
+
+	task.FractionalGpuGroups = slices.Clone(taskOnNode.FractionalGpuGroups)
+	task.NUMAPlacement = taskOnNode.NUMAPlacement.Clone()
+	if err := stmt.Unevict(task); err != nil {
+		log.InfraLogger.Errorf("Failed to unevict task <%v/%v> to node <%v> in Session <%v>: %v",
+			task.Namespace, task.Name, origNode.Name, ssn.ID, err)
 		return false
 	}
 	return true
 }
 
-func allocateVictimTaskToOriginalNode(
-	ssn *framework.Session, stmt *framework.Statement, task *pod_info.PodInfo, node *node_info.NodeInfo,
-	mustPipeline bool,
+func canRestoreNumaPlacementOnOriginalNode(
+	ssn *framework.Session, task *pod_info.PodInfo, origNode *node_info.NodeInfo, taskOnNode *pod_info.PodInfo,
 ) bool {
-	if !mustPipeline {
-		return placeVictimTaskOnOriginalNode(ssn, stmt, task, node, mustPipeline)
+	if taskOnNode.NUMAPlacement.IsEmpty() {
+		placement, err := ssn.GetNumaPlacement(task, origNode)
+		return err == nil && placement.IsEmpty()
 	}
-	var success bool
-	ssn.WithoutTerminatingPods(task, node, func() {
-		success = placeVictimTaskOnOriginalNode(ssn, stmt, task, node, mustPipeline)
-	})
-	return success
-}
-
-func placeVictimTaskOnOriginalNode(
-	ssn *framework.Session, stmt *framework.Statement, task *pod_info.PodInfo, node *node_info.NodeInfo,
-	mustPipeline bool,
-) bool {
-	placement, err := ssn.GetNumaPlacement(task, node)
-	if err != nil {
-		log.InfraLogger.V(6).Do(func() {
-			log.InfraLogger.Infof("Failed to solve NUMA placement for task <%s/%s> on node %s: %v",
-				task.Namespace, task.Name, node.Name, err)
-		})
-		return false
-	}
-	task.NUMAPlacement = placement
-
-	if task.IsFractionRequest() || task.IsGpuMemoryRequest() {
-		taskOnNode, found := node.PodInfos[pod_info.PodKey(task.Pod)]
-		if !found {
-			return false
+	if topo := origNode.NumaTopology; topo != nil && topo.Policy != node_info.TopologyPolicyNone {
+		for _, zone := range taskOnNode.NUMAPlacement.Zones {
+			if zone.ZoneIndex < 0 || zone.ZoneIndex >= len(topo.Zones) {
+				return false
+			}
+			delta := resource_info.NewResourceVectorFromResourceList(zone.Amount, topo.VectorMap)
+			if !delta.LessEqual(topo.Zones[zone.ZoneIndex].Available) {
+				return false
+			}
 		}
-		return gpu_sharing.AllocateFractionalGPUTaskToOriginalGPUs(
-			ssn, stmt, task, node, mustPipeline, taskOnNode.GPUGroupIDs())
+		if topo.MemoryGroups != nil && topo.MemoryGroups.Known && len(taskOnNode.NUMAPlacement.MemoryGroups) > 0 {
+			ownerUID := types.UID(task.UID)
+			if task.Pod != nil && task.Pod.UID != "" {
+				ownerUID = task.Pod.UID
+			}
+			if err := topo.MemoryGroups.ValidateOwner(topo, ownerUID, taskOnNode.NUMAPlacement.MemoryGroups); err != nil {
+				return false
+			}
+		}
+		return true
 	}
-
-	return pipelineTaskToNode(ssn, stmt, task, node, true)
+	placement, err := ssn.GetNumaPlacement(task, origNode)
+	return err == nil && (placement.IsEmpty() || placement.Equal(taskOnNode.NUMAPlacement))
 }
