@@ -45,6 +45,39 @@ func TestMutateConvertsLegacyGpuMemoryWithoutConfigmap(t *testing.T) {
 	}
 }
 
+func TestMutateComparesLegacyMemoryQuantities(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		value     string
+		wantError bool
+	}{
+		{name: "canonical unit", value: "1Gi"},
+		{name: "equivalent unit", value: "1024Mi"},
+		{name: "equivalent bytes", value: "1073741824"},
+		{name: "different quantity", value: "2Gi", wantError: true},
+		{name: "invalid quantity", value: "invalid", wantError: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pod := &v1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{
+					constants.GpuMemory:                  "1024",
+					nvFractionsRequestKey("container-0"): tt.value,
+				}},
+				Spec: v1.PodSpec{Containers: []v1.Container{{Name: "container-0"}}},
+			}
+			before := pod.DeepCopy()
+			err := New("").Mutate(pod)
+			if tt.wantError {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				assert.NoError(t, New("").Validate(context.Background(), nil, pod))
+			}
+			assert.Equal(t, before.Annotations, pod.Annotations)
+		})
+	}
+}
+
 func TestMutateConvertsLegacyGpuMemoryForNamedContainer(t *testing.T) {
 	pod := &v1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{
