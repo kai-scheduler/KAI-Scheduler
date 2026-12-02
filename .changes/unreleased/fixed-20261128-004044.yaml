@@ -1,6 +1,0 @@
-kind: Fixed
-body: |-
-  Prevent pipelined allocations from making in-quota running pods eligible for reclaim.
-custom:
-  Author: "enoodle"
-  Issue: "2800"
