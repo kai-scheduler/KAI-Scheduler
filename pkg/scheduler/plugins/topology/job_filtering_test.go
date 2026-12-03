@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"golang.org/x/exp/maps"
 	v1 "k8s.io/api/core/v1"
+	resourceapi "k8s.io/api/resource/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
@@ -31,10 +33,50 @@ import (
 
 var testVectorMap = resource_info.NewResourceVectorMap()
 
+func newTaskFromVector(vectorMap *resource_info.ResourceVectorMap, vector resource_info.ResourceVector, useDRA bool) *pod_info.PodInfo {
+	if !useDRA {
+		return &pod_info.PodInfo{
+			VectorMap:      vectorMap,
+			ResReqVector:   vector,
+			GpuRequirement: *resource_info.NewGpuResourceRequirementWithGpus(vector.Get(resource_info.GPUIndex), 0),
+		}
+	}
+	pod := &v1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "dra-task", Namespace: "default"},
+		Spec: v1.PodSpec{
+			Containers: []v1.Container{{
+				Resources: v1.ResourceRequirements{Requests: v1.ResourceList{
+					v1.ResourceCPU:    *resource.NewMilliQuantity(int64(vector.Get(resource_info.CPUIndex)), resource.DecimalSI),
+					v1.ResourceMemory: *resource.NewQuantity(int64(vector.Get(resource_info.MemoryIndex)), resource.BinarySI),
+				}},
+			}},
+		},
+	}
+	var opts []pod_info.TaskInfoOptions
+	if draGPUs := int64(vector.Get(resource_info.GPUIndex)); draGPUs > 0 {
+		pod.Spec.ResourceClaims = []v1.PodResourceClaim{{Name: "gpu", ResourceClaimName: ptr.To("gpu-claim")}}
+		opts = append(opts, pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{{
+			ObjectMeta: metav1.ObjectMeta{Name: "gpu-claim", Namespace: "default"},
+			Spec: resourceapi.ResourceClaimSpec{Devices: resourceapi.DeviceClaim{
+				Requests: []resourceapi.DeviceRequest{{
+					Name: "gpu",
+					Exactly: &resourceapi.ExactDeviceRequest{
+						DeviceClassName: "gpu.nvidia.com",
+						AllocationMode:  resourceapi.DeviceAllocationModeExactCount,
+						Count:           draGPUs,
+					},
+				}},
+			}},
+		}}})
+	}
+	return pod_info.NewTaskInfo(pod, vectorMap, opts...)
+}
+
 func TestUseRepresentorPodsAccounting(t *testing.T) {
 	tests := []struct {
 		name     string
 		vectors  []resource_info.ResourceVector
+		useDRA   bool
 		expected bool
 	}{
 		{name: "empty", expected: true},
@@ -45,6 +87,9 @@ func TestUseRepresentorPodsAccounting(t *testing.T) {
 		{name: "different GPU count", vectors: []resource_info.ResourceVector{{8000, 32, 1, 1}, {8000, 32, 2, 1}}},
 		{name: "different GPU fractions", vectors: []resource_info.ResourceVector{{8000, 32, 0.25, 1}, {8000, 32, 0.5, 1}}},
 		{name: "mixed GPU and CPU", vectors: []resource_info.ResourceVector{{8000, 32, 0, 1}, {8000, 32, 1, 1}}},
+		{name: "identical DRA GPUs", vectors: []resource_info.ResourceVector{{8000, 32, 1, 1}, {8000, 32, 1, 1}}, useDRA: true, expected: true},
+		{name: "mixed DRA GPU and CPU", vectors: []resource_info.ResourceVector{{8000, 32, 1, 1}, {8000, 32, 0, 1}}, useDRA: true},
+		{name: "different DRA GPU count", vectors: []resource_info.ResourceVector{{8000, 32, 1, 1}, {8000, 32, 2, 1}}, useDRA: true},
 		{name: "different extended resource count", vectors: []resource_info.ResourceVector{{8000, 32, 0, 1, 1}, {8000, 32, 0, 1, 4}}},
 		{name: "different resource types", vectors: []resource_info.ResourceVector{{8000, 32, 0, 1, 1, 0}, {8000, 32, 0, 1, 0, 1}}},
 		{name: "different pod count", vectors: []resource_info.ResourceVector{{8000, 32, 0, 1}, {8000, 32, 0, 2}}},
@@ -58,10 +103,7 @@ func TestUseRepresentorPodsAccounting(t *testing.T) {
 			vectorMap.AddResource("example.com/other-device")
 			var tasks []*pod_info.PodInfo
 			for _, vector := range tt.vectors {
-				tasks = append(tasks, &pod_info.PodInfo{
-					VectorMap: vectorMap, ResReqVector: vector,
-					GpuRequirement: *resource_info.NewGpuResourceRequirementWithGpus(vector.Get(resource_info.GPUIndex), 0),
-				})
+				tasks = append(tasks, newTaskFromVector(vectorMap, vector, tt.useDRA))
 			}
 			assert.Equal(t, tt.expected, useRepresentorPodsAccounting(tasks))
 		})
@@ -79,12 +121,14 @@ func TestTopologyPlugin_subsetNodesFnResourceSizes(t *testing.T) {
 		requests        []resource_info.ResourceVector
 		capacities      []resource_info.ResourceVector
 		sharedFractions bool
+		useDRA          bool
 		expectedFit     bool
 	}{
 		{name: "heterogeneous CPU fits", requests: []resource_info.ResourceVector{{2000, 16, 1, 1}, {8000, 16, 1, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 2, 100}}, expectedFit: true},
 		{name: "heterogeneous CPU insufficient", requests: []resource_info.ResourceVector{{2000, 16, 1, 1}, {8000, 16, 1, 1}}, capacities: []resource_info.ResourceVector{{9000, 64, 2, 100}}},
 		{name: "heterogeneous memory fits", requests: []resource_info.ResourceVector{{2000, 16, 1, 1}, {2000, 48, 1, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 2, 100}}, expectedFit: true},
 		{name: "heterogeneous GPU fits", requests: []resource_info.ResourceVector{{2000, 16, 1, 1}, {2000, 16, 2, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 3, 100}}, expectedFit: true},
+		{name: "mixed DRA GPU and CPU fits", requests: []resource_info.ResourceVector{{2000, 16, 1, 1}, {2000, 16, 0, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 1, 100}}, useDRA: true, expectedFit: true},
 		{name: "homogeneous fragmentation rejected", requests: []resource_info.ResourceVector{{8000, 16, 1, 1}, {8000, 16, 1, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 2, 100}, {6000, 64, 2, 100}}},
 		{name: "heterogeneous CPU-only fits", requests: []resource_info.ResourceVector{{2000, 16, 0, 1}, {8000, 16, 0, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, expectedFit: true},
 		{name: "heterogeneous extended resource fits", requests: []resource_info.ResourceVector{{2000, 16, 0, 1, 1}, {2000, 16, 0, 1, 4}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100, 5}}, expectedFit: true},
@@ -133,8 +177,7 @@ func TestTopologyPlugin_subsetNodesFnResourceSizes(t *testing.T) {
 					&topology_info.TopologyConstraintInfo{Topology: tree.Name, RequiredLevel: "zone"})}
 			var tasks []*pod_info.PodInfo
 			for _, request := range tt.requests {
-				tasks = append(tasks, &pod_info.PodInfo{VectorMap: vectorMap, ResReqVector: request,
-					GpuRequirement: *resource_info.NewGpuResourceRequirementWithGpus(request.Get(resource_info.GPUIndex), 0)})
+				tasks = append(tasks, newTaskFromVector(vectorMap, request, tt.useDRA))
 			}
 			plugin := &topologyPlugin{TopologyTrees: map[string]*Info{tree.Name: tree}}
 			subsets, err := plugin.subSetNodesFn(job, &job.RootSubGroupSet.SubGroupInfo, nil, tasks, nodes)
