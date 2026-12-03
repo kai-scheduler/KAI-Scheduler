@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common/gpusharingconfigmap"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/binder"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/utils"
 	"github.com/kai-scheduler/api/constants"
@@ -239,22 +240,12 @@ var _ = Describe("Reservation pod race at scale", Ordered, func() {
 			Expect(ctrlClient.Create(ctx, g.fractionPod)).To(Succeed())
 
 			configMapPrefix := g.fractionPod.Annotations[constants.GpuSharingConfigMapAnnotation]
-			capabilitiesConfigMap := &corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      fmt.Sprintf("%s-0", configMapPrefix),
-					Namespace: testNamespace.Name,
-				},
-				Data: map[string]string{},
-			}
+			capabilitiesConfigMap := gpusharingconfigmap.NewFractionalConfigMap(
+				g.fractionPod, fmt.Sprintf("%s-0", configMapPrefix), map[string]string{})
 			Expect(ctrlClient.Create(ctx, capabilitiesConfigMap)).To(Succeed())
 
-			directEnvConfigMap := &corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      fmt.Sprintf("%s-0-evar", configMapPrefix),
-					Namespace: testNamespace.Name,
-				},
-				Data: map[string]string{},
-			}
+			directEnvConfigMap := gpusharingconfigmap.NewFractionalConfigMap(
+				g.fractionPod, fmt.Sprintf("%s-0-evar", configMapPrefix), map[string]string{})
 			Expect(ctrlClient.Create(ctx, directEnvConfigMap)).To(Succeed())
 		}
 
