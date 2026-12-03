@@ -100,6 +100,9 @@ func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 		}
 	}
 	drap.allocatorFeatures = features
+	if drap.manager != nil {
+		k8s_utils.SetConsumableCapacity(drap.manager, features.ConsumableCapacity)
+	}
 	drap.celCache = cel.NewCache(drap.maxCelCacheEntries,
 		cel.Features{EnableConsumableCapacity: features.ConsumableCapacity})
 
