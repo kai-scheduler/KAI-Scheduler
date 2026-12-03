@@ -53,7 +53,6 @@ func (t *topologyPlugin) subSetNodesFn(
 	}
 
 	t.treeAllocatableCleanup(topologyTree)
-	// Reuse each node's remaining shared GPU capacity for domain totals and Pod capacity estimates.
 	calcTreeCapacity(tasks, domain)
 
 	tasksResources, tasksCount := getTasksAllocationMetadata(tasks)
