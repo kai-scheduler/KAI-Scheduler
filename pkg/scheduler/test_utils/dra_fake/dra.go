@@ -23,6 +23,8 @@ type TestDRAObjects struct {
 type TestResourceSlice struct {
 	Name            string
 	DeviceClassName string
+	Driver          string
+	Devices         []resourceapi.Device
 
 	// NodeName identifies the node which provides the resources in this pool.
 	// A field selector can be used to list only ResourceSlice
@@ -100,6 +102,8 @@ type TestResourceClaim struct {
 	// +optional
 	// +oneOf=AllocationMode
 	Count int64 `json:"count,omitempty" protobuf:"bytes,5,opt,name=count"`
+
+	Capacity *resourceapi.CapacityRequirements
 
 	ClaimStatus *resourceapi.ResourceClaimStatus `json:"claimStatus,omitempty" protobuf:"bytes,7,opt,name=claimStatus"`
 
