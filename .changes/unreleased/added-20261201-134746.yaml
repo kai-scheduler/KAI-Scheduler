@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Design document for usage database authentication with basic auth, bearer token and private CA
+custom:
+  Author: "liuxu623"
+  Issue: "2716"
