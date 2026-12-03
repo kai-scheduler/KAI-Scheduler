@@ -21,6 +21,7 @@ package proportion
 
 import (
 	"math"
+	"slices"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -63,6 +64,7 @@ type proportionPlugin struct {
 	kValue                        float64
 	minNodeGPUMemory              *int64
 	queuePriorityInQuotaReclaim   bool
+	session                       *framework.Session
 	// lastSemiPreemptibleCore tracks the not-preemptible (core) resource vector last applied to the queues
 	// for each semi-preemptible job, so allocate/deallocate events apply only the delta as pods flip
 	// between the core and elastic tiers.
@@ -133,10 +135,12 @@ func (pp *proportionPlugin) OnSessionOpen(ssn *framework.Session) {
 	ssn.AddGetQueueAllocatedResourcesFn(pp.getQueueAllocatedResourceFn)
 	ssn.AddGetQueueDeservedResourcesFn(pp.getQueueDeservedResourcesFn)
 	ssn.AddGetQueueFairShareFn(pp.getQueueFairShareFn)
+	pp.session = ssn
 	pp.allowConsolidatingReclaim = ssn.AllowConsolidatingReclaim()
 }
 
 func (pp *proportionPlugin) OnSessionClose(*framework.Session) {
+	pp.session = nil
 	pp.totalResource = nil
 	pp.queues = nil
 }
@@ -163,13 +167,15 @@ func (pp *proportionPlugin) reclaimVictimFilterFn(
 func (pp *proportionPlugin) reclaimableFn(
 	scenario api.ScenarioInfo,
 ) bool {
+	reclaimer := scenario.GetPreemptor()
 	reclaimerInfo := pp.buildReclaimerInfo(
-		scenario.GetPreemptor(), pp.minNodeGPUMemory, podgroup_info.PartialTaskAllocation,
+		reclaimer, pp.minNodeGPUMemory, podgroup_info.PartialTaskAllocation,
 	)
 	totalVictimsResources := make(map[common_info.QueueID][]resource_info.ResourceVector)
 	victims := scenario.GetVictims()
-	for _, victim := range victims {
-		totalJobResources := pp.getVictimResources(victim)
+	allowConsolidateByVictim := pp.consolidatableVictims(reclaimer, victims)
+	for victimID, victim := range victims {
+		totalJobResources := pp.getVictimResourcesWithConsolidation(victim, allowConsolidateByVictim[victimID])
 		if len(totalJobResources) == 0 {
 			continue
 		}
@@ -183,7 +189,63 @@ func (pp *proportionPlugin) reclaimableFn(
 	return pp.reclaimablePlugin.Reclaimable(pp.jobSimulationQueues, &reclaimerInfo, totalVictimsResources)
 }
 
+func (pp *proportionPlugin) consolidatableVictims(
+	reclaimer *podgroup_info.PodGroupInfo, victims map[common_info.PodGroupID]*api.VictimInfo,
+) map[common_info.PodGroupID]bool {
+	allowConsolidating := pp.allowConsolidatingReclaim
+	maxPreemptees := -1
+	if pp.session != nil {
+		allowConsolidating = pp.session.AllowConsolidatingReclaim()
+		maxPreemptees = pp.session.GetMaxNumberConsolidationPreemptees()
+	}
+	if !allowConsolidating || maxPreemptees == 0 {
+		return nil
+	}
+
+	eligible := make([]common_info.PodGroupID, 0, len(victims))
+	for victimID, victim := range victims {
+		if !hasActiveAllocatedTask(victim.Tasks) {
+			continue
+		}
+		if !victim.Job.IsSafeToDisrupt() {
+			continue
+		}
+		if pp.session != nil && !pp.session.ConsolidationVictimFilter(reclaimer, victim.Job) {
+			continue
+		}
+		eligible = append(eligible, victimID)
+	}
+
+	if maxPreemptees > 0 && len(eligible) > maxPreemptees {
+		// Sort by victim PodGroupID so the consolidation cap is deterministic
+		// regardless of Go map iteration order.
+		slices.Sort(eligible)
+		eligible = eligible[:maxPreemptees]
+	}
+
+	allowed := make(map[common_info.PodGroupID]bool, len(eligible))
+	for _, victimID := range eligible {
+		allowed[victimID] = true
+	}
+	return allowed
+}
+
+func hasActiveAllocatedTask(tasks []*pod_info.PodInfo) bool {
+	for _, task := range tasks {
+		if pod_status.IsActiveAllocatedStatus(task.Status) {
+			return true
+		}
+	}
+	return false
+}
+
 func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []resource_info.ResourceVector {
+	return pp.getVictimResourcesWithConsolidation(victim, pp.allowConsolidatingReclaim)
+}
+
+func (pp *proportionPlugin) getVictimResourcesWithConsolidation(
+	victim *api.VictimInfo, ignoreReallocatedTasks bool,
+) []resource_info.ResourceVector {
 	var victimResources []resource_info.ResourceVector
 
 	// Semi-preemptible jobs split by the tree's minimal satisfying set so whole elastic subgroups are
@@ -197,7 +259,7 @@ func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []resourc
 
 	// Process elastic tasks individually
 	for _, task := range elasticTasks {
-		resources := getResources(pp.allowConsolidatingReclaim, task)
+		resources := getResources(ignoreReallocatedTasks, task)
 		if resources == nil {
 			continue
 		}
@@ -205,7 +267,7 @@ func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []resourc
 	}
 
 	// Process core tasks as a group
-	resources := getResources(pp.allowConsolidatingReclaim, coreTasks...)
+	resources := getResources(ignoreReallocatedTasks, coreTasks...)
 	if resources != nil {
 		victimResources = append(victimResources, resources)
 	}
