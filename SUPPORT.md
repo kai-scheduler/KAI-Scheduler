@@ -36,6 +36,20 @@ The following versions are currently supported.
 
 > **Note on Versioning:** The strict "Even numbers are LTS" policy begins with `v0.12`. The versions listed above (`v0.9`, `v0.6`, `v0.4`) are supported as transitional LTS releases.
 
+### Weekly Patch Preparation
+
+Every Thursday at 09:00 Europe/Berlin (CET/CEST), `release-weekly.yaml` reads this
+Support Matrix and checks the `vX.Y` branch for each **Active** or **Maintenance**
+version. Keep these statuses current; they are the source of truth for automation.
+
+If a branch has commits since its highest reachable stable `vX.Y.Z` tag and no open
+`release/prepare-*` PR, the workflow dispatches `release-prepare.yaml` on that branch
+for `vX.Y.(Z+1)`. Prerelease tags are ignored. Missing stable tags, missing branches,
+or conflicting tags fail that branch's check while the other branches continue.
+The existing release process still requires a maintainer to review and merge the
+changelog PR before tagging and publication. The weekly workflow can also be run
+manually. `KAIBOT_TOKEN` must allow reading PRs and dispatching Actions workflows.
+
 ## Kubernetes Compatibility Matrix
 
 The release workflow matrix below is the current KAI-to-Kubernetes support window.
