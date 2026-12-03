@@ -114,9 +114,10 @@ For JobSet workloads, a single PodGroup is created per JobSet with a two-level S
 
 - PodGroup name: `pg-<jobset-name>-<jobset-uid>`
 - Root `minSubGroup`:
+  - The number of replicatedJobs without `dependsOn` (the initial wave), and at least 1, when any replicatedJob has a non-empty `dependsOn`. JobSet treats `dependsOn` and `startupPolicy` as mutually exclusive. This value is taken from the JobSet spec and does not rise when a later wave starts, so a dependent replicatedJob that begins running joins the PodGroup as elastic capacity above the root threshold. See [JobSet dependsOn](../batch/README.md#jobset-dependson).
   - `1` when `spec.startupPolicy.startupPolicyOrder` is `InOrder` (the JobSet controller creates one replicatedJob at a time; the scheduler must not block waiting on pods that don't exist yet).
-  - `len(spec.replicatedJobs)` otherwise.
-  - The user has the option to overridable via the `kai.scheduler/batch-min-member` annotation on the JobSet; 
+  - `len(spec.replicatedJobs)` otherwise (AnyOrder default).
+  - Overridable via the `kai.scheduler/batch-min-member` annotation on the JobSet. The annotation is applied first, so it wins over the `dependsOn` and `startupPolicy` rules.
 - Per-replicatedJob parent SubGroup name: `<replicatedJob-name>`, with `minSubGroup = replicas`.
 - Per-replica leaf SubGroup name: `<replicatedJob-name>-replica-<job-index>`, with `minMember` defaulting to `template.spec.parallelism`. Override per replicatedJob by setting `kai.scheduler/batch-min-member` on `replicatedJobs[].template.metadata.annotations`; values exceeding `parallelism` are accepted and logged.
 - Topology constraints are read from two scopes:
