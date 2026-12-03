@@ -36,6 +36,9 @@ type SessionClaimTracker struct {
 	claimDevices map[holderKey][]structured.DeviceID
 	// shared are the devices that had more than one holder: the only ones the upstream set can drop.
 	shared sets.Set[structured.DeviceID]
+	// Consumable allocations must follow their share IDs even when the allocator
+	// was enabled from ResourceSlices instead of the process-wide feature gate.
+	consumableClaims map[holderKey]*resourceapi.ResourceClaim
 }
 
 type sessionDRAManager struct {
@@ -53,6 +56,7 @@ func newSessionDRAManager(manager ksf.SharedDRAManager) ksf.SharedDRAManager {
 		holders:              map[structured.DeviceID]map[holderKey]*resourceapi.ResourceClaim{},
 		claimDevices:         map[holderKey][]structured.DeviceID{},
 		shared:               sets.New[structured.DeviceID](),
+		consumableClaims:     map[holderKey]*resourceapi.ResourceClaim{},
 	}
 	if claims, err := tracker.List(); err == nil {
 		for _, claim := range claims {
@@ -68,7 +72,36 @@ func (t *SessionClaimTracker) GatherAllocatedState() (*structured.AllocatedState
 		return nil, err
 	}
 	t.insertHeldSharedDevices(state.AllocatedDevices)
+	t.reconcileConsumableAllocations(state)
 	return state, nil
+}
+
+func (t *SessionClaimTracker) reconcileConsumableAllocations(state *structured.AllocatedState) {
+	if len(t.consumableClaims) == 0 {
+		return
+	}
+	state.AllocatedSharedDeviceIDs = sets.New[structured.SharedDeviceID]()
+	state.AggregatedCapacity = structured.NewConsumedCapacityCollection()
+	for _, claim := range t.consumableClaims {
+		for _, result := range claim.Status.Allocation.Devices.Results {
+			if result.ShareID == nil || ptr.Deref(result.AdminAccess, false) {
+				continue
+			}
+			device := structured.MakeDeviceID(result.Driver, result.Pool, result.Device)
+			if len(t.holders[device]) > 0 {
+				state.AllocatedDevices.Insert(device)
+			} else {
+				state.AllocatedDevices.Delete(device)
+			}
+			share := structured.MakeSharedDeviceID(device, result.ShareID)
+			// A committed claim may also still be in flight. Count its share once.
+			if state.AllocatedSharedDeviceIDs.Has(share) {
+				continue
+			}
+			state.AllocatedSharedDeviceIDs.Insert(share)
+			state.AggregatedCapacity.Insert(structured.NewDeviceConsumedCapacity(device, result.ConsumedCapacity))
+		}
+	}
 }
 
 func (t *SessionClaimTracker) ListAllAllocatedDevices() (sets.Set[structured.DeviceID], error) {
@@ -122,6 +155,15 @@ func (t *SessionClaimTracker) RemoveClaimPendingAllocation(claimUID types.UID) b
 }
 
 func (t *SessionClaimTracker) indexClaim(key holderKey, claim *resourceapi.ResourceClaim) {
+	delete(t.consumableClaims, key)
+	if claim != nil && claim.Status.Allocation != nil {
+		for _, result := range claim.Status.Allocation.Devices.Results {
+			if result.ShareID != nil && !ptr.Deref(result.AdminAccess, false) {
+				t.consumableClaims[key] = claim
+				break
+			}
+		}
+	}
 	for _, device := range t.claimDevices[key] {
 		delete(t.holders[device], key)
 		if len(t.holders[device]) == 0 {
