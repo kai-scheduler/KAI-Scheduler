@@ -128,7 +128,7 @@ var _ = Describe("Prometheus", func() {
 			It("should return Prometheus object when Prometheus Operator is installed", func(ctx context.Context) {
 				objects, err := prometheus.DesiredState(ctx, fakeKubeClient, kaiConfig)
 				Expect(err).To(BeNil())
-				Expect(len(objects)).To(Equal(5)) // ServiceAccount, Prometheus, 2 ServiceMonitors, usage-prometheus Service
+				Expect(len(objects)).To(Equal(6)) // ServiceAccount, Prometheus, 3 ServiceMonitors, usage-prometheus Service
 
 				prometheusObj := test_utils.FindTypeInObjects[*monitoringv1.Prometheus](objects)
 				Expect(prometheusObj).NotTo(BeNil())
@@ -155,7 +155,7 @@ var _ = Describe("Prometheus", func() {
 
 				objects, err := prometheus.DesiredState(ctx, fakeKubeClient, kaiConfig)
 				Expect(err).To(BeNil())
-				Expect(len(objects)).To(Equal(5)) // ServiceAccount, Prometheus, 2 ServiceMonitor, usage-prometheus Service
+				Expect(len(objects)).To(Equal(6)) // ServiceAccount, Prometheus, 3 ServiceMonitors, usage-prometheus Service
 
 				prometheusObj := test_utils.FindTypeInObjects[*monitoringv1.Prometheus](objects)
 				Expect(prometheusObj).NotTo(BeNil())
@@ -434,7 +434,7 @@ var _ = Describe("prometheusForKAIConfig", func() {
 			// The function skips Prometheus CR creation and only creates ServiceMonitors
 			Expect(err).To(BeNil())
 			Expect(objects).NotTo(BeNil())
-			Expect(len(objects)).To(Equal(2)) // 2 ServiceMonitors
+			Expect(len(objects)).To(Equal(3)) // 3 ServiceMonitors
 
 			serviceMonitor := test_utils.FindTypeInObjects[*monitoringv1.ServiceMonitor](objects)
 			Expect(serviceMonitor).NotTo(BeNil())
@@ -1032,6 +1032,24 @@ var _ = Describe("serviceMonitorsForKAIConfig", func() {
 					Expect(sm.Labels).To(HaveKeyWithValue(constants.DefaultAccountingLabelKey, constants.DefaultAccountingLabelValue))
 				}
 			}
+		})
+
+		It("should create a ServiceMonitor for the admission metrics", func(ctx context.Context) {
+			objects, err := serviceMonitorsForKAIConfig(ctx, fakeKubeClient, kaiConfig)
+			Expect(err).To(BeNil())
+
+			var admissionServiceMonitor *monitoringv1.ServiceMonitor
+			for _, obj := range objects {
+				if sm, ok := obj.(*monitoringv1.ServiceMonitor); ok && sm.Name == "admission" {
+					admissionServiceMonitor = sm
+				}
+			}
+			Expect(admissionServiceMonitor).NotTo(BeNil())
+			Expect(admissionServiceMonitor.Namespace).To(Equal(kaiConfig.Spec.Namespace))
+			Expect(admissionServiceMonitor.Spec.NamespaceSelector.MatchNames).To(Equal([]string{kaiConfig.Spec.Namespace}))
+			Expect(admissionServiceMonitor.Spec.Selector.MatchLabels).To(Equal(map[string]string{"app": "admission"}))
+			Expect(admissionServiceMonitor.Spec.Endpoints).To(HaveLen(1))
+			Expect(admissionServiceMonitor.Spec.Endpoints[0].Port).To(Equal("http-metrics"))
 		})
 	})
 

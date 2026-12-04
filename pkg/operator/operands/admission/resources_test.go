@@ -25,6 +25,7 @@ import (
 	"github.com/kai-scheduler/api/kai/v1/admission"
 	kaiv1binder "github.com/kai-scheduler/api/kai/v1/binder"
 	"github.com/kai-scheduler/api/kai/v1/common"
+	kaiv1qc "github.com/kai-scheduler/api/kai/v1/queue_controller"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -65,6 +66,33 @@ func TestDeploymentForKAIConfig(t *testing.T) {
 			},
 			notExpectedArgs: []string{
 				"--gpu-sharing-enabled=true",
+				"--metrics-namespace",
+			},
+		},
+		{
+			name: "configuration with metrics namespace from queue controller",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: constants.DefaultKAINamespace,
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName: ptr.To(constants.DefaultSchedulerName),
+					},
+					QueueController: &kaiv1qc.QueueController{
+						MetricsNamespace: ptr.To("monitoring"),
+					},
+					Admission: &admission.Admission{
+						Replicas: ptr.To(int32(1)),
+						Webhook: &admission.Webhook{
+							TargetPort:  ptr.To(9443),
+							ProbePort:   ptr.To(8081),
+							MetricsPort: ptr.To(8080),
+						},
+					},
+				},
+			},
+			expectedArgs: []string{
+				"--metrics-bind-address", ":8080",
+				"--metrics-namespace", "monitoring",
 			},
 		},
 		{
