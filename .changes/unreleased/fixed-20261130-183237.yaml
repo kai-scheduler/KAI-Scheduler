@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Queue and PodGroup status now include Pod overhead, so pods with a RuntimeClass overhead are no longer under-reported
+custom:
+  Author: "thc1006"
+  Issue: "1893"

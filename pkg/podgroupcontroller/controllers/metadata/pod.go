@@ -6,15 +6,19 @@ package metadata
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	v1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	resourcehelpers "k8s.io/component-helpers/resource"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	commonpod "github.com/kai-scheduler/KAI-scheduler/pkg/common/pod"
+	kairesources "github.com/kai-scheduler/KAI-scheduler/pkg/common/resources"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgroupcontroller/controllers/resources"
+	"github.com/kai-scheduler/api/constants"
 	commonresources "github.com/kai-scheduler/api/utilities/resources"
 )
 
@@ -82,6 +86,7 @@ func calculatedAllocatedResources(
 		UseStatusResources: true,
 		ExcludeOverhead:    true,
 	})
+	allocatedResources = resources.SumResources(allocatedResources, overheadWithoutGPUs(pod))
 
 	gpuSharingReceivedResources, err := resources.ExtractGPUSharingReceivedResources(ctx, pod, kubeClient)
 	if err != nil {
@@ -104,6 +109,7 @@ func calculateRequestedResources(
 	requestedResources := resourcehelpers.PodRequests(pod, resourcehelpers.PodResourcesOptions{
 		ExcludeOverhead: true,
 	})
+	requestedResources = resources.SumResources(requestedResources, overheadWithoutGPUs(pod))
 	gpuSharingRequestedResources, err := resources.ExtractGPUSharingRequestedResources(pod)
 	if err != nil {
 		return nil, err
@@ -114,4 +120,14 @@ func calculateRequestedResources(
 	requestedResources = resources.SumResources(requestedResources, draGPURequested)
 
 	return requestedResources, nil
+}
+
+// overheadWithoutGPUs matches the scheduler, which charges the pod overhead but not its GPUs.
+func overheadWithoutGPUs(pod *v1.Pod) v1.ResourceList {
+	overhead := maps.Clone(pod.Spec.Overhead)
+	maps.DeleteFunc(overhead, func(name v1.ResourceName, _ resource.Quantity) bool {
+		return name == constants.NvidiaGpuResource || name == kairesources.AmdGpuResource ||
+			commonresources.IsMigResource(string(name))
+	})
+	return overhead
 }
