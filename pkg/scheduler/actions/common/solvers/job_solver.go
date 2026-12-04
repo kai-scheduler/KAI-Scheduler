@@ -370,6 +370,7 @@ func (s *JobSolver) solvePartialJob(
 		scenarioSolver := newByPodSolver(feasibleNodeMap, s.solutionValidatorWithMetrics(generatorName, &validatorRejected),
 			ssn.AllowConsolidatingReclaim(),
 			s.actionType)
+		scenarioSolver.budgetExhausted = jobBudget.Exhausted
 
 		log.InfraLogger.V(5).Do(func() {
 			log.InfraLogger.Infof("Trying to solve scenario: %s", scenarioToSolve)
