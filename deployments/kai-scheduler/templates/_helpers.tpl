@@ -319,7 +319,7 @@ spec:
     gpuSharing: {{ .Values.global.gpuSharing }}
     {{- end }}
     blockNvidiaVisibleDevices: {{ .Values.global.blockNvidiaVisibleDevices | default false }}
-    queueLabelSelector: false
+    queueLabelSelector: {{ .Values.admission.queueLabelSelector | default false }}
     webhook:
       port: 443
       targetPort: {{ .Values.admission.ports.webhookPort | default 9443 }}
@@ -383,6 +383,7 @@ spec:
     {{- if and .Values.scheduler.ports .Values.scheduler.ports.metricsPort }}
     schedulerService:
       port: {{ .Values.scheduler.ports.metricsPort }}
+      targetPort: {{ .Values.scheduler.ports.metricsPort }}
     {{- end }}
 
   {{- if or .Values.prometheus.enabled .Values.prometheus.serviceMonitor.enabled }}
