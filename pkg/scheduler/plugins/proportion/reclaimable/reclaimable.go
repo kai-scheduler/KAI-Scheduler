@@ -103,54 +103,81 @@ func (r *Reclaimable) reclaimResourcesFromReclaimees(
 	remaining := map[common_info.QueueID]queueUsage{}
 	for reclaimeeQueueID, batches := range reclaimeesResourcesByQueue {
 		reclaimerQueue, reclaimeeQueue := r.getLeveledQueues(queues, reclaimer.Queue, reclaimeeQueueID)
-
-		involvedResources := map[rs.ResourceName]any{}
-		for _, batch := range batches {
-			addInvolvedResources(involvedResources, batch.NonPipelined, batch.Pipelined)
-		}
-		involvedResourcesByQueue[reclaimeeQueueID] = involvedResources
 		usage := remainingQueueUsage(remaining, reclaimeeQueue)
+		involvedResources := map[rs.ResourceName]any{}
 
 		for _, batch := range batches {
-			eligibleUsage := usage.allocated
-			if batch.NonPipelined != nil && usage.pipelined != nil {
-				eligibleUsage = usage.allocated.Clone()
-				eligibleUsage.Sub(usage.pipelined)
-			}
-			if !strategies.FitsReclaimStrategy(reclaimer.RequiredResources, reclaimer.VectorMap, reclaimerQueue, reclaimeeQueue,
-				eligibleUsage, r.queuePriorityInQuotaReclaim) {
-				log.InfraLogger.V(7).Do(func() {
-					log.InfraLogger.Infof("Queue <%s> cannot be reclaimed: eligible usage <%s>, total usage <%s>, deserved <%s>, fair share <%s>",
-						reclaimeeQueue.Name, eligibleUsage, usage.allocated, reclaimeeQueue.GetDeservedShare(), reclaimeeQueue.GetFairShare())
-				})
+			if !r.canReclaimBatch(reclaimer, reclaimerQueue, reclaimeeQueue, usage, batch) {
 				return false, nil, nil
 			}
 
-			nonPipelined := utils.QuantifyVector(batch.NonPipelined, reclaimer.VectorMap)
-			var pipelined rs.ResourceQuantities
-			if batch.Pipelined != nil {
-				pipelined = utils.QuantifyVector(batch.Pipelined, reclaimer.VectorMap)
-			}
-			for queue, ok := queues[reclaimeeQueueID]; ok; queue, ok = queues[queue.ParentQueue] {
-				balance := remainingQueueUsage(remaining, queue)
-				balance.allocated.Sub(nonPipelined)
-				if pipelined != nil {
-					balance.allocated.Sub(pipelined)
-					if balance.pipelined != nil {
-						balance.pipelined.Sub(pipelined)
-					}
-				}
+			subtractReclaimedResources(queues, remaining, reclaimeeQueueID, batch, reclaimer.VectorMap)
+			addInvolvedResources(involvedResources, batch.NonPipelined, batch.Pipelined)
+		}
 
-				if involved, found := involvedResourcesByQueue[queue.UID]; found {
-					maps.Copy(involved, involvedResources)
-				} else {
-					involvedResourcesByQueue[queue.UID] = maps.Clone(involvedResources)
-				}
+		involvedResourcesByQueue[reclaimeeQueueID] = involvedResources
+		if len(batches) == 0 {
+			continue
+		}
+		// The final saturation check only needs the union of resource names.
+		parentID := queues[reclaimeeQueueID].ParentQueue
+		for queue, ok := queues[parentID]; ok; queue, ok = queues[queue.ParentQueue] {
+			if involved, found := involvedResourcesByQueue[queue.UID]; found {
+				maps.Copy(involved, involvedResources)
+			} else {
+				involvedResourcesByQueue[queue.UID] = maps.Clone(involvedResources)
 			}
 		}
 	}
 
 	return true, remaining, involvedResourcesByQueue
+}
+
+func (r *Reclaimable) canReclaimBatch(
+	reclaimer *ReclaimerInfo,
+	reclaimerQueue, reclaimeeQueue *rs.QueueAttributes,
+	usage queueUsage,
+	batch VictimResources,
+) bool {
+	eligibleUsage := usage.allocated
+	if batch.NonPipelined != nil && usage.pipelined != nil {
+		eligibleUsage = usage.allocated.Clone()
+		eligibleUsage.Sub(usage.pipelined)
+	}
+	if strategies.FitsReclaimStrategy(reclaimer.RequiredResources, reclaimer.VectorMap, reclaimerQueue, reclaimeeQueue,
+		eligibleUsage, r.queuePriorityInQuotaReclaim) {
+		return true
+	}
+
+	log.InfraLogger.V(7).Do(func() {
+		log.InfraLogger.Infof("Queue <%s> cannot be reclaimed: eligible usage <%s>, total usage <%s>, deserved <%s>, fair share <%s>",
+			reclaimeeQueue.Name, eligibleUsage, usage.allocated, reclaimeeQueue.GetDeservedShare(), reclaimeeQueue.GetFairShare())
+	})
+	return false
+}
+
+func subtractReclaimedResources(
+	queues map[common_info.QueueID]*rs.QueueAttributes,
+	remaining map[common_info.QueueID]queueUsage,
+	reclaimeeQueueID common_info.QueueID,
+	batch VictimResources,
+	vectorMap *resource_info.ResourceVectorMap,
+) {
+	nonPipelined := utils.QuantifyVector(batch.NonPipelined, vectorMap)
+	var pipelined rs.ResourceQuantities
+	if batch.Pipelined != nil {
+		pipelined = utils.QuantifyVector(batch.Pipelined, vectorMap)
+	}
+	for queue, ok := queues[reclaimeeQueueID]; ok; queue, ok = queues[queue.ParentQueue] {
+		balance := remainingQueueUsage(remaining, queue)
+		balance.allocated.Sub(nonPipelined)
+		if pipelined != nil {
+			balance.allocated.Sub(pipelined)
+			if balance.pipelined != nil {
+				balance.pipelined.Sub(pipelined)
+			}
+		}
+	}
 }
 
 func (r *Reclaimable) reclaimingQueuesRemainWithinBoundaries(
