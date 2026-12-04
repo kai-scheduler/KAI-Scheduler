@@ -193,6 +193,10 @@ func buildPreemptibleFilterFunc(ssn *framework.Session, preemptor *podgroup_info
 			return false
 		}
 
+		if !job.IsSafeToDisrupt() {
+			return false
+		}
+
 		if preemptor.UID == job.UID {
 			return false
 		}
