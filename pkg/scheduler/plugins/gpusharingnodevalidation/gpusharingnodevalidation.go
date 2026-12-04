@@ -83,11 +83,16 @@ func checkMaxPodsWithGpuGroupReservation(
 		return common_info.NewFitError(task.Name, task.Namespace, node.Name, api.NodePodNumberExceeded)
 	}
 
-	newGpuGroups := newGpuGroupsCount(task, node, ssn)
-	if newGpuGroups == 0 {
+	// Each requested device needs at most one reservation pod in addition to the workload pod.
+	maxNewGroups := max(1, int(task.GpuRequirement.GetNumOfGpuDevices()))
+	if availablePods >= 1+float64(maxNewGroups) {
 		return nil
 	}
 
+	newGpuGroups := newGpuGroupsCount(task, node, ssn, maxNewGroups)
+	if newGpuGroups == 0 {
+		return nil
+	}
 	// The binder creates one reservation pod per new GPU group, on top of the task pod itself.
 	if availablePods < float64(1+newGpuGroups) {
 		return common_info.NewFitError(task.Name, task.Namespace, node.Name, api.NodePodNumberExceeded)
@@ -98,28 +103,16 @@ func checkMaxPodsWithGpuGroupReservation(
 
 // newGpuGroupsCount returns how many new GPU groups, and thus new reservation pods,
 // allocating this task on the node would create.
-func newGpuGroupsCount(task *pod_info.PodInfo, node *node_info.NodeInfo, ssn *framework.Session) int {
-	// Without a concrete assignment, assume every requested device opens a new group.
-	upperBound := int(task.GpuRequirement.GetNumOfGpuDevices())
-	if upperBound < 1 {
-		upperBound = 1
-	}
-
+func newGpuGroupsCount(task *pod_info.PodInfo, node *node_info.NodeInfo, ssn *framework.Session, upperBound int) int {
 	if ssn == nil {
 		return upperBound
 	}
 
 	fittingGPUs := ssn.FittingGPUs(node, task)
-	gpuForSharingImmediate := gpu_sharing.GetNodePreferableGpuForSharing(fittingGPUs, node, task, false)
+	gpuForSharing := gpu_sharing.GetNodePreferableGpuForSharing(fittingGPUs, node, task, false)
 
-	if gpuForSharingImmediate != nil && !gpuForSharingImmediate.IsReleasing {
-		return countNewGpuGroups(gpuForSharingImmediate.GroupIDs())
-	}
-
-	gpuForSharingPipelined := gpu_sharing.GetNodePreferableGpuForSharing(fittingGPUs, node, task, true)
-
-	if gpuForSharingPipelined != nil {
-		return countNewGpuGroups(gpuForSharingPipelined.GroupIDs())
+	if gpuForSharing != nil {
+		return countNewGpuGroups(gpuForSharing.GroupIDs())
 	}
 
 	return upperBound
