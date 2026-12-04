@@ -164,7 +164,8 @@ func (s *byPodSolver) tryScenarioWithEvictedVictims(ssn *framework.Session, scen
 	jobsToAllocate := common.GetJobsToAllocate(ssn, victimTasks, pendingJob)
 	isSuccessfulAllocations, _ :=
 		common.TryToVirtuallyAllocatePreemptorAndGetVictims(ssn, statement, nodes, pendingJob,
-			jobsToAllocate, victimTasks, podgroup_info.PartialTaskAllocation)
+			jobsToAllocate, victimTasks, podgroup_info.PartialTaskAllocation,
+			s.actionType == framework.Preempt || s.actionType == framework.Reclaim)
 
 	if !isSuccessfulAllocations {
 		return false, nil
