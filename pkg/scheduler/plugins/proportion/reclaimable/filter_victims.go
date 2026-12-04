@@ -11,6 +11,8 @@ import (
 )
 
 // FilterVictim removes victims that cannot be reclaimed by any proportion reclaim strategy.
+// The proportion plugin reuses the result for every job of a victim queue (reclaimVictimFilterMemo), so an
+// input added here must be fixed for the session, change only in addToQueues, or be added to that memo's key.
 func (r *Reclaimable) FilterVictim(
 	queues map[common_info.QueueID]*rs.QueueAttributes,
 	reclaimer *ReclaimerInfo,

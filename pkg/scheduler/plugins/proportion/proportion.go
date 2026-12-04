@@ -21,6 +21,7 @@ package proportion
 
 import (
 	"math"
+	"slices"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -67,6 +68,21 @@ type proportionPlugin struct {
 	// for each semi-preemptible job, so allocate/deallocate events apply only the delta as pods flip
 	// between the core and elastic tiers.
 	lastSemiPreemptibleCore map[common_info.PodGroupID]rs.ResourceQuantities
+	// queueUsageGeneration counts the updates addToQueues made to pp.queues.
+	queueUsageGeneration uint64
+	victimFilterMemo     reclaimVictimFilterMemo
+}
+
+// reclaimVictimFilterMemo holds results of reclaimVictimFilterFn by victim queue. FilterVictim reads
+// the reclaimer's queue, request and resource vector map, the victim's queue, and the queues' usage and
+// settings. The settings (quotas, fair shares, priorities and hierarchy) are fixed for the session, so
+// every job of a victim queue gets the same result while the other inputs stay the same.
+type reclaimVictimFilterMemo struct {
+	reclaimerQueue    common_info.QueueID
+	vectorMap         *resource_info.ResourceVectorMap
+	requiredResources resource_info.ResourceVector
+	usageGeneration   uint64
+	byVictimQueue     map[common_info.QueueID]bool
 }
 
 func New(arguments framework.PluginArguments) framework.Plugin {
@@ -109,6 +125,7 @@ func (pp *proportionPlugin) Name() string {
 
 func (pp *proportionPlugin) OnSessionOpen(ssn *framework.Session) {
 	pp.lastSemiPreemptibleCore = map[common_info.PodGroupID]rs.ResourceQuantities{}
+	pp.victimFilterMemo = reclaimVictimFilterMemo{}
 	pp.subGroupOrderFn = ssn.SubGroupOrderFn
 	pp.taskOrderFunc = ssn.TaskOrderFn
 	pp.minNodeGPUMemory = ssn.ClusterInfo.MinNodeGPUMemoryMiB
@@ -157,7 +174,27 @@ func (pp *proportionPlugin) reclaimVictimFilterFn(
 	reclaimer *podgroup_info.PodGroupInfo, victim *podgroup_info.PodGroupInfo,
 ) bool {
 	reclaimerInfo := pp.buildReclaimerInfo(reclaimer, pp.minNodeGPUMemory, podgroup_info.PartialTaskAllocation)
-	return pp.reclaimablePlugin.FilterVictim(pp.queues, &reclaimerInfo, victim.Queue)
+
+	memo := &pp.victimFilterMemo
+	if memo.byVictimQueue == nil {
+		memo.byVictimQueue = map[common_info.QueueID]bool{}
+	}
+	if memo.usageGeneration != pp.queueUsageGeneration || memo.reclaimerQueue != reclaimerInfo.Queue ||
+		memo.vectorMap != reclaimerInfo.VectorMap ||
+		!slices.Equal(memo.requiredResources, reclaimerInfo.RequiredResources) {
+		memo.usageGeneration = pp.queueUsageGeneration
+		memo.reclaimerQueue = reclaimerInfo.Queue
+		memo.vectorMap = reclaimerInfo.VectorMap
+		memo.requiredResources = append(memo.requiredResources[:0], reclaimerInfo.RequiredResources...)
+		clear(memo.byVictimQueue)
+	}
+
+	if result, found := memo.byVictimQueue[victim.Queue]; found {
+		return result
+	}
+	result := pp.reclaimablePlugin.FilterVictim(pp.queues, &reclaimerInfo, victim.Queue)
+	memo.byVictimQueue[victim.Queue] = result
+	return result
 }
 
 func (pp *proportionPlugin) reclaimableFn(
@@ -319,6 +356,7 @@ func (pp *proportionPlugin) addToQueues(
 			resourceShare.AllocatedNotPreemptible += notPreemptible[resource]
 		}
 	}
+	pp.queueUsageGeneration++
 }
 
 func (pp *proportionPlugin) calculateResourcesProportion(ssn *framework.Session) {
