@@ -120,7 +120,7 @@ func attemptToConsolidatePreemptor(
 		allPodsReallocated,
 		getOrderedVictimsQueue(ssn, preemptor),
 		framework.Consolidation,
-		actionBudget)
+		actionBudget).MinimizeVictims()
 
 	isScenarioFeasible, stmt, victimsTasksNames, searchResult := solver.SolveWithResult(ssn, preemptor)
 	if isScenarioFeasible {
