@@ -1,0 +1,391 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+path	line	entry_point_or_assertion
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/idle_gpus_test.go	34	Test_orderedInsert
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/idle_gpus_test.go	112	Test_greedyMatchRequirements
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/idle_gpus_test.go	225	Test_greedyMatchRequirementsSelectionTrace
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/idle_gpus_test.go	323	BenchmarkGreedyMatchRequirements
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/idle_gpus_test.go	353	TestAccumulatedIdleGpus_updateWithVictim
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/idle_gpus_test.go	453	TestAccumulatedIdleGpus_updateStateWithScenario
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/idle_gpus_test.go	1093	TestAccumulatedIdleGpus_Filter
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/idle_gpus_test.go	1532	Test_NewIdleGpusFilter_NilScenario
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	34	TestNewTopologyAwareIdleGpusFilter_NoConstraints
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	66	TestTopologyAwareIdleGpus_SingleDomainSufficientCapacity
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	103	TestTopologyAwareIdleGpus_NoDomainHasSufficientCapacity
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	140	TestTopologyAwareIdleGpus_MultiplePodSetsWithSameConstraint
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	180	TestTopologyAwareIdleGpus_WithVictimTasks
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	240	TestTopologyAwareIdleGpus_VictimNotDoubleCountedAcrossFilterCalls
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	301	TestTopologyAwareIdleGpus_RecordedVictimsCountedTowardCapacity
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	354	TestTopologyAwareIdleGpus_MultipleLevels
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	394	TestTopologyDomainKey_Equality
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	418	TestTopologyAwareIdleGpus_FilterDomainMovesTwoStepsLeft
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	470	TestTopologyAwareIdleGpus_BinPackingPreventsOverAllocation
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	506	TestTopologyAwareIdleGpus_BinPackingRejectsInsufficientDomains
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus/topology_aware_idle_gpus_test.go	548	TestTopologyAwareIdleGpus_FragmentedCapacityRejected
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/node_affinities/node_affinities_test.go	233	TestNewNodeAffinitiesFilter_NilScenario
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/node_affinities/node_affinities_test.go	239	TestNewNodeAffinitiesFilter_NoPendingTasksWithNodeAffinity
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/node_affinities/node_affinities_test.go	254	TestNewNodeAffinitiesFilter_PreferredOnlyNodeAffinityReturnsNil
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/node_affinities/node_affinities_test.go	269	TestNodeAffinitiesFilter_Filter
+pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/node_affinities/node_affinities_test.go	461	TestNodeAffinitiesFilterCachesEquivalentConstraints
+pkg/scheduler/actions/common/solvers/by_pod_solver_test.go	18	TestSolveRollsBackFeasibleNodeAdditionsOnValidatorRejection
+pkg/scheduler/actions/common/solvers/by_pod_solver_test.go	33	TestSolveSolvesSameScenarioWithoutValidator
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	31	TestNewJobsSolverDefaultsNilBudgetToUnlimited
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	39	TestSolveWithResultReturnsTerminalResultWhenNoTasksToAllocate
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	52	TestSolveWithResultRecordsNoSearchMetricAsNotAttempted
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	68	TestSolveWithResultReturnsNoGeneratorWhenGeneratorFuncIsNil
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	81	TestSolveWithResultReturnsNoGeneratorWhenGeneratorReturnsNil
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	102	TestSolveWithResultUsesMinJobBudgetAfterActionBudgetExpired
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	129	TestSolveWithResultReportsDeadlineWhenBudgetExhaustsDuringScenarioSearch
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	172	TestSolveWithResultRecordsGeneratorExhaustedMetricAfterGeneratorAttempt
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	197	TestSolveWithResultRecordsUnsolvedScenarioDurationAfterSimulation
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	232	TestSolveWithResultRunsCompletePartialSearchForOneGeneratorBeforeNext
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	281	TestSolveWithResultUsesJobGeneratorOrderAcrossProbesAndFallback
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	358	TestSolveWithResultStillSolvesWhenGeneratorRepeatsScenarios
+pkg/scheduler/actions/common/solvers/job_solver_result_test.go	413	TestSearchMaxSolvableKStopsAfterTerminalPartialProbe
+pkg/scheduler/actions/common/solvers/job_solver_test.go	17	TestGeneratorsForJobUsesJobShapeForDefaultPortfolio
+pkg/scheduler/actions/common/solvers/job_solver_test.go	109	TestSearchMaxSolvableKSkipsFullProbe
+pkg/scheduler/actions/common/solvers/job_solver_test.go	122	TestSearchMaxSolvableKSkipsSingleTaskFullProbe
+pkg/scheduler/actions/common/solvers/pod_scenario_builder_test.go	456	TestScenarioSolvers
+pkg/scheduler/actions/common/solvers/scenario/base_scenario_test.go	22	TestPodSimpleScenario_AddPotentialVictimsTasks
+pkg/scheduler/actions/common/solvers/scenario/base_scenario_test.go	248	TestPodSimpleScenario_GetVictimJobRepresentativeById
+pkg/scheduler/actions/common/solvers/scenario/base_scenario_test.go	523	TestPodSimpleScenario_LatestPotentialVictim
+pkg/scheduler/actions/common/solvers/scenario/by_node_scenario_test.go	23	TestPodByNodeScenario_VictimsTasksFromNodes
+pkg/scheduler/actions/common/solvers/scenario/by_node_scenario_test.go	543	TestByNodeScenario_SubScenarioReusesRepresentatives
+pkg/scheduler/actions/common/solvers/scenario_fingerprint_test.go	21	TestFingerprintScenarioIsOrderIndependent
+pkg/scheduler/actions/common/solvers/scenario_fingerprint_test.go	35	TestFingerprintScenarioEncodesCanonicalSections
+pkg/scheduler/actions/common/solvers/scenario_fingerprint_test.go	52	TestFingerprintScenarioDistinguishesInputs
+pkg/scheduler/actions/common/solvers/scenario_fingerprint_test.go	71	TestSolvePartialJobSkipsRecordedDuplicates
+pkg/scheduler/actions/common/solvers/scenario_fingerprint_test.go	89	TestSolvePartialJobDoesNotRecordSolvedScenarios
+pkg/scheduler/actions/common/solvers/scenario_fingerprint_test.go	103	TestSolvePartialJobNilCacheDisablesDedup
+pkg/scheduler/actions/common/solvers/scenario_fingerprint_test.go	122	TestSolveWithResultDedupsAcrossGenerators
+pkg/scheduler/actions/common/solvers/scenario_portfolio_test.go	22	TestScenarioPortfolioUsesRegistrationOrder
+pkg/scheduler/actions/common/solvers/scenario_portfolio_test.go	38	TestScenarioPortfolioDoesNotChargeGeneratorBuildTimeToGeneratorDeadline
+pkg/scheduler/actions/common/solvers/scenario_portfolio_test.go	79	TestScenarioPortfolioDoesNotChargeGeneratorBuildTimeToJobDeadline
+pkg/scheduler/actions/common/solvers/scenario_portfolio_test.go	110	TestScenarioPortfolioReturnsNoGeneratorWhenNoAvailableGenerators
+pkg/scheduler/actions/common/solvers/scenario_portfolio_test.go	118	TestScenarioPortfolioReturnsGeneratorsExhaustedAfterAllGeneratorsEnd
+pkg/scheduler/actions/common/solvers/scenario_portfolio_test.go	133	TestScenarioPortfolioSkipsNonByNodeScenarios
+pkg/scheduler/actions/common/solvers/scenario_portfolio_test.go	150	TestScenarioPortfolioTreatsTypedNilScenarioAsGeneratorExhaustion
+pkg/scheduler/actions/common/solvers/search_budget_test.go	32	TestActionSearchBudgetDefaults
+pkg/scheduler/actions/common/solvers/search_budget_test.go	47	TestActionSearchBudgetUsesConfiguredDurations
+pkg/scheduler/actions/common/solvers/search_budget_test.go	73	TestActionSearchBudgetRejectsNegativeDurations
+pkg/scheduler/actions/common/solvers/search_budget_test.go	121	TestActionSearchBudgetRejectsMinJobAtOrAboveMaxJob
+pkg/scheduler/actions/common/solvers/search_budget_test.go	155	TestBeginJobGuaranteesMinSearchWhenRemainingBelowMin
+pkg/scheduler/actions/common/solvers/search_budget_test.go	177	TestBeginJobMarksReducedBudgetWhenRemainingBelowJobLimit
+pkg/scheduler/actions/common/solvers/search_budget_test.go	199	TestBeginJobGuaranteesMinSearchWhenActionBudgetExpired
+pkg/scheduler/actions/common/solvers/search_budget_test.go	222	TestBeginJobReturnsNotAttemptedWhenActionBudgetExpired
+pkg/scheduler/actions/common/solvers/search_budget_test.go	244	TestNilActionSearchBudgetBeginJobAndGeneratorAreSafe
+pkg/scheduler/actions/common/solvers/search_budget_test.go	260	TestUnlimitedActionBudgetUsesJobLimit
+pkg/scheduler/actions/common/solvers/search_budget_test.go	282	TestUnlimitedJobBudgetUsesActionRemaining
+pkg/scheduler/actions/common/solvers/search_budget_test.go	304	TestGeneratorBudgetUsesSpecificThenDefaultLimit
+pkg/scheduler/actions/common/solvers/search_budget_test.go	328	TestGeneratorBudgetMovesToNextGeneratorWhenExpired
+pkg/scheduler/actions/common/solvers/search_budget_test.go	361	TestSearchResultNilReceiver
+pkg/scheduler/actions/reclaim/reclaimDepartments_test.go	21	TestHandleDepartmentsReclaim
+pkg/scheduler/actions/reclaim/reclaimGang_test.go	22	TestHandleGangReclaim
+pkg/scheduler/actions/reclaim/reclaimGpuMemory_test.go	22	TestHandleReclaimGpuMemory
+pkg/scheduler/actions/reclaim/reclaimMIG_test.go	24	TestMIGReclaim
+pkg/scheduler/actions/reclaim/reclaim_anchor_victim_test.go	46	TestReclaimAnchorVictim
+pkg/scheduler/actions/reclaim/reclaim_anchor_victim_test.go	133	TestReclaimAnchorVictim_ControlNoProtectedQueue
+pkg/scheduler/actions/reclaim/reclaim_benchmark_test.go	53	BenchmarkReclaimUnschedulableDistributedJob_10Node
+pkg/scheduler/actions/reclaim/reclaim_benchmark_test.go	57	BenchmarkReclaimUnschedulableDistributedJob_50Node
+pkg/scheduler/actions/reclaim/reclaim_benchmark_test.go	61	BenchmarkReclaimUnschedulableDistributedJob_100Node
+pkg/scheduler/actions/reclaim/reclaim_benchmark_test.go	65	BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node
+pkg/scheduler/actions/reclaim/reclaim_benchmark_test.go	73	BenchmarkReclaimUnschedulableDistributedJob_Topology100Node
+pkg/scheduler/actions/reclaim/reclaim_benchmark_test.go	81	BenchmarkReclaimUnschedulableDistributedJob_200Node
+pkg/scheduler/actions/reclaim/reclaim_benchmark_test.go	85	BenchmarkReclaimUnschedulableDistributedJob_500Node
+pkg/scheduler/actions/reclaim/reclaim_benchmark_test.go	89	BenchmarkReclaimUnschedulableDistributedJob_1000Node
+pkg/scheduler/actions/reclaim/reclaim_benchmark_test.go	123	TestReclaimSkipsDuplicateScenariosBeforeSimulation
+pkg/scheduler/actions/reclaim/reclaim_budget_test.go	27	TestAttemptToReclaimLetsSolverApplyMinJobBudgetAfterActionBudgetExpires
+pkg/scheduler/actions/reclaim/reclaim_deferred_resize_test.go	56	TestReclaimForDeferredResize
+pkg/scheduler/actions/reclaim/reclaim_deferred_resize_test.go	269	TestReclaimForDeferredResizeIgnoresPendingDemandInVictimFilter
+pkg/scheduler/actions/reclaim/reclaim_deferred_resize_wiring_test.go	17	TestSolveDeferredResizeChecksCanReclaimResources
+pkg/scheduler/actions/reclaim/reclaim_deferred_resize_wiring_test.go	44	TestReclaimForPendingTasksSkipsJobWithoutPendingTasks
+pkg/scheduler/actions/reclaim/reclaim_dra_releasing_test.go	26	TestReclaimDRAWithDevicesOfReleasingVictims
+pkg/scheduler/actions/reclaim/reclaim_elastic_test.go	23	TestHandleElasticReclaim
+pkg/scheduler/actions/reclaim/reclaim_missing_pvc_benchmark_test.go	38	TestMissingPVCReclaimTopologyHasVolumeBindingFailure
+pkg/scheduler/actions/reclaim/reclaim_missing_pvc_benchmark_test.go	74	BenchmarkReclaimWithMissingPVCJobs
+pkg/scheduler/actions/reclaim/reclaim_numa_test.go	27	TestHandleReclaimNuma
+pkg/scheduler/actions/reclaim/reclaim_pod_anti_affinity_test.go	26	TestReclaimWithRequiredAntiAffinityAgainstVictims
+pkg/scheduler/actions/reclaim/reclaim_sub_group_test.go	23	TestHandleReclaimSubGroups
+pkg/scheduler/actions/reclaim/reclaim_test.go	24	TestHandleReclaim
+pkg/scheduler/actions/reclaim/reclaim_victim_queue_test.go	24	TestOrderedVictimsQueueCachesFilteredCandidatesPerReclaimer
+pkg/scheduler/actions/reclaim/reclaim_victim_queue_test.go	44	TestOrderedVictimsQueueRechecksDynamicJobState
+pkg/scheduler/actions/reclaim/reclaim_victim_queue_test.go	69	BenchmarkOrderedVictimsQueueConstruction
+pkg/scheduler/actions/reclaim/reclaim_victim_queue_test.go	169	TestOrderedVictimsQueueOnNodeKeepsOnlyJobsOnTheNode
+pkg/scheduler/actions/integration_tests/allocate/allocateFractionalGpu_test.go	20	TestAllocateFractionalGpuIntegrationTest
+pkg/scheduler/actions/integration_tests/allocate/allocateMIG_test.go	21	TestHandleMIGAllocation
+pkg/scheduler/actions/integration_tests/allocate/allocate_dra_gpu_request_test.go	24	TestGpuRequestOnDRAOnlyNode
+pkg/scheduler/actions/integration_tests/allocate/allocate_dra_test.go	26	TestDRAAllocation
+pkg/scheduler/actions/integration_tests/allocate/allocate_node_assignment_test.go	23	TestNodeAssignmentAllocation
+pkg/scheduler/actions/integration_tests/allocate/allocate_shared_dra_test.go	24	TestSharedDRADeviceDoesNotBlockCPUOnlyPod
+pkg/scheduler/actions/integration_tests/allocate/allocate_shared_dra_test.go	151	TestPendingPodCanUseSharedDRADevice
+pkg/scheduler/actions/integration_tests/allocate/allocate_test.go	22	TestAllocateIntegrationTest
+pkg/scheduler/actions/integration_tests/allocate/allocate_topology_test.go	23	TestAllocateTopologyIntegrationTest
+pkg/scheduler/actions/integration_tests/consolidation/consolidationFractional_test.go	18	TestConsolidateFractionalIntegrationTest
+pkg/scheduler/actions/integration_tests/consolidation/consolidationGang_test.go	18	TestConsolidateGangIntegrationTest
+pkg/scheduler/actions/integration_tests/consolidation/consolidation_test.go	23	TestConsolidateIntegrationTest
+pkg/scheduler/actions/integration_tests/consolidation/consolidation_test.go	27	TestConsolidationHonorsMinRuntime
+pkg/scheduler/actions/integration_tests/consolidation_and_reclaim/consolidation_and_reclaim_test.go	18	TestConsolidateAndReclaimIntegrationTest
+pkg/scheduler/actions/integration_tests/deletion_tests/deletion_test.go	19	TestDeletionIntegrationTest
+pkg/scheduler/actions/integration_tests/numa/numa_test.go	29	TestNumaBookkeepingThroughFullPipeline
+pkg/scheduler/actions/integration_tests/preempt/allocate_preempt_test.go	49	TestAllocateDeallocateSubgroupsIntegrationTest
+pkg/scheduler/actions/integration_tests/preempt/preemptFractional_test.go	20	TestPreemptFractionalIntegrationTest
+pkg/scheduler/actions/integration_tests/preempt/preemptGang_test.go	18	TestPreemptGangIntegrationTest
+pkg/scheduler/actions/integration_tests/preempt/preemptMIG_test.go	21	TestMIGPreempt
+pkg/scheduler/actions/integration_tests/preempt/preempt_deferred_resize_test.go	18	TestPreemptForDeferredResizeIntegrationTest
+pkg/scheduler/actions/integration_tests/preempt/preempt_min_subgroup_test.go	24	TestPreemptMinSubGroupSolvedIntegrationTest
+pkg/scheduler/actions/integration_tests/preempt/preempt_semi_preemptible_test.go	26	TestSemiPreemptibleStaleEvictionIntegrationTest
+pkg/scheduler/actions/integration_tests/preempt/preempt_test.go	18	TestPreemptIntegrationTest
+pkg/scheduler/actions/integration_tests/reclaim/reclaimFractional_test.go	31	TestReclaimFractionalIntegrationTest
+pkg/scheduler/actions/integration_tests/reclaim/reclaimFractional_test.go	35	TestReclaimCanUseFullyEvictedFractionalGpuForDifferentComputeMode
+pkg/scheduler/actions/integration_tests/reclaim/reclaimMIG_test.go	22	TestMIGReclaim
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_benchmark_test.go	46	BenchmarkReclaimLargeJobs_10Node
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_benchmark_test.go	50	BenchmarkReclaimLargeJobs_50Node
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_benchmark_test.go	54	BenchmarkReclaimLargeJobs_100Node
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_benchmark_test.go	58	BenchmarkReclaimLargeJobs_200Node
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_benchmark_test.go	62	BenchmarkReclaimLargeJobs_500Node
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_benchmark_test.go	66	BenchmarkReclaimLargeJobs_1000Node
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_benchmark_test.go	70	BenchmarkReclaimManySingleGPUJobsFullCycle_10Node
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_benchmark_test.go	74	BenchmarkReclaimManySingleGPUJobsFullCycle_50Node
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_benchmark_test.go	78	BenchmarkReclaimManySingleGPUJobsFullCycle_100Node
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_benchmark_test.go	82	BenchmarkReclaimManySingleGPUJobsFullCycle_200Node
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_benchmark_test.go	86	BenchmarkReclaimManySingleGPUJobsFullCycle_500Node
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_benchmark_test.go	90	BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_cross_hierarchy_root_leaf_test.go	32	TestReclaimCrossHierarchyRootLeafVictimDoesNotPanic
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_dra_overflow_test.go	27	TestDRAOverflowDoesNotBlockReclaimInSameQueue
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_gpu_dra_test.go	25	TestReclaimGpuDRAIntegrationTest
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_many_single_gpu_topology_test.go	26	TestManySingleGPUJobsSchedulingCycleActions
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_many_single_gpu_topology_test.go	54	TestManySingleGPUJobsReclaimTopology
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_test.go	24	TestReclaimIntegrationTest
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_topology_test.go	26	TestUnschedulableDistributedReclaimTopology
+pkg/scheduler/actions/integration_tests/reclaim/reclaim_topology_test.go	70	TestDefaultGeneratorPortfolioPreservesTopologyReclaimCoverage
+pkg/scheduler/actions/integration_tests/stalegangeviction/stalegangeviction_test.go	18	TestStaleGangEvictionIntegrationTest
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	42	TestNodeLocalGreedyEmitsRecordedVictimsBeforePotentialVictims
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	71	TestNodeLocalGreedyKeepsWholeVictimJobs
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	96	TestNodeLocalGreedyKeepsVictimRepresentativesPerJob
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	137	TestNodeLocalGreedyPreservesAccumulatedVictimQueueProgression
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	160	TestNodeLocalGreedyOrdersCandidatesBySmallestUsefulNode
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	184	TestNodeLocalGreedyFiltersInsufficientAccumulatedScenarios
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	206	TestNodeLocalGreedyReturnsNilWhenVictimQueueExhausted
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	222	TestNodeLocalGreedyDoesNotBuildScenariosUntilNext
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	250	TestNodeLocalGreedyUsesIndependentVictimsQueue
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	272	TestNodeLocalGreedyRequeuesElasticVictims
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	302	TestNodeLocalGreedyRequeuesRecordedOverlap
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	334	TestScenarioGeneratorConstructorsRejectMalformedContext
+pkg/scheduler/plugins/nodelocalgreedy/generator_test.go	379	TestMultiNodeGangPreservesWholeGangVictims
+pkg/scheduler/plugins/nodelocalgreedy/nodelocalgreedy_test.go	15	TestNodeLocalGreedyPluginRegistersNodeLocalGenerator
+pkg/scheduler/plugins/nodelocalgreedy/nodelocalgreedy_test.go	26	TestNodeLocalGreedyGeneratorConstructorLivesInPluginPackage
+pkg/scheduler/plugins/multinodegang/generator_test.go	27	TestMultiNodeGangGeneratorEmitsScenariosThenUntypedNil
+pkg/scheduler/plugins/multinodegang/multinodegang_test.go	15	TestMultiNodeGangPluginRegistersMultiNodeGangGenerator
+pkg/scheduler/plugins/multinodegang/multinodegang_test.go	26	TestMultiNodeGangGeneratorConstructorLivesInPluginPackage
+pkg/scheduler/plugins/proportion/reclaimable/filter_victims_test.go	16	TestCanBeDeservedQuotaReclaimCandidateOnlyChecksInvolvedResources
+pkg/scheduler/plugins/proportion/reclaimable/filter_victims_test.go	42	TestCanBeDeservedQuotaReclaimCandidateDoesNotAllocate
+pkg/scheduler/plugins/proportion/reclaimable/reclaimable_test.go	52	TestReclaimable
+pkg/scheduler/plugins/proportion/reclaimable/strategies/strategies_test.go	17	TestReclaimStrategies
+pkg/scheduler/plugins/proportion/reclaimable/strategies/strategies_test.go	22	TestReclaimerFitsDeservedQuotaDoesNotAllocate
+pkg/scheduler/plugins/proportion/reclaimable/strategies/strategies_test.go	46	TestMaintainFairShareStrategyDoesNotAllocateWhenVerboseLoggingIsDisabled
+pkg/scheduler/plugins/proportion/reclaimable/strategies/strategies_test.go	84	TestGuaranteeDeservedQuotaStrategyDoesNotAllocateWhenVerboseLoggingIsDisabled
+pkg/scheduler/plugins/minruntime/minruntime_suite_test.go	13	TestMinruntime
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	46	Test_HasTasksToAllocate
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	64	Test_GetTasksToAllocate
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	276	Test_GetTasksToAllocate_SkipsUnreadyChildInGangPhase
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	302	Test_GetTasksToAllocate_SemiPreemptibleElasticSubGroup
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	357	Test_GetTasksToAllocate_VictimReallocationBelowMinAvailable
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	372	Test_GetTasksToAllocate_PartialModeBelowMinAvailable
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	383	Test_GetTasksToAllocate_SimulatedPendingAdmissionRespectsMinAvailable
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	394	Test_GetTasksToAllocate_SimulatedAdmissionSkipsUnreadyChild
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	415	Test_GetTasksToAllocate_CachesByAdmissionSemantics
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	455	Test_GetTasksToAllocateInitResourceVector_CachesByAdmissionSemantics
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	481	Test_GetTasksToAllocate_MinSubGroupZero
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	554	Test_GetTasksToAllocateRequestedGPUs
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	567	Test_GetTasksToAllocateInitResourceVector
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	619	Test_getTasksFromQueue
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	672	Test_getTasksPriorityQueue
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	759	Test_getNumTasksToAllocate
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	826	Test_getNumAllocatableTasks
+pkg/scheduler/api/podgroup_info/allocation_info_test.go	900	Test_getNumOfAllocatedTasks
+pkg/scheduler/api/podgroup_info/core_info_test.go	18	TestGetCoreTasks
+pkg/scheduler/api/podgroup_info/eviction_info_test.go	26	TestGetTasksToEvict_Table
+pkg/scheduler/api/podgroup_info/eviction_info_test.go	124	TestGetTasksToEvict_SemiPreemptible
+pkg/scheduler/api/podgroup_info/eviction_info_test.go	211	TestGetTasksToEvict_HierarchicalTree
+pkg/scheduler/api/podgroup_info/eviction_info_test.go	510	TestGetTasksToEvict_Stale
+pkg/scheduler/api/podgroup_info/eviction_info_test.go	612	TestGetTasksToEvict_NeverEvictsCore
+pkg/scheduler/api/podgroup_info/job_info_aliases_test.go	15	TestPodGroupInfo_ResolveTopologyAliases
+pkg/scheduler/api/podgroup_info/job_info_aliases_test.go	40	TestPodGroupInfo_ResolveTopologyAliases_PassThroughAndOtherTopology
+pkg/scheduler/api/podgroup_info/job_info_aliases_test.go	59	TestPodGroupInfo_ResolveTopologyAliases_NoAliasesNoop
+pkg/scheduler/api/podgroup_info/job_info_test.go	65	TestAddTaskInfo
+pkg/scheduler/api/podgroup_info/job_info_test.go	142	TestAddTaskInfoTracksInvalidSubGroupTask
+pkg/scheduler/api/podgroup_info/job_info_test.go	183	TestSetPodGroupMinMember
+pkg/scheduler/api/podgroup_info/job_info_test.go	212	TestDeleteTaskInfo
+pkg/scheduler/api/podgroup_info/job_info_test.go	331	TestPodGroupInfo_GetNumAliveTasks
+pkg/scheduler/api/podgroup_info/job_info_test.go	485	TestPodGroupInfo_IsReadyForScheduling
+pkg/scheduler/api/podgroup_info/job_info_test.go	857	TestPodGroupInfo_GetNumPendingTasks
+pkg/scheduler/api/podgroup_info/job_info_test.go	989	TestPodGroupInfo_GetSchedulingConstraintsSignature
+pkg/scheduler/api/podgroup_info/job_info_test.go	1529	TestPodGroupInfo_IsStale
+pkg/scheduler/api/podgroup_info/job_info_test.go	1835	TestPreemptionDelayEnd
+pkg/scheduler/api/podgroup_info/job_info_test.go	1910	TestIsSafeToDisrupt
+pkg/scheduler/api/podgroup_info/job_info_test.go	1949	TestSetPodGroupLastEvictionTimestamp
+pkg/scheduler/api/podgroup_info/job_info_test.go	1977	TestIsResizeStandIn
+pkg/scheduler/api/podgroup_info/subgroup_info/factory_test.go	113	TestFromPodGroup_FullTree
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	13	TestNewPodSet
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	29	TestWithPodInfos
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	72	TestGetMinAvailable
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	81	TestSetMinAvailable
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	91	TestGetPodInfos
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	111	TestAddTaskInfoToPodSet
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	140	TestIsReadyForScheduling
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	189	TestIsGangSatisfied
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	229	TestGetNumAliveTasks
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	248	TestGetNumActiveUsedTasks
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	268	TestGetNumGatedTasks
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	287	TestGetNumPendingTasks
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	307	TestIsElastic
+pkg/scheduler/api/podgroup_info/subgroup_info/podset_test.go	353	TestGetNumActiveAllocatedTasks
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroup_info_test.go	12	TestNewSubGroupInfo
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroup_info_test.go	26	TestGetName
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroup_info_test.go	35	TestGetTopologyConstraint
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroupset_test.go	40	TestNewSubGroupSet
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroupset_test.go	53	TestAddSubGroup
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroupset_test.go	66	TestAddPodSet
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroupset_test.go	79	TestClone_OnlyPodSets
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroupset_test.go	103	TestClone_WithSubGroupsAndPodSets
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroupset_test.go	137	TestGetPodSets
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroupset_test.go	186	TestGetMinChildrenToSatisfy
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroupset_test.go	224	TestSubGroupSet_MinSubGroupZero_AlwaysSatisfied
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroupset_test.go	259	TestSubGroupSet_IsGangSatisfied
+pkg/scheduler/api/podgroup_info/subgroup_info/subgroupset_test.go	380	TestGetNumActiveAllocatedDirectSubGroups
+test/e2e/suites/reclaim/hierarchy_level_fairness_specs.go	129	reclaim after changing hierarchy level fairness type
+test/e2e/suites/reclaim/reclaim_distributed_specs.go	70	should reclaim jobs
+test/e2e/suites/reclaim/reclaim_dra_specs.go	50	Under quota and Over fair share -> Over fair share and Over quota - Should not reclaim (DRA)
+test/e2e/suites/reclaim/reclaim_dra_specs.go	78	Reclaim tasks from elastic jobs (DRA)
+test/e2e/suites/reclaim/reclaim_dra_specs.go	127	Reclaim based on priority, maintain over-quota weight proportion
+test/e2e/suites/reclaim/reclaim_elastic_specs.go	54	Reclaim tasks from elastic jobs
+test/e2e/suites/reclaim/reclaim_elastic_specs.go	107	Reclaim entire elastic job
+test/e2e/suites/reclaim/reclaim_elastic_test.go	53	Reclaim elastic job for a distributed job
+test/e2e/suites/reclaim/reclaim_elastic_test.go	91	Reclaim elastic job partially for a distributed job
+test/e2e/suites/reclaim/reclaim_elastic_test.go	131	Reclaim elastic job with min runtime protecting
+test/e2e/suites/reclaim/reclaim_min_subgroup_specs.go	53	should reclaim resources from elastic subgroups for fair share
+test/e2e/suites/reclaim/reclaim_releasing_affinity_test.go	26	evicts only one PodGroup while its pods terminate across scheduling cycles
+test/e2e/suites/reclaim/reclaim_releasing_dra_test.go	27	evicts only one PodGroup while its pods hold DRA claims during termination
+test/e2e/suites/reclaim/reclaim_releasing_host_port_test.go	26	evicts only one PodGroup while its pods hold a host port during termination
+test/e2e/suites/reclaim/reclaim_specs.go	51	Under quota and Over fair share -> Over quota and Over quota - Should reclaim
+test/e2e/suites/reclaim/reclaim_specs.go	66	Under quota and Over fair share -> Under quota and Under quota - Should reclaim
+test/e2e/suites/reclaim/reclaim_specs.go	84	Under quota and Over fair share -> Over fair share and Over quota - Should not reclaim
+test/e2e/suites/reclaim/reclaim_specs.go	104	Over quota and Over fair share -> Over quota and Over quota - Should reclaim
+test/e2e/suites/reclaim/reclaim_specs.go	122	Under Quota and Over Quota -> Under Quota and Over Quota - Should reclaim
+test/e2e/suites/reclaim/reclaim_specs.go	141	Under Quota and Over Quota -> Over Quota and Over Quota - Should reclaim
+test/e2e/suites/reclaim/reclaim_specs.go	160	Simple priority reclaim
+test/e2e/suites/reclaim/reclaim_specs.go	176	Reclaim based on priority, maintain over-quota weight proportion
+test/e2e/suites/reclaim/reclaim_suite_test.go	21	TestReclaim
+test/e2e/suites/reclaim/reclaim_test.go	47	Simple priority reclaim - but has min runtime
+test/e2e/suites/allocate/applying_options/appying_options_suite_test.go	18	TestPredicates
+test/e2e/suites/allocate/applying_options/namespace_specs.go	54	Namespace in Request
+test/e2e/suites/allocate/applying_options/namespace_specs.go	76	Fraction GPU request
+test/e2e/suites/allocate/elastic/allocate_elastic_specs.go	67	Elastic partial allocation
+test/e2e/suites/allocate/elastic/allocate_elastic_specs.go	81	Elastic full allocation
+test/e2e/suites/allocate/elastic/allocate_elastic_specs.go	94	Balance 2 elastic jobs
+test/e2e/suites/allocate/elastic/allocate_elastic_specs.go	124	All pods of an elastic job will be prioritized to job with lower priority
+test/e2e/suites/allocate/elastic/allocate_pod_order_specs.go	58	Check ordered pods with elastic partial allocation
+test/e2e/suites/allocate/elastic/allocate_pod_order_specs.go	99	Check ordered pods with elastic partial allocation - with pods missing label
+test/e2e/suites/allocate/elastic/allocate_suite_test.go	19	TestAllocate
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	38	TestMinSubGroups
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	74	should schedule when minSubGroup threshold is met
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	85	should schedule with only minSubGroup subgroups when resources are constrained
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	104	should not schedule a leaf holding fewer pods than its own minMember
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	127	should not schedule when minSubGroup cannot be satisfied
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	170	should schedule 2-level hierarchy when all minSubGroup thresholds are met
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	183	should not schedule 2-level hierarchy when child minSubGroup cannot be met
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	196	should schedule 2-level hierarchy with elastic mid-level subgroups
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	241	should require all SubGroups when minSubGroup is nil (existing behavior)
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	262	should not schedule when any SubGroup fails and minSubGroup is nil
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	282	should handle existing PodGroups with only minMember (no SubGroups)
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	343	should schedule both subtrees when resources are ample
+test/e2e/suites/allocate/min_subgroups/min_subgroups_test.go	352	should schedule group-required and skip group-optional (minSubGroup=0) when resources are constrained
+test/e2e/suites/allocate/node_order/affinity_specs.go	90	schedules the new pod with matching labels pod affinity
+test/e2e/suites/allocate/node_order/affinity_specs.go	108	schedules the new pod NOT with matching labels pod anti-affinity
+test/e2e/suites/allocate/node_order/node_order_suite_test.go	19	TestNodeOrder
+test/e2e/suites/allocate/node_order/placement_strategy_test.go	80	Schedule on same node
+test/e2e/suites/allocate/node_order/placement_strategy_test.go	108	Schedule on same GPU
+test/e2e/suites/allocate/node_order/placement_strategy_test.go	153	Schedule on different nodes
+test/e2e/suites/allocate/node_order/placement_strategy_test.go	181	Schedule on different nodes - fractions
+test/e2e/suites/allocate/node_order/placement_strategy_test.go	207	Schedule on different gpus
+test/e2e/suites/allocate/node_order/resource_type_specs.go	58	schedules CPU only jobs on CPU nodes
+test/e2e/suites/allocate/predicates/affinity_specs.go	79	schedules pod to node with correct affinity
+test/e2e/suites/allocate/predicates/affinity_specs.go	86	doesn't schedule pod to nodes without requested affinity
+test/e2e/suites/allocate/predicates/affinity_specs.go	99	Not scheduling if pod affinity condition is not met
+test/e2e/suites/allocate/predicates/configmap_specs.go	45	Schedule pod with config map
+test/e2e/suites/allocate/predicates/configmap_specs.go	91	Not scheduling if configmap doesn't exist
+test/e2e/suites/allocate/predicates/predicates_suite_test.go	21	TestPredicates
+test/e2e/suites/allocate/predicates/pvc_specs.go	53	Schedule pod with PV and PVC
+test/e2e/suites/allocate/predicates/pvc_specs.go	109	Don't schedule pod with pvc that exceeds volume capacity
+test/e2e/suites/allocate/predicates/pvc_specs.go	160	Don't schedule pod with invalid storage class
+test/e2e/suites/allocate/predicates/restrict_node_scheduling_test.go	87	Scheduling GPU pod
+test/e2e/suites/allocate/predicates/restrict_node_scheduling_test.go	100	Not scheduling cpu pod
+test/e2e/suites/allocate/predicates/restrict_node_scheduling_test.go	136	Scheduling cpu pod
+test/e2e/suites/allocate/predicates/restrict_node_scheduling_test.go	156	Not scheduling GPU pod
+test/e2e/suites/allocate/predicates/taint_toleration_specs.go	69	Not scheduling pod without toleration
+test/e2e/suites/allocate/predicates/taint_toleration_specs.go	78	Scheduling pod with toleration
+test/e2e/suites/allocate/priority/order_test.go	77	PriorityClass as a label
+test/e2e/suites/allocate/priority/order_test.go	107	PriorityClass in pod.spec
+test/e2e/suites/allocate/priority/priority_suite_test.go	16	TestPriority
+test/e2e/suites/allocate/quota/exceed_limit_specs.go	27	Not schedule pod that exceeds GPU limit
+test/e2e/suites/allocate/quota/n_level_hierarchy_test.go	54	should allocate job in single level queue
+test/e2e/suites/allocate/quota/n_level_hierarchy_test.go	111	should allocate job at deepest level (team)
+test/e2e/suites/allocate/quota/n_level_hierarchy_test.go	165	should allocate job at deepest level (project)
+test/e2e/suites/allocate/quota/over_quota_specs.go	28	Not schedule non preemptible pod that exceeds GPU quota
+test/e2e/suites/allocate/quota/quota_specs.go	80	Equal deserving queues receive equal share.
+test/e2e/suites/allocate/quota/quota_suite_test.go	20	TestResourcesAllocation
+test/e2e/suites/allocate/resources/dra_extended_resources_test.go	92	schedules a pod using classic extended resource syntax without spec.resourceClaims
+test/e2e/suites/allocate/resources/dra_extended_resources_test.go	126	fills a DRA node with extended resource pods and blocks the next
+test/e2e/suites/allocate/resources/dra_extended_resources_test.go	174	schedules a gang job (minMember=2) using extended resource syntax across DRA nodes
+test/e2e/suites/allocate/resources/dra_extended_resources_test.go	204	aggregates init-container GPU requests correctly (max, not sum)
+test/e2e/suites/allocate/resources/dra_extended_resources_test.go	245	schedules a pod on a device-plugin node when the resource is also DRA-backed on other nodes
+test/e2e/suites/allocate/resources/dra_test.go	77	Allocate simple request
+test/e2e/suites/allocate/resources/dra_test.go	111	Fails to allocate request with wrong device class
+test/e2e/suites/allocate/resources/dra_test.go	144	Fills a node
+test/e2e/suites/allocate/resources/dra_test.go	250	Should track DRA GPU resources in queue status
+test/e2e/suites/allocate/resources/resources_specs.go	51	No resource requests
+test/e2e/suites/allocate/resources/resources_specs.go	70	Whole GPU request
+test/e2e/suites/allocate/resources/resources_specs.go	83	Fraction GPU request
+test/e2e/suites/allocate/resources/resources_specs.go	95	Fraction GPU request - fill all the GPUs
+test/e2e/suites/allocate/resources/resources_specs.go	201	GPU memory request - valid
+test/e2e/suites/allocate/resources/resources_specs.go	213	GPU memory request - too much memory for a single gpu
+test/e2e/suites/allocate/resources/resources_specs.go	228	CPU Request
+test/e2e/suites/allocate/resources/resources_specs.go	248	Memory Request
+test/e2e/suites/allocate/resources/resources_specs.go	267	Other Resource Request
+test/e2e/suites/allocate/resources/resources_suite_test.go	18	TestResourcesAllocation
+test/e2e/suites/allocate/subgroups/subgroups_test.go	33	TestSubGroups
+test/e2e/suites/allocate/subgroups/subgroups_test.go	71	Partial allocation
+test/e2e/suites/allocate/subgroups/subgroups_test.go	93	Balance 2 jobs with subgroups
+test/e2e/suites/allocate/subgroups/subgroups_test.go	163	Don't schedule job if subgroup gang is not satisfied
+test/e2e/suites/allocate/topology/topology_suite_test.go	16	TestTopology
+test/e2e/suites/allocate/topology/topology_test.go	78	required only - rack level
+test/e2e/suites/allocate/topology/topology_test.go	107	preferred only - rack level
+test/e2e/suites/allocate/topology/topology_test.go	136	required rack and preferred node - all pods in a single node
+test/e2e/suites/allocate/topology/topology_test.go	166	required rack and preferred node - all pods in a rack
+test/e2e/suites/allocate/topology/topology_test.go	199	required node - replacement of a subgroup member stays on the node of the running members
+test/e2e/suites/allocate/topology/topology_test.go	288	required zone and preferred rack - all pods in a zone, packed into 2 racks
+test/e2e/suites/allocate/topology/topology_test.go	342	schedules a workload that references the rack level by alias
+test/e2e/suites/allocate/topology/topology_test.go	372	should not create test suite while ensuring that the test suite is executed
+test/e2e/suites/numa/modes_specs_test.go	48	single-numa-node - request fitting one zone is scheduled
+test/e2e/suites/numa/modes_specs_test.go	61	single-numa-node - request spanning two zones stays pending
+test/e2e/suites/numa/modes_specs_test.go	81	restricted - two-zone request at matching minimal width is scheduled
+test/e2e/suites/numa/modes_specs_test.go	98	restricted - request exceeding summed capacity stays pending
+test/e2e/suites/numa/modes_specs_test.go	107	best-effort/none pass through even for cross-zone requests
+test/e2e/suites/numa/modes_specs_test.go	121	best-effort - an active single-zone memory group blocks a two-zone request despite sufficient total capacity
+test/e2e/suites/numa/modes_specs_test.go	176	node without NRT passes through
+test/e2e/suites/numa/numa_suite_test.go	21	TestNUMA
+test/e2e/suites/numa/operand_specs_test.go	39	auto - deploys when the numa plugin is enabled in a shard
+test/e2e/suites/numa/operand_specs_test.go	45	explicit disabled overrides a numa-enabled shard
+test/e2e/suites/numa/operand_specs_test.go	51	explicit enabled deploys with no numa-enabled shard
+test/e2e/suites/numa/operand_specs_test.go	57	prunes the DaemonSet when the numa plugin is disabled
+test/e2e/suites/numa/preempt_specs_test.go	59	high-priority pod preempts a single victim to open a NUMA zone
+test/e2e/suites/numa/qos_specs_test.go	47	Guaranteed cross-zone request is filtered
+test/e2e/suites/numa/qos_specs_test.go	58	Burstable cross-zone GPU request is filtered
+test/e2e/suites/numa/qos_specs_test.go	83	Burstable pod can use CPU and memory beyond its GPU zone
+test/e2e/suites/numa/qos_specs_test.go	111	BestEffort pod passes through
+test/e2e/suites/numa/reclaim_specs_test.go	45	single-numa-node - reclaim frees one zone width 1
+test/e2e/suites/numa/reclaim_specs_test.go	52	restricted - reclaim frees one zone width 1
+test/e2e/suites/numa/reclaim_specs_test.go	59	restricted - two-zone reclaim from full-zone victims width 2
+test/e2e/suites/numa/reclaim_specs_test.go	67	restricted - two-zone reclaim from fragmented victims width 2
+test/e2e/suites/numa/reclaim_specs_test.go	75	restricted - full-node reclaim across both zones width 2
+test/e2e/suites/numa/reclaim_specs_test.go	81	restricted - gang reclaim spanning both zones
