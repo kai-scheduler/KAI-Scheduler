@@ -348,8 +348,11 @@ func (ni *NodeInfo) getNumberOfUsedSharedGPUs() int {
 	return numberOfSharedGPUs
 }
 
+// getNumberOfUsedGPUs counts the GPUs that tasks on the node took from IdleVector. Pipelined
+// tasks are left out, whole GPU or fractional on a GPU of their own: their GPUs come from
+// ReleasingVector.
 func (ni *NodeInfo) getNumberOfUsedGPUs() int {
-	return int(ni.UsedVector.Get(resource_info.GPUIndex)) + ni.getNumberOfUsedSharedGPUs()
+	return int(ni.UsedVector.Get(resource_info.GPUIndex)-ni.pipelinedGPUs) + ni.GetNumberOfAllocatedSharedGPUs()
 }
 
 func (ni *NodeInfo) GetNumberOfAllocatedSharedGPUs() int {

@@ -77,6 +77,10 @@ type NodeInfo struct {
 	UsedVector        resource_info.ResourceVector
 	ReleasingVector   resource_info.ResourceVector
 
+	// pipelinedGPUs is the number of whole GPUs in UsedVector that Pipelined tasks hold.
+	// They were taken from ReleasingVector, not from IdleVector.
+	pipelinedGPUs float64
+
 	// Shared resource vector index map for this node
 	VectorMap             *resource_info.ResourceVectorMap
 	DeviceClassByResource *extendedresourcecache.ExtendedResourceCache
@@ -552,6 +556,7 @@ func (ni *NodeInfo) addTaskResources(task *pod_info.PodInfo) {
 		ni.IdleVector.Sub(resourcesToTrackVector)
 	case pod_status.Pipelined:
 		ni.ReleasingVector.Sub(resourcesToTrackVector)
+		ni.pipelinedGPUs += resourcesToTrackVector.Get(resource_info.GPUIndex)
 	default:
 		ni.IdleVector.Sub(resourcesToTrackVector)
 	}
@@ -633,6 +638,7 @@ func (ni *NodeInfo) removeTaskResources(task *pod_info.PodInfo) {
 		ni.IdleVector.Add(resourcesToTrackVector)
 	case pod_status.Pipelined:
 		ni.ReleasingVector.Add(resourcesToTrackVector)
+		ni.pipelinedGPUs -= resourcesToTrackVector.Get(resource_info.GPUIndex)
 	default:
 		ni.IdleVector.Add(resourcesToTrackVector)
 	}
