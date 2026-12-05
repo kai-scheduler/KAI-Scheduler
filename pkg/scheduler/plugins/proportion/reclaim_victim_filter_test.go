@@ -122,6 +122,7 @@ var _ = Describe("reclaimVictimFilterFn", func() {
 				return l.(*pod_info.PodInfo).UID < r.(*pod_info.PodInfo).UID
 			},
 			lastSemiPreemptibleCore: map[common_info.PodGroupID]rs.ResourceQuantities{},
+			victimFilterMemo:        reclaimVictimFilterMemo{byVictimQueue: map[common_info.QueueID]bool{}},
 		}
 
 		ssn = &framework.Session{ClusterInfo: api.NewClusterInfo()}
