@@ -31,6 +31,12 @@ type GpuSharingNodeInfo struct {
 	// by several pods through one ResourceClaim (status.reservedFor with more
 	// than one entry) must contribute to the node's used GPU count only once.
 	DRASharedDeviceRefCount map[string]int
+
+	// DRASharedDeviceReleasingRefCount counts the Releasing pods among them, for the
+	// devices that entered the node's vectors as one GPU each. Such a device is
+	// releasing when every pod that references it is Releasing. A device of a claim
+	// that is counted as fewer GPUs than the devices it holds has no entry.
+	DRASharedDeviceReleasingRefCount map[string]int
 }
 
 func newGpuSharingNodeInfo() *GpuSharingNodeInfo {
@@ -41,7 +47,8 @@ func newGpuSharingNodeInfo() *GpuSharingNodeInfo {
 		ReleasingSharedGPUsMemory: make(map[string]int64),
 		AllocatedSharedGPUsMemory: make(map[string]int64),
 
-		DRASharedDeviceRefCount: make(map[string]int),
+		DRASharedDeviceRefCount:          make(map[string]int),
+		DRASharedDeviceReleasingRefCount: make(map[string]int),
 	}
 }
 
@@ -62,6 +69,9 @@ func (g *GpuSharingNodeInfo) Clone() *GpuSharingNodeInfo {
 	}
 	for k, v := range g.DRASharedDeviceRefCount {
 		gpuSharingNodeInfo.DRASharedDeviceRefCount[k] = v
+	}
+	for k, v := range g.DRASharedDeviceReleasingRefCount {
+		gpuSharingNodeInfo.DRASharedDeviceReleasingRefCount[k] = v
 	}
 
 	return gpuSharingNodeInfo

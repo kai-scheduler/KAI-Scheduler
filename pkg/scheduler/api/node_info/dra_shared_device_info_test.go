@@ -4,6 +4,7 @@
 package node_info
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,6 +20,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_affinity"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	commonconstants "github.com/kai-scheduler/api/constants"
 )
@@ -180,6 +182,121 @@ func TestAddRemoveTask_SharedDRAClaimSymmetry(t *testing.T) {
 	assert.NoError(t, ni.RemoveTask(task1))
 	assert.Equal(t, 0.0, ni.UsedVector.Get(resource_info.GPUIndex),
 		"removing the last consumer must release the shared device")
+}
+
+// TestUpdateTask_SharedDRAClaimReleasesWithItsLastConsumer verifies that a
+// device shared through one claim is counted as releasing only when every pod
+// that references it is Releasing: it stays in use while one of them runs, and
+// leaves the releasing vector again when an eviction is rolled back.
+func TestUpdateTask_SharedDRAClaimReleasesWithItsLastConsumer(t *testing.T) {
+	ni, vectorMap := newGPUNodeInfo(t, "atlas", "1", 5, 3)
+
+	claim := sharedGPUClaim("voice-atlas-shared", "voice-pipeline", gpuDeviceClass, "atlas", "gpu-0")
+	options := pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{claim}}
+	task1 := pod_info.NewTaskInfo(draConsumerPod("voice-tts", "voice-pipeline", "atlas", "voice-atlas-shared"), vectorMap, options)
+	task2 := pod_info.NewTaskInfo(draConsumerPod("voice-worker", "voice-pipeline", "atlas", "voice-atlas-shared"), vectorMap, options)
+	assert.NoError(t, ni.AddTask(task1))
+	assert.NoError(t, ni.AddTask(task2))
+
+	setStatus := func(task *pod_info.PodInfo, status pod_status.PodStatus) {
+		task.Status = status
+		assert.NoError(t, ni.UpdateTask(task))
+	}
+
+	setStatus(task1, pod_status.Releasing)
+	assert.Equal(t, 0.0, ni.ReleasingVector.Get(resource_info.GPUIndex),
+		"the running consumer still holds the shared device")
+
+	setStatus(task2, pod_status.Releasing)
+	assert.Equal(t, 1.0, ni.ReleasingVector.Get(resource_info.GPUIndex),
+		"the shared device is releasing once both consumers are")
+
+	setStatus(task2, pod_status.Running)
+	assert.Equal(t, 0.0, ni.ReleasingVector.Get(resource_info.GPUIndex),
+		"rolling back one eviction must take the shared device out of the releasing vector")
+	assert.Equal(t, 1.0, ni.UsedVector.Get(resource_info.GPUIndex))
+	assert.Equal(t, 0.0, ni.IdleVector.Get(resource_info.GPUIndex))
+}
+
+// TestAddRemoveTask_SharedDRAClaimWithOneReleasingConsumer verifies that the
+// releasing GPU count does not depend on the order in which the consumers of a
+// shared claim are added, and that it follows them as they are removed.
+func TestAddRemoveTask_SharedDRAClaimWithOneReleasingConsumer(t *testing.T) {
+	releasingFirst := []pod_status.PodStatus{pod_status.Releasing, pod_status.Running}
+	runningFirst := []pod_status.PodStatus{pod_status.Running, pod_status.Releasing}
+	tests := []struct {
+		name     string
+		nodeGPUs float64
+		// devices is the number of GPUs the shared claim holds.
+		devices int
+		// allMode makes it an allocationMode: All claim, which counts as one GPU.
+		allMode bool
+		// ownGPU gives the running consumer a second claim on a GPU of its own.
+		ownGPU   bool
+		statuses []pod_status.PodStatus
+		// The releasing GPU count with both consumers, and with only the releasing one.
+		wantWithRunning, wantAlone float64
+	}{
+		{name: "releasing consumer added first", nodeGPUs: 1, devices: 1, statuses: releasingFirst, wantAlone: 1},
+		{name: "releasing consumer added last", nodeGPUs: 1, devices: 1, statuses: runningFirst, wantAlone: 1},
+		{name: "claim on two GPUs, releasing consumer added first", nodeGPUs: 2, devices: 2, statuses: releasingFirst, wantAlone: 2},
+		{name: "claim on two GPUs, releasing consumer added last", nodeGPUs: 2, devices: 2, statuses: runningFirst, wantAlone: 2},
+		// The node tracks no GPUs in its vectors, so the shared device must not appear in them either.
+		{name: "node without allocatable GPUs", nodeGPUs: 0, devices: 1, statuses: releasingFirst},
+		// A claim counted as one GPU for two devices is not tracked per device: its GPU stays
+		// where the first consumer put it.
+		{name: "claim counted as fewer GPUs than its devices", nodeGPUs: 2, devices: 2, allMode: true,
+			statuses: releasingFirst, wantWithRunning: 1, wantAlone: 1},
+		{name: "claim counted as fewer GPUs than its devices, consumer with a GPU of its own", nodeGPUs: 3, devices: 2,
+			allMode: true, ownGPU: true, statuses: releasingFirst, wantWithRunning: 1, wantAlone: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ni, vectorMap := newGPUNodeInfo(t, "atlas", fmt.Sprint(tt.nodeGPUs), 2, 2)
+			claim := sharedGPUClaim("voice-atlas-shared", "voice-pipeline", gpuDeviceClass, "atlas", "gpu-0")
+			request := claim.Spec.Devices.Requests[0].Exactly
+			request.Count = int64(tt.devices)
+			if tt.allMode {
+				request.AllocationMode, request.Count = resourceapi.DeviceAllocationModeAll, 0
+			}
+			for i := 1; i < tt.devices; i++ {
+				result := claim.Status.Allocation.Devices.Results[0]
+				result.Device = fmt.Sprintf("gpu-%d", i)
+				claim.Status.Allocation.Devices.Results = append(claim.Status.Allocation.Devices.Results, result)
+			}
+			ownClaim := sharedGPUClaim("own", "voice-pipeline", gpuDeviceClass, "atlas", "gpu-own")
+
+			var running, releasing *pod_info.PodInfo
+			for i, status := range tt.statuses {
+				pod := draConsumerPod(fmt.Sprintf("consumer-%d", i), "voice-pipeline", "atlas", "voice-atlas-shared")
+				claims := []*resourceapi.ResourceClaim{claim}
+				if tt.ownGPU && status == pod_status.Running {
+					pod.Spec.ResourceClaims = append(pod.Spec.ResourceClaims,
+						v1.PodResourceClaim{Name: "own", ResourceClaimName: ptr.To("own")})
+					claims = append(claims, ownClaim)
+				}
+				task := pod_info.NewTaskInfo(pod, vectorMap, pod_info.TaskInfoOptions{DraPodClaims: claims})
+				task.Status = status
+				assert.NoError(t, ni.AddTask(task))
+				if status == pod_status.Releasing {
+					releasing = task
+				} else {
+					running = task
+				}
+			}
+			assert.Equal(t, tt.wantWithRunning, ni.ReleasingVector.Get(resource_info.GPUIndex),
+				"releasing GPUs while a running consumer holds the claim")
+
+			assert.NoError(t, ni.RemoveTask(running))
+			assert.Equal(t, tt.wantAlone, ni.ReleasingVector.Get(resource_info.GPUIndex),
+				"releasing GPUs with only the releasing consumer left")
+
+			assert.NoError(t, ni.RemoveTask(releasing))
+			assert.Equal(t, 0.0, ni.ReleasingVector.Get(resource_info.GPUIndex))
+			assert.Equal(t, 0.0, ni.UsedVector.Get(resource_info.GPUIndex))
+			assert.Equal(t, tt.nodeGPUs, ni.IdleVector.Get(resource_info.GPUIndex))
+		})
+	}
 }
 
 // draReservationPod builds a resource-reservation pod that references the given
