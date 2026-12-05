@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Consolidation no longer evicts and moves jobs whose eviction the pending job does not need
+custom:
+  Author: "liuxu623"
+  Issue: "2893"

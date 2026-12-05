@@ -190,7 +190,7 @@ func solvePartialJobForDedupTest(
 	return solver.solvePartialJob(
 		ssn, &solvingState{}, pendingJob,
 		newUnlimitedActionSearchBudget(framework.Reclaim).BeginJob(),
-		registration, nil, 1,
+		registration, nil, 1, true,
 	)
 }
 
