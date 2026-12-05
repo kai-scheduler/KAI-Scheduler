@@ -113,14 +113,10 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (res
 	}
 	defer func() {
 		reconcileStatusErr := r.ReconcileStatus(
-			ctx, &status_reconciler.KAIConfigWithStatusWrapper{Config: kaiConfig},
+			ctx, &status_reconciler.KAIConfigWithStatusWrapper{Config: kaiConfig}, err,
 		)
 		if reconcileStatusErr != nil {
-			if err != nil {
-				err = errors.New(err.Error() + reconcileStatusErr.Error())
-			} else {
-				err = reconcileStatusErr
-			}
+			err = errors.Join(err, reconcileStatusErr)
 		}
 	}()
 	kaiConfig.Spec.SetDefaultsWhereNeeded()
