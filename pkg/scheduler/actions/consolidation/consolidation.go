@@ -187,6 +187,7 @@ func getOrderedVictimsQueue(ssn *framework.Session, preemptor *podgroup_info.Pod
 
 func buildPreemptibleFilterFunc(ssn *framework.Session, preemptor *podgroup_info.PodGroupInfo, maxPreempteesToTest int) func(*podgroup_info.PodGroupInfo) bool {
 	preempteeJobsCounter := 0
+	nodeEligibility := newPreemptorNodeEligibility(ssn, preemptor)
 
 	return func(job *podgroup_info.PodGroupInfo) bool {
 		if !job.IsPreemptibleJob() {
@@ -206,6 +207,10 @@ func buildPreemptibleFilterFunc(ssn *framework.Session, preemptor *podgroup_info
 		}
 
 		if job.GetActiveAllocatedTasksCount() == 0 {
+			return false
+		}
+
+		if !nodeEligibility.holdsEligibleNode(job) {
 			return false
 		}
 

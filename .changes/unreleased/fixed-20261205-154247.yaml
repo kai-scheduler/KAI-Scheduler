@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Consolidation no longer evicts jobs whose nodes the pending job's node selector, affinity or taints exclude
+custom:
+  Author: "liuxu623"
+  Issue: "2893"
