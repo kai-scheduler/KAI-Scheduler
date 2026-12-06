@@ -77,16 +77,24 @@ func TestContractComparisonLiveJobSolver(t *testing.T) {
 			}
 			scalar := liveScalarProblem(initialSession, problem)
 			type implementation func(*framework.Session, *podgroup_info.PodGroupInfo, solvers.SolutionValidator) (bool, *framework.Statement)
-			current := func(ssn *framework.Session, job *podgroup_info.PodGroupInfo, validator solvers.SolutionValidator) (bool, *framework.Statement) {
-				var nodes []*node_info.NodeInfo
-				for _, node := range ssn.ClusterInfo.Nodes {
-					nodes = append(nodes, node)
+			makeImplementation := func(frozen bool) implementation {
+				return func(ssn *framework.Session, job *podgroup_info.PodGroupInfo, validator solvers.SolutionValidator) (bool, *framework.Statement) {
+					var nodes []*node_info.NodeInfo
+					for _, node := range ssn.ClusterInfo.Nodes {
+						nodes = append(nodes, node)
+					}
+					queue := func() *utils.JobsOrderByQueues { return liveVictimQueue(ssn, job) }
+					ssn.OnJobSolutionStart()
+					if frozen {
+						solver_comparison.UseBaselineGenerators(ssn)
+						solved, statement, _, _ := solvers.NewBaselineJobsSolver(nodes, validator, queue, framework.Reclaim, nil).SolveWithResult(ssn, job)
+						return solved, statement
+					}
+					solved, statement, _, _ := solvers.NewJobsSolver(nodes, validator, queue, framework.Reclaim, nil).SolveWithResult(ssn, job)
+					return solved, statement
 				}
-				solver := solvers.NewJobsSolver(nodes, validator, func() *utils.JobsOrderByQueues { return liveVictimQueue(ssn, job) }, framework.Reclaim, nil)
-				ssn.OnJobSolutionStart()
-				solved, statement, _, _ := solver.SolveWithResult(ssn, job)
-				return solved, statement
 			}
+			baseline, current := makeImplementation(true), makeImplementation(false)
 			runner := func(impl implementation) contractcheck.Runner {
 				return func(start contractcheck.Snapshot) (contractcheck.Outcome, error) {
 					ssn := build()
@@ -128,7 +136,7 @@ func TestContractComparisonLiveJobSolver(t *testing.T) {
 				}
 				return contractcheck.Check(scalar, certificate)
 			}
-			result, err := contractcheck.RunPaired(problem, runner(current), runner(current), validate)
+			result, err := contractcheck.RunPaired(problem, runner(baseline), runner(current), validate)
 			require.NoError(t, err)
 			require.Equal(t, test.victims && !test.reject && !test.insufficient, result.CoverageRequired)
 			require.Equal(t, 0, result.CandidateScore.Compare(result.BaselineScore))
@@ -136,7 +144,7 @@ func TestContractComparisonLiveJobSolver(t *testing.T) {
 				bypass := func(ssn *framework.Session, job *podgroup_info.PodGroupInfo, _ solvers.SolutionValidator) (bool, *framework.Statement) {
 					return current(ssn, job, nil)
 				}
-				_, err = contractcheck.RunPaired(problem, runner(current), runner(bypass), validate)
+				_, err = contractcheck.RunPaired(problem, runner(baseline), runner(bypass), validate)
 				require.NoError(t, err, "independent final validation accepts valid effects without callback evidence")
 			}
 		})
@@ -229,41 +237,51 @@ func TestContractComparisonLiveDeferredResize(t *testing.T) {
 	for !queue.IsEmpty() {
 		problem.VictimOrder = append(problem.VictimOrder, string(queue.PopNextJob().UID))
 	}
-	runner := func(start contractcheck.Snapshot) (contractcheck.Outcome, error) {
-		ssn := build()
-		job := findPending(ssn)
-		before := captureTasks(ssn)
-		if !reflect.DeepEqual(start, before) {
-			return contractcheck.Outcome{}, fmt.Errorf("resize fixtures differ")
+	runner := func(frozen bool) contractcheck.Runner {
+		return func(start contractcheck.Snapshot) (contractcheck.Outcome, error) {
+			ssn := build()
+			job := findPending(ssn)
+			before := captureTasks(ssn)
+			if !reflect.DeepEqual(start, before) {
+				return contractcheck.Outcome{}, fmt.Errorf("resize fixtures differ")
+			}
+			var task *pod_info.PodInfo
+			for _, item := range job.GetAllPodsMap() {
+				task = item
+			}
+			node := ssn.ClusterInfo.Nodes[task.NodeName]
+			if node.IsInPlaceResizeAllocatable(task) {
+				return contractcheck.Outcome{}, fmt.Errorf("fixture needs no reclaim")
+			}
+			representative := job.CloneWithTasks([]*pod_info.PodInfo{pod_info.NewResizeStandIn(task)})
+			reconstructed, err := solver_comparison.BeginJob(ssn, representative)
+			if err != nil {
+				return contractcheck.Outcome{}, err
+			}
+			validator := ssn.ReclaimScenarioValidatorFn
+			queue := func() *utils.JobsOrderByQueues { return liveVictimQueue(ssn, job) }
+			ssn.OnJobSolutionStart()
+			var admissionSolved bool
+			var statement *framework.Statement
+			var search *solvers.SearchResult
+			if frozen {
+				solver_comparison.UseBaselineGenerators(ssn)
+				admissionSolved, statement, _, search = solvers.NewBaselineJobsSolver([]*node_info.NodeInfo{node}, validator, queue, framework.Reclaim, nil).SolveWithResult(ssn, representative)
+			} else {
+				admissionSolved, statement, _, search = solvers.NewJobsSolver([]*node_info.NodeInfo{node}, validator, queue, framework.Reclaim, nil).SolveWithResult(ssn, representative)
+			}
+			if statement != nil {
+				defer statement.Discard()
+			}
+			require.Equal(t, !frozen, admissionSolved, "frozen raw admission flag differs from normalized candidate resize success")
+			require.NotNil(t, statement, "baseline resize caller consumes the returned live statement")
+			require.Equal(t, solvers.SearchResultSolved, search.Reason())
+			out := contractcheck.Outcome{RawAdmissionSolved: &admissionSolved, SearchReason: string(search.Reason()), Solved: statement != nil, LiveStatement: statement != nil, PolicyAccepted: reconstructed.ValidateFinal(ssn.ReclaimScenarioValidatorFn) == nil, Final: captureTasks(ssn), GrowthReady: node.IsInPlaceResizeAllocatable(task)}
+			out.Evicted = capturedEvictions(before, out.Final)
+			statement.Discard()
+			require.Equal(t, before, captureTasks(ssn))
+			return out, nil
 		}
-		var task *pod_info.PodInfo
-		for _, item := range job.GetAllPodsMap() {
-			task = item
-		}
-		node := ssn.ClusterInfo.Nodes[task.NodeName]
-		if node.IsInPlaceResizeAllocatable(task) {
-			return contractcheck.Outcome{}, fmt.Errorf("fixture needs no reclaim")
-		}
-		representative := job.CloneWithTasks([]*pod_info.PodInfo{pod_info.NewResizeStandIn(task)})
-		reconstructed, err := solver_comparison.BeginJob(ssn, representative)
-		if err != nil {
-			return contractcheck.Outcome{}, err
-		}
-		validator := ssn.ReclaimScenarioValidatorFn
-		solver := solvers.NewJobsSolver([]*node_info.NodeInfo{node}, validator, func() *utils.JobsOrderByQueues { return liveVictimQueue(ssn, job) }, framework.Reclaim, nil)
-		ssn.OnJobSolutionStart()
-		admissionSolved, statement, _, search := solver.SolveWithResult(ssn, representative)
-		if statement != nil {
-			defer statement.Discard()
-		}
-		require.False(t, admissionSolved, "baseline ordinary admission progress does not classify resize")
-		require.NotNil(t, statement, "baseline resize caller consumes the returned live statement")
-		require.Equal(t, solvers.SearchResultSolved, search.Reason())
-		out := contractcheck.Outcome{RawAdmissionSolved: &admissionSolved, SearchReason: string(search.Reason()), Solved: statement != nil, LiveStatement: statement != nil, PolicyAccepted: reconstructed.ValidateFinal(ssn.ReclaimScenarioValidatorFn) == nil, Final: captureTasks(ssn), GrowthReady: node.IsInPlaceResizeAllocatable(task)}
-		out.Evicted = capturedEvictions(before, out.Final)
-		statement.Discard()
-		require.Equal(t, before, captureTasks(ssn))
-		return out, nil
 	}
 	validate := func(_ contractcheck.Snapshot, out contractcheck.Outcome) error {
 		cpus := 0
@@ -281,7 +299,7 @@ func TestContractComparisonLiveDeferredResize(t *testing.T) {
 		}
 		return nil
 	}
-	result, err := contractcheck.RunPaired(problem, runner, runner, validate)
+	result, err := contractcheck.RunPaired(problem, runner(true), runner(false), validate)
 	require.NoError(t, err)
 	require.True(t, result.CoverageRequired)
 	require.Equal(t, 1, result.BaselineScore.PodEvictions)

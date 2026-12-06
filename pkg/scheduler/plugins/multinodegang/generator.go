@@ -11,9 +11,13 @@ import (
 	"github.com/kai-scheduler/api/constants"
 )
 
+// multiNodeGangGenerator retains the bounded, gang-preserving prefix stream in
+// the accumulated builder. Construction remains eager to preserve the budget
+// check boundary before the portfolio requests its first candidate.
 type multiNodeGangGenerator struct {
-	builder *solvers.PodAccumulatedScenarioBuilder
-	first   bool
+	next      func() *scenario.ByNodeScenario
+	builder   *solvers.PodAccumulatedScenarioBuilder
+	exhausted bool
 }
 
 func NewMultiNodeGangGenerator(ctx framework.ScenarioGeneratorContext) framework.ScenarioGenerator {
@@ -21,21 +25,15 @@ func NewMultiNodeGangGenerator(ctx framework.ScenarioGeneratorContext) framework
 	if !ok {
 		return nil
 	}
-	victimsQueue := generateVictimsQueue()
-	if victimsQueue == nil {
+	queue := generateVictimsQueue()
+	if queue == nil {
 		return nil
 	}
-
-	return &multiNodeGangGenerator{
-		builder: solvers.NewPodAccumulatedScenarioBuilder(
-			solveCtx.Session,
-			solveCtx.PartialPendingJob,
-			solveCtx.RecordedVictimsJobs,
-			victimsQueue,
-			solveCtx.FeasibleNodes,
-		),
-		first: true,
-	}
+	builder := solvers.NewPodAccumulatedScenarioBuilder(
+		solveCtx.Session, solveCtx.PartialPendingJob, solveCtx.RecordedVictimsJobs,
+		queue, solveCtx.FeasibleNodes,
+	)
+	return &multiNodeGangGenerator{builder: builder, next: builder.GetValidScenario}
 }
 
 func (g *multiNodeGangGenerator) Name() string {
@@ -43,15 +41,14 @@ func (g *multiNodeGangGenerator) Name() string {
 }
 
 func (g *multiNodeGangGenerator) Next() api.ScenarioInfo {
-	var sn *scenario.ByNodeScenario
-	if g.first {
-		g.first = false
-		sn = g.builder.GetValidScenario()
-	} else {
-		sn = g.builder.GetNextScenario()
-	}
-	if sn == nil {
+	if g.exhausted {
 		return nil
 	}
-	return sn
+	candidate := g.next()
+	g.next = g.builder.GetNextScenario
+	if candidate == nil {
+		g.exhausted = true
+		return nil
+	}
+	return candidate
 }

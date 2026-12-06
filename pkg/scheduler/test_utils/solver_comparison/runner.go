@@ -22,8 +22,11 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/multinodegang"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/nodelocalgreedy"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
+	"github.com/kai-scheduler/api/constants"
 )
 
 // Implementation is the replaceable search seam. Policy, victim ordering,
@@ -35,7 +38,10 @@ type Options struct {
 	Candidate Implementation
 }
 
-type Stats struct{ Fixtures, AdmissionAttempts, ResizeAttempts, Solved, Unknown, Skipped, PendingScratchChanges int }
+type Stats struct {
+	Fixtures, AdmissionAttempts, ResizeAttempts, Solved, Unknown, Skipped, PendingScratchChanges int
+	BaselineStopReasons, CandidateStopReasons                                                    map[string]int
+}
 
 func (s *Stats) Add(other Stats) {
 	s.Fixtures += other.Fixtures
@@ -45,9 +51,49 @@ func (s *Stats) Add(other Stats) {
 	s.Unknown += other.Unknown
 	s.Skipped += other.Skipped
 	s.PendingScratchChanges += other.PendingScratchChanges
+	addReasons := func(dst *map[string]int, src map[string]int) {
+		if len(src) == 0 {
+			return
+		}
+		if *dst == nil {
+			*dst = map[string]int{}
+		}
+		for reason, count := range src {
+			(*dst)[reason] += count
+		}
+	}
+	addReasons(&s.BaselineStopReasons, other.BaselineStopReasons)
+	addReasons(&s.CandidateStopReasons, other.CandidateStopReasons)
+}
+
+// UseBaselineGenerators preserves registration ordering and custom factories while
+// replacing the two rewritten default factories with their frozen versions.
+func UseBaselineGenerators(ssn *framework.Session) {
+	registrations := append([]framework.ScenarioGeneratorRegistration(nil), ssn.ScenarioGeneratorRegistrations...)
+	for index := range registrations {
+		switch registrations[index].Name {
+		case constants.GeneratorNodeLocalGreedy:
+			registrations[index].Factory = nodelocalgreedy.NewBaselineNodeLocalGreedyGenerator
+		case constants.GeneratorMultiNodeGang:
+			registrations[index].Factory = multinodegang.NewBaselineMultiNodeGangGenerator
+		}
+	}
+	ssn.ScenarioGeneratorRegistrations = registrations
+}
+
+// Baseline executes the frozen pre-rewrite orchestration and default generators.
+func Baseline(ssn *framework.Session, job *podgroup_info.PodGroupInfo, validator solvers.SolutionValidator, queue solvers.GenerateVictimsQueue, budget *solvers.ActionSearchBudget) (bool, *framework.Statement, []string, *solvers.SearchResult) {
+	registrations := ssn.ScenarioGeneratorRegistrations
+	UseBaselineGenerators(ssn)
+	defer func() { ssn.ScenarioGeneratorRegistrations = registrations }()
+	return solvers.NewBaselineJobsSolver(feasibleNodes(ssn, job), validator, queue, framework.Reclaim, budget).SolveWithResult(ssn, job)
 }
 
 func Current(ssn *framework.Session, job *podgroup_info.PodGroupInfo, validator solvers.SolutionValidator, queue solvers.GenerateVictimsQueue, budget *solvers.ActionSearchBudget) (bool, *framework.Statement, []string, *solvers.SearchResult) {
+	return solvers.NewJobsSolver(feasibleNodes(ssn, job), validator, queue, framework.Reclaim, budget).SolveWithResult(ssn, job)
+}
+
+func feasibleNodes(ssn *framework.Session, job *podgroup_info.PodGroupInfo) []*node_info.NodeInfo {
 	nodes := make([]*node_info.NodeInfo, 0, len(ssn.ClusterInfo.Nodes))
 	for _, node := range ssn.ClusterInfo.Nodes {
 		nodes = append(nodes, node)
@@ -62,7 +108,7 @@ func Current(ssn *framework.Session, job *podgroup_info.PodGroupInfo, validator 
 	} else {
 		nodes = common.FeasibleNodesForJob(nodes, job)
 	}
-	return solvers.NewJobsSolver(nodes, validator, queue, framework.Reclaim, budget).SolveWithResult(ssn, job)
+	return nodes
 }
 
 // CompareFixture replays the actual existing fixture from fresh serialized input
@@ -70,7 +116,7 @@ func Current(ssn *framework.Session, job *podgroup_info.PodGroupInfo, validator 
 // and never scores an already committed statement as live ownership.
 func CompareFixture(t *testing.T, topology test_utils.TestTopologyBasic, options Options) Stats {
 	t.Helper()
-	stats := Stats{Fixtures: 1}
+	stats := Stats{Fixtures: 1, BaselineStopReasons: map[string]int{}, CandidateStopReasons: map[string]int{}}
 	defer func() { t.Logf("fixture comparison %q: %+v", topology.Name, stats) }()
 	// Explicit mock expectations describe ordinary action commits. Comparison
 	// solves discard instead; their independent builds retain the same config.
@@ -206,7 +252,7 @@ func CompareFixture(t *testing.T, topology test_utils.TestTopologyBasic, options
 			for !queue.IsEmpty() {
 				problem.VictimOrder = append(problem.VictimOrder, string(queue.PopNextJob().UID))
 			}
-			runner := func(implementation Implementation) contractcheck.Runner {
+			runner := func(label string, implementation Implementation) contractcheck.Runner {
 				return func(start contractcheck.Snapshot) (out contractcheck.Outcome, err error) {
 					ssn := build()
 					job := selected(ssn)
@@ -225,6 +271,7 @@ func CompareFixture(t *testing.T, topology test_utils.TestTopologyBasic, options
 						return out, err
 					}
 					ssn.OnJobSolutionStart()
+					countsBefore := scenarioCounts(t)
 					raw, statement, _, result := implementation(ssn, job, ssn.ReclaimScenarioValidatorFn, ReclaimQueue(ssn, job, resizeNode), budget)
 					if statement != nil {
 						defer statement.Discard()
@@ -233,6 +280,12 @@ func CompareFixture(t *testing.T, topology test_utils.TestTopologyBasic, options
 					if result != nil {
 						out.SearchReason = fmt.Sprint(result.Reason())
 					}
+					if label == "baseline" {
+						stats.BaselineStopReasons[out.SearchReason]++
+					} else {
+						stats.CandidateStopReasons[out.SearchReason]++
+					}
+					t.Logf("%s search reason=%s rawSolved=%v statement=%v scenarios=%v", label, out.SearchReason, raw, statement != nil, scenarioDelta(countsBefore, scenarioCounts(t)))
 					if target.resize != "" {
 						out.Solved = statement != nil && result != nil && result.Reason() == solvers.SearchResultSolved
 						out.GrowthReady = ssn.ClusterInfo.Nodes[resizeNode].IsInPlaceResizeAllocatable(ssn.ClusterInfo.PodGroupInfos[target.job].GetAllPodsMap()[target.resize])
@@ -270,7 +323,7 @@ func CompareFixture(t *testing.T, topology test_utils.TestTopologyBasic, options
 			}
 			// Each runner reconstructs and invokes policy from final observed effects;
 			// no supplied ScenarioInfo or acceptance boolean is trusted by that gate.
-			result, err := contractcheck.RunPaired(problem, runner(Current), runner(candidate), func(_ contractcheck.Snapshot, _ contractcheck.Outcome) error { return nil })
+			result, err := contractcheck.RunPaired(problem, runner("baseline", Baseline), runner("candidate", candidate), func(_ contractcheck.Snapshot, _ contractcheck.Outcome) error { return nil })
 			require.NoError(t, err)
 			if result.CoverageRequired {
 				stats.Solved++

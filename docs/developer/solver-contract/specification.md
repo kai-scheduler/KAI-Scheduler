@@ -5,8 +5,8 @@
 
 Baseline: upstream `main`, commit `80fdef6373cedf3cec052b2942b8da82bce576db`, fetched 2026-12-05.
 Status: accepted behavioral decisions encoded in TLA+ with independently reconstructed
-reclaim comparison scenarios for a future rewrite; no
-solver implementation change. [decisions.md](decisions.md) records the user-approved
+reclaim comparison scenarios. The implementation on this branch is evaluated against
+the frozen baseline; see [rewrite validation](solver-rewrite-validation.md). [decisions.md](decisions.md) records the user-approved
 choices and supersedes the former open policy questions in version 0.1.
 The executable model is [tla/SolverContract.tla](tla/SolverContract.tla). Its finite
 bounds, abstract retained-component contracts, and TLC evidence are documented

@@ -101,11 +101,13 @@ checks original gang satisfaction and progress; resize separately checks actual
 same-node growth feasibility. Eventual resource ledger sanity is checked too.
 The original action assertions and multi-round integration tests remain intact.
 
-The default baseline and candidate are both the current JobSolver. This validates
-comparison plumbing and records current outcomes; it is not evidence that a future
-rewrite passes. Develop an alternative through `Options.Candidate` while retaining
-`Current` as the baseline. `Options.Prepare` reproduces prerequisite retained actions
-or fixture setup independently on each side.
+The default baseline now uses `Baseline`: frozen pre-rewrite JobSolver and default
+generator factories from checkpoint `80415270`. The candidate uses the rewritten
+`Current` implementation. Baseline factories are temporarily installed only for
+that side and restored afterward. `Options.Candidate` can inject another implementation.
+See [rewrite validation](solver-rewrite-validation.md) for the actual paired results.
+`Options.Prepare` reproduces prerequisite retained actions or fixture setup
+independently on each side.
 
 The catalog adapters cover 97 action fixtures (fair share, gangs, departments,
 elastic jobs, nested subgroups, GPU memory, MIG, anti-affinity, NUMA and resize)

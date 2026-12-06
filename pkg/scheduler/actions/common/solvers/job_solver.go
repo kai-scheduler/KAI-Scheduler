@@ -5,7 +5,6 @@ package solvers
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -14,6 +13,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
@@ -66,97 +66,125 @@ func newUnlimitedActionSearchBudget(action framework.ActionType) *ActionSearchBu
 	}
 }
 
-// Solve attempts to find a feasible allocation for all of pendingJob's pending tasks,
-// evicting tasks from other jobs as victims when necessary. It operates with all-or-nothing
-// semantics: either the full set of pending tasks is scheduled, or no allocation is produced.
-//
-// Returns:
-//   - solved: true when every pending task was allocated and pendingJob is gang-satisfied.
-//   - statement: on success, a live Statement holding the speculative allocations and victim
-//     evictions; the caller is responsible for Commit or Discard. nil on failure.
-//   - victimTaskNames: formatted "<namespace>/<name>" strings of the victim tasks, for logging.
-//
-// Session state is mutated only on success (to reflect the speculative operations in the
-// returned statement) and is left unchanged on failure.
+// Solve returns a caller-owned speculative statement only for a valid admission
+// or same-node resize. A bounded unsuccessful search does not prove infeasibility.
 func (s *JobSolver) Solve(
 	ssn *framework.Session, pendingJob *podgroup_info.PodGroupInfo) (bool, *framework.Statement, []string) {
-	solved, statement, victimTaskNames, _ := s.SolveWithResult(ssn, pendingJob)
-	return solved, statement, victimTaskNames
+	solved, statement, victims, _ := s.SolveWithResult(ssn, pendingJob)
+	return solved, statement, victims
 }
 
-// SolveWithResult attempts to solve pendingJob and returns a structured search result
-// describing why the scenario search stopped.
+// SolveWithResult preserves generator deadlines across probes. Prefix simulations
+// collect hints; only the full selected batch can transfer statement ownership.
 func (s *JobSolver) SolveWithResult(
 	ssn *framework.Session, pendingJob *podgroup_info.PodGroupInfo,
-) (solved bool, statement *framework.Statement, victimTaskNames []string, searchResult *SearchResult) {
+) (solved bool, statement *framework.Statement, victims []string, result *SearchResult) {
 	defer func() {
-		if searchResult != nil {
-			metrics.IncScenarioSearchJobs(
-				s.actionType, searchResult.scenarioSearchMetricResult(), searchResult.ReducedBudget(),
-			)
+		if result != nil {
+			metrics.IncScenarioSearchJobs(s.actionType, result.scenarioSearchMetricResult(), result.ReducedBudget())
 		}
 	}()
-
-	originalNumActiveTasks := pendingJob.GetNumActiveUsedTasks()
-
-	tasksToAllocate := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
+	tasks := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
 		podgroup_info.SimulatedTaskAllocation)
-	n := len(tasksToAllocate)
-	if n == 0 {
-		searchResult := terminalSearchResult(SearchResultGeneratorsExhausted, false)
-		searchResult.metricResult = string(SearchResultNotAttempted)
-		return false, nil, nil, searchResult
+	if len(tasks) == 0 {
+		result = terminalSearchResult(SearchResultGeneratorsExhausted, false)
+		result.metricResult = string(SearchResultNotAttempted)
+		return false, nil, nil, result
 	}
-
-	jobBudget := s.actionBudget.BeginJob()
-	if jobBudget.Exhausted() {
-		return false, nil, nil, terminalSearchResult(SearchResultNotAttempted, false)
+	budget := s.actionBudget.BeginJob()
+	if budget.Exhausted() {
+		return false, nil, nil, terminalSearchResult(SearchResultNotAttempted, budget.ReducedBudget())
 	}
-
-	if s.generateVictimsQueue == nil {
-		return false, nil, nil, terminalSearchResult(SearchResultNoGenerator, jobBudget.ReducedBudget())
+	generators := generatorsForJob(ssn.ScenarioGeneratorRegistrations, pendingJob)
+	if s.generateVictimsQueue == nil || len(generators) == 0 {
+		return false, nil, nil, terminalSearchResult(SearchResultNoGenerator, budget.ReducedBudget())
 	}
-	availableGenerators := generatorsForJob(ssn.ScenarioGeneratorRegistrations, pendingJob)
-	if len(availableGenerators) == 0 {
-		return false, nil, nil, terminalSearchResult(SearchResultNoGenerator, jobBudget.ReducedBudget())
-	}
-
+	accept := finalAllocationCheck(ssn, pendingJob, tasks)
 	s.failedScenarios = sets.New[scenarioFingerprint]()
-
-	var lastVictimTasks []*pod_info.PodInfo
-	var lastResult *SearchResult
-	for _, availableGenerator := range availableGenerators {
-		state := solvingState{}
-		generatorBudget := jobBudget.BeginGenerator(availableGenerator.Name)
-		result := s.solvePendingJobWithGenerator(
-			ssn, &state, pendingJob, tasksToAllocate, jobBudget, availableGenerator, generatorBudget,
-		)
-		lastVictimTasks = state.recordedVictimsTasks
-		lastResult = result
-
+	for _, generator := range generators {
+		state := &solvingState{}
+		result = s.searchGenerator(ssn, state, pendingJob, tasks, budget, generator,
+			budget.BeginGenerator(generator.Name), accept)
+		victims = calcVictimNames(state.recordedVictimsTasks)
 		if resultSolved(result) {
 			solution := result.solution
-			numActiveTasks := pendingJob.GetNumActiveUsedTasks()
-			jobSolved := pendingJob.IsGangSatisfied()
-			if originalNumActiveTasks >= numActiveTasks {
-				jobSolved = false
-			}
-
-			log.InfraLogger.V(4).Infof(
-				"Scenario solved for %d tasks to allocate for %s. Victims: %s",
-				n, pendingJob.Name, victimPrintingStruct{solution.victimsTasks})
-			return jobSolved, solution.statement, calcVictimNames(solution.victimsTasks), result
+			return true, solution.statement, calcVictimNames(solution.victimsTasks), result
 		}
-
 		if shouldStopSearch(result) {
-			return false, nil, calcVictimNames(lastVictimTasks), result
+			return false, nil, victims, result
 		}
 	}
+	return false, nil, victims, result
+}
 
-	if lastResult == nil {
-		lastResult = terminalSearchResult(SearchResultGeneratorsExhausted, jobBudget.ReducedBudget())
+// finalAllocationCheck closes over pre-search demand and checks the original
+// hierarchy, never a probe's relaxed subgroup minima. Resize checks the real pod,
+// because its stand-in intentionally contributes no active-task-count progress.
+func finalAllocationCheck(ssn *framework.Session, job *podgroup_info.PodGroupInfo,
+	tasks []*pod_info.PodInfo) func() bool {
+	if job.IsResizeStandIn() {
+		for _, task := range tasks {
+			if !task.IsResizeStandIn {
+				continue
+			}
+			uid, nodeName := task.UID, task.NodeName
+			return func() bool {
+				original := ssn.ClusterInfo.PodGroupInfos[job.UID]
+				if original == nil {
+					return false
+				}
+				actual := original.GetAllPodsMap()[uid]
+				node := ssn.ClusterInfo.Nodes[nodeName]
+				return actual != nil && node != nil && actual.NodeName == nodeName &&
+					pod_status.IsActiveAllocatedStatus(actual.Status) && node.IsInPlaceResizeAllocatable(actual)
+			}
+		}
+		return func() bool { return false }
 	}
-	return false, nil, calcVictimNames(lastVictimTasks), lastResult
+	activeBefore := job.GetNumActiveUsedTasks()
+	return func() bool {
+		if !job.IsGangSatisfied() || job.GetNumActiveUsedTasks() <= activeBefore {
+			return false
+		}
+		for _, selected := range tasks {
+			task := job.GetAllPodsMap()[selected.UID]
+			if task == nil || !pod_status.IsActiveAllocatedStatus(task.Status) || task.NodeName == "" {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+func (s *JobSolver) searchGenerator(ssn *framework.Session, state *solvingState,
+	job *podgroup_info.PodGroupInfo, tasks []*pod_info.PodInfo, budget *jobSearchBudget,
+	generator framework.ScenarioGeneratorRegistration, generatorBudget *generatorSearchBudget,
+	accept func() bool) *SearchResult {
+	probe := func(k int, final bool) *SearchResult {
+		representative := getPartialJobRepresentative(job, tasks[:k])
+		var check func() bool
+		if final {
+			check = accept
+		}
+		result := s.evaluateScenarios(ssn, state, representative, budget, generator, generatorBudget, k, check)
+		if !final && resultSolved(result) {
+			solution := result.solution
+			state.recordedVictimsTasks = solution.victimsTasks
+			state.recordedVictimsJobs = solution.victimJobs
+			solution.statement.Discard()
+			// The discarded probe is a search hint, never caller-owned live state.
+			solution.statement = nil
+		}
+		return result
+	}
+	if len(tasks) > 1 {
+		_, stopped := searchMaxSolvableK(len(tasks), func(k int) *SearchResult { return probe(k, false) })
+		if shouldStopSearch(stopped) {
+			return stopped
+		}
+	}
+	// A failed heuristic prefix cannot establish failure of a larger batch.
+	return probe(len(tasks), true)
 }
 
 func generatorsForJob(
@@ -170,58 +198,6 @@ func generatorsForJob(
 	}
 
 	return []framework.ScenarioGeneratorRegistration{registrations[1], registrations[0]}
-}
-
-func (s *JobSolver) solvePendingJobWithGenerator(
-	ssn *framework.Session,
-	state *solvingState,
-	pendingJob *podgroup_info.PodGroupInfo,
-	tasksToAllocate []*pod_info.PodInfo,
-	jobBudget *jobSearchBudget,
-	availableGenerator framework.ScenarioGeneratorRegistration,
-	generatorBudget *generatorSearchBudget,
-) *SearchResult {
-	n := len(tasksToAllocate)
-	if n > 1 {
-		maxSolvedK, searchResult := s.searchMaxSolvableK(
-			ssn, state, pendingJob, tasksToAllocate, jobBudget, availableGenerator, generatorBudget,
-		)
-		if maxSolvedK == 0 {
-			if searchResult == nil {
-				searchResult = terminalSearchResult(SearchResultGeneratorsExhausted, jobBudget.ReducedBudget())
-			}
-			return searchResult
-		}
-	}
-
-	result := s.probeAtK(ssn, state, pendingJob, tasksToAllocate, n, jobBudget, availableGenerator, generatorBudget)
-	return result
-}
-
-// searchMaxSolvableK returns the largest k in [0, n) for which a probe at k succeeds.
-// Each probe is discarded before returning, so session state is clean on return.
-// Successful probes update hints in state for use by subsequent probes.
-// Complexity: O(log n) probes — exponential doubling to locate a failing k (or reach n),
-// then binary search between the last success and first failure.
-func (s *JobSolver) searchMaxSolvableK(
-	ssn *framework.Session,
-	state *solvingState,
-	pendingJob *podgroup_info.PodGroupInfo,
-	tasksToAllocate []*pod_info.PodInfo,
-	jobBudget *jobSearchBudget,
-	availableGenerator framework.ScenarioGeneratorRegistration,
-	generatorBudget *generatorSearchBudget,
-) (int, *SearchResult) {
-	n := len(tasksToAllocate)
-	if n <= 1 {
-		return 0, nil
-	}
-
-	return searchMaxSolvableK(n, func(k int) *SearchResult {
-		return s.tryProbeAndDiscard(
-			ssn, state, pendingJob, tasksToAllocate, k, jobBudget, availableGenerator, generatorBudget,
-		)
-	})
 }
 
 func searchMaxSolvableK(n int, probe func(k int) *SearchResult) (int, *SearchResult) {
@@ -266,59 +242,18 @@ func searchMaxSolvableK(n int, probe func(k int) *SearchResult) (int, *SearchRes
 	return lo, lastUnsolvedResult
 }
 
-// tryProbeAndDiscard probes at k and always discards a solved statement so the session
-// is left clean. On success, hints are written to state.
-func (s *JobSolver) tryProbeAndDiscard(
-	ssn *framework.Session,
-	state *solvingState,
-	pendingJob *podgroup_info.PodGroupInfo,
-	tasksToAllocate []*pod_info.PodInfo,
-	k int,
-	jobBudget *jobSearchBudget,
-	availableGenerator framework.ScenarioGeneratorRegistration,
-	generatorBudget *generatorSearchBudget,
-) *SearchResult {
-	result := s.probeAtK(ssn, state, pendingJob, tasksToAllocate, k, jobBudget, availableGenerator, generatorBudget)
-	if !resultSolved(result) {
-		log.InfraLogger.V(5).Do(func() {
-			log.InfraLogger.Infof("No solution found for %d tasks out of %d tasks to allocate for %s",
-				k, len(tasksToAllocate), pendingJob.Name)
-		})
-		return result
-	}
-	solution := result.solution
-	log.InfraLogger.V(5).Do(func() {
-		log.InfraLogger.Infof(
-			"Scenario probed for %d tasks out of %d tasks to allocate for %s. Victims: %s",
-			k, len(tasksToAllocate), pendingJob.Name, victimPrintingStruct{solution.victimsTasks})
-	})
-	state.recordedVictimsTasks = solution.victimsTasks
-	state.recordedVictimsJobs = solution.victimJobs
-	if solution.statement != nil {
-		solution.statement.Discard()
-	}
-	return result
-}
-
-func (s *JobSolver) probeAtK(
-	ssn *framework.Session,
-	state *solvingState,
-	pendingJob *podgroup_info.PodGroupInfo,
-	tasksToAllocate []*pod_info.PodInfo,
-	k int,
-	jobBudget *jobSearchBudget,
-	availableGenerator framework.ScenarioGeneratorRegistration,
-	generatorBudget *generatorSearchBudget,
-) *SearchResult {
-	pendingTasks := tasksToAllocate[:k]
-	partialPendingJob := getPartialJobRepresentative(pendingJob, pendingTasks)
-	return s.solvePartialJob(ssn, state, partialPendingJob, jobBudget, availableGenerator, generatorBudget, k)
-}
-
 func (s *JobSolver) solvePartialJob(
 	ssn *framework.Session, state *solvingState, partialPendingJob *podgroup_info.PodGroupInfo,
 	jobBudget *jobSearchBudget, availableGenerator framework.ScenarioGeneratorRegistration,
 	generatorBudget *generatorSearchBudget, probeK int,
+) *SearchResult {
+	return s.evaluateScenarios(ssn, state, partialPendingJob, jobBudget, availableGenerator, generatorBudget, probeK, nil)
+}
+
+func (s *JobSolver) evaluateScenarios(
+	ssn *framework.Session, state *solvingState, partialPendingJob *podgroup_info.PodGroupInfo,
+	jobBudget *jobSearchBudget, availableGenerator framework.ScenarioGeneratorRegistration,
+	generatorBudget *generatorSearchBudget, probeK int, accept func() bool,
 ) *SearchResult {
 	if jobBudget == nil {
 		jobBudget = newUnlimitedActionSearchBudget(s.actionType).BeginJob()
@@ -367,7 +302,22 @@ func (s *JobSolver) solvePartialJob(
 		}
 
 		validatorRejected := false
-		scenarioSolver := newByPodSolver(feasibleNodeMap, s.solutionValidatorWithMetrics(generatorName, &validatorRejected),
+		validator := s.solutionValidatorWithMetrics(generatorName, &validatorRejected)
+		if accept != nil {
+			policy := validator
+			validator = func(candidate api.ScenarioInfo) bool {
+				if policy != nil && !policy(candidate) {
+					return false
+				}
+				if accept() {
+					return true
+				}
+				validatorRejected = true
+				metrics.IncScenarioSearchScenario(s.actionType, generatorName, "validator_rejected")
+				return false
+			}
+		}
+		scenarioSolver := newByPodSolver(feasibleNodeMap, validator,
 			ssn.AllowConsolidatingReclaim(),
 			s.actionType)
 
@@ -418,6 +368,9 @@ func (s *JobSolver) solutionValidatorWithMetrics(generator string, rejected *boo
 }
 
 func shouldStopSearch(result *SearchResult) bool {
+	if result == nil {
+		return false
+	}
 	switch result.Reason() {
 	case SearchResultDeadlineExhausted, SearchResultNotAttempted, SearchResultNoGenerator:
 		return true
@@ -498,28 +451,4 @@ func calcVictimNames(victimsTasks []*pod_info.PodInfo) []string {
 			fmt.Sprintf("<%s/%s>", victimTask.Namespace, victimTask.Name))
 	}
 	return names
-}
-
-type victimPrintingStruct struct {
-	victims []*pod_info.PodInfo
-}
-
-func (v victimPrintingStruct) String() string {
-	if len(v.victims) == 0 {
-		return ""
-	}
-	stringBuilder := strings.Builder{}
-
-	stringBuilder.WriteString(v.victims[0].Namespace)
-	stringBuilder.WriteString("/")
-	stringBuilder.WriteString(v.victims[0].Name)
-
-	for _, victimTask := range v.victims[1:] {
-		stringBuilder.WriteString(", ")
-		stringBuilder.WriteString(victimTask.Namespace)
-		stringBuilder.WriteString("/")
-		stringBuilder.WriteString(victimTask.Name)
-	}
-
-	return stringBuilder.String()
 }

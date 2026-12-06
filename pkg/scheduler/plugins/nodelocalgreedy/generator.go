@@ -17,23 +17,24 @@ import (
 	"github.com/kai-scheduler/api/constants"
 )
 
+// nodeLocalGreedyGenerator drains the nodes of one accumulated state before
+// advancing the victim queue. At most one candidate is materialized per Next.
 type nodeLocalGreedyGenerator struct {
-	solveCtx                         *solvers.SolveContext
-	generateVictimsQueue             solvers.GenerateVictimsQueue
-	builder                          *solvers.PodAccumulatedScenarioBuilder
-	scenarios                        []*scenario.ByNodeScenario
-	shouldAdvanceAccumulatedScenario bool
+	solveCtx  *solvers.SolveContext
+	builder   *solvers.PodAccumulatedScenarioBuilder
+	advance   func() *scenario.ByNodeScenario
+	base      *scenario.ByNodeScenario
+	nodes     []string
+	seen      map[string]struct{}
+	exhausted bool
 }
 
 func NewNodeLocalGreedyGenerator(ctx framework.ScenarioGeneratorContext) framework.ScenarioGenerator {
-	solveCtx, generateVictimsQueue, ok := solvers.ValidateScenarioGeneratorContext(ctx)
+	solveCtx, _, ok := solvers.ValidateScenarioGeneratorContext(ctx)
 	if !ok {
 		return nil
 	}
-	return &nodeLocalGreedyGenerator{
-		solveCtx:             solveCtx,
-		generateVictimsQueue: generateVictimsQueue,
-	}
+	return &nodeLocalGreedyGenerator{solveCtx: solveCtx}
 }
 
 func (g *nodeLocalGreedyGenerator) Name() string {
@@ -41,91 +42,55 @@ func (g *nodeLocalGreedyGenerator) Name() string {
 }
 
 func (g *nodeLocalGreedyGenerator) Next() api.ScenarioInfo {
-	if !g.ensureBuilder() {
+	if g.exhausted {
 		return nil
+	}
+	if g.advance == nil {
+		queue := g.solveCtx.GenerateVictimsQueue()
+		if queue == nil {
+			g.exhausted = true
+			return nil
+		}
+		g.builder = solvers.NewPodAccumulatedScenarioBuilder(
+			g.solveCtx.Session, g.solveCtx.PartialPendingJob,
+			g.solveCtx.RecordedVictimsJobs, queue, g.solveCtx.FeasibleNodes,
+		)
+		g.advance = g.builder.GetValidAccumulatedScenario
 	}
 	for {
-		if sn := g.popScenario(); sn != nil {
-			return sn
+		for len(g.nodes) > 0 {
+			node := g.nodes[0]
+			g.nodes = g.nodes[1:]
+			// Selecting a node selects entire victim jobs, including their other nodes.
+			tasks := g.base.VictimsTasksFromNodes([]string{node})
+			if len(tasks) == 0 {
+				continue
+			}
+			key := victimUIDSetKey(tasks)
+			if _, duplicate := g.seen[key]; duplicate {
+				continue
+			}
+			g.seen[key] = struct{}{}
+			candidate := g.base.NewSubScenario()
+			addPotentialVictimsGroupedByJob(candidate, tasks)
+			return candidate
 		}
-		accumulated := g.nextValidAccumulatedScenario()
-		if accumulated == nil {
+		g.base = g.advance()
+		g.advance = g.builder.GetNextAccumulatedScenario
+		if g.base == nil {
+			g.exhausted = true
+			g.seen = nil
 			return nil
 		}
-		g.scenarios = nodeLocalScenarios(g.solveCtx.Session, accumulated)
-	}
-}
-
-func (g *nodeLocalGreedyGenerator) ensureBuilder() bool {
-	if g.builder != nil {
-		return true
-	}
-	victimsQueue := g.generateVictimsQueue()
-	if victimsQueue == nil {
-		return false
-	}
-	g.builder = solvers.NewPodAccumulatedScenarioBuilder(
-		g.solveCtx.Session,
-		g.solveCtx.PartialPendingJob,
-		g.solveCtx.RecordedVictimsJobs,
-		victimsQueue,
-		g.solveCtx.FeasibleNodes,
-	)
-	return true
-}
-
-func (g *nodeLocalGreedyGenerator) popScenario() *scenario.ByNodeScenario {
-	if len(g.scenarios) == 0 {
-		return nil
-	}
-	sn := g.scenarios[0]
-	g.scenarios = g.scenarios[1:]
-	return sn
-}
-
-func (g *nodeLocalGreedyGenerator) nextValidAccumulatedScenario() *scenario.ByNodeScenario {
-	if g.shouldAdvanceAccumulatedScenario {
-		return g.builder.GetNextAccumulatedScenario()
-	}
-	g.shouldAdvanceAccumulatedScenario = true
-
-	return g.builder.GetValidAccumulatedScenario()
-}
-
-func nodeLocalScenarios(session *framework.Session, base *scenario.ByNodeScenario) []*scenario.ByNodeScenario {
-	if base == nil {
-		return nil
-	}
-	if len(base.PotentialVictimsTasks()) == 0 {
-		if len(base.RecordedVictimsTasks()) == 0 {
-			return nil
-		}
-		return []*scenario.ByNodeScenario{base}
-	}
-
-	var scenarios []*scenario.ByNodeScenario
-	seen := map[string]struct{}{}
-	for _, nodeName := range nodeNamesOfJob(base.LatestPotentialVictim()) {
-		victimTasks := base.VictimsTasksFromNodes([]string{nodeName})
-		if len(victimTasks) == 0 {
+		if len(g.base.PotentialVictimsTasks()) == 0 {
+			if len(g.base.RecordedVictimsTasks()) > 0 {
+				return g.base
+			}
 			continue
 		}
-		key := victimUIDSetKey(victimTasks)
-		if _, found := seen[key]; found {
-			continue
-		}
-		seen[key] = struct{}{}
-		sn := scenario.NewByNodeScenario(
-			session,
-			base.GetPreemptor(),
-			base.PendingTasks(),
-			nil,
-			base.RecordedVictimsJobs(),
-		)
-		addPotentialVictimsGroupedByJob(sn, victimTasks)
-		scenarios = append(scenarios, sn)
+		g.nodes = nodeNamesOfJob(g.base.LatestPotentialVictim())
+		g.seen = make(map[string]struct{}, len(g.nodes))
 	}
-	return scenarios
 }
 
 func nodeNamesOfJob(job *podgroup_info.PodGroupInfo) []string {
