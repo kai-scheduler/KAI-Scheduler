@@ -1,0 +1,258 @@
+{
+  "bounds": {
+    "tasks": 6,
+    "victimJobs": 3,
+    "allocationIdentities": 6,
+    "candidateAttempts": 3,
+    "budget": 3
+  },
+  "cases": [
+    {
+      "name": "Admission",
+      "config": "Admission.cfg",
+      "module": "SolverContract",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "Elastic",
+      "config": "Elastic.cfg",
+      "module": "SolverContract",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "Resize",
+      "config": "Resize.cfg",
+      "module": "SolverContract",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "Relocation",
+      "config": "Relocation.cfg",
+      "module": "SolverContract",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "Failure",
+      "config": "Failure.cfg",
+      "module": "SolverContract",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "BudgetExhaustion",
+      "config": "BudgetExhaustion.cfg",
+      "module": "SolverContract",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateLeak",
+      "config": "MutateLeak.cfg",
+      "module": "SolverContract",
+      "kind": "mutation",
+      "invariant": "NoStatementOnFailure"
+    },
+    {
+      "name": "MutateSplitBatch",
+      "config": "MutateSplitBatch.cfg",
+      "module": "SolverContract",
+      "kind": "mutation",
+      "invariant": "VictimBatchIntegrity"
+    },
+    {
+      "name": "MutateDropRequired",
+      "config": "MutateDropRequired.cfg",
+      "module": "SolverContract",
+      "kind": "mutation",
+      "invariant": "Admission"
+    },
+    {
+      "name": "MutateIgnoreValidator",
+      "config": "MutateIgnoreValidator.cfg",
+      "module": "SolverContract",
+      "kind": "mutation",
+      "invariant": "ValidatorAccepted"
+    },
+    {
+      "name": "MutateBadRollback",
+      "config": "MutateBadRollback.cfg",
+      "module": "SolverContract",
+      "kind": "mutation",
+      "invariant": "CleanRollback"
+    },
+    {
+      "name": "MutateWrongQuality",
+      "config": "MutateWrongQuality.cfg",
+      "module": "SolverContract",
+      "kind": "mutation",
+      "invariant": "BaselineQuality"
+    },
+    {
+      "name": "MutateOmitRelocation",
+      "config": "MutateOmitRelocation.cfg",
+      "module": "SolverContract",
+      "kind": "mutation",
+      "invariant": "ScoreCorrect"
+    },
+    {
+      "name": "WitnessAdmission",
+      "config": "WitnessAdmission.cfg",
+      "module": "SolverContract",
+      "kind": "witness",
+      "invariant": "NoAdmissionWitness"
+    },
+    {
+      "name": "WitnessResize",
+      "config": "WitnessResize.cfg",
+      "module": "SolverContract",
+      "kind": "witness",
+      "invariant": "NoResizeWitness"
+    },
+    {
+      "name": "WitnessRelocation",
+      "config": "WitnessRelocation.cfg",
+      "module": "SolverContract",
+      "kind": "witness",
+      "invariant": "NoRelocationWitness"
+    },
+    {
+      "name": "WitnessPartialCommit",
+      "config": "WitnessPartialCommit.cfg",
+      "module": "SolverContract",
+      "kind": "witness",
+      "invariant": "NoPartialCommitWitness"
+    },
+    {
+      "name": "WitnessUnknown",
+      "config": "WitnessUnknown.cfg",
+      "module": "SolverContract",
+      "kind": "witness",
+      "invariant": "NoUnknownWitness"
+    },
+    {
+      "name": "Protected",
+      "config": "Protected.cfg",
+      "module": "SolverContract",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "WitnessProtection",
+      "config": "WitnessProtection.cfg",
+      "module": "SolverContract",
+      "kind": "witness",
+      "invariant": "NoProtectionWitness"
+    },
+    {
+      "name": "WitnessCancellation",
+      "config": "WitnessCancellation.cfg",
+      "module": "SolverContract",
+      "kind": "witness",
+      "invariant": "NoCancellationWitness"
+    },
+    {
+      "name": "QualityJobs",
+      "config": "QualityJobs.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityJobs",
+      "config": "MutateQualityJobs.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "QualityEvictions",
+      "config": "QualityEvictions.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityEvictions",
+      "config": "MutateQualityEvictions.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "QualityRelocations",
+      "config": "QualityRelocations.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityRelocations",
+      "config": "MutateQualityRelocations.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "QualityRanks",
+      "config": "QualityRanks.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityRanks",
+      "config": "MutateQualityRanks.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "FairProgress",
+      "config": "FairProgress.cfg",
+      "module": "SolverContract",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "ProtectedOnly",
+      "config": "ProtectedOnly.cfg",
+      "module": "SolverContract",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateIgnoreProtection",
+      "config": "MutateIgnoreProtection.cfg",
+      "module": "SolverContract",
+      "kind": "mutation",
+      "invariant": "ProtectedVictims"
+    },
+    {
+      "name": "MutatePrematureStop",
+      "config": "MutatePrematureStop.cfg",
+      "module": "SolverContract",
+      "kind": "mutation",
+      "invariant": "BaselineCovered"
+    },
+    {
+      "name": "SimulationFailure",
+      "config": "SimulationFailure.cfg",
+      "module": "SolverContract",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "WitnessSimulationFailure",
+      "config": "WitnessSimulationFailure.cfg",
+      "module": "SolverContract",
+      "kind": "witness",
+      "invariant": "NoSimulationFailureWitness"
+    }
+  ],
+  "copyright": "Copyright 2026 NVIDIA CORPORATION",
+  "license": "Apache-2.0"
+}

@@ -3,6 +3,11 @@
 
 # Executable scalar certificate checker
 
+For the agreed multi-criterion regression score, actual solver captures, baseline
+replay and performance review helpers, see [comparison.md](comparison.md). For
+executable TLA+ and TLC evidence, see [tlc-validation.md](tlc-validation.md).
+This document describes the deliberately narrower scalar `Check` API.
+
 `pkg/scheduler/actions/common/solvers/contractcheck` is a developer/test oracle
 for **explicit normalized proposals**. It imports only the Go standard library.
 It does not invoke solver search, resource-vector accounting, predicates, or

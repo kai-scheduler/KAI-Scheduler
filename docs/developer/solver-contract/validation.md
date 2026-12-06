@@ -1,7 +1,12 @@
 <!-- Copyright 2026 NVIDIA CORPORATION -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# Validation and rewrite acceptance plan
+# Initial validation and rewrite acceptance plan
+
+Historical record for the initial prose/scalar-checker work. The user-approved
+decisions in [decisions.md](decisions.md), specification v0.2, and the executable
+[TLA+ validation record](tlc-validation.md) supersede the proposed choices below.
+Initial benchmark/test results remain evidence for the pinned baseline.
 
 Baseline: `80fdef6373cedf3cec052b2942b8da82bce576db` (upstream main fetched
 2026-12-05). Worktree: `/private/tmp/kai-solver-contract`, branch

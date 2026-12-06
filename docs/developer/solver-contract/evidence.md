@@ -3,6 +3,9 @@
 
 # Requirement evidence matrix
 
+Baseline extraction evidence is supplemented by [accepted decisions](decisions.md),
+[TLA+ validation](tlc-validation.md), and [comparison capture coverage](comparison.md).
+
 Baseline `80fdef6373cedf3cec052b2942b8da82bce576db`. Paths are repository relative.
 Symbols below are searchable source anchors. Integration tests use fake sessions
 and mock cache operations; e2e source assertions were inspected, not executed on a

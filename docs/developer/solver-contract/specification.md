@@ -1,10 +1,15 @@
 <!-- Copyright 2026 NVIDIA CORPORATION -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# Job solver and reclaim result contract, version 0.1
+# Job solver and reclaim result contract, version 0.2
 
 Baseline: upstream `main`, commit `80fdef6373cedf3cec052b2942b8da82bce576db`, fetched 2026-12-05.
-Status: reviewable acceptance contract for a future rewrite; no solver implementation change.
+Status: accepted behavioral decisions encoded in TLA+ for a future rewrite; no
+solver implementation change. [decisions.md](decisions.md) records the user-approved
+choices and supersedes the former open policy questions in version 0.1.
+The executable model is [tla/SolverContract.tla](tla/SolverContract.tla). Its finite
+bounds, abstract retained-component contracts, and TLC evidence are documented
+separately; TLC does not establish Go implementation refinement.
 
 Read alongside [evidence](evidence.md), [checker](checker.md),
 [independent derivation](independent-derivation.md), [adversarial review](adversarial-review.md),
@@ -12,18 +17,19 @@ and [validation and rewrite gates](validation.md). Repository paths and symbols 
 
 ## 1. Meaning and strength of this specification
 
-Use first-order predicates over finite snapshots and state transitions. This fits a
-result checker and bounded exhaustive reference enumeration without requiring a
-second implementation of the search heuristics. The mathematical contract below
-is broader than the executable checker. Unimplemented predicates are explicitly
-listed in checker.md; a passing checker is not a proof of the entire scheduler.
+The TLA+ model encodes state-transition and result obligations. This document
+explains them and distinguishes retained implementation behavior from approved
+rewrite requirements. The mathematical contract is broader than the standalone
+scalar checker; comparison.md and the model describe their actual verification
+boundaries. A passing checker or bounded TLC run is not a proof of the entire
+scheduler.
 
 Labels:
 
 - **H**: hard result correctness requirement supported by source/tests.
 - **P**: configured policy or externally visible behavior to preserve unless explicitly changed.
 - **I**: implementation observation, not a requirement on a replacement's search strategy.
-- **G**: gap, ambiguity, or proposed acceptance criterion; not an established guarantee.
+- **G**: remaining evidence, conformance, or verification gap. Accepted choices are in decisions.md.
 
 A test establishes only its assertions for its fixture and configuration. Neither
 a benchmark's name nor a code comment establishes a universal theorem. This
@@ -196,14 +202,16 @@ metric is `not_attempted`; a nil victim-queue callback produces `no_generator`.
 Configured registrations whose factories return nil can produce
 `generators_exhausted` rather than `no_generator`.
 
-**G-BOOL:** the wrapper computes `solved` from original-job gang satisfaction and
+**G-BOOL (baseline discrepancy; decision settled):** the wrapper computes `solved` from original-job gang satisfaction and
 strict progress *after* obtaining a successful scenario. It returns that scenario's
 statement even if this boolean is false. Therefore do not assert the universal
 interface equivalence `!solved <=> statement == nil`. Ordinary reclaim commits only
 when `solved` is true, whereas deferred resize consumes the statement directly.
-A replacement must explicitly define/resolve this corner and establish lifecycle
-ownership; it must never leak a live unsuccessful statement. No production fix is
-made here.
+The approved rewrite contract forbids every unsuccessful return from carrying a
+live statement. Admission and resize are distinct successful outcomes with their
+own criteria and explicit ownership transfer. Exceptional undo failure is separate
+from an ordinary clean unsuccessful return. Existing production code is unchanged;
+the source-level branch above is not itself a demonstrated production incident.
 
 **H-COMMIT-BOUNDARY:** proof of speculative success is not proof of external success.
 `Statement.Commit` issues operations sequentially, can encounter cache/API errors,
@@ -333,25 +341,44 @@ configuration compatibility must remain deliberate acceptance decisions.
 
 ## 7. Comparing valid results and temporal claims
 
-There is no demonstrated universal scalar objective minimized by these solvers.
-Do not claim maximum placed jobs, minimum evictions, minimum wasted GPUs, globally
-optimal priority, or a constant approximation factor. Report these measurements
-separately when comparing a replacement:
+The existing implementation has no demonstrated global optimum guarantee. The
+approved rewrite nevertheless has a precise *regression* comparison against valid
+baseline solutions on common pre-search snapshots. Among valid, policy-accepted
+solutions, minimize this tuple lexicographically:
 
-`(admitted selected tasks/jobs, evicted tasks/jobs/core tasks, restored tasks,
- reserved resources, cross-node moves, topology preference satisfaction,
- simulations, elapsed time, allocations, bytes)`.
+1. Number of distinct disrupted victim jobs.
+2. Number of distinct pods requiring actual eviction.
+3. Number of distinct relocated victim tasks.
+4. The descending sequence of frozen reference ranks of distinct disrupted jobs,
+   compared lexicographically with the smaller sequence better.
 
-Hard-invalid results lose regardless of score. Enabled fairness/protection policy
-is a constraint, not a penalty a fast solver may trade away. Preference order
-comes from configured comparators; a proposed lexicographic quality ranking needs
-explicit approval before becoming a new policy requirement.
+A job is disrupted if an actual eviction or a relocation of a task/existing
+reservation survives speculative cancellation. Relocation includes node, GPU/device
+or NUMA placement changes, including within the same node. Relocating a reservation
+alone does not count as a pod eviction. Evicting a running pod and restoring it
+elsewhere counts in all applicable counters. A completely undone operation that
+preserves original placement contributes nothing. Count identities once, never
+attempts or logged candidate lists.
 
-Different valid nodes, device identities, victim sets and operation sequences may
-be acceptable when hard invariants and enabled policies hold. Existing fixtures
-with exact node/status expectations must be classified: required placement,
-configured preference, or incidental tie. Until that audit is complete, retain
-those tests as compatibility gates and flag proposed relaxations explicitly.
+Reference ranks use each job UID's first appearance in retained-policy victim
+ordering derived from the common pre-search state. Elastic batches share the job's
+rank; freeze ranks before either solver explores candidates. Lower indexes are
+preferred victims: [1,8] loses to [3,5], because their descending sequences compare
+[8,1] > [5,3]. Higher-priority rank never overrides an earlier tuple criterion.
+
+If the baseline succeeds in a supported test scenario, the replacement must
+succeed with an equal or better valid score. Failure remains Unknown outside that
+finite regression obligation. Equal-scoring valid solutions can choose different
+placements/victim pods, subject to configured preferences; no deterministic tie
+break is added. Preserve exact assertions enforcing actual policy, and justify
+relaxation of assertions selecting an arbitrary tie. Independent checking and
+retained validators are separate gates; an attractive score cannot excuse an
+invalid placement or policy violation.
+
+Runtime, allocated bytes and allocation counts are separate measurements. A
+repeatable >10% regression in median runtime or allocated bytes is a provisional
+review trigger, not an automatic tradeoff against correctness or quality. Use
+identical workload/configuration/budgets and repeated baseline measurements.
 
 E2e eventual Running assertions assume recurring scheduler cycles, successful
 external operations, actual termination/release, ready nodes, sufficient budget,
@@ -359,23 +386,34 @@ and stable eligible demand. A single successful solve promises a speculative
 admission/reservation, not a bound on wall-clock startup time. The tests do not
 prove unconditional liveness under continuous competing arrivals.
 
-## 8. Unresolved acceptance decisions
+## 8. Settled decisions and remaining verification obligations
 
-1. **G-COMPLETE:** preserve heuristic coverage only, or require completeness for a
-   specified finite problem class? The reference checker proves only its explicit
-   reduced model. Failure in real search stays Unknown, never Infeasible.
-2. **G-QUALITY:** choose tolerances for eviction counts, reservations and admitted
-   jobs across fixtures with multiple valid answers. No global optimum guarantee
-   is inherited from main.
-3. **G-BOOL:** decide the successful-scenario/false-wrapper case and ownership of
-   any returned statement. Deferred resize needs its distinct progress criterion.
-4. **G-PERF:** proposed repeated-run performance gates are in validation.md;
-   benchmark sources establish workloads and metrics, not universal thresholds.
-5. **G-PLUGIN:** complete independently checkable models for hierarchy fairness,
-   core identity, fractional GPU/MIG/DRA/NUMA, volumes/ports, and simulation hooks
-   before calling this a complete executable oracle for all scheduler features.
-6. **G-RECOVERY:** specify external commit failure recovery and undo failure
-   behavior separately from ordinary speculative rollback.
+All initial policy choices have been settled in [decisions.md](decisions.md):
+search remains bounded/heuristic, result outcomes have explicit ownership,
+quality uses the tuple above, specialized validation is layered, external
+commit/recovery behavior is retained, performance has a provisional review
+threshold, eventual scheduling is scenario-conditional, and equivalent ties are
+allowed.
 
-These gaps constrain what can be claimed about a rewrite; they do not prevent
-using the current contract and tests to reject concrete invalid results.
+What remains is evidence and implementation work, rather than requests to choose
+policy again:
+
+- **G-CONFORMANCE:** connect real solver outputs to the abstract result and model
+  assumptions. TLC success does not establish that mapping automatically.
+- **G-COVERAGE:** record exactly which current fixtures are comparison-instrumented.
+  Baseline-versus-itself checks validate harness plumbing; they do not demonstrate
+  a future rewrite's quality. Retain ordinary tests for uninstrumented scenarios.
+- **G-PLUGIN:** independent specialized models for fractional GPU/MIG/DRA/NUMA,
+  hierarchy fairness, affinity, volumes and simulation hooks are outside the first
+  model. Their implementation and test coverage remain explicit assumptions.
+- **G-BOOL:** demonstrate or exclude the baseline false/non-nil-statement branch
+  for each supported operation; do not silently claim baseline conformance to the
+  stronger approved interface.
+- **G-RECOVERY:** failed undo is an exceptional recovery outcome; successful-undo
+  rollback and partial external commit must not be conflated.
+- **G-PERF:** calibrate repeatable measurements and review noise before using the
+  provisional 10% trigger. Benchmark source presence and smoke runs are not an SLA.
+
+No general completeness, optimality, starvation freedom or distributed atomic
+commit theorem is asserted. The model's exact finite scenarios and assumptions
+bound the checked claims.
