@@ -1,0 +1,100 @@
+// Copyright 2026 NVIDIA CORPORATION
+// SPDX-License-Identifier: Apache-2.0
+
+package reclaim
+
+import (
+	"strings"
+	"testing"
+
+	"go.uber.org/mock/gomock"
+	"gopkg.in/h2non/gock.v1"
+
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
+)
+
+// TestLinuxPerfFullSizeOutcomeAudit runs separately from benchmark timing samples.
+func TestLinuxPerfFullSizeOutcomeAudit(t *testing.T) {
+	defer gock.Off()
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	params := manySingleGPUJobsReclaimParamsWithMinRuntime(500)
+	ssn := test_utils.BuildSession(buildManySingleGPUJobsReclaimTopology(params), ctrl)
+	if len(ssn.ClusterInfo.PodGroupInfos) != 8000 || len(ssn.ClusterInfo.Nodes) != 500 {
+		t.Fatalf("unexpected fixture size: jobs=%d nodes=%d", len(ssn.ClusterInfo.PodGroupInfos), len(ssn.ClusterInfo.Nodes))
+	}
+	originalNodes := map[common_info.PodID]string{}
+	for _, job := range ssn.ClusterInfo.PodGroupInfos {
+		if !strings.HasPrefix(job.Name, manySingleGPURunningJobPrefix) {
+			continue
+		}
+		for _, task := range job.GetAllPodsMap() {
+			if task.Status != pod_status.Running || task.NodeName == "" {
+				t.Fatalf("invalid initial running task %s: status=%s node=%s", task.UID, task.Status, task.NodeName)
+			}
+			originalNodes[task.UID] = task.NodeName
+		}
+	}
+	attempts := 0
+	ssn.AddOnJobSolutionStartFn(func() { attempts++ })
+	actions := manySingleGPUJobsSchedulingCycleActions()
+	actions[0].Execute(ssn)
+	if fitErrors := countManySingleGPUFitErrorTasks(ssn); fitErrors != 4000 {
+		t.Fatalf("fit errors after allocate=%d, want 4000", fitErrors)
+	}
+	for _, action := range actions[1:] {
+		action.Execute(ssn)
+	}
+	releasing, pipelined := 0, 0
+	releasingByNode, pipelinedByNode := map[string]int{}, map[string]int{}
+	for _, job := range ssn.ClusterInfo.PodGroupInfos {
+		want := pod_status.Pending
+		switch {
+		case strings.HasPrefix(job.Name, manySingleGPURunningJobPrefix):
+			want = pod_status.Releasing
+		case strings.HasPrefix(job.Name, manySingleGPUPendingJobPrefix):
+			want = pod_status.Pipelined
+		default:
+			t.Fatalf("unexpected job %s", job.Name)
+		}
+		if len(job.GetAllPodsMap()) != 1 || len(job.PodStatusIndex[want]) != 1 {
+			t.Fatalf("job %s: want exactly one %s task, actual status index=%v", job.Name, want, job.PodStatusIndex)
+		}
+		for status, tasks := range job.PodStatusIndex {
+			if status != want && len(tasks) != 0 {
+				t.Fatalf("job %s: unexpected %s tasks=%d", job.Name, status, len(tasks))
+			}
+		}
+		for _, task := range job.GetAllPodsMap() {
+			if task.Status != want || task.NodeName == "" || ssn.ClusterInfo.Nodes[task.NodeName] == nil {
+				t.Fatalf("job %s: unexpected task status=%s node=%s", job.Name, task.Status, task.NodeName)
+			}
+			if want == pod_status.Releasing {
+				if originalNodes[task.UID] != task.NodeName {
+					t.Fatalf("victim %s moved from %s to %s", task.UID, originalNodes[task.UID], task.NodeName)
+				}
+				releasing++
+				releasingByNode[task.NodeName]++
+			} else {
+				pipelined++
+				pipelinedByNode[task.NodeName]++
+			}
+		}
+	}
+	if releasing != 4000 || pipelined != 4000 || attempts == 0 {
+		t.Fatalf("incomplete outcomes: releasing=%d pipelined=%d solver_starts=%d", releasing, pipelined, attempts)
+	}
+	for name, node := range ssn.ClusterInfo.Nodes {
+		if releasingByNode[name] != 8 || pipelinedByNode[name] != 8 {
+			t.Fatalf("node %s: releasing=%d pipelined=%d, want 8 each", name, releasingByNode[name], pipelinedByNode[name])
+		}
+		// Used counts both releasing physical tasks and their pipelined replacements.
+		if idle, releasingGPU, used := node.IdleVector.Get(resource_info.GPUIndex), node.ReleasingVector.Get(resource_info.GPUIndex), node.UsedVector.Get(resource_info.GPUIndex); idle != 0 || releasingGPU != 0 || used != 16 {
+			t.Fatalf("node %s GPU ledger: idle=%v releasing=%v used=%v, want 0/0/16", name, idle, releasingGPU, used)
+		}
+	}
+	t.Logf("outcome audit: nodes=500 running_jobs=4000 pending_jobs=4000 releasing=%d pipelined=%d solver_starts=%d original_victim_nodes_preserved=true each_node_releasing=8 each_node_pipelined=8 gpu_idle=0 gpu_releasing=0 gpu_used=16", releasing, pipelined, attempts)
+}

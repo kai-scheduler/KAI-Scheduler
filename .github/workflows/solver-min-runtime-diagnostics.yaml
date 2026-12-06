@@ -1,0 +1,90 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+
+name: Solver Min Runtime Diagnostics
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+    paths:
+      - '.github/workflows/solver-min-runtime-diagnostics.yaml'
+      - 'docs/developer/solver-contract/run_linux_min_runtime_benchmarks.py'
+      - 'docs/developer/solver-contract/linux_min_runtime_outcomes_test.go.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solver-min-runtime-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Interleaved Linux AMD64 CPU and GC comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GOMAXPROCS: '4'
+      KAI_MAIN_SHA: f02caaa0633bc131e2fa603c17c6a028fc2b13cb
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.10'
+          cache: true
+      - name: Build both unchanged benchmark binaries
+        run: |
+          test "$(uname -m)" = x86_64
+          echo "KAI_MAIN_WORKTREE=$RUNNER_TEMP/solver-min-runtime-main" >> "$GITHUB_ENV"
+          echo "KAI_PERF_ARTIFACTS=$RUNNER_TEMP/solver-min-runtime" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/solver-min-runtime"
+          git worktree add --detach "$RUNNER_TEMP/solver-min-runtime-main" "$KAI_MAIN_SHA"
+          git rev-parse HEAD > "$RUNNER_TEMP/solver-min-runtime/candidate-revision.txt"
+          git -C "$RUNNER_TEMP/solver-min-runtime-main" rev-parse HEAD > "$RUNNER_TEMP/solver-min-runtime/main-revision.txt"
+          (cd "$RUNNER_TEMP/solver-min-runtime-main" && go test -c -p 4 -o "$RUNNER_TEMP/solver-min-runtime/main.test" ./pkg/scheduler/actions/integration_tests/reclaim)
+          go test -c -p 4 -o "$RUNNER_TEMP/solver-min-runtime/candidate.test" ./pkg/scheduler/actions/integration_tests/reclaim
+      - name: Six alternating unprofiled pairs
+        run: |
+          python3 docs/developer/solver-contract/run_linux_min_runtime_benchmarks.py \
+            --native --artifacts "$KAI_PERF_ARTIFACTS" \
+            --output "$KAI_PERF_ARTIFACTS/timings.json" \
+            --binary main=main.test --binary candidate=candidate.test --rounds 6
+      - name: Separate CPU profiles and GC traces
+        run: |
+          python3 docs/developer/solver-contract/run_linux_min_runtime_benchmarks.py \
+            --native --artifacts "$KAI_PERF_ARTIFACTS" \
+            --output "$KAI_PERF_ARTIFACTS/profiles.json" \
+            --binary main=main.test --binary candidate=candidate.test --profiles-only
+          for side in main candidate; do
+            go tool pprof -top -cum "$KAI_PERF_ARTIFACTS/$side.test" "$KAI_PERF_ARTIFACTS/profiles-round-1-$side.cpu" > "$KAI_PERF_ARTIFACTS/$side-cpu-top.txt"
+            go tool pprof -top -alloc_space "$KAI_PERF_ARTIFACTS/$side.test" "$KAI_PERF_ARTIFACTS/profiles-round-1-$side.mem" > "$KAI_PERF_ARTIFACTS/$side-alloc-top.txt"
+          done
+      - name: Untimed full-size outcome audits
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          out = Path(os.environ['KAI_PERF_ARTIFACTS'])
+          test = str(Path('docs/developer/solver-contract/linux_min_runtime_outcomes_test.go.txt').resolve())
+          for side, source in [('main', os.environ['KAI_MAIN_WORKTREE']), ('candidate', str(Path.cwd()))]:
+              target = str(Path(source) / 'pkg/scheduler/actions/integration_tests/reclaim/linux_perf_outcomes_test.go')
+              (out / (side + '-overlay.json')).write_text(json.dumps({'Replace': {target: test}}))
+          PY
+          (cd "$KAI_MAIN_WORKTREE" && go test -overlay "$KAI_PERF_ARTIFACTS/main-overlay.json" -p 4 ./pkg/scheduler/actions/integration_tests/reclaim -run '^TestLinuxPerfFullSizeOutcomeAudit$' -count=1 -v) > "$KAI_PERF_ARTIFACTS/main-outcomes.log" 2>&1
+          go test -overlay "$KAI_PERF_ARTIFACTS/candidate-overlay.json" -p 4 ./pkg/scheduler/actions/integration_tests/reclaim -run '^TestLinuxPerfFullSizeOutcomeAudit$' -count=1 -v > "$KAI_PERF_ARTIFACTS/candidate-outcomes.log" 2>&1
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: solver-min-runtime-linux-amd64
+          path: |
+            ${{ runner.temp }}/solver-min-runtime/*.json
+            ${{ runner.temp }}/solver-min-runtime/*.log
+            ${{ runner.temp }}/solver-min-runtime/*.txt
+            ${{ runner.temp }}/solver-min-runtime/*.cpu
+            ${{ runner.temp }}/solver-min-runtime/*.mem
