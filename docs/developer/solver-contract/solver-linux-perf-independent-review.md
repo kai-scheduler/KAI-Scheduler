@@ -324,3 +324,54 @@ required metric, missing benchmark name, duplicated metric unit, and invalid
 numeric metric. The parser also requires all twelve expected names and exact
 history order. No actionable blocker was found for the corrected history runner.
 Only Python/log replay ran; no Go or benchmark workload changed in this review.
+
+## Independent separate-stream capture review
+
+A subsequent cleanup block exposed byte-level stdout/stderr collisions, beyond
+the earlier whole-line interruption case. The updated history runner now passes
+separate regular files as subprocess stdout and stderr. It parses benchmark rows
+only from stdout and GC traces only from stderr, and records both file paths and
+SHA256 hashes, including in the failure-finalization path. This removes the
+shared descriptor causing corruption rather than attempting to reconstruct
+arbitrary mixed writes. No actionable blocker was found in this capture change.
+
+Executed a deterministic concurrent-writer plumbing smoke through the actual
+updated history runner main: two Python threads use barriers to insert the
+partial stderr bytes `gc ` between each benchmark's stdout name and numeric
+result, then complete the stderr GC line after stdout has written its result.
+Both synthetic process blocks recovered all 72 benchmark rows and all 1,029 GC
+cycles with contiguous IDs, and emitted both log hashes. Running the identical
+writer with the previous `stderr=STDOUT` configuration produced an intentionally
+merged log that the parser rejected with `malformed benchmark result: gc 1...`.
+
+Smoke artifacts are in `/private/tmp/kai-history-split-capture-smoke/`. The driver
+mocked the host OS gate and affinity query only to exercise native subprocess
+capture on this Mac; its executables were explicitly synthetic Python writers,
+not Go benchmarks. The generated synthetic durations are not performance data.
+No production or Go changes were made. This review does not replace the required
+complete native four-way history rerun under the corrected capture method.
+
+## Fresh capture and workflow overlay follow-up
+
+Reviewed the corresponding separate stdout/stderr change in the fresh-process
+runner. A second actual-main synthetic smoke recovered its single benchmark row,
+all 1,029 stderr GC cycles, and stdout/stderr/profile hashes in both synthetic
+blocks under the same deterministic concurrent partial-write pattern. The first
+smoke attempt correctly rejected a synthetic row missing `full_cycles/op`; adding
+that required field completed the intended plumbing check. Synthetic profile
+files contain explicit placeholders and are not real CPU/heap evidence.
+
+Reviewed the workflow's four-way history overlay wiring. Both original snapshots
+receive the identical post-run diagnostic and full-size outcome audit. Cleanup
+JSON merges those same two mappings while retaining its benchmark/mock-helper
+substitutions. Four outcome audits run as separate untimed processes after the
+profiled histories. The audit verifies all 8,000 job statuses, exactly 4,000
+releasing and 4,000 pipelined tasks, original victim nodes, eight of each per node,
+and the expected GPU ledger; permissive MaxTimes expectations alone cannot
+substitute for these checks.
+
+All seven workflow shell run blocks passed `bash -n`; all three embedded Python
+heredocs passed AST parsing, including the overlay-merge heredoc nested inside
+the shell loop. No actionable blocker was found in the current fresh capture or
+workflow wiring. This was source/plumbing validation, not execution of the
+native four-block experiment or its Go outcome audits.

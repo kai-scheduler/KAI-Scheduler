@@ -123,16 +123,26 @@ jobs:
           root = Path(os.environ['KAI_HISTORY_BUILD_ROOT'])
           out = root / 'solver-min-runtime-history'
           postrun = str(Path('docs/developer/solver-contract/linux_min_runtime_history_postrun_test.go.txt').resolve())
+          audit = str(Path('docs/developer/solver-contract/linux_min_runtime_outcomes_test.go.txt').resolve())
           for side in ['main', 'before']:
               source = root / ('solver-history-' + side)
               target = str(source / 'pkg/scheduler/actions/integration_tests/reclaim/history_postrun_test.go')
-              (out / (side + '-postrun-overlay.json')).write_text(json.dumps({'Replace': {target: postrun}}))
+              audit_target = str(source / 'pkg/scheduler/actions/integration_tests/reclaim/linux_perf_outcomes_test.go')
+              (out / (side + '-postrun-overlay.json')).write_text(json.dumps({'Replace': {target: postrun, audit_target: audit}}))
           PY
           for side in main before; do
             python3 docs/developer/solver-contract/make_linux_cleanup_overlay.py \
               --source "$RUNNER_TEMP/solver-history-$side" \
               --artifacts "$RUNNER_TEMP/solver-min-runtime-history" --label "$side" \
               --postrun-test docs/developer/solver-contract/linux_min_runtime_history_postrun_test.go.txt
+            python3 - "$RUNNER_TEMP/solver-min-runtime-history/$side-cleanup-overlay.json" "$RUNNER_TEMP/solver-min-runtime-history/$side-postrun-overlay.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          cleanup = json.loads(path.read_text())
+          cleanup['Replace'].update(json.loads(Path(sys.argv[2]).read_text())['Replace'])
+          path.write_text(json.dumps(cleanup))
+          PY
             (cd "$RUNNER_TEMP/solver-history-$side" && go test -c -p 4 \
               -overlay "$RUNNER_TEMP/solver-min-runtime-history/$side-postrun-overlay.json" \
               -o "$RUNNER_TEMP/solver-min-runtime-history/$side.test" ./pkg/scheduler/actions/integration_tests/reclaim)
@@ -152,6 +162,13 @@ jobs:
           for side in main before before-clean main-clean; do
             go tool pprof -top -cum "$KAI_HISTORY_ARTIFACTS/$side.test" "$KAI_HISTORY_ARTIFACTS/history-profiles-round-1-$side.cpu" > "$KAI_HISTORY_ARTIFACTS/$side-cpu-top.txt"
             go tool pprof -top -alloc_space "$KAI_HISTORY_ARTIFACTS/$side.test" "$KAI_HISTORY_ARTIFACTS/history-profiles-round-1-$side.mem" > "$KAI_HISTORY_ARTIFACTS/$side-alloc-top.txt"
+          done
+      - name: Untimed outcome audits for original and cleanup snapshots
+        run: |
+          for side in main before before-clean main-clean; do
+            env -u GODEBUG "$KAI_HISTORY_ARTIFACTS/$side.test" \
+              -test.run='^TestLinuxPerfFullSizeOutcomeAudit$' -test.v -test.timeout=15m \
+              > "$KAI_HISTORY_ARTIFACTS/$side-outcomes.log" 2>&1
           done
       - name: Upload full-history diagnostics
         if: always()

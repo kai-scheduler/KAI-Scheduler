@@ -123,6 +123,7 @@ def main():
         for label in order:
             stem = f'{args.output.stem}-round-{round_index + 1}-{label}'
             log_path = args.artifacts / (stem + '.log')
+            trace_path = args.artifacts / (stem + '-stderr.log')
             env = ['-e', 'GODEBUG=gctrace=1'] if args.profiles_only else []
             command = docker + env + [args.image, '/out/' + binaries[label],
                 '-test.run=^$', '-test.bench=^' + BENCHMARK + '$',
@@ -140,8 +141,9 @@ def main():
                     run_env['GODEBUG'] = 'gctrace=1'
                 else:
                     run_env.pop('GODEBUG', None)
-            with log_path.open('w') as log:
-                subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=run_env, check=True, timeout=900)
+            # GC and benchmark writes can interleave at byte boundaries in a shared file.
+            with log_path.open('w') as log, trace_path.open('w') as trace:
+                subprocess.run(command, stdout=log, stderr=trace, env=run_env, check=True, timeout=900)
             content = log_path.read_text()
             rows = [line for line in content.splitlines() if line.startswith(BENCHMARK + '-')]
             if len(rows) != 1 or '\nPASS\n' not in content:
@@ -155,11 +157,12 @@ def main():
                 'Nanoseconds': int(metrics['ns/op']), 'AllocatedBytes': int(metrics['B/op']),
                 'Allocations': int(metrics['allocs/op']), 'metrics': metrics,
                 'log': str(log_path), 'log_sha256': sha256(log_path),
+                'stderr_log': str(trace_path), 'stderr_log_sha256': sha256(trace_path),
                 'effective_environment': {'GOMAXPROCS': '4',
                                           'GODEBUG': 'gctrace=1' if args.profiles_only else 'unset'},
             }
             if args.profiles_only:
-                sample['gc'] = gc_summary(content)
+                sample['gc'] = gc_summary(trace_path.read_text())
                 sample['profile_hashes'] = {ext: sha256(args.artifacts / (stem + '.' + ext))
                                             for ext in ['cpu', 'mem']}
             artifact['samples'].append(sample)

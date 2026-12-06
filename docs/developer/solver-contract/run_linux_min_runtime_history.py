@@ -144,6 +144,7 @@ def main():
         for label in order:
             stem = f'{args.output.stem}-round-{round_index + 1}-{label}'
             log_path = args.artifacts / (stem + '.log')
+            trace_path = args.artifacts / (stem + '-stderr.log')
             output_dir = str(args.artifacts.resolve()) + '/' if args.native else '/out/'
             post_prefix = output_dir + stem + '-postrun'
             flags = ['-test.run=^$', '-test.bench=.', '-test.benchmem=true',
@@ -164,11 +165,13 @@ def main():
                 command = docker + env_flags + [args.image, '/out/' + binaries[label]] + flags
             block = {'label': label, 'round': round_index + 1,
                      'process_block_ordinal': len(artifact['blocks']) + 1,
-                     'command': command, 'log': str(log_path), 'complete': False}
+                     'command': command, 'log': str(log_path), 'stderr_log': str(trace_path),
+                     'complete': False}
             artifact['blocks'].append(block)
             try:
-                with log_path.open('w') as log:
-                    subprocess.run(command, stdout=log, stderr=subprocess.STDOUT,
+                # Separate file descriptors prevent GC writes from corrupting benchmark rows.
+                with log_path.open('w') as log, trace_path.open('w') as trace:
+                    subprocess.run(command, stdout=log, stderr=trace,
                                    env=run_env, check=True, timeout=args.timeout + 60)
                 content = log_path.read_text()
                 block['samples'] = parse_rows(content)
@@ -177,9 +180,7 @@ def main():
                 block['target_medians'] = {key: statistics.median(row[key] for row in target)
                                            for key in ['Nanoseconds', 'AllocatedBytes', 'Allocations']}
                 if args.profiles:
-                    # A GC trace may start on the same line as a benchmark name.
-                    gc_content = re.sub(r'(?m)^Benchmark\S+-\d+\s+(?=gc )', '', content)
-                    block['gc'] = gc_summary(gc_content)
+                    block['gc'] = gc_summary(trace_path.read_text())
                 block['complete'] = True
             except Exception as error:
                 block['error'] = str(error)
@@ -187,6 +188,8 @@ def main():
             finally:
                 if log_path.exists():
                     block['log_sha256'] = sha256(log_path)
+                if trace_path.exists():
+                    block['stderr_log_sha256'] = sha256(trace_path)
                 block['diagnostic_files'] = {}
                 for suffix in ['.cpu', '.mem', '-postrun.json', '-postrun.goroutines.txt']:
                     path = args.artifacts / (stem + suffix)

@@ -297,11 +297,77 @@ include missing rows/names/PASS, malformed metrics, a dangling label, an unnamed
 result, complete six-row blocks swapped with counts preserved, wrong
 GOMAXPROCS and zero iterations. No Go source or benchmark workload changed.
 
+## Repeated final native AMD64 cohort
+
+The independently audited repeat cohort at `b503d3b5` again has twelve matching
+timing rows/log hashes, correct alternating order, one iteration and one full
+cycle per sample. Main/candidate medians are **31.6080158935/31.740695993
+seconds/op**, **+0.4197673%** runtime, **-0.2934166%** allocated bytes and
+**-0.4927706%** allocations. Both exact full-size outcome audits pass, including
+4,000 solver starts, placements, original victim nodes and per-node ledgers.
+All profile/log hashes and GC aggregates reproduce: 75 cycles and 94 MB peak
+live heap on both sides; background-mark CPU 1642.73/1624.47 ms and mark-assist
+CPU 14.805/13.532 ms. The two optimized native AMD64 cohorts support repeatable
+allocation reduction and runtime near parity, without establishing a statistically
+significant speedup. Compare each cohort to its own baseline; their different
+absolute runtimes are evidence of between-run variation.
+
+## Original-PR full-history evidence and incomplete cleanup ablation
+
+[History job 146202919928](https://github.com/kai-scheduler/KAI-Scheduler/actions/runs/47687710731/job/146202919928)
+completed three benchmark processes with PASS before result collection failed
+on another stdout/stderr byte interleave. The fourth main-clean process never
+ran. Raw log SHA-256 values and all available profile/post-run hashes match
+the checkpoint artifact. Main and original PR each contain the expected 72
+samples. One precisely identified interleave in the third log was reconstructed
+separately for forensic analysis: a `gc ` prefix was detached from cycle 22,
+which was interrupted by the next benchmark name, while its numeric benchmark
+row remained intact. This reconstruction changes no metric value and is not
+used as a new production parser heuristic.
+
+| Process block, in execution order | Target median seconds/op | Final goroutines | Final HeapAlloc MiB | Ants purge / ticktock goroutines | Cache controller / reflector / resync / FIFO goroutines each |
+|---|---:|---:|---:|---:|---:|
+| Main f02caaa0 | 35.9900209705 | 4,611 | 49.81 | 272 / 272 | 813 |
+| Original PR 3574634c | 25.9776314945 | 5,308 | 52.84 | 313 / 313 | 936 |
+| Original PR with cleanup | 21.454577158 | 3 | 26.09 | 1 / 1 | 0 |
+
+Every recovered target count executes one iteration and one full cycle; each
+block has all 72 samples in the correct order. GC cycle IDs are complete and
+continuous: 1–1,087, 1–962 and 1–1,402 respectively. The remaining single ants
+pool in the cleanup snapshot is the process-global pool. These snapshots
+establish retained infrastructure goroutines under the original fixture and
+their removal by the combined cleanup intervention in that process.
+
+Original PR runtime is 27.82% below main in this instrumented single-block
+comparison, so the reported 54.52% slowdown is not reproduced here either.
+Cleanup PR runtime is 17.41% below the preceding original-PR block, but those
+measurements are confounded with time/order and profiling. Without main-clean,
+there is no complete two-by-two interaction comparison. No claim that a leak
+caused the original CI slowdown follows. The history artifacts do not include
+full-size final-state outcome audits for original PR/cleanup controls; their
+one-cycle metrics alone do not prove 4,000 final placements. Exact outcome
+audits remain established for main, integrated b5b33af2 and optimized cohorts.
+
+## Separate diagnostic output streams
+
+Further combined-stream parsing would remain fragile because stdout and runtime
+stderr writes can interleave within a line or even a GC field. The history runner
+now captures stdout and stderr in separate files. Benchmark samples are parsed
+only from stdout; GC cycles only from stderr. Both log paths and SHA-256 values
+are checkpointed even if a block fails. The existing `*.log` artifact upload
+includes both files. Benchmark inputs, count, duration, actions and profile flags
+remain unchanged.
+
+Python syntax and a mocked complete two-block run passed: distinct output file
+descriptors, 72 samples per block, GC summary from stderr only, both log hashes,
+profile-file hashes and final complete checkpoint. The simulation launched no
+subprocesses or Go tests. A real four-block rerun remains necessary to complete
+the cleanup comparison.
+
 ## Fresh evidence status
 
 Final native AMD64 fresh-process timing, profiles and outcome audits pass this
-review. The faithful full-history original-PR cleanup ablation remains pending
-rerun after the result-parser repair. The historical 54.52% slowdown has not been
-reproduced by the audited fresh-process or normal full-history pre-optimization
-reruns, and its cause remains unresolved. No benchmarks or Go tests were
-launched by this reviewer.
+review, including a second cohort. Three original-PR history blocks were audited
+from the incomplete diagnostic artifact; the fourth cleanup control remains
+unmeasured. The historical 54.52% slowdown has not been reproduced and its cause
+remains unresolved. No benchmarks or Go tests were launched by this reviewer.

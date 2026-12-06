@@ -98,7 +98,15 @@ Separate whole-process profiles show75GCs and94MiB peaklive on both; background
 mark CPU1,632.27 versus1,646.12ms. No substantial GC reduction is claimed.
 The different AMD CPU models across native cohorts preclude treating their
 absolute elapsed times as a direct before/after comparison.
+A second native AMD64 cohort on production-identical `b503d3b5` (run47687710731)
+measured main31.6080s versus fixed31.7407s (+0.42%), bytes-0.29% and allocations
+-0.49%. Both outcome audits passed again. These two cohorts support runtime
+parity and repeatable allocation savings, not a demonstrated runtime speedup.
 [Timing samples, hashes and GC summaries](solver-linux-perf-measurements.json).
+
+The normal fixed CI run `47687710725` also passed: main25.73s versus fixed25.78s
+(p=0.937), allocated bytes-0.29%, allocations-0.49%. This supports the same
+runtime-parity conclusion with the standard full package-history workflow.
 
 The first history replay completed main's full72rows, but the runner's parser
 rejected GC-interleaved repeated measurements whose name Go omits after the first
@@ -112,3 +120,25 @@ regeneration and lint.
 
 - [Algorithm/rank and adversarial review](solver-linux-perf-independent-review.md).
 - [Measurement/outcome and process-history review](solver-linux-perf-measurement-review.md).
+
+## History capture correction
+
+The corrected parser recovered the first replay. A second replay then completed
+main, original PR3574634c and original PR with cleanup, before GC stderr and
+benchmark stdout interleaved at a byte boundary and stopped parsing the third
+block. Raw profiles and measurements were retained; the fourth block was not run.
+Audited target medians are35.9900s,25.9776s and21.4546s, respectively. The third
+requires a separately recorded forensic repair of the single damaged combined
+line. These instrumented, ordered blocks do not establish a causal cleanup
+interaction or explain the historical54.52% result. Original3574634c is faster
+in this replay, rather than slower.
+
+Post-run goroutines are4,611 /5,308 /3. The cleanup control removes the expected
+session-pool and informer goroutine roots. This demonstrates retained benchmark
+resources, not that their retention caused the historical branch differential.
+
+Both runners now use separate files for benchmark stdout and GC stderr, recording
+hashes for each. A barrier-controlled concurrent-writer smoke reproduces the
+old shared-file corruption and verifies the split capture. The final replay also
+adds identical, untimed full-size outcome audits to all four frozen binaries;
+prior history-only measurements do not themselves prove exact4,000-job progress.

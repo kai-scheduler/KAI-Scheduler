@@ -398,7 +398,8 @@
             "peak_heap_live_mb": 94
           }
         }
-      ]
+      ],
+      "cpu_model": "AMD EPYC 9V74 80-Core Processor"
     },
     "native_fixed": {
       "candidate": "4c597ea3b23c008f52645660fdb1d807a6557765",
@@ -790,7 +791,8 @@
             "peak_heap_live_mb": 94
           }
         }
-      ]
+      ],
+      "cpu_model": "AMD EPYC 7763 64-Core Processor"
     },
     "local_before": {
       "candidate": "b5b33af2",
@@ -1298,7 +1300,8 @@
             "peak_heap_live_mb": 94
           }
         }
-      ]
+      ],
+      "cpu_model": "not printed"
     },
     "local_fixed": {
       "candidate": "4c597ea3b23c008f52645660fdb1d807a6557765",
@@ -1859,7 +1862,401 @@
           }
         }
       ],
-      "profile_comparison": "Profiles compare unfixed integrated before.test against fixed.test; timing samples compare main.test against fixed.test."
+      "profile_comparison": "Profiles compare unfixed integrated before.test against fixed.test; timing samples compare main.test against fixed.test.",
+      "cpu_model": "not printed"
+    },
+    "native_fixed_repeat": {
+      "environment": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43\ngo version go1.26.10 linux/amd64\naffinity=[0, 1, 2, 3]\nGOGC=unset\nGOMEMLIMIT=unset\nGODEBUG=unset\n",
+      "binary_hashes": {
+        "main": "aecf4fe128a227cbfd1cff66bd381ca7038aeb23400b1f6b82a5a321ea2ef489",
+        "candidate": "10be11b9bf01df220afce0f436452fe7e9bf329585a1a6ace99a0fa06ca1fcd1"
+      },
+      "medians": {
+        "main": {
+          "Nanoseconds": 31608015893.5,
+          "AllocatedBytes": 5324338436.0,
+          "Allocations": 32474949.0
+        },
+        "candidate": {
+          "Nanoseconds": 31740695993.0,
+          "AllocatedBytes": 5308715944.0,
+          "Allocations": 32314922.0
+        }
+      },
+      "samples": [
+        {
+          "label": "main",
+          "round": 1,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31581953296,
+          "AllocatedBytes": 5324449224,
+          "Allocations": 32475048,
+          "metrics": {
+            "ns/op": 31581953296.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5324449224.0,
+            "allocs/op": 32475048.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-1-main.log",
+          "log_sha256": "a13cfd3b0fd1ac83d90bf742aa5a8c54036ecb07c7ae50bebceafbdbce0ab279",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 1,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31836028539,
+          "AllocatedBytes": 5309371824,
+          "Allocations": 32314975,
+          "metrics": {
+            "ns/op": 31836028539.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5309371824.0,
+            "allocs/op": 32314975.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-1-candidate.log",
+          "log_sha256": "fdedf71e92df212a6792f8b14027b5fdb408b860a5904df4ad934cca94cf3df3",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 2,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31897896259,
+          "AllocatedBytes": 5308967168,
+          "Allocations": 32315018,
+          "metrics": {
+            "ns/op": 31897896259.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5308967168.0,
+            "allocs/op": 32315018.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-2-candidate.log",
+          "log_sha256": "6d98062bf17b1e8283caa2029f5eacd0850f3ccf830aa4ad8cd1a14ac88351cc",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 2,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31591030143,
+          "AllocatedBytes": 5323300984,
+          "Allocations": 32474940,
+          "metrics": {
+            "ns/op": 31591030143.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5323300984.0,
+            "allocs/op": 32474940.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-2-main.log",
+          "log_sha256": "9199997bbbe875d0bc5c9e9bb555c4848432722bc3679638faeda5cb4e7fd3f2",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 3,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31559012894,
+          "AllocatedBytes": 5324398336,
+          "Allocations": 32474938,
+          "metrics": {
+            "ns/op": 31559012894.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5324398336.0,
+            "allocs/op": 32474938.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-3-main.log",
+          "log_sha256": "83a8a9dae0bbe122cdd257e0bb7450550035f9f36ab0045f38c09b84393aa91c",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 3,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31585162451,
+          "AllocatedBytes": 5308318048,
+          "Allocations": 32314783,
+          "metrics": {
+            "ns/op": 31585162451.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5308318048.0,
+            "allocs/op": 32314783.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-3-candidate.log",
+          "log_sha256": "9b46e5e2a16f1a5bcabf05c93fec470d61ae7ee9202e3f650f9e30f102238fb6",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 4,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31645363447,
+          "AllocatedBytes": 5308464720,
+          "Allocations": 32314916,
+          "metrics": {
+            "ns/op": 31645363447.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5308464720.0,
+            "allocs/op": 32314916.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-4-candidate.log",
+          "log_sha256": "f6dd46dbcc4b18475a3d90f4202994bf11e3a8cc1d9ba3957f3d51c2f28685be",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 4,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31632030489,
+          "AllocatedBytes": 5322951104,
+          "Allocations": 32474779,
+          "metrics": {
+            "ns/op": 31632030489.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5322951104.0,
+            "allocs/op": 32474779.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-4-main.log",
+          "log_sha256": "0a2b1604ffc5cf3571fbe35cfb87aee0f570f00a0f4c511f4edc63232adb75e9",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 5,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31625001644,
+          "AllocatedBytes": 5324920816,
+          "Allocations": 32474958,
+          "metrics": {
+            "ns/op": 31625001644.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5324920816.0,
+            "allocs/op": 32474958.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-5-main.log",
+          "log_sha256": "bc78036c24172a8a76413673f00cc428eb398d574b1a9dadf377d22cce159de8",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 5,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31599299197,
+          "AllocatedBytes": 5309063888,
+          "Allocations": 32314928,
+          "metrics": {
+            "ns/op": 31599299197.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5309063888.0,
+            "allocs/op": 32314928.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-5-candidate.log",
+          "log_sha256": "0db034230673d2db0ce8778f1e7ccd496347380ff0754300ec6265f81c393275",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 6,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31876505213,
+          "AllocatedBytes": 5308395304,
+          "Allocations": 32314909,
+          "metrics": {
+            "ns/op": 31876505213.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5308395304.0,
+            "allocs/op": 32314909.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-6-candidate.log",
+          "log_sha256": "1c28deec1d7bc69332bf925de1ec058cb21bab35fd51aa555e8979c62ebb3977",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 6,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31688752962,
+          "AllocatedBytes": 5324278536,
+          "Allocations": 32474984,
+          "metrics": {
+            "ns/op": 31688752962.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5324278536.0,
+            "allocs/op": 32474984.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-6-main.log",
+          "log_sha256": "dd1a9689511e077460c677c46d4d1ce8374950c5a20cbf4d13e400a662c197c7",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        }
+      ],
+      "candidate": "b503d3b58551836016573fb82c670ba0270e570c",
+      "main": "f02caaa0633bc131e2fa603c17c6a028fc2b13cb",
+      "workflow_run": 47687710731,
+      "timings_sha256": "b3ca3b98cdf4502c96070d610d9d82d1c0c5e2cfb5040292c7dbf678938a86c1",
+      "profiles_sha256": "67069ebbdfd1b2a919c8a386a50727a65cc92c5c35646c037553239ffa3a6e5f",
+      "gc_diagnostics": [
+        {
+          "label": "main",
+          "summary": {
+            "count": 75,
+            "scope": "Whole process, including benchmark startup and final heap-profile collections",
+            "forced_count": 3,
+            "stw_clock_ms": 5.1770000000000005,
+            "mark_assist_cpu_ms": 14.805,
+            "mark_background_cpu_ms": 1642.73,
+            "mark_idle_cpu_ms": 3279.29,
+            "peak_heap_after_mb": 185,
+            "peak_heap_live_mb": 94
+          }
+        },
+        {
+          "label": "candidate",
+          "summary": {
+            "count": 75,
+            "scope": "Whole process, including benchmark startup and final heap-profile collections",
+            "forced_count": 3,
+            "stw_clock_ms": 4.889,
+            "mark_assist_cpu_ms": 13.532,
+            "mark_background_cpu_ms": 1624.47,
+            "mark_idle_cpu_ms": 3292.87,
+            "peak_heap_after_mb": 185,
+            "peak_heap_live_mb": 94
+          }
+        }
+      ],
+      "cpu_model": "AMD EPYC 7763 64-Core Processor"
     }
   }
 }
