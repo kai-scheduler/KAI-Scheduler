@@ -18,6 +18,7 @@
     paragraphs: [
       'Every run installs KAI Scheduler built from the tested commit on a small real Kubernetes cluster (5 nodes) and simulates the GPU nodes with KWOK (virtual nodes) plus the fake-gpu-operator (8 GPUs per node). The scheduler, binder and controllers run for real; only the nodes and pod execution are simulated.',
       'The suite runs daily at several scales, selected by the kwok_node_count run metadata: 500, 1000 and 2000 simulated nodes. Runs with a different node count, or different service resources, are plotted as separate lines.',
+      'PodGroup latency uses the scheduler\'s last-start-timestamp annotation, which has 1-second resolution, so fast PodGroups cluster at whole seconds. Runner and scheduler clocks may differ slightly; negative values are reported as 0. Fractions and research tests report their own percentiles; NCCL is temporarily disabled.',
       'Durations are observed from outside the cluster by polling every 10 seconds, so values have roughly ±10s resolution.',
     ],
     reproduce: [
@@ -41,6 +42,7 @@
         'Scheduler running while submitting jobs: the clock starts at the first job creation, so it also includes job arrival.',
       ],
       timing: 'Scheduler enabled (or first job created) until the last pod is scheduled.',
+      latency: "PodGroup latency (podgroup_latency_p50/p95/max_seconds in the point tooltip): when the scheduler is disabled during submission, from scheduler enabled; when it is running, from each PodGroup's creation. The end is the scheduler's first allocation decision for the PodGroup (last-start-timestamp annotation). scheduler_startup_seconds is the part spent waiting for the scheduler to come back up.",
     },
     'fill-cluster-pending': {
       checks: 'Whether a backlog of unschedulable pods slows down scheduling of schedulable ones.',
@@ -50,6 +52,7 @@
         'Run the same fill-cluster flow as "Fill Cluster with Single-GPU Jobs" (scheduler disabled during creation).',
       ],
       timing: 'Scheduler enabled until the last pod is scheduled.',
+      latency: "PodGroup latency (podgroup_latency_p50/p95/max_seconds in the point tooltip): scheduler enabled until each PodGroup's first allocation decision, taken from the scheduler's last-start-timestamp annotation. scheduler_startup_seconds is the part of that spent waiting for the scheduler to come back up.",
     },
     'topology-preferred': {
       checks: 'Allocation latency of one very large gang with a preferred rack-level topology constraint.',
@@ -60,6 +63,7 @@
         'Enable the scheduler and wait for all pods to be scheduled.',
       ],
       timing: 'Scheduler enabled until the last pod is scheduled.',
+      latency: 'Not reported: only one PodGroup is scheduled, so there is no distribution to summarize.',
     },
     'topology-none': {
       checks: 'Baseline for the preferred-topology test: the same gang without any topology constraint.',
@@ -69,6 +73,7 @@
         'Enable the scheduler and wait for all pods to be scheduled.',
       ],
       timing: 'Scheduler enabled until the last pod is scheduled.',
+      latency: 'Not reported: only one PodGroup is scheduled, so there is no distribution to summarize.',
     },
     'unschedulable-delay': {
       checks: 'How quickly the scheduler gives up on a gang that cannot be satisfied through reclaim.',
@@ -79,6 +84,7 @@
         'Repeat 10 times and average.',
       ],
       timing: 'Mean over 10 samples of (condition transition time − PodGroup creation time).',
+      latency: 'Per-sample p50/p95 (sample_latency_p50/p95_seconds in the point tooltip) are computed over the same 10 samples as the mean.',
     },
     'reclaim-large-job': {
       checks: 'Reclaim of a whole large gang from running victims in another queue.',
@@ -94,6 +100,7 @@
         'Both variants report under the same name, so check the pod count in the tooltip.',
       ],
       timing: 'PodGroup creation until the latest pod PodScheduled transition.',
+      latency: 'Not reported: only one PodGroup is scheduled, so there is no distribution to summarize.',
     },
     'reclaim-single-gpu': {
       checks: 'Steady-state reclaim latency for small jobs when the cluster is full.',
@@ -104,6 +111,7 @@
         'Repeat 10 times and average.',
       ],
       timing: 'Mean over 10 samples of (job created → job scheduled). A mean hides outliers.',
+      latency: 'Per-sample p50/p95 (sample_latency_p50/p95_seconds in the point tooltip) are computed over the same 10 samples as the mean.',
     },
     'reclaim-all-single-gpu': {
       checks: 'Mass reclaim throughput: every GPU in the cluster is reclaimed from one queue by another.',
@@ -114,6 +122,7 @@
         'Enable the scheduler and wait for all reclaimer pods to be scheduled.',
       ],
       timing: 'Scheduler enabled until the last reclaimer pod is scheduled.',
+      latency: "PodGroup latency (podgroup_latency_p50/p95/max_seconds in the point tooltip): scheduler enabled until each PodGroup's first allocation decision, taken from the scheduler's last-start-timestamp annotation. scheduler_startup_seconds is the part of that spent waiting for the scheduler to come back up.",
     },
     'reclaim-distributed': {
       checks: 'Reclaim for many multi-node gangs, where each gang needs several victims evicted at once.',
@@ -124,6 +133,7 @@
         'Enable the scheduler and wait for all pods to be scheduled.',
       ],
       timing: 'Scheduler enabled until the last pod is scheduled.',
+      latency: "PodGroup latency (podgroup_latency_p50/p95/max_seconds in the point tooltip): scheduler enabled until each PodGroup's first allocation decision, taken from the scheduler's last-start-timestamp annotation. scheduler_startup_seconds is the part of that spent waiting for the scheduler to come back up.",
     },
     consolidation: {
       checks: 'Consolidation: moving running pods to free whole nodes so that larger jobs fit.',
@@ -135,6 +145,7 @@
         'Enable the scheduler and wait for all pods to be scheduled.',
       ],
       timing: 'Scheduler enabled until the last pod is scheduled.',
+      latency: "PodGroup latency (podgroup_latency_p50/p95/max_seconds in the point tooltip): scheduler enabled until each PodGroup's first allocation decision, taken from the scheduler's last-start-timestamp annotation. scheduler_startup_seconds is the part of that spent waiting for the scheduler to come back up. Measured over the new distributed jobs, not the ones that were moved.",
     },
     'nccl-empty-cluster': {
       checks: 'Sustained burst load with job churn: gangs of many sizes complete and free nodes for the next ones.',
@@ -156,6 +167,7 @@
         'Verify placement: one zone per deployment, one rack for prefill pods.',
       ],
       timing: 'Scheduler enabled until the last pod is scheduled.',
+      latency: "PodGroup latency (podgroup_latency_p50/p95/max_seconds in the point tooltip): scheduler enabled until each PodGroup's first allocation decision, taken from the scheduler's last-start-timestamp annotation. scheduler_startup_seconds is the part of that spent waiting for the scheduler to come back up.",
       notes: 'decode_block_spread_by_deployment shows how many blocks each deployment\'s decode pods span.',
     },
     'inference-reclaim': {
@@ -167,6 +179,7 @@
         'Wait for it to schedule, verify its placement, and verify the victims released enough GPUs.',
       ],
       timing: 'Submission until the last pod of the new deployment is scheduled.',
+      latency: 'Not reported: only one PodGroup is scheduled, so there is no distribution to summarize.',
     },
     'hero-job-reclaim': {
       checks: 'Reclaim for a huge gang that must land entirely inside a single topology zone.',
@@ -177,6 +190,7 @@
         'Verify all pods are in one zone and enough victim GPUs were reclaimed.',
       ],
       timing: 'Submission until the last pod is scheduled.',
+      latency: 'Not reported: only one PodGroup is scheduled, so there is no distribution to summarize.',
     },
     'elastic-job-reclaim': {
       checks: 'Reclaim that shrinks an elastic job down to its minimum member count instead of evicting it entirely.',
@@ -187,6 +201,7 @@
         'Wait for the reclaimers to schedule and verify the victim keeps exactly minMember pods.',
       ],
       timing: 'Reclaimer creation until the last reclaimer pod is scheduled.',
+      latency: "PodGroup latency (podgroup_latency_p50/p95/max_seconds in the point tooltip): each PodGroup's creation until the scheduler's first allocation decision for it (last-start-timestamp annotation). Measured over the reclaimer jobs, not the elastic victim.",
     },
     'fractions-saturation-allocation': {
       checks: 'Scheduler decision speed when two queues pack fractional-GPU pods (1/2 and 1/8 of a GPU) until the cluster is full.',

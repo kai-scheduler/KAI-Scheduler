@@ -97,6 +97,8 @@ The scale tests dashboard displays historical test results fetched from S3. The 
 - Search and filter capabilities
 - A collapsible "About this test" panel on every chart (what it checks, services exercised, flow, what is measured) and a shared "About these tests" panel with setup and local reproduction steps. The text lives in `docs/scale-tests/test-info.js`; update it together with any change to a test in `test/e2e/scale/`.
 
+Tests that schedule many PodGroups also report `podgroups` and `podgroup_latency_p50/p95/max_seconds` in `details`: the time from a reference instant (scheduler enabled, or the PodGroup's creation when the scheduler is running during submission) to the scheduler's first allocation decision, read from the PodGroup `kai.scheduler/last-start-timestamp` annotation (1s resolution). Sample-based tests report `samples` and `sample_latency_p50/p95_seconds`. If not every PodGroup is stamped within 2 minutes the fields are omitted. New per-run `details` fields must be added to `ignoredSeriesFields` in `docs/scale-tests/metrics-data.js`, otherwise they split chart lines.
+
 ### S3 Bucket Structure
 
 Test results are stored in an S3 bucket configured through the
