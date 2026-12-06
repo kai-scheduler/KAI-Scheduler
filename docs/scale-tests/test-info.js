@@ -145,7 +145,7 @@
         'Wait until all pods complete or nothing is pending (4 hour cap).',
       ],
       timing: 'Start of submission until completion.',
-      notes: 'No longer part of the daily runs; only historical data is shown.',
+      notes: 'Temporarily disabled in the daily runs; only historical data is shown.',
     },
     'inference-allocation': {
       checks: 'Scheduling of many disaggregated-inference workloads that use subgroups and topology constraints.',
