@@ -1,6 +1,0 @@
-kind: Changed
-body: |-
-  Speed up reclaim by evaluating the proportion victim filter once per victim queue
-custom:
-  Author: "ZeXi0308"
-  Issue: "2832"
