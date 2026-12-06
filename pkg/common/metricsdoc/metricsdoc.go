@@ -19,36 +19,50 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const metricsFile = "metrics.go"
-
 var metricNameCell = regexp.MustCompile("^\\|\\s*`([^`]+)`\\s*\\|")
 
 // RequireDocMatchesRegistered fails the test unless the "Metric Name" tables
 // under the given level-2 section of the metrics doc list exactly the metrics
-// registered through promauto.New* calls in the metrics.go file of pkgDir.
+// registered through promauto.New* calls in the non-test Go files of pkgDir.
 func RequireDocMatchesRegistered(t *testing.T, docPath, section, pkgDir string) {
 	t.Helper()
 
-	sourcePath := filepath.Join(pkgDir, metricsFile)
-	registered := registeredMetricNames(t, sourcePath)
-	require.NotEmpty(t, registered, "no promauto metrics found in %s", sourcePath)
+	registered := registeredMetricNames(t, pkgDir)
+	require.NotEmpty(t, registered, "no promauto metrics found in %s", pkgDir)
 	documented := documentedMetricNames(t, docPath, section)
 
 	require.Empty(t, difference(registered, documented),
 		"metrics registered in %s but missing from the %q section of %s",
-		sourcePath, section, docPath)
+		pkgDir, section, docPath)
 	require.Empty(t, difference(documented, registered),
 		"metrics listed in the %q section of %s but not registered in %s",
-		section, docPath, sourcePath)
+		section, docPath, pkgDir)
 }
 
-// registeredMetricNames returns the Name of every metric created with a
-// promauto.New* call in the given Go file. A name that isn't a string literal
-// fails the test, so new metrics can't silently skip the check.
-func registeredMetricNames(t *testing.T, path string) []string {
+func registeredMetricNames(t *testing.T, pkgDir string) []string {
 	t.Helper()
 
+	entries, err := os.ReadDir(pkgDir)
+	require.NoError(t, err)
+
 	fileSet := token.NewFileSet()
+	var names []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		names = append(names, fileMetricNames(t, fileSet, filepath.Join(pkgDir, name))...)
+	}
+	return names
+}
+
+// fileMetricNames returns the Name of every metric created with a
+// promauto.New* call in the given Go file. A name that isn't a string literal
+// fails the test, so new metrics can't silently skip the check.
+func fileMetricNames(t *testing.T, fileSet *token.FileSet, path string) []string {
+	t.Helper()
+
 	file, err := parser.ParseFile(fileSet, path, nil, 0)
 	require.NoError(t, err)
 
