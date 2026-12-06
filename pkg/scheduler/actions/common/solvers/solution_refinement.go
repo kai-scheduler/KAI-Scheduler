@@ -42,7 +42,7 @@ func copyCandidate(source *scenario.ByNodeScenario) *scenario.ByNodeScenario {
 func (s *JobSolver) refineSolution(ssn *framework.Session, first *scenario.ByNodeScenario,
 	incumbent *solutionResult, portfolio *scenarioPortfolio, nodes map[string]*node_info.NodeInfo,
 	validator SolutionValidator, budget *jobSearchBudget, generatorBudget *generatorSearchBudget) *solutionResult {
-	if !s.canSearchAttempt() || s.replayAttempts >= 4 {
+	if s.replayAttempts >= 4 {
 		return incumbent
 	}
 	if domain, ok := portfolio.currentGenerator().(interface{ ImprovementPending() bool }); ok && !domain.ImprovementPending() {
@@ -72,7 +72,7 @@ func (s *JobSolver) refineSolution(ssn *framework.Session, first *scenario.ByNod
 	original := winner
 	originalQuality := best
 	incumbent.statement.Discard()
-	for trial := 0; trial < qualityLookahead && time.Now().Before(deadline) && !budget.Exhausted() && s.canSearchAttempt(); trial++ {
+	for trial := 0; trial < qualityLookahead && time.Now().Before(deadline) && !budget.Exhausted(); trial++ {
 		candidate := portfolio.Next()
 		if candidate == nil {
 			break

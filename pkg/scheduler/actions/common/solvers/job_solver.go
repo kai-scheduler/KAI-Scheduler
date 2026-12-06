@@ -27,15 +27,15 @@ import (
 type GenerateVictimsQueue func() *utils.JobsOrderByQueues
 
 type JobSolver struct {
-	feasibleNodes                                []*node_info.NodeInfo
-	solutionValidator                            SolutionValidator
-	generateVictimsQueue                         GenerateVictimsQueue
-	actionType                                   framework.ActionType
-	actionBudget                                 *ActionSearchBudget
-	failedScenarios                              sets.Set[scenarioFingerprint]
-	quality                                      *qualityState
-	rankQueue                                    *utils.JobsOrderByQueues
-	attemptLimit, searchAttempts, replayAttempts int
+	feasibleNodes                  []*node_info.NodeInfo
+	solutionValidator              SolutionValidator
+	generateVictimsQueue           GenerateVictimsQueue
+	actionType                     framework.ActionType
+	actionBudget                   *ActionSearchBudget
+	failedScenarios                sets.Set[scenarioFingerprint]
+	quality                        *qualityState
+	rankQueue                      *utils.JobsOrderByQueues
+	searchAttempts, replayAttempts int
 }
 
 type solvingState struct {
@@ -96,7 +96,6 @@ func (s *JobSolver) SolveWithResult(
 		result.metricResult = string(SearchResultNotAttempted)
 		return false, nil, nil, result
 	}
-	s.attemptLimit = max(64, 8*len(tasks))
 	s.searchAttempts, s.replayAttempts = 0, 0
 	budget := s.actionBudget.BeginJob()
 	if budget.Exhausted() {
@@ -110,7 +109,22 @@ func (s *JobSolver) SolveWithResult(
 	// Keep the initial eligible queue before simulation. Materialize ranks and
 	// victim placements only when a multi-victim plan needs quality refinement;
 	// unit plans retain the cheap best-first streaming path.
-	s.rankQueue = s.generateVictimsQueue()
+	generateVictimsQueue := s.generateVictimsQueue
+	s.rankQueue = generateVictimsQueue()
+	if s.rankQueue != nil {
+		// Share the initial eligibility and heap layout without rebuilding them.
+		// The independent copy leaves the frozen rank queue untouched by search.
+		initialQueue := s.rankQueue.Clone()
+		s.generateVictimsQueue = func() *utils.JobsOrderByQueues {
+			if initialQueue != nil {
+				queue := initialQueue
+				initialQueue = nil
+				return queue
+			}
+			return generateVictimsQueue()
+		}
+		defer func() { s.generateVictimsQueue = generateVictimsQueue }()
+	}
 	s.quality = nil
 	s.failedScenarios = sets.New[scenarioFingerprint]()
 	for _, generator := range generators {
@@ -302,9 +316,6 @@ func (s *JobSolver) evaluateScenarios(
 	portfolio := newSingleGeneratorScenarioPortfolio(solveCtx, jobBudget, availableGenerator, generatorBudget)
 
 	for {
-		if !s.canSearchAttempt() {
-			return terminalSearchResult(SearchResultAttemptLimitExhausted, jobBudget.ReducedBudget())
-		}
 		if jobBudget.Exhausted() {
 			s.observeActionBudgetExhausted()
 			return terminalSearchResult(SearchResultDeadlineExhausted, jobBudget.ReducedBudget())
@@ -316,7 +327,7 @@ func (s *JobSolver) evaluateScenarios(
 		generatorName := portfolio.CurrentGeneratorName()
 
 		var fingerprint scenarioFingerprint
-		if s.failedScenarios != nil {
+		if len(s.failedScenarios) != 0 {
 			fingerprint = fingerprintSearchScenario(scenarioToSolve, refinementNodes)
 			if s.failedScenarios.Has(fingerprint) {
 				metrics.IncScenarioSearchScenario(s.actionType, generatorName, scenarioStateDuplicate)
@@ -382,6 +393,11 @@ func (s *JobSolver) evaluateScenarios(
 			return solvedSearchResult(result, jobBudget.ReducedBudget())
 		}
 		if s.failedScenarios != nil {
+			// The first successful plan needs no memoization key. Failed simulations
+			// restore victim state before recording the key for later alternatives.
+			if len(s.failedScenarios) == 0 {
+				fingerprint = fingerprintSearchScenario(scenarioToSolve, refinementNodes)
+			}
 			s.failedScenarios.Insert(fingerprint)
 		}
 		portfolio.ObserveCurrentAttempt(attemptResult)
@@ -417,7 +433,7 @@ func shouldStopSearch(result *SearchResult) bool {
 		return false
 	}
 	switch result.Reason() {
-	case SearchResultDeadlineExhausted, SearchResultNotAttempted, SearchResultNoGenerator, SearchResultAttemptLimitExhausted:
+	case SearchResultDeadlineExhausted, SearchResultNotAttempted, SearchResultNoGenerator:
 		return true
 	default:
 		return false
@@ -496,8 +512,4 @@ func calcVictimNames(victimsTasks []*pod_info.PodInfo) []string {
 			fmt.Sprintf("<%s/%s>", victimTask.Namespace, victimTask.Name))
 	}
 	return names
-}
-
-func (s *JobSolver) canSearchAttempt() bool {
-	return s.attemptLimit == 0 || s.searchAttempts < s.attemptLimit
 }

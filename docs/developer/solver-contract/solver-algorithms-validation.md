@@ -3,6 +3,9 @@
 
 # Solver algorithm rewrite, 2026-12-06
 
+Current follow-up: [uncapped performance validation](solver-uncapped-validation.md).
+This record describes the committed capped algorithm and its historical measurements.
+
 Branch: `codex/solver-algorithms`, based on refactor `7885c6f8`. The original
 production solver and generators from checkpoint `80415270` remain frozen and
 runnable. This record supersedes the earlier refactor's performance/quality

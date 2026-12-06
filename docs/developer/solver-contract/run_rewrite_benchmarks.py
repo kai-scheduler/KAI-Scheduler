@@ -97,6 +97,9 @@ def main():
         'pkg/scheduler/actions/common/solvers/search_fingerprint.go',
         'pkg/scheduler/actions/common/solvers/scenario_generator.go',
         'pkg/scheduler/actions/common/solvers/search_result.go',
+        'pkg/scheduler/actions/common/solvers/victim_capacity.go',
+        'pkg/scheduler/actions/utils/job_order_by_queue_clone.go',
+        'pkg/scheduler/scheduler_util/priority_queue_clone.go',
     ]
     artifact = {
         'copyright': 'Copyright 2026 NVIDIA CORPORATION', 'license': 'Apache-2.0',

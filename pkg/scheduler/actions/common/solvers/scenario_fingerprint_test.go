@@ -87,6 +87,35 @@ func TestSolvePartialJobSkipsRecordedDuplicates(t *testing.T) {
 	require.True(t, solver.failedScenarios.Has(fingerprintSearchScenario(failing, mapForFingerprintTest(solver))))
 }
 
+func TestSolvePartialJobDeduplicatesAfterFailedVictimSimulation(t *testing.T) {
+	ssn := newGeneratorTestSession(t, map[string]int{"node-1": 1, "node-2": 1})
+	require.NoError(t, ssn.InitNodeScoringPool())
+	_, victimTasks := addGeneratorTestJob(t, ssn, 2, 20, "team-victim", "node-1", "node-2")
+	pendingJob := addGeneratorTestPendingJob(t, ssn, 2, 10, "team-pending")
+	setGeneratorTestMinAvailable(pendingJob, 2)
+	solver := NewJobsSolver(jobSolverResultTestFeasibleNodes(ssn), nil,
+		generatorTestVictimsQueueFactory(ssn), framework.Reclaim, nil)
+	solver.failedScenarios = sets.New[scenarioFingerprint]()
+	pendingTasks := dedupCacheTestPendingTasks(ssn, pendingJob)
+	failing := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victimTasks[:1], nil)
+	equivalent := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victimTasks[:1], nil)
+	solving := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victimTasks, nil)
+	failedFingerprint := fingerprintSearchScenario(failing, mapForFingerprintTest(solver))
+	simulated := map[string]string{"action": "reclaim", "generator": "dedup-restored", "state": "simulated"}
+	duplicates := map[string]string{"action": "reclaim", "generator": "dedup-restored", "state": scenarioStateDuplicate}
+	simulatedBefore := scenarioSearchCounterValue(t, "scenario_search_scenarios_total", simulated)
+	duplicateBefore := scenarioSearchCounterValue(t, "scenario_search_scenarios_total", duplicates)
+
+	result := solvePartialJobForDedupTest(t, solver, ssn, pendingJob, "dedup-restored",
+		[]api.ScenarioInfo{failing, equivalent, solving})
+
+	require.Equal(t, SearchResultSolved, result.Reason())
+	defer result.solution.statement.Discard()
+	require.Equal(t, simulatedBefore+2, scenarioSearchCounterValue(t, "scenario_search_scenarios_total", simulated))
+	require.Equal(t, duplicateBefore+1, scenarioSearchCounterValue(t, "scenario_search_scenarios_total", duplicates))
+	require.True(t, solver.failedScenarios.Has(failedFingerprint))
+}
+
 func TestSolvePartialJobDoesNotRecordSolvedScenarios(t *testing.T) {
 	ssn, solver, pendingJob, victimTasks := newSolverDedupTestSetup(t)
 	pendingTasks := dedupCacheTestPendingTasks(ssn, pendingJob)

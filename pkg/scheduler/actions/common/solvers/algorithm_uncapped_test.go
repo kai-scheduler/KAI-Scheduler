@@ -18,9 +18,9 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 )
 
-func TestAlgorithmWorkLimitRejectedSimulationsRollback(t *testing.T) {
-	ssn, pending, victim, victims, clean := workLimitFixture(t)
-	ssn.AddScenarioGenerator("many", workLimitFactory(ssn, victims, new(int), 100, nil))
+func TestAlgorithmUncappedRejectedSimulationsRollback(t *testing.T) {
+	ssn, pending, victim, victims, clean := uncappedFixture(t)
+	ssn.AddScenarioGenerator("many", uncappedFactory(ssn, victims, new(int), 100, nil))
 	calls := 0
 	solver := NewJobsSolver(jobSolverResultTestFeasibleNodes(ssn), func(api.ScenarioInfo) bool {
 		calls++
@@ -31,30 +31,29 @@ func TestAlgorithmWorkLimitRejectedSimulationsRollback(t *testing.T) {
 	require.False(t, solved)
 	require.Nil(t, statement)
 	require.Nil(t, result.solution, "bounded failure carries no feasibility certificate")
-	require.Equal(t, SearchResultAttemptLimitExhausted, result.Reason())
-	require.True(t, shouldStopSearch(result), "the shared cap stops this job's probes and generators")
-	require.Equal(t, 64, calls)
+	require.Equal(t, SearchResultGeneratorsExhausted, result.Reason())
+	require.Equal(t, 120, calls, "all distinct rejected plans must be simulated beyond the old cap")
 	require.Equal(t, calls, solver.searchAttempts)
 	require.Zero(t, solver.replayAttempts)
 	clean()
 }
 
-func TestAlgorithmWorkLimitLastAttemptTransfersLiveSuccess(t *testing.T) {
-	ssn, pending, victim, victims, clean := workLimitFixture(t)
-	ssn.AddScenarioGenerator("many", workLimitFactory(ssn, victims, new(int), 100, nil))
+func TestAlgorithmUncappedLateSuccessTransfersStatement(t *testing.T) {
+	ssn, pending, victim, victims, clean := uncappedFixture(t)
+	ssn.AddScenarioGenerator("many", uncappedFactory(ssn, victims, new(int), 100, nil))
 	calls := 0
 	solver := NewJobsSolver(jobSolverResultTestFeasibleNodes(ssn), func(api.ScenarioInfo) bool {
 		calls++
-		return calls == 64
+		return calls >= 90
 	}, generatorTestVictimsQueueFactory(ssn, victim), framework.Reclaim, nil)
 	solved, statement, _, result := solver.SolveWithResult(ssn, pending)
 	require.True(t, solved)
 	require.NotNil(t, statement)
 	defer statement.Discard()
 	require.Equal(t, SearchResultSolved, result.Reason())
-	require.Equal(t, 64, calls)
-	require.Equal(t, 64, solver.searchAttempts)
-	require.Zero(t, solver.replayAttempts, "the last allowed success must keep its original live statement")
+	require.GreaterOrEqual(t, calls, 90)
+	require.GreaterOrEqual(t, solver.searchAttempts, 90)
+	require.Equal(t, calls, solver.searchAttempts+solver.replayAttempts)
 	require.True(t, pending.IsGangSatisfied())
 	require.Equal(t, 2, pending.GetNumActiveUsedTasks())
 	releasing := 0
@@ -68,12 +67,12 @@ func TestAlgorithmWorkLimitLastAttemptTransfersLiveSuccess(t *testing.T) {
 	clean()
 }
 
-func TestAlgorithmWorkLimitSharedAcrossProbesAndGenerators(t *testing.T) {
-	ssn, pending, victim, victims, clean := workLimitFixture(t)
+func TestAlgorithmUncappedRecoveryAcrossProbesAndGenerators(t *testing.T) {
+	ssn, pending, victim, victims, clean := uncappedFixture(t)
 	cursor := 0
 	var probes []string
-	ssn.AddScenarioGenerator("first", workLimitFactory(ssn, victims, &cursor, 10, &probes))
-	ssn.AddScenarioGenerator("second", workLimitFactory(ssn, victims, &cursor, 80, &probes))
+	ssn.AddScenarioGenerator("first", uncappedFactory(ssn, victims, &cursor, 10, &probes))
+	ssn.AddScenarioGenerator("second", uncappedFactory(ssn, victims, &cursor, 80, &probes))
 	// The helper's generator name does not affect registration ordering.
 	calls := 0
 	solver := NewJobsSolver(jobSolverResultTestFeasibleNodes(ssn), func(api.ScenarioInfo) bool {
@@ -83,17 +82,17 @@ func TestAlgorithmWorkLimitSharedAcrossProbesAndGenerators(t *testing.T) {
 	solved, statement, _, result := solver.SolveWithResult(ssn, pending)
 	require.False(t, solved)
 	require.Nil(t, statement)
-	require.Equal(t, SearchResultAttemptLimitExhausted, result.Reason())
-	require.Equal(t, []string{"10:2", "10:1", "10:2", "80:2"}, probes)
-	require.Equal(t, 64, calls, "thirty earlier real simulations must consume the second generator's allowance")
+	require.Equal(t, SearchResultGeneratorsExhausted, result.Reason())
+	require.Equal(t, []string{"10:2", "10:1", "10:2", "80:2", "80:1", "80:2"}, probes)
+	require.Equal(t, 120, calls, "remaining unique plans stay reachable across generators and probes")
 	require.Equal(t, calls, solver.searchAttempts)
 	require.Zero(t, solver.replayAttempts)
 	clean()
 }
 
-func TestAlgorithmWorkLimitReplayRejectionReturnsCleanFailure(t *testing.T) {
-	ssn, pending, victim, victims, clean := workLimitFixture(t)
-	ssn.AddScenarioGenerator("many", workLimitFactory(ssn, victims, new(int), 5, nil))
+func TestAlgorithmUncappedReplayRejectionReturnsCleanFailure(t *testing.T) {
+	ssn, pending, victim, victims, clean := uncappedFixture(t)
+	ssn.AddScenarioGenerator("many", uncappedFactory(ssn, victims, new(int), 5, nil))
 	calls := 0
 	solver := NewJobsSolver(jobSolverResultTestFeasibleNodes(ssn), func(api.ScenarioInfo) bool {
 		calls++
@@ -111,8 +110,8 @@ func TestAlgorithmWorkLimitReplayRejectionReturnsCleanFailure(t *testing.T) {
 }
 
 // Seven occupied GPUs provide over a hundred distinct feasible victim subsets;
-// failed-scenario memoization therefore cannot substitute for the attempt cap.
-func workLimitFixture(t *testing.T) (*framework.Session, *podgroup_info.PodGroupInfo, *podgroup_info.PodGroupInfo, []*pod_info.PodInfo, func()) {
+// failed-scenario memoization cannot hide a residual simulation-count cap.
+func uncappedFixture(t *testing.T) (*framework.Session, *podgroup_info.PodGroupInfo, *podgroup_info.PodGroupInfo, []*pod_info.PodInfo, func()) {
 	t.Helper()
 	ssn := newGeneratorTestSession(t, map[string]int{"node": 7})
 	require.NoError(t, ssn.InitNodeScoringPool())
@@ -139,7 +138,7 @@ func workLimitFixture(t *testing.T) (*framework.Session, *podgroup_info.PodGroup
 	return ssn, pending, victim, victims, clean
 }
 
-func workLimitFactory(ssn *framework.Session, victims []*pod_info.PodInfo, cursor *int, count int, probes *[]string) framework.ScenarioGeneratorFactory {
+func uncappedFactory(ssn *framework.Session, victims []*pod_info.PodInfo, cursor *int, count int, probes *[]string) framework.ScenarioGeneratorFactory {
 	var subsets [][]*pod_info.PodInfo
 	for mask := 1; mask < 1<<len(victims); mask++ {
 		if bits.OnesCount(uint(mask)) < 2 {

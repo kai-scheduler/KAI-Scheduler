@@ -5,7 +5,6 @@ package solvers
 
 import (
 	"container/heap"
-	"math"
 	"math/bits"
 	"sort"
 	"strconv"
@@ -39,6 +38,8 @@ type VictimBundleGenerator struct {
 	fallback                     framework.ScenarioGenerator
 	initialized, fallbackStarted bool
 	base                         *scenario.ByNodeScenario
+	pending                      []*pod_info.PodInfo
+	recordedTasks                []*pod_info.PodInfo
 	batches                      []searchVictimBatch
 	frontier                     bundleHeap
 	queued                       map[string]bool
@@ -51,6 +52,7 @@ type VictimBundleGenerator struct {
 	requiredByJob                map[common_info.PodGroupID]uint64
 	pops                         int
 	poolBuilt                    bool
+	scalarReady                  bool
 	fastCandidate                *scenario.ByNodeScenario
 }
 
@@ -141,7 +143,7 @@ func (g *VictimBundleGenerator) Next() api.ScenarioInfo {
 		if !g.hasCapacity(bundle.gpu, bundle.cpu) {
 			continue
 		}
-		candidate := g.base.NewSubScenario()
+		candidate := g.baseScenario().NewSubScenario()
 		for _, bi := range bundle.indexes {
 			batch := g.batches[bi]
 			candidate.AddPotentialVictimsTasksWithRepresentative(batch.tasks, g.materialize(bi))
@@ -182,6 +184,9 @@ func (g *VictimBundleGenerator) Next() api.ScenarioInfo {
 			return nil
 		}
 		sn := candidate.(*scenario.ByNodeScenario)
+		if !g.fallbackGPUCapacity(sn) {
+			continue
+		}
 		key := searchScenarioKey(sn)
 		if g.emitted[key] {
 			continue
@@ -206,24 +211,17 @@ func (g *VictimBundleGenerator) initialize() {
 		g.fallbackStarted = true
 		return
 	}
-	g.base = scenario.NewByNodeScenario(g.ctx.Session, g.ctx.PartialPendingJob, pending, nil, g.ctx.RecordedVictimsJobs)
-	for _, node := range g.ctx.Session.ClusterInfo.Nodes {
-		g.baselineGPU += math.Max(0, nodeIdleOrReleasingGpus(node))
-		g.baselineCPU += math.Max(0, node.IdleVector.Get(resource_info.CPUIndex)+node.ReleasingVector.Get(resource_info.CPUIndex))
-	}
-	for _, task := range g.base.RecordedVictimsTasks() {
-		g.baselineGPU += task.AcceptedGpuRequirement.GetGpusQuota()
-		g.baselineCPU += task.ResReqVector.Get(resource_info.CPUIndex)
-	}
-	for _, task := range pending {
-		g.baselineGPU -= task.GpuRequirement.GetGpusQuota()
-		g.baselineCPU -= task.ResReqVector.Get(resource_info.CPUIndex)
+	g.pending = pending
+	for _, job := range g.ctx.RecordedVictimsJobs {
+		for _, task := range job.GetAllPodsMap() {
+			g.recordedTasks = append(g.recordedTasks, task)
+		}
 	}
 
 	g.queue = queue
 	g.recorded = map[common_info.PodID]bool{}
 	recorded := g.recorded
-	for _, task := range g.base.RecordedVictimsTasks() {
+	for _, task := range g.recordedTasks {
 		recorded[task.UID] = true
 	}
 	g.ranks = map[common_info.PodGroupID]int{}
@@ -231,10 +229,10 @@ func (g *VictimBundleGenerator) initialize() {
 	// A single-task, first-rank batch already has minimum nonempty raw cost.
 	// Preserve the residual queue so unsuccessful simulation can resume the full
 	// bounded alternative search on the next request.
-	if len(pending) == 1 && len(recorded) == 0 && (g.baselineGPU < 0 || g.baselineCPU < 0) && g.fillPool(true) {
+	if len(pending) == 1 && len(recorded) == 0 && g.fillPool(true) {
 		batch := g.batches[0]
-		if g.hasCapacity(batch.gpu, batch.cpu) {
-			candidate := g.base.NewSubScenario()
+		if g.unitCapacity(batch) {
+			candidate := g.baseScenario().NewSubScenario()
 			candidate.AddPotentialVictimsTasksWithRepresentative(batch.tasks, g.materialize(0))
 			if !g.stopped() && g.valid(candidate) {
 				g.fastCandidate = candidate
@@ -313,6 +311,7 @@ func (g *VictimBundleGenerator) fillPool(stopAfterFirst bool) bool {
 }
 
 func (g *VictimBundleGenerator) buildPool() {
+	g.initializeCapacity()
 	g.poolBuilt = true
 	g.fillPool(false)
 	// No subset of this bounded pool can overcome a total scalar deficit. Leave
@@ -325,7 +324,7 @@ func (g *VictimBundleGenerator) buildPool() {
 	if !g.hasCapacity(gpu, cpu) {
 		return
 	}
-	if len(g.base.RecordedVictimsTasks()) > 0 || !g.local {
+	if len(g.recordedTasks) > 0 || !g.local {
 		g.enqueue(nil)
 	}
 	byJob := map[common_info.PodGroupID][]int{}
@@ -487,4 +486,14 @@ func (g *VictimBundleGenerator) materialize(index int) *podgroup_info.PodGroupIn
 		batch.materialized = true
 	}
 	return batch.representative
+}
+
+// Capacity indexing needs task identities and scalar amounts, not cloned job
+// trees. Build recorded representatives only if an improvement plan is emitted;
+// otherwise the retained fallback constructs its own representatives once.
+func (g *VictimBundleGenerator) baseScenario() *scenario.ByNodeScenario {
+	if g.base == nil {
+		g.base = scenario.NewByNodeScenario(g.ctx.Session, g.ctx.PartialPendingJob, g.pending, nil, g.ctx.RecordedVictimsJobs)
+	}
+	return g.base
 }
