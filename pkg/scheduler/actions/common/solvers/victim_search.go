@@ -295,8 +295,14 @@ func (g *VictimBundleGenerator) fillPool(stopAfterFirst bool) bool {
 				queue.PushJob(job.CloneWithTasks(rest))
 			}
 		}
-		required := requiredByJob[job.UID] | uint64(1)<<len(g.batches)
-		requiredByJob[job.UID] = required
+		required := uint64(1) << len(g.batches)
+		previous := requiredByJob[job.UID]
+		requiredByJob[job.UID] = previous | required
+		// Surplus batches leave the residual gang intact and can be chosen
+		// independently. Removing its final core also requires earlier surplus.
+		if !more {
+			required |= previous
+		}
 		batch := searchVictimBatch{tasks: tasks, representative: job, rank: rank, nodes: nodes, required: required}
 		for _, task := range tasks {
 			batch.gpu += task.AcceptedGpuRequirement.GetGpusQuota()
@@ -392,6 +398,25 @@ func (g *VictimBundleGenerator) expand(bundle victimBundle) {
 func (g *VictimBundleGenerator) enqueue(indexes []int) {
 	if g.frontier.Len() >= victimSearchFrontier {
 		return
+	}
+	if g.local && len(indexes) > 1 {
+		commonNode := false
+		for node := range g.batches[indexes[0]].nodes {
+			common := true
+			for _, bi := range indexes[1:] {
+				if !g.batches[bi].nodes[node] {
+					common = false
+					break
+				}
+			}
+			if common {
+				commonNode = true
+				break
+			}
+		}
+		if !commonNode {
+			return
+		}
 	}
 	// Queue peeling evaluates each batch against the residual job left by all
 	// preceding batches. Close every seed and expansion before deduplication and

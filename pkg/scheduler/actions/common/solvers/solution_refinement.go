@@ -80,6 +80,9 @@ func (s *JobSolver) refineSolution(ssn *framework.Session, first *scenario.ByNod
 		if domain, ok := portfolio.currentGenerator().(interface{ ImprovementPending() bool }); ok && !domain.ImprovementPending() {
 			break
 		}
+		if s.actionType == framework.Preempt || s.actionType == framework.Reclaim {
+			addVictimsLeftStale(ssn, candidate)
+		}
 		simulation := newByPodSolver(maps.Clone(nodes), validator, ssn.AllowConsolidatingReclaim(), s.actionType)
 		s.searchAttempts++
 		metrics.IncScenarioSimulatedByAction()

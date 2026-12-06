@@ -3,6 +3,9 @@
 
 # Uncapped solver performance follow-up, 2026-12-06
 
+Subsequent [current-main integration repairs](solver-main-integration-validation.md)
+address newer upstream regressions. Measurements below describe commit `3574634c`.
+
 The previous algorithm rewrite is committed at `531f362c` on
 `codex/solver-algorithms`. This follow-up is on the separate branch
 `codex/solver-performance-uncapped`. The original production baseline remains

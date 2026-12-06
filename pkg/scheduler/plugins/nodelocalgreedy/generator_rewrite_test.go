@@ -14,6 +14,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
@@ -238,18 +239,17 @@ func TestBundleSearchPreservesElasticPeelingPrerequisites(t *testing.T) {
 				victim, _ := addGeneratorTestJob(t, ssn, size, 1, "elastic-victim", locations...)
 				setGeneratorTestMinAvailable(victim, 2)
 				pending := addGeneratorTestPendingJob(t, ssn, 1, 10, "pending")
-				// GetTasksToEvict's later results are valid only after its earlier batches
-				// have been removed. In particular, the final two-task core must include
-				// every previously peeled singleton in the same candidate.
-				legalPrefixes := map[string]bool{}
+				// Surplus batches may be selected independently, but removing the final
+				// two-task core also requires every previously peeled singleton.
+				core := map[common_info.PodID]bool{}
 				remaining := victim
-				var removed []*pod_info.PodInfo
 				for {
 					batch, more := podgroup_info.GetTasksToEvict(remaining, ssn.SubGroupOrderFn, ssn.TaskOrderFn)
 					require.NotEmpty(t, batch)
-					removed = append(removed, batch...)
-					legalPrefixes[baselineVictimUIDSetKey(removed)] = true
 					if !more {
+						for _, task := range batch {
+							core[task.UID] = true
+						}
 						break
 					}
 					var rest []*pod_info.PodInfo
@@ -273,7 +273,21 @@ func TestBundleSearchPreservesElasticPeelingPrerequisites(t *testing.T) {
 				for next := generator.Next(); next != nil; next = generator.Next() {
 					sn := requireByNodeScenario(t, next)
 					tasks := sn.PotentialVictimsTasks()
-					require.True(t, legalPrefixes[baselineVictimUIDSetKey(tasks)], "later victim batches require their earlier removals: %v", podNames(tasks))
+					selected := map[common_info.PodID]bool{}
+					for _, task := range tasks {
+						selected[task.UID] = true
+						if core[task.UID] {
+							require.Len(t, tasks, size, "removing the final core requires every earlier surplus batch")
+						}
+					}
+					var survivors []*pod_info.PodInfo
+					for uid, task := range victim.GetAllPodsMap() {
+						if !selected[uid] {
+							survivors = append(survivors, task)
+						}
+					}
+					require.True(t, len(survivors) == 0 || victim.CloneWithTasks(survivors).IsGangSatisfied(),
+						"every emitted alternative must preserve the original victim gang: %v", podNames(tasks))
 					if len(tasks) == size {
 						sawFullVictim = true
 					}

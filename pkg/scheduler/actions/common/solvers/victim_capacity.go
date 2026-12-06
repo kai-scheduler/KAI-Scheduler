@@ -9,6 +9,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 )
 
 // fallbackGPUCapacity rejects only ordinary whole-GPU plans whose optimistic
@@ -33,6 +34,16 @@ func (g *VictimBundleGenerator) fallbackGPUCapacity(sn *scenario.ByNodeScenario)
 			return true
 		}
 		remaining += task.AcceptedGpuRequirement.GetGpusQuota()
+	}
+	if remaining < -1e-9 && g.ctx != nil && (g.ctx.ActionType == framework.Reclaim || g.ctx.ActionType == framework.Preempt) {
+		for uid, victim := range sn.GetVictims() {
+			job := g.ctx.Session.ClusterInfo.PodGroupInfos[uid]
+			if job != nil && len(victim.Tasks) < len(job.GetAllPodsMap()) {
+				// JobSolver may complete a partially selected stale gang with
+				// additional victims. This pre-completion bound cannot reject it.
+				return true
+			}
+		}
 	}
 	return remaining >= -1e-9
 }
