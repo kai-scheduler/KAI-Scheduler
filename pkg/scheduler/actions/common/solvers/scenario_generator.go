@@ -21,6 +21,9 @@ const scenarioSearchResultValidatorRejected = "validator_rejected"
 const scenarioStateDuplicate = "duplicate"
 
 type SolveContext struct {
+	// SearchStopped cooperatively interrupts candidate generation when its search budget expires.
+	HintProbe            bool
+	SearchStopped        func() bool
 	Session              *framework.Session
 	ActionType           framework.ActionType
 	PartialPendingJob    *podgroup_info.PodGroupInfo

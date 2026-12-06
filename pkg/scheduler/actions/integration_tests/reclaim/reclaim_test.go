@@ -2013,16 +2013,17 @@ func getReclaimTestsMetadata() []integration_tests_utils.TestTopologyMetadata {
 				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
 					"running_job0": {
 						GPUsRequired: 5,
-						Status:       pod_status.Running,
-						NodeName:     "node0",
+						Status:       pod_status.Pending,
 					},
 					"running_job1": {
+						NodeName:     "node0",
 						GPUsRequired: 1,
-						Status:       pod_status.Pending,
+						Status:       pod_status.Running,
 					},
 					"running_job2": {
+						NodeName:     "node0",
 						GPUsRequired: 1,
-						Status:       pod_status.Pending,
+						Status:       pod_status.Running,
 					},
 					"pending_job0": {
 						GPUsRequired: 3,
@@ -2127,16 +2128,17 @@ func getReclaimTestsMetadata() []integration_tests_utils.TestTopologyMetadata {
 				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
 					"running_job0": {
 						GPUsRequired: 5,
-						Status:       pod_status.Running,
-						NodeName:     "node0",
+						Status:       pod_status.Pending,
 					},
 					"running_job1": {
+						NodeName:     "node0",
 						GPUsRequired: 2,
-						Status:       pod_status.Pending,
+						Status:       pod_status.Running,
 					},
 					"running_job2": {
+						NodeName:     "node0",
 						GPUsRequired: 1,
-						Status:       pod_status.Pending,
+						Status:       pod_status.Running,
 					},
 					"pending_job3": {
 						GPUsRequired: 1,

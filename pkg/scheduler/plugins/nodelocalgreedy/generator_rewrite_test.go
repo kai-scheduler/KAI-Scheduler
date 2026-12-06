@@ -20,7 +20,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/multinodegang"
 )
 
-func TestGeneratorRewritePreservesBaselineCandidateStream(t *testing.T) {
+func TestGeneratorRewriteRetainsBaselineCoverage(t *testing.T) {
 	generators := []struct {
 		name                string
 		baseline, candidate framework.ScenarioGeneratorFactory
@@ -61,7 +61,11 @@ func TestGeneratorRewritePreservesBaselineCandidateStream(t *testing.T) {
 							tasks, _ := podgroup_info.GetTasksToEvict(first, ssn.SubGroupOrderFn, ssn.TaskOrderFn)
 							ctx.RecordedVictimsJobs = []*podgroup_info.PodGroupInfo{first.CloneWithTasks(tasks)}
 						}
-						require.Equal(t, drainCandidateStream(t, generator.baseline(ctx)), drainCandidateStream(t, generator.candidate(ctx)))
+						baseline := drainCandidateStream(t, generator.baseline(ctx))
+						candidate := drainCandidateStream(t, generator.candidate(ctx))
+						for _, old := range baseline {
+							require.Contains(t, candidate, old)
+						}
 					})
 				}
 			}
@@ -69,7 +73,7 @@ func TestGeneratorRewritePreservesBaselineCandidateStream(t *testing.T) {
 	}
 }
 
-func TestRewrittenGeneratorsPreserveQueueConstructionBoundary(t *testing.T) {
+func TestRewrittenGeneratorsDelayQueueConstructionUntilNext(t *testing.T) {
 	for name, factory := range map[string]framework.ScenarioGeneratorFactory{
 		"node-local": NewNodeLocalGreedyGenerator,
 		"multi-node": multinodegang.NewMultiNodeGangGenerator,
@@ -90,20 +94,16 @@ func TestRewrittenGeneratorsPreserveQueueConstructionBoundary(t *testing.T) {
 						return generatorTestVictimsQueue(ssn)
 					},
 				})
-				if name == "multi-node" {
-					require.Equal(t, 1, builds)
-					if nilQueue {
-						require.Nil(t, generator)
-						return
-					}
-				} else {
-					require.Zero(t, builds)
-				}
+				require.Zero(t, builds)
 				require.NotNil(t, generator)
 				drainCandidateStream(t, generator)
-				require.Equal(t, 1, builds)
+				expected := 2
+				if nilQueue {
+					expected = 1
+				}
+				require.Equal(t, expected, builds)
 				require.Nil(t, generator.Next())
-				require.Equal(t, 1, builds)
+				require.Equal(t, expected, builds)
 			})
 		}
 	}
@@ -131,12 +131,180 @@ func drainCandidateStream(t *testing.T, generator framework.ScenarioGenerator) [
 			for _, task := range representative.GetAllPodsMap() {
 				tasks = append(tasks, task)
 			}
-			keys = append(keys, victimUIDSetKey(tasks))
+			keys = append(keys, baselineVictimUIDSetKey(tasks))
 		}
 		sort.Strings(keys)
-		stream = append(stream, "recorded="+victimUIDSetKey(sn.RecordedVictimsTasks())+";potential="+
-			victimUIDSetKey(sn.PotentialVictimsTasks())+";batches="+strings.Join(keys, "|"))
+		stream = append(stream, "recorded="+baselineVictimUIDSetKey(sn.RecordedVictimsTasks())+";potential="+
+			baselineVictimUIDSetKey(sn.PotentialVictimsTasks())+";batches="+strings.Join(keys, "|"))
 	}
 	t.Fatal("candidate stream did not terminate within the fixture bound")
 	return nil
+}
+
+// The old prefix stream needs both early small jobs before it reaches enough
+// capacity. Independent batch search finds the later single gang instead.
+func TestBundleSearchFindsOneJobInsteadOfTwoJobPrefix(t *testing.T) {
+	for name, factory := range map[string]framework.ScenarioGeneratorFactory{
+		"node-local": NewNodeLocalGreedyGenerator, "multi-node": multinodegang.NewMultiNodeGangGenerator,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ssn := newGeneratorTestSession(t, map[string]int{"small": 2, "large": 2})
+			smallFirst, _ := addGeneratorTestJob(t, ssn, 1, 3, "small-first", "small")
+			smallSecond, _ := addGeneratorTestJob(t, ssn, 1, 2, "small-second", "small")
+			large, largeTasks := addGeneratorTestJob(t, ssn, 2, 1, "large", "large", "large")
+			setGeneratorTestMinAvailable(large, 2)
+			pending := addGeneratorTestPendingJob(t, ssn, 2, 10, "pending")
+			setGeneratorTestMinAvailable(pending, 2)
+			ctx := &solvers.SolveContext{Session: ssn, ActionType: framework.Reclaim, PartialPendingJob: pending,
+				GenerateVictimsQueue: generatorTestVictimsQueueFactory(ssn, smallFirst, smallSecond, large), FeasibleNodes: ssn.ClusterInfo.Nodes}
+			var baseline framework.ScenarioGenerator
+			if name == "node-local" {
+				baseline = NewBaselineNodeLocalGreedyGenerator(ctx)
+			} else {
+				baseline = multinodegang.NewBaselineMultiNodeGangGenerator(ctx)
+			}
+			old := requireByNodeScenario(t, baseline.Next())
+			oldJobs := map[interface{}]bool{}
+			for _, task := range old.PotentialVictimsTasks() {
+				oldJobs[task.Job] = true
+			}
+			require.Len(t, oldJobs, 2)
+			candidate := requireByNodeScenario(t, factory(ctx).Next())
+			require.ElementsMatch(t, podNames(largeTasks), podNames(candidate.PotentialVictimsTasks()))
+			for _, task := range candidate.PotentialVictimsTasks() {
+				require.Equal(t, large.UID, task.Job)
+			}
+		})
+	}
+}
+
+func TestBundleSearchChecksBudgetBeforeBuildingQueue(t *testing.T) {
+	for name, factory := range map[string]framework.ScenarioGeneratorFactory{
+		"node-local": NewNodeLocalGreedyGenerator, "multi-node": multinodegang.NewMultiNodeGangGenerator,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ssn := newGeneratorTestSession(t, map[string]int{"node": 1})
+			pending := addGeneratorTestPendingJob(t, ssn, 1, 10, "pending")
+			builds := 0
+			generator := factory(&solvers.SolveContext{Session: ssn, ActionType: framework.Reclaim, PartialPendingJob: pending,
+				SearchStopped: func() bool { return true }, FeasibleNodes: ssn.ClusterInfo.Nodes,
+				GenerateVictimsQueue: func() *utils.JobsOrderByQueues { builds++; return generatorTestVictimsQueue(ssn) }})
+			require.NotNil(t, generator)
+			require.Nil(t, generator.Next())
+			require.Zero(t, builds)
+		})
+	}
+}
+
+func TestBundleSearchFallsBackBeyondBoundedPool(t *testing.T) {
+	for name, factory := range map[string]framework.ScenarioGeneratorFactory{
+		"node-local": NewNodeLocalGreedyGenerator, "multi-node": multinodegang.NewMultiNodeGangGenerator,
+	} {
+		t.Run(name, func(t *testing.T) {
+			const count = 65
+			ssn := newGeneratorTestSession(t, map[string]int{"node": count})
+			jobs := make([]*podgroup_info.PodGroupInfo, 0, count)
+			for i := 0; i < count; i++ {
+				job, _ := addGeneratorTestJob(t, ssn, 1, i+1, fmt.Sprintf("victim-%d", i), "node")
+				jobs = append(jobs, job)
+			}
+			pending := addGeneratorTestPendingJob(t, ssn, count, 100, "pending")
+			setGeneratorTestMinAvailable(pending, count)
+			builds := 0
+			generator := factory(&solvers.SolveContext{Session: ssn, ActionType: framework.Reclaim, PartialPendingJob: pending,
+				FeasibleNodes: ssn.ClusterInfo.Nodes, GenerateVictimsQueue: func() *utils.JobsOrderByQueues {
+					builds++
+					return generatorTestVictimsQueue(ssn, jobs...)
+				}})
+			candidate := requireByNodeScenario(t, generator.Next())
+			require.Len(t, candidate.PotentialVictimsTasks(), count)
+			require.Equal(t, 2, builds, "the coverage queue must remain available beyond the improvement pool")
+			require.Nil(t, generator.Next())
+		})
+	}
+}
+
+func TestBundleSearchPreservesElasticPeelingPrerequisites(t *testing.T) {
+	for name, factory := range map[string]framework.ScenarioGeneratorFactory{
+		"node-local": NewNodeLocalGreedyGenerator, "multi-node": multinodegang.NewMultiNodeGangGenerator,
+	} {
+		for _, size := range []int{3, 5} {
+			t.Run(fmt.Sprintf("%s/size=%d", name, size), func(t *testing.T) {
+				ssn := newGeneratorTestSession(t, map[string]int{"node": size})
+				locations := make([]string, size)
+				for i := range locations {
+					locations[i] = "node"
+				}
+				victim, _ := addGeneratorTestJob(t, ssn, size, 1, "elastic-victim", locations...)
+				setGeneratorTestMinAvailable(victim, 2)
+				pending := addGeneratorTestPendingJob(t, ssn, 1, 10, "pending")
+				// GetTasksToEvict's later results are valid only after its earlier batches
+				// have been removed. In particular, the final two-task core must include
+				// every previously peeled singleton in the same candidate.
+				legalPrefixes := map[string]bool{}
+				remaining := victim
+				var removed []*pod_info.PodInfo
+				for {
+					batch, more := podgroup_info.GetTasksToEvict(remaining, ssn.SubGroupOrderFn, ssn.TaskOrderFn)
+					require.NotEmpty(t, batch)
+					removed = append(removed, batch...)
+					legalPrefixes[baselineVictimUIDSetKey(removed)] = true
+					if !more {
+						break
+					}
+					var rest []*pod_info.PodInfo
+					for _, task := range remaining.GetAllPodsMap() {
+						found := false
+						for _, selected := range batch {
+							if selected.UID == task.UID {
+								found = true
+								break
+							}
+						}
+						if !found {
+							rest = append(rest, task)
+						}
+					}
+					remaining = remaining.CloneWithTasks(rest)
+				}
+				generator := factory(&solvers.SolveContext{Session: ssn, ActionType: framework.Reclaim, PartialPendingJob: pending,
+					FeasibleNodes: ssn.ClusterInfo.Nodes, GenerateVictimsQueue: generatorTestVictimsQueueFactory(ssn, victim)})
+				sawFullVictim := false
+				for next := generator.Next(); next != nil; next = generator.Next() {
+					sn := requireByNodeScenario(t, next)
+					tasks := sn.PotentialVictimsTasks()
+					require.True(t, legalPrefixes[baselineVictimUIDSetKey(tasks)], "later victim batches require their earlier removals: %v", podNames(tasks))
+					if len(tasks) == size {
+						sawFullVictim = true
+					}
+				}
+				require.True(t, sawFullVictim, "dependency closure must retain the complete eviction alternative")
+			})
+		}
+	}
+}
+
+func TestBundleSearchDefersRemainingPoolUntilUnitCandidateFails(t *testing.T) {
+	for name, factory := range map[string]framework.ScenarioGeneratorFactory{
+		"node-local": NewNodeLocalGreedyGenerator, "multi-node": multinodegang.NewMultiNodeGangGenerator,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ssn := newGeneratorTestSession(t, map[string]int{"first": 1, "later": 2})
+			first, firstTasks := addGeneratorTestJob(t, ssn, 1, 2, "z-first", "first")
+			later, _ := addGeneratorTestJob(t, ssn, 2, 1, "a-later", "later", "later")
+			setGeneratorTestMinAvailable(later, 2)
+			pending := addGeneratorTestPendingJob(t, ssn, 1, 10, "pending")
+			var retainedQueue *utils.JobsOrderByQueues
+			generator := factory(&solvers.SolveContext{Session: ssn, ActionType: framework.Reclaim, PartialPendingJob: pending,
+				FeasibleNodes: ssn.ClusterInfo.Nodes, GenerateVictimsQueue: func() *utils.JobsOrderByQueues {
+					retainedQueue = generatorTestVictimsQueue(ssn, first, later)
+					return retainedQueue
+				}})
+			candidate := requireByNodeScenario(t, generator.Next())
+			require.ElementsMatch(t, podNames(firstTasks), podNames(candidate.PotentialVictimsTasks()))
+			require.Equal(t, 1, retainedQueue.Len(), "later victims must remain unpeeled until another candidate is requested")
+			require.NotNil(t, generator.Next())
+			require.Zero(t, retainedQueue.Len(), "the next request must resume the retained victim queue")
+		})
+	}
 }

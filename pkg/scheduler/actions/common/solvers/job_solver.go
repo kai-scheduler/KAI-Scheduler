@@ -5,12 +5,14 @@ package solvers
 
 import (
 	"fmt"
+	"maps"
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
@@ -25,12 +27,15 @@ import (
 type GenerateVictimsQueue func() *utils.JobsOrderByQueues
 
 type JobSolver struct {
-	feasibleNodes        []*node_info.NodeInfo
-	solutionValidator    SolutionValidator
-	generateVictimsQueue GenerateVictimsQueue
-	actionType           framework.ActionType
-	actionBudget         *ActionSearchBudget
-	failedScenarios      sets.Set[scenarioFingerprint]
+	feasibleNodes                                []*node_info.NodeInfo
+	solutionValidator                            SolutionValidator
+	generateVictimsQueue                         GenerateVictimsQueue
+	actionType                                   framework.ActionType
+	actionBudget                                 *ActionSearchBudget
+	failedScenarios                              sets.Set[scenarioFingerprint]
+	quality                                      *qualityState
+	rankQueue                                    *utils.JobsOrderByQueues
+	attemptLimit, searchAttempts, replayAttempts int
 }
 
 type solvingState struct {
@@ -91,6 +96,8 @@ func (s *JobSolver) SolveWithResult(
 		result.metricResult = string(SearchResultNotAttempted)
 		return false, nil, nil, result
 	}
+	s.attemptLimit = max(64, 8*len(tasks))
+	s.searchAttempts, s.replayAttempts = 0, 0
 	budget := s.actionBudget.BeginJob()
 	if budget.Exhausted() {
 		return false, nil, nil, terminalSearchResult(SearchResultNotAttempted, budget.ReducedBudget())
@@ -100,6 +107,11 @@ func (s *JobSolver) SolveWithResult(
 		return false, nil, nil, terminalSearchResult(SearchResultNoGenerator, budget.ReducedBudget())
 	}
 	accept := finalAllocationCheck(ssn, pendingJob, tasks)
+	// Keep the initial eligible queue before simulation. Materialize ranks and
+	// victim placements only when a multi-victim plan needs quality refinement;
+	// unit plans retain the cheap best-first streaming path.
+	s.rankQueue = s.generateVictimsQueue()
+	s.quality = nil
 	s.failedScenarios = sets.New[scenarioFingerprint]()
 	for _, generator := range generators {
 		state := &solvingState{}
@@ -177,6 +189,12 @@ func (s *JobSolver) searchGenerator(ssn *framework.Session, state *solvingState,
 		}
 		return result
 	}
+	direct := probe(len(tasks), true)
+	if resultSolved(direct) || shouldStopSearch(direct) || len(tasks) == 1 {
+		return direct
+	}
+	// Prefix simulations are a recovery strategy for contexts whose full search
+	// needs recorded-victim hints, rather than a prerequisite to every solve.
 	if len(tasks) > 1 {
 		_, stopped := searchMaxSolvableK(len(tasks), func(k int) *SearchResult { return probe(k, false) })
 		if shouldStopSearch(stopped) {
@@ -277,10 +295,16 @@ func (s *JobSolver) evaluateScenarios(
 		GenerateVictimsQueue: s.generateVictimsQueue,
 		FeasibleNodes:        feasibleNodeMap,
 		ProbeK:               probeK,
+		HintProbe:            accept == nil,
+		SearchStopped:        func() bool { return jobBudget.Exhausted() || (generatorBudget != nil && generatorBudget.Exhausted()) },
 	}
+	refinementNodes := maps.Clone(feasibleNodeMap)
 	portfolio := newSingleGeneratorScenarioPortfolio(solveCtx, jobBudget, availableGenerator, generatorBudget)
 
 	for {
+		if !s.canSearchAttempt() {
+			return terminalSearchResult(SearchResultAttemptLimitExhausted, jobBudget.ReducedBudget())
+		}
 		if jobBudget.Exhausted() {
 			s.observeActionBudgetExhausted()
 			return terminalSearchResult(SearchResultDeadlineExhausted, jobBudget.ReducedBudget())
@@ -293,7 +317,7 @@ func (s *JobSolver) evaluateScenarios(
 
 		var fingerprint scenarioFingerprint
 		if s.failedScenarios != nil {
-			fingerprint = fingerprintScenario(scenarioToSolve)
+			fingerprint = fingerprintSearchScenario(scenarioToSolve, refinementNodes)
 			if s.failedScenarios.Has(fingerprint) {
 				metrics.IncScenarioSearchScenario(s.actionType, generatorName, scenarioStateDuplicate)
 				portfolio.ObserveCurrentAttempt(scenarioStateDuplicate)
@@ -301,6 +325,20 @@ func (s *JobSolver) evaluateScenarios(
 			}
 		}
 
+		if accept != nil && s.quality == nil && s.rankQueue != nil &&
+			len(scenarioToSolve.RecordedVictimsTasks())+len(scenarioToSolve.PotentialVictimsTasks()) > 1 {
+			ranks := map[common_info.PodGroupID]int{}
+			for index := 0; !s.rankQueue.IsEmpty(); index++ {
+				if jobBudget.Exhausted() {
+					return terminalSearchResult(SearchResultDeadlineExhausted, jobBudget.ReducedBudget())
+				}
+				victim := s.rankQueue.PopNextJob()
+				if _, exists := ranks[victim.UID]; !exists {
+					ranks[victim.UID] = index
+				}
+			}
+			s.quality = captureQualityState(ssn, partialPendingJob.UID, ranks)
+		}
 		validatorRejected := false
 		validator := s.solutionValidatorWithMetrics(generatorName, &validatorRejected)
 		if accept != nil {
@@ -324,6 +362,7 @@ func (s *JobSolver) evaluateScenarios(
 		log.InfraLogger.V(5).Do(func() {
 			log.InfraLogger.Infof("Trying to solve scenario: %s", scenarioToSolve)
 		})
+		s.searchAttempts++
 		metrics.IncScenarioSimulatedByAction()
 		metrics.IncScenarioSearchScenario(s.actionType, generatorName, "simulated")
 
@@ -334,6 +373,12 @@ func (s *JobSolver) evaluateScenarios(
 		}
 		if result.solved {
 			portfolio.ObserveCurrentAttempt(string(SearchResultSolved))
+			if accept != nil && s.quality != nil {
+				result = s.refineSolution(ssn, scenarioToSolve, result, portfolio, refinementNodes, validator, jobBudget, generatorBudget)
+			}
+			if !result.solved {
+				return terminalSearchResult(SearchResultGeneratorsExhausted, jobBudget.ReducedBudget())
+			}
 			return solvedSearchResult(result, jobBudget.ReducedBudget())
 		}
 		if s.failedScenarios != nil {
@@ -372,7 +417,7 @@ func shouldStopSearch(result *SearchResult) bool {
 		return false
 	}
 	switch result.Reason() {
-	case SearchResultDeadlineExhausted, SearchResultNotAttempted, SearchResultNoGenerator:
+	case SearchResultDeadlineExhausted, SearchResultNotAttempted, SearchResultNoGenerator, SearchResultAttemptLimitExhausted:
 		return true
 	default:
 		return false
@@ -451,4 +496,8 @@ func calcVictimNames(victimsTasks []*pod_info.PodInfo) []string {
 			fmt.Sprintf("<%s/%s>", victimTask.Namespace, victimTask.Name))
 	}
 	return names
+}
+
+func (s *JobSolver) canSearchAttempt() bool {
+	return s.attemptLimit == 0 || s.searchAttempts < s.attemptLimit
 }

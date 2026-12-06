@@ -105,7 +105,8 @@ The default baseline now uses `Baseline`: frozen pre-rewrite JobSolver and defau
 generator factories from checkpoint `80415270`. The candidate uses the rewritten
 `Current` implementation. Baseline factories are temporarily installed only for
 that side and restored afterward. `Options.Candidate` can inject another implementation.
-See [rewrite validation](solver-rewrite-validation.md) for the actual paired results.
+See [algorithm validation](solver-algorithms-validation.md) for the current paired
+results; [the earlier refactor](solver-rewrite-validation.md) is historical.
 `Options.Prepare` reproduces prerequisite retained actions or fixture setup
 independently on each side.
 

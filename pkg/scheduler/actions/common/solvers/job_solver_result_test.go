@@ -275,7 +275,7 @@ func TestSolveWithResultRunsCompletePartialSearchForOneGeneratorBeforeNext(t *te
 
 	require.True(t, solved)
 	require.Equal(t, SearchResultSolved, result.Reason())
-	require.Equal(t, []string{"first:1", "first:3", "second:1", "second:2", "second:3"}, factoryCalls)
+	require.Equal(t, []string{"first:3", "first:1", "first:3", "second:3"}, factoryCalls)
 }
 
 func TestSolveWithResultUsesJobGeneratorOrderAcrossProbesAndFallback(t *testing.T) {
@@ -294,12 +294,12 @@ func TestSolveWithResultUsesJobGeneratorOrderAcrossProbesAndFallback(t *testing.
 		{
 			name: "multi-pod job", pods: 2,
 			solvingGenerator: constants.GeneratorMultiNodeGang,
-			wantFactoryCalls: []string{"MultiNodeGang:1", "MultiNodeGang:2"},
+			wantFactoryCalls: []string{"MultiNodeGang:2"},
 		},
 		{
 			name: "multi-pod fallback", pods: 2,
 			solvingGenerator: constants.GeneratorNodeLocalGreedy,
-			wantFactoryCalls: []string{"MultiNodeGang:1", "MultiNodeGang:2", "NodeLocalGreedy:1", "NodeLocalGreedy:2"},
+			wantFactoryCalls: []string{"MultiNodeGang:2", "MultiNodeGang:1", "MultiNodeGang:2", "NodeLocalGreedy:2"},
 		},
 		{
 			name: "explicit reversed order for single-pod job", pods: 1, reversed: true,

@@ -91,6 +91,12 @@ def main():
         'pkg/scheduler/actions/common/solvers/job_solver.go',
         'pkg/scheduler/plugins/nodelocalgreedy/generator.go',
         'pkg/scheduler/plugins/multinodegang/generator.go',
+        'pkg/scheduler/actions/common/solvers/victim_search.go',
+        'pkg/scheduler/actions/common/solvers/solution_quality.go',
+        'pkg/scheduler/actions/common/solvers/solution_refinement.go',
+        'pkg/scheduler/actions/common/solvers/search_fingerprint.go',
+        'pkg/scheduler/actions/common/solvers/scenario_generator.go',
+        'pkg/scheduler/actions/common/solvers/search_result.go',
     ]
     artifact = {
         'copyright': 'Copyright 2026 NVIDIA CORPORATION', 'license': 'Apache-2.0',
@@ -101,7 +107,7 @@ def main():
         'command': command, 'rounds': args.rounds, 'series': series, 'logs': logs,
         'source_hashes': {
             path: hashlib.sha256((args.candidate / path).read_bytes()).hexdigest()
-            for path in sources
+            for path in sources if (args.candidate / path).exists()
         },
     }
     args.output.write_text(json.dumps(artifact, indent=2) + '\n')

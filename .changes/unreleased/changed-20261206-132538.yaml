@@ -1,0 +1,3 @@
+kind: Changed
+body: |-
+  Search independent atomic victim bundles with bounded best-first alternatives and final-effect quality refinement; try full admission batches before recovery probes and bound per-job simulation work.

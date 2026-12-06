@@ -7,11 +7,12 @@ package solvers
 type SearchResultReason string
 
 const (
-	SearchResultSolved              SearchResultReason = "solved"
-	SearchResultDeadlineExhausted   SearchResultReason = "deadline_exhausted"
-	SearchResultGeneratorsExhausted SearchResultReason = "generators_exhausted"
-	SearchResultNoGenerator         SearchResultReason = "no_generator"
-	SearchResultNotAttempted        SearchResultReason = "not_attempted"
+	SearchResultSolved                SearchResultReason = "solved"
+	SearchResultDeadlineExhausted     SearchResultReason = "deadline_exhausted"
+	SearchResultGeneratorsExhausted   SearchResultReason = "generators_exhausted"
+	SearchResultNoGenerator           SearchResultReason = "no_generator"
+	SearchResultNotAttempted          SearchResultReason = "not_attempted"
+	SearchResultAttemptLimitExhausted SearchResultReason = "attempt_limit_exhausted"
 )
 
 // SearchResult records the outcome and budget state of a scenario search attempt.

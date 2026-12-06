@@ -59,7 +59,7 @@ func TestContractFullBatchSurvivesFailedHeuristicPrefix(t *testing.T) {
 				require.NotNil(t, statement)
 				require.True(t, pending.IsGangSatisfied())
 				require.Equal(t, 2, pending.GetNumActiveUsedTasks())
-				require.Equal(t, []int{1, 2}, probes)
+				require.Equal(t, []int{2}, probes)
 			}
 		})
 	}

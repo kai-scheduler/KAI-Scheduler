@@ -3,6 +3,9 @@
 
 # Solver rewrite validation, 2026-12-06
 
+This records refactor `7885c6f8`. The later [algorithm rewrite](solver-algorithms-validation.md)
+has new search strategies and separate quality/performance evidence.
+
 The rewrite lives on `codex/solver-rewrite`, based on checkpoint `80415270`.
 The accepted [decisions](decisions.md) and [specification](specification.md)
 define its acceptance criteria. Frozen pre-rewrite implementations remain runnable

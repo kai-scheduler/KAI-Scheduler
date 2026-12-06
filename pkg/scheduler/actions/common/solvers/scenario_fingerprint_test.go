@@ -13,6 +13,7 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
@@ -83,14 +84,14 @@ func TestSolvePartialJobSkipsRecordedDuplicates(t *testing.T) {
 	require.Equal(t, SearchResultSolved, result.Reason())
 	result.solution.statement.Discard()
 	require.Equal(t, before+1, scenarioSearchCounterValue(t, "scenario_search_scenarios_total", labels))
-	require.True(t, solver.failedScenarios.Has(fingerprintScenario(failing)))
+	require.True(t, solver.failedScenarios.Has(fingerprintSearchScenario(failing, mapForFingerprintTest(solver))))
 }
 
 func TestSolvePartialJobDoesNotRecordSolvedScenarios(t *testing.T) {
 	ssn, solver, pendingJob, victimTasks := newSolverDedupTestSetup(t)
 	pendingTasks := dedupCacheTestPendingTasks(ssn, pendingJob)
 	solving := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victimTasks, nil)
-	solvedFingerprint := fingerprintScenario(solving)
+	solvedFingerprint := fingerprintSearchScenario(solving, mapForFingerprintTest(solver))
 
 	result := solvePartialJobForDedupTest(t, solver, ssn, pendingJob, "dedup-solved",
 		[]api.ScenarioInfo{solving})
@@ -213,4 +214,12 @@ func reversedTasks(tasks []*pod_info.PodInfo) []*pod_info.PodInfo {
 	reversed := slices.Clone(tasks)
 	slices.Reverse(reversed)
 	return reversed
+}
+
+func mapForFingerprintTest(solver *JobSolver) map[string]*node_info.NodeInfo {
+	nodes := map[string]*node_info.NodeInfo{}
+	for _, node := range solver.feasibleNodes {
+		nodes[node.Name] = node
+	}
+	return nodes
 }
