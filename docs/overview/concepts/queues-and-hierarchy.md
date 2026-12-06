@@ -34,6 +34,7 @@ The expected default queues are in [default-queues.yaml](../../getting-started/q
 | **Limit** | Hard cap on resource consumption | Same as quota |
 | **Preempt Min Runtime** | How long a running job in this queue is protected before it can be preempted. See [Configure Minimum Runtime](../../administer/configure-minimum-runtime.md). | Duration, for example `"30s"` |
 | **Reclaim Min Runtime** | How long a running job in this queue is protected before it can be reclaimed. See [Configure Minimum Runtime](../../administer/configure-minimum-runtime.md). | Duration, for example `"30s"` |
+| **Consolidation Min Runtime** | How long a running job in this queue is protected before it can be moved by consolidation. See [Configure Minimum Runtime](../../administer/configure-minimum-runtime.md). | Duration, for example `"5m"` |
 
 Limits and quota are also enforced when running pods are resized in place; see [In-Place Pod Resize](in-place-resize.md).
 
@@ -85,6 +86,7 @@ spec:
   priority: 100                          # Optional: allocation precedence
   preemptMinRuntime: "30s"               # Optional: protection from preemption
   reclaimMinRuntime: "30s"               # Optional: protection from reclaim
+  consolidationMinRuntime: "5m"          # Optional: protection from consolidation
   resources:
     cpu: ResourceQuota
     memory: ResourceQuota

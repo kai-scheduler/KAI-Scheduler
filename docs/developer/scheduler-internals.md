@@ -29,6 +29,29 @@ The internal concepts of the scheduler.
 
 - What they are.
 
+## Min Runtime Plugin Internals
+
+### Implementation Details
+
+The plugin implements the following functions:
+
+- `preemptFilterFn`: Filters victims that shouldn't be preempted due to minimum runtime
+- `reclaimFilterFn`: Filters victims that shouldn't have resources reclaimed due to minimum runtime
+- `consolidationFilterFn`: Filters victims while their consolidation minimum runtime protects them, including elastic jobs
+- `preemptScenarioValidatorFn`: Validates preemption scenarios for elastic jobs
+- `reclaimScenarioValidatorFn`: Validates reclamation scenarios for elastic jobs
+
+### Caching
+
+The plugin maintains caches to improve performance:
+- `preemptMinRuntimeCache`: Caches preemption minimum runtime values by queue
+- `reclaimMinRuntimeCache`: Caches reclamation minimum runtime values by queue pair
+- `consolidationMinRuntimeCache`: Caches the configured consolidation minimum runtime (or its absence) by victim queue
+- `preemptProtectionCache`: Tracks jobs protected from preemption
+- `reclaimProtectionCache`: Tracks jobs protected from reclamation
+
+These caches are reset at the beginning of each scheduling session.
+
 ## Sources
 
 - [Scheduler Core Concepts](scheduler-concepts.md)

@@ -88,7 +88,7 @@ For detailed information about PodGroup creation and gang scheduling, see [Pod G
 
 The scheduler implements a **hierarchical queue system** for resource management and fair sharing. **Queues** represent logical resource containers with quotas, priorities, and limits.
 
-For detailed information, see [Scheduling Queues](../queues/README.md) and [Fairness](../fairness/README.md).
+For detailed information, see [Scheduling Queues](../overview/concepts/queues-and-hierarchy.md) and [Fairness](../overview/concepts/fair-share-and-reclaim.md).
 
 ## Sessions
 
@@ -144,6 +144,6 @@ For detailed information about the binding process and BindRequest lifecycle, se
 - [Binder](binder.md) - Pod binding process
 - [Pod Grouper](pod-grouper.md) - Gang scheduling implementation
 - [Snapshot Plugin](../plugins/snapshot.md) - Snapshot capture and analysis tools
-- [Scheduling Queues](../queues/README.md) - Queue configuration and management
-- [Fairness](../fairness/README.md) - Resource fairness and distribution algorithms
-- [Scheduling Deep Dive](../overview/concepts/scheduling-deep-dive/README.md) - Visual guide to how scheduling concepts interact
+- [Scheduling Queues](../overview/concepts/queues-and-hierarchy.md) - Queue configuration and management
+- [Fairness](../overview/concepts/fair-share-and-reclaim.md) - Resource fairness and distribution algorithms
+- [How Scheduling Works](../overview/concepts/how-scheduling-works/README.md) - Visual guide to how scheduling concepts interact

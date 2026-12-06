@@ -7,7 +7,14 @@ The custom resources of KAI Scheduler.
 
 ## Resources
 
-- Queue, PodGroup, BindRequest, Topology, Config, and SchedulingShard.
+| Resource | API group and version | Scope | Explained in |
+|----------|-----------------------|-------|--------------|
+| `Queue` | `scheduling.run.ai/v2` | Cluster | [Queues and Hierarchy](../overview/concepts/queues-and-hierarchy.md) |
+| `PodGroup` | `scheduling.run.ai/v2alpha2` | Namespaced | [Workloads, PodGroups and SubGroups](../overview/concepts/workloads-podgroups-and-subgroups.md) |
+| `SchedulingShard` | `kai.scheduler/v1` | Cluster | [Scheduling Shards](../overview/concepts/scheduling-shards.md) |
+| `Topology` | `kai.scheduler/v1alpha1` | Cluster | [Topology-Aware Scheduling](../overview/concepts/topology-aware-scheduling.md) |
+| `BindRequest` | `scheduling.run.ai/v1alpha2` | Namespaced | [Binder](../developer/binder.md). The scheduler and the binder use it to communicate, and users do not create it. |
+| `Config` | `kai.scheduler/v1` | Cluster | TBD. It configures the components of KAI Scheduler, and no concept page covers it. |
 
 ## For each resource
 

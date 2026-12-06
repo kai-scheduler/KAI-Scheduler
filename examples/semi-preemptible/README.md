@@ -2,7 +2,7 @@
 
 A **semi-preemptible** workload keeps its minimal required shape non-preemptible and in-quota, while
 everything above that minimum runs elastically (allocated over-quota, reclaimed/preempted first). See
-the [Elastic Workloads guide](../../docs/elastic/README.md#semi-preemptible-workloads) for the full
+the [Elastic Workloads guide](../../docs/overview/concepts/priority-and-preemption.md#semi-preemptible-workloads) for the full
 model and semantics.
 
 > **Alpha.** The exact behavior of this mode may change in future releases.

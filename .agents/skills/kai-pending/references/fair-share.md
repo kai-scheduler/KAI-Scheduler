@@ -38,7 +38,7 @@ The division line prints deserved / requested / maxAllowed / allocated / histori
 fairShare per resource.
 `fairShare = min(quota, requested) + weighted surplus slice`, capped by maxAllowed (queue `limit`), recomputed top-down each cycle. 
 Explain the number from its inputs (e.g. quota 0 + low overQuotaWeight -> thin surplus slice). changing it = Queue spec knobs
-(admin) - `docs/queues/README.md`, theory: `docs/overview/concepts/scheduling-deep-dive/`.
+(admin) - `docs/overview/concepts/queues-and-hierarchy.md`, theory: `docs/overview/concepts/how-scheduling-works/`.
 priorityClass helps only against the own queue's lower-priority preemptible jobs (preempt);
 cross-queue reclaim ignores it, and `>= 100` makes the pod non-preemptible (gated to deserved).
 

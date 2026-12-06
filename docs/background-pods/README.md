@@ -82,7 +82,7 @@ The priority class must be **preemptible**, meaning a value below 100.
 `train` (50) is the usual choice.
 This matters because a non-preemptible workload may only run inside its queue's quota, and the maintenance queue's quota is zero, so a non-preemptible background pod would be rejected.
 Deployments and Knative services default to `inference` (125), which is non-preemptible, so set the priority class explicitly rather than relying on the default.
-See [workload priority](../priority/README.md) for the full list.
+See [workload priority](../overview/concepts/priority-and-preemption.md) for the full list.
 
 A short `terminationGracePeriodSeconds` is recommended because a user workload displacing a background pod waits for that pod to actually terminate before it binds.
 Every second of grace period is a second the user's workload spends pending.

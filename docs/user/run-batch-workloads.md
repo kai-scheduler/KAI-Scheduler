@@ -20,8 +20,93 @@ This will create a job with parallelism of 6, but requires at least 2 pods to be
 
 For JobSets, KAI creates a single PodGroup per JobSet with a parent SubGroup per replicatedJob and a leaf SubGroup per replica. The `kai.scheduler/batch-min-member` annotation behaves at two levels:
 
-- On the **JobSet** resource: overrides the root `minSubGroup` (how many top-level subgroups must be schedulable). If the user didn't set an override, the value will be 1 if the jobset has an "InOrder" policy. Otherwise ("AnyOrder"), the value will be equal to the amount of replicatedJob provided in the jobset. 
+- On the **JobSet** resource: overrides the root `minSubGroup` (how many top-level subgroups must be schedulable). If the user didn't set an override, the default is:
+  - the number of replicatedJobs without `dependsOn` (the initial wave), when any replicatedJob has a non-empty `dependsOn`. See [JobSet dependsOn](#jobset-dependson).
+  - `1` if the JobSet has an `InOrder` startup policy.
+  - otherwise (`AnyOrder`), the number of replicatedJobs in the JobSet.
 - On a **replicatedJob's `template.metadata.annotations`**: overrides the `minMember` of every leaf SubGroup of that replicatedJob. Defaults to `template.spec.parallelism` when absent.
+
+## JobSet dependsOn
+
+JobSet `dependsOn` and `startupPolicy` are mutually exclusive. When any replicatedJob has a non-empty `dependsOn`, KAI does not default root `minSubGroup` to the number of replicatedJobs (the AnyOrder rule). Gated replicatedJobs have no pods until their dependency is `Ready` or `Complete`, so requiring every replicatedJob would leave the gang unschedulable.
+
+Instead, root `minSubGroup` is the number of replicatedJobs without `dependsOn`. That is the initial wave JobSet creates up front. The value is at least 1. The `kai.scheduler/batch-min-member` annotation on the JobSet still wins when it is set.
+
+### What works
+
+**Workers plus a gated launcher.** This is the common Kubeflow Trainer MPI shape. Root `minSubGroup` is 1, so the `workers` subgroup is what gang-schedules up front. The `launcher` subgroup is not required until JobSet creates its pods.
+
+```yaml
+apiVersion: jobset.x-k8s.io/v1alpha2
+kind: JobSet
+metadata:
+  name: workers-plus-launcher
+spec:
+  replicatedJobs:
+    - name: workers
+      replicas: 1
+      template:
+        spec:
+          parallelism: 2
+          completions: 2
+    - name: launcher
+      replicas: 1
+      dependsOn:
+        - name: workers
+          status: Ready
+      template:
+        spec:
+          parallelism: 1
+          completions: 1
+```
+
+**Multiple ungated roles plus a gated role.** `driver`, `workers`, and `ps` start together. `launcher` is gated. Root `minSubGroup` is 3, so those three roles are all-or-nothing. The launcher is not part of the initial gang.
+
+```yaml
+apiVersion: jobset.x-k8s.io/v1alpha2
+kind: JobSet
+metadata:
+  name: multi-role-plus-launcher
+spec:
+  replicatedJobs:
+    - name: driver
+      replicas: 1
+      template:
+        spec:
+          parallelism: 1
+    - name: workers
+      replicas: 1
+      template:
+        spec:
+          parallelism: 4
+    - name: ps
+      replicas: 1
+      template:
+        spec:
+          parallelism: 1
+    - name: launcher
+      replicas: 1
+      dependsOn:
+        - name: driver
+          status: Ready
+        - name: workers
+          status: Ready
+        - name: ps
+          status: Ready
+      template:
+        spec:
+          parallelism: 1
+```
+
+### What does not work
+
+Root `minSubGroup` is computed from the JobSet spec and does not rise when a later wave starts. The PodGroup already contains a parent SubGroup for every replicatedJob, including gated ones. Once a dependent replicatedJob starts running, its pods join that PodGroup above the root `minSubGroup` threshold. The PodGroup is then elastic: there is no all-or-nothing guarantee for the later wave. Those extra subgroups can be scheduled later or not at all, and can be reclaimed without evicting the initial wave.
+
+Setting `kai.scheduler/batch-min-member` on the JobSet overrides the dependsOn rule. A value larger than the initial wave, for example `"2"` on a workers-plus-launcher JobSet, requires a subgroup that has no pods yet and can leave the JobSet pending.
+
+An empty `dependsOn` slice is ignored, and the AnyOrder default still applies.
+
+This change does not implement a stage-aware `minSubGroup` that grows as later waves start. That is tracked in https://github.com/kai-scheduler/KAI-Scheduler/issues/1209.
 
 ## External PodGroups
 

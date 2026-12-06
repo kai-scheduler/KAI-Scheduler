@@ -38,10 +38,10 @@ The basic installation does not enable optional features. Each feature in the fo
 | [Fractional GPUs with MPS](../gpu-sharing/mps/README.md) | MPS server on every GPU-enabled host |
 | [Fractional GPUs with HAMi-core](../gpu-sharing/hami/README.md) | `kai-resource-isolator`, installed after KAI Scheduler v0.17.0 or newer |
 | [Dynamic Resource Allocation (DRA)](../dra/README.md) | NVIDIA DRA driver, for NVIDIA GPUs |
-| [NUMA-aware scheduling](../numa/README.md) | Kubelet resource managers on NUMA worker nodes, the NodeResourceTopology CRD, and an exporter |
-| [Batch and elastic workloads](../batch/README.md) | Kubeflow Training Operator v1, for the PyTorchJob examples only |
-| [In-place pod resize](../in-place-resize/README.md) | Kubernetes 1.33 or newer |
-| [Time-based fairshare](../time-based-fairshare/README.md) | Prometheus Operator and kube-state-metrics, or an external Prometheus |
+| [NUMA-aware scheduling](../administer/set-up-numa-aware-scheduling.md) | Kubelet resource managers on NUMA worker nodes, the NodeResourceTopology CRD, and an exporter |
+| [Batch and elastic workloads](../user/run-batch-workloads.md) | Kubeflow Training Operator v1, for the PyTorchJob examples only |
+| [In-place pod resize](../administer/configure-in-place-pod-resize.md) | Kubernetes 1.33 or newer |
+| [Time-based fairshare](../administer/configure-time-based-fair-share.md) | Prometheus Operator and kube-state-metrics, or an external Prometheus |
 
 Some features need only a setting when you install or upgrade KAI Scheduler, such as [GPU sharing autoscaling](../gpu-sharing/autoscaling/README.md). They have no prerequisites.
 
