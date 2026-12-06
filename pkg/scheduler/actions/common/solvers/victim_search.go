@@ -54,6 +54,7 @@ type VictimBundleGenerator struct {
 	poolBuilt                    bool
 	scalarReady                  bool
 	fastCandidate                *scenario.ByNodeScenario
+	peeked                       bool
 }
 
 type searchVictimBatch struct {
@@ -123,12 +124,20 @@ func (g *VictimBundleGenerator) Next() api.ScenarioInfo {
 	if !g.initialized {
 		g.initialized = true
 		g.initialize()
+	} else if g.peeked {
+		// The inspected first plan failed. Resume the ordinary mutable stream
+		// from its original heap, retaining the emitted key for deduplication.
+		g.peeked = false
+		g.initialize()
 	}
 	if g.fastCandidate != nil {
 		candidate := g.fastCandidate
 		g.fastCandidate = nil
-		g.emitted[searchScenarioKey(candidate)] = true
-		return candidate
+		key := searchScenarioKey(candidate)
+		if !g.emitted[key] {
+			g.emitted[key] = true
+			return candidate
+		}
 	}
 	if !g.poolBuilt && !g.fallbackStarted {
 		g.buildPool()
@@ -199,7 +208,13 @@ func (g *VictimBundleGenerator) Next() api.ScenarioInfo {
 
 func (g *VictimBundleGenerator) initialize() {
 	g.queued = map[string]bool{}
-	g.emitted = map[string]bool{}
+	if g.emitted == nil {
+		g.emitted = map[string]bool{}
+	}
+	if g.peekUnitVictim() {
+		g.peeked = true
+		return
+	}
 	queue := g.ctx.GenerateVictimsQueue()
 	if queue == nil {
 		g.fallbackStarted = true

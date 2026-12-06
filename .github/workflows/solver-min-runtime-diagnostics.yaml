@@ -11,6 +11,9 @@ on:
       - '.github/workflows/solver-min-runtime-diagnostics.yaml'
       - 'docs/developer/solver-contract/run_linux_min_runtime_benchmarks.py'
       - 'docs/developer/solver-contract/linux_min_runtime_outcomes_test.go.txt'
+      - 'docs/developer/solver-contract/run_linux_min_runtime_history.py'
+      - 'docs/developer/solver-contract/make_linux_cleanup_overlay.py'
+      - 'docs/developer/solver-contract/linux_min_runtime_history_postrun_test.go.txt'
   workflow_dispatch:
 
 permissions:
@@ -88,3 +91,76 @@ jobs:
             ${{ runner.temp }}/solver-min-runtime/*.txt
             ${{ runner.temp }}/solver-min-runtime/*.cpu
             ${{ runner.temp }}/solver-min-runtime/*.mem
+
+  history:
+    name: Original CI process history and lifecycle ablation
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GOMAXPROCS: '4'
+      KAI_MAIN_SHA: f02caaa0633bc131e2fa603c17c6a028fc2b13cb
+      KAI_BEFORE_SHA: 3574634c258945fee608b68d8f6e0f9012741175
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.10'
+          cache: true
+      - name: Build original and cleanup-control snapshots
+        run: |
+          test "$(uname -m)" = x86_64
+          echo "KAI_HISTORY_ARTIFACTS=$RUNNER_TEMP/solver-min-runtime-history" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/solver-min-runtime-history"
+          git worktree add --detach "$RUNNER_TEMP/solver-history-main" "$KAI_MAIN_SHA"
+          git worktree add --detach "$RUNNER_TEMP/solver-history-before" "$KAI_BEFORE_SHA"
+          export KAI_HISTORY_BUILD_ROOT="$RUNNER_TEMP"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ['KAI_HISTORY_BUILD_ROOT'])
+          out = root / 'solver-min-runtime-history'
+          postrun = str(Path('docs/developer/solver-contract/linux_min_runtime_history_postrun_test.go.txt').resolve())
+          for side in ['main', 'before']:
+              source = root / ('solver-history-' + side)
+              target = str(source / 'pkg/scheduler/actions/integration_tests/reclaim/history_postrun_test.go')
+              (out / (side + '-postrun-overlay.json')).write_text(json.dumps({'Replace': {target: postrun}}))
+          PY
+          for side in main before; do
+            python3 docs/developer/solver-contract/make_linux_cleanup_overlay.py \
+              --source "$RUNNER_TEMP/solver-history-$side" \
+              --artifacts "$RUNNER_TEMP/solver-min-runtime-history" --label "$side" \
+              --postrun-test docs/developer/solver-contract/linux_min_runtime_history_postrun_test.go.txt
+            (cd "$RUNNER_TEMP/solver-history-$side" && go test -c -p 4 \
+              -overlay "$RUNNER_TEMP/solver-min-runtime-history/$side-postrun-overlay.json" \
+              -o "$RUNNER_TEMP/solver-min-runtime-history/$side.test" ./pkg/scheduler/actions/integration_tests/reclaim)
+            (cd "$RUNNER_TEMP/solver-history-$side" && go test -c -p 4 \
+              -overlay "$RUNNER_TEMP/solver-min-runtime-history/$side-cleanup-overlay.json" \
+              -o "$RUNNER_TEMP/solver-min-runtime-history/$side-clean.test" ./pkg/scheduler/actions/integration_tests/reclaim)
+            git -C "$RUNNER_TEMP/solver-history-$side" rev-parse HEAD > "$RUNNER_TEMP/solver-min-runtime-history/$side-revision.txt"
+          done
+      - name: Replay complete original history with separate cleanup controls
+        run: |
+          python3 docs/developer/solver-contract/run_linux_min_runtime_history.py \
+            --native --artifacts "$KAI_HISTORY_ARTIFACTS" \
+            --output "$KAI_HISTORY_ARTIFACTS/history-profiles.json" \
+            --binary main=main.test --binary before=before.test \
+            --binary before-clean=before-clean.test --binary main-clean=main-clean.test \
+            --rounds 1 --profiles
+          for side in main before before-clean main-clean; do
+            go tool pprof -top -cum "$KAI_HISTORY_ARTIFACTS/$side.test" "$KAI_HISTORY_ARTIFACTS/history-profiles-round-1-$side.cpu" > "$KAI_HISTORY_ARTIFACTS/$side-cpu-top.txt"
+            go tool pprof -top -alloc_space "$KAI_HISTORY_ARTIFACTS/$side.test" "$KAI_HISTORY_ARTIFACTS/history-profiles-round-1-$side.mem" > "$KAI_HISTORY_ARTIFACTS/$side-alloc-top.txt"
+          done
+      - name: Upload full-history diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: solver-min-runtime-history-linux-amd64
+          path: |
+            ${{ runner.temp }}/solver-min-runtime-history/*.json
+            ${{ runner.temp }}/solver-min-runtime-history/*.log
+            ${{ runner.temp }}/solver-min-runtime-history/*.txt
+            ${{ runner.temp }}/solver-min-runtime-history/*.cpu
+            ${{ runner.temp }}/solver-min-runtime-history/*.mem

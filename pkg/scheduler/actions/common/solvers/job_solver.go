@@ -35,6 +35,8 @@ type JobSolver struct {
 	failedScenarios                sets.Set[scenarioFingerprint]
 	quality                        *qualityState
 	rankQueue                      *utils.JobsOrderByQueues
+	peekVictim                     func() *podgroup_info.PodGroupInfo
+	preserveVictimsQueue           func()
 	searchAttempts, replayAttempts int
 }
 
@@ -111,19 +113,44 @@ func (s *JobSolver) SolveWithResult(
 	// unit plans retain the cheap best-first streaming path.
 	generateVictimsQueue := s.generateVictimsQueue
 	s.rankQueue = generateVictimsQueue()
+	s.peekVictim = nil
+	s.preserveVictimsQueue = nil
 	if s.rankQueue != nil {
-		// Share the initial eligibility and heap layout without rebuilding them.
-		// The independent copy leaves the frozen rank queue untouched by search.
-		initialQueue := s.rankQueue.Clone()
+		// Unit first-success paths only inspect the first victim. Defer copying
+		// the frozen heap until search actually requests a mutable queue.
+		initialQueueAvailable, peekAvailable := true, true
+		var initialQueue *utils.JobsOrderByQueues
+		s.preserveVictimsQueue = func() {
+			peekAvailable = false
+			if initialQueueAvailable && initialQueue == nil {
+				initialQueue = s.rankQueue.Clone()
+			}
+		}
+		s.peekVictim = func() *podgroup_info.PodGroupInfo {
+			if !peekAvailable || s.quality != nil {
+				return nil
+			}
+			peekAvailable = false
+			return s.rankQueue.PeekNextJob()
+		}
 		s.generateVictimsQueue = func() *utils.JobsOrderByQueues {
-			if initialQueue != nil {
-				queue := initialQueue
-				initialQueue = nil
-				return queue
+			peekAvailable = false
+			if initialQueueAvailable {
+				initialQueueAvailable = false
+				if initialQueue != nil {
+					queue := initialQueue
+					initialQueue = nil
+					return queue
+				}
+				return s.rankQueue.Clone()
 			}
 			return generateVictimsQueue()
 		}
-		defer func() { s.generateVictimsQueue = generateVictimsQueue }()
+		defer func() {
+			s.generateVictimsQueue = generateVictimsQueue
+			s.peekVictim = nil
+			s.preserveVictimsQueue = nil
+		}()
 	}
 	s.quality = nil
 	s.failedScenarios = sets.New[scenarioFingerprint]()
@@ -307,12 +334,14 @@ func (s *JobSolver) evaluateScenarios(
 		RecordedVictimsJobs:  state.recordedVictimsJobs,
 		RecordedVictimsTasks: state.recordedVictimsTasks,
 		GenerateVictimsQueue: s.generateVictimsQueue,
+		PeekVictim:           s.peekVictim,
 		FeasibleNodes:        feasibleNodeMap,
 		ProbeK:               probeK,
 		HintProbe:            accept == nil,
 		SearchStopped:        func() bool { return jobBudget.Exhausted() || (generatorBudget != nil && generatorBudget.Exhausted()) },
 	}
-	refinementNodes := maps.Clone(feasibleNodeMap)
+	refinementNodes := feasibleNodeMap
+	refinementFrozen := false
 	portfolio := newSingleGeneratorScenarioPortfolio(solveCtx, jobBudget, availableGenerator, generatorBudget)
 
 	for {
@@ -341,6 +370,11 @@ func (s *JobSolver) evaluateScenarios(
 
 		if accept != nil && s.quality == nil && s.rankQueue != nil &&
 			len(scenarioToSolve.RecordedVictimsTasks())+len(scenarioToSolve.PotentialVictimsTasks()) > 1 {
+			// Custom generators may emit plans without requesting their queue.
+			// Preserve that queue before consuming the frozen ranking reference.
+			if s.preserveVictimsQueue != nil {
+				s.preserveVictimsQueue()
+			}
 			ranks := map[common_info.PodGroupID]int{}
 			for index := 0; !s.rankQueue.IsEmpty(); index++ {
 				if jobBudget.Exhausted() {
@@ -352,6 +386,12 @@ func (s *JobSolver) evaluateScenarios(
 				}
 			}
 			s.quality = captureQualityState(ssn, partialPendingJob.UID, ranks)
+		}
+		if accept != nil && s.quality != nil && !refinementFrozen {
+			// Successful simulation can add victim nodes to its map. Refinement
+			// needs an independent pre-simulation reference; unit success does not.
+			refinementNodes = maps.Clone(feasibleNodeMap)
+			refinementFrozen = true
 		}
 		validatorRejected := false
 		validator := s.solutionValidatorWithMetrics(generatorName, &validatorRejected)
