@@ -547,8 +547,34 @@ func TestPodInfo_updatePodAdditionalFields(t *testing.T) {
 					nil,
 					map[string]string{},
 					map[string]string{
-						commonconstants.GpuFraction:                            "0.5",
-						"nvidia.com/container.main.gpu-compute.min-guaranteed": "0.2",
+						commonconstants.GpuFraction:                     "0.5",
+						"nvidia.com/container.main.gpu-compute.request": "0.2",
+					}),
+			},
+			expected{
+				GpuRequirement:      *resource_info.NewGpuResourceRequirementWithGpus(0.5, 0),
+				ResourceRequestType: "Fraction",
+				GPUGroups:           nil,
+				SelectedMigProfile:  "",
+				IsBound:             false,
+				IsChiefPod:          true,
+			},
+		},
+		{
+			// An unknown suffix is a key a newer admission accepted: the scheduler must keep the fraction.
+			"Regular fraction gpu with an unknown nvidia.com/container suffix keeps its fraction",
+			podFields{
+				Job:       common_info.FakePogGroupId,
+				Name:      "p1",
+				Namespace: "ns1",
+				Status:    pod_status.Pending,
+				Pod: common_info.BuildPod("ns1", "p1", "node1", v1.PodPending,
+					common_info.BuildResourceList("2000m", "2G"),
+					nil,
+					map[string]string{},
+					map[string]string{
+						commonconstants.GpuFraction:                      "0.5",
+						"nvidia.com/container.main.gpu-future.some-knob": "7",
 					}),
 			},
 			expected{
