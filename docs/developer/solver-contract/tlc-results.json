@@ -1,9 +1,7 @@
 {
-  "copyright": "Copyright 2026 NVIDIA CORPORATION",
-  "license": "Apache-2.0",
   "tlc_release": "v1.7.4",
   "tlc_sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
-  "java": "openjdk version \"21.0.5\" 2024-10-15\nOpenJDK Runtime Environment JBR-21.0.5+8-631.28-jcef (build 21.0.5+8-b631.28)\nOpenJDK 64-Bit Server VM JBR-21.0.5+8-631.28-jcef (build 21.0.5+8-b631.28, mixed mode, sharing)",
+  "java": "openjdk version \"21.0.9\" 2025-10-21 LTS\nOpenJDK Runtime Environment Temurin-21.0.9+10 (build 21.0.9+10-LTS)\nOpenJDK 64-Bit Server VM Temurin-21.0.9+10 (build 21.0.9+10-LTS, mixed mode, sharing)",
   "baseline": "80fdef6373cedf3cec052b2942b8da82bce576db",
   "cases": [
     {
@@ -19,7 +17,7 @@
         "generated": 521,
         "distinct": 212
       },
-      "seconds": 0.831,
+      "seconds": 1.028,
       "log": "Admission.log"
     },
     {
@@ -35,7 +33,7 @@
         "generated": 369,
         "distinct": 180
       },
-      "seconds": 0.797,
+      "seconds": 0.978,
       "log": "Elastic.log"
     },
     {
@@ -51,7 +49,7 @@
         "generated": 317,
         "distinct": 164
       },
-      "seconds": 0.819,
+      "seconds": 0.937,
       "log": "Resize.log"
     },
     {
@@ -67,7 +65,7 @@
         "generated": 665,
         "distinct": 244
       },
-      "seconds": 0.824,
+      "seconds": 0.979,
       "log": "Relocation.log"
     },
     {
@@ -83,7 +81,7 @@
         "generated": 261,
         "distinct": 81
       },
-      "seconds": 0.784,
+      "seconds": 0.885,
       "log": "Failure.log"
     },
     {
@@ -99,7 +97,7 @@
         "generated": 64,
         "distinct": 23
       },
-      "seconds": 0.765,
+      "seconds": 0.855,
       "log": "BudgetExhaustion.log"
     },
     {
@@ -115,7 +113,7 @@
         "generated": 260,
         "distinct": 81
       },
-      "seconds": 0.821,
+      "seconds": 0.898,
       "log": "MutateLeak.log"
     },
     {
@@ -131,7 +129,7 @@
         "generated": 3,
         "distinct": 3
       },
-      "seconds": 0.756,
+      "seconds": 0.853,
       "log": "MutateSplitBatch.log"
     },
     {
@@ -147,7 +145,7 @@
         "generated": 260,
         "distinct": 81
       },
-      "seconds": 0.791,
+      "seconds": 0.918,
       "log": "MutateDropRequired.log"
     },
     {
@@ -163,7 +161,7 @@
         "generated": 260,
         "distinct": 81
       },
-      "seconds": 0.801,
+      "seconds": 0.976,
       "log": "MutateIgnoreValidator.log"
     },
     {
@@ -179,7 +177,7 @@
         "generated": 62,
         "distinct": 21
       },
-      "seconds": 0.775,
+      "seconds": 0.925,
       "log": "MutateBadRollback.log"
     },
     {
@@ -195,7 +193,7 @@
         "generated": 260,
         "distinct": 81
       },
-      "seconds": 0.783,
+      "seconds": 0.944,
       "log": "MutateWrongQuality.log"
     },
     {
@@ -208,10 +206,10 @@
       "detail": "expected counterexample",
       "exit_code": 12,
       "states": {
-        "generated": 123,
-        "distinct": 41
+        "generated": 267,
+        "distinct": 73
       },
-      "seconds": 0.778,
+      "seconds": 0.927,
       "log": "MutateOmitRelocation.log"
     },
     {
@@ -227,7 +225,7 @@
         "generated": 260,
         "distinct": 81
       },
-      "seconds": 0.797,
+      "seconds": 0.888,
       "log": "WitnessAdmission.log"
     },
     {
@@ -243,7 +241,7 @@
         "generated": 56,
         "distinct": 33
       },
-      "seconds": 0.764,
+      "seconds": 0.863,
       "log": "WitnessResize.log"
     },
     {
@@ -259,7 +257,7 @@
         "generated": 404,
         "distinct": 113
       },
-      "seconds": 0.822,
+      "seconds": 0.916,
       "log": "WitnessRelocation.log"
     },
     {
@@ -275,7 +273,7 @@
         "generated": 276,
         "distinct": 96
       },
-      "seconds": 0.814,
+      "seconds": 0.91,
       "log": "WitnessPartialCommit.log"
     },
     {
@@ -291,7 +289,7 @@
         "generated": 260,
         "distinct": 81
       },
-      "seconds": 0.791,
+      "seconds": 0.888,
       "log": "WitnessUnknown.log"
     },
     {
@@ -307,7 +305,7 @@
         "generated": 521,
         "distinct": 212
       },
-      "seconds": 0.823,
+      "seconds": 0.94,
       "log": "Protected.log"
     },
     {
@@ -323,7 +321,7 @@
         "generated": 257,
         "distinct": 78
       },
-      "seconds": 0.789,
+      "seconds": 0.981,
       "log": "WitnessProtection.log"
     },
     {
@@ -339,7 +337,7 @@
         "generated": 108,
         "distinct": 49
       },
-      "seconds": 0.784,
+      "seconds": 0.998,
       "log": "WitnessCancellation.log"
     },
     {
@@ -355,7 +353,7 @@
         "generated": 2,
         "distinct": 2
       },
-      "seconds": 0.692,
+      "seconds": 0.841,
       "log": "QualityJobs.log"
     },
     {
@@ -371,7 +369,7 @@
         "generated": 2,
         "distinct": 2
       },
-      "seconds": 0.719,
+      "seconds": 0.851,
       "log": "MutateQualityJobs.log"
     },
     {
@@ -387,7 +385,7 @@
         "generated": 2,
         "distinct": 2
       },
-      "seconds": 0.725,
+      "seconds": 0.854,
       "log": "QualityEvictions.log"
     },
     {
@@ -403,7 +401,7 @@
         "generated": 2,
         "distinct": 2
       },
-      "seconds": 0.735,
+      "seconds": 0.829,
       "log": "MutateQualityEvictions.log"
     },
     {
@@ -419,7 +417,7 @@
         "generated": 2,
         "distinct": 2
       },
-      "seconds": 0.709,
+      "seconds": 0.783,
       "log": "QualityRelocations.log"
     },
     {
@@ -435,7 +433,7 @@
         "generated": 2,
         "distinct": 2
       },
-      "seconds": 0.731,
+      "seconds": 0.823,
       "log": "MutateQualityRelocations.log"
     },
     {
@@ -451,7 +449,7 @@
         "generated": 2,
         "distinct": 2
       },
-      "seconds": 0.731,
+      "seconds": 0.791,
       "log": "QualityRanks.log"
     },
     {
@@ -467,7 +465,7 @@
         "generated": 2,
         "distinct": 2
       },
-      "seconds": 0.723,
+      "seconds": 0.797,
       "log": "MutateQualityRanks.log"
     },
     {
@@ -483,7 +481,7 @@
         "generated": 453,
         "distinct": 144
       },
-      "seconds": 0.868,
+      "seconds": 0.972,
       "log": "FairProgress.log"
     },
     {
@@ -499,7 +497,7 @@
         "generated": 261,
         "distinct": 81
       },
-      "seconds": 0.814,
+      "seconds": 0.911,
       "log": "ProtectedOnly.log"
     },
     {
@@ -515,7 +513,7 @@
         "generated": 260,
         "distinct": 81
       },
-      "seconds": 0.837,
+      "seconds": 1.024,
       "log": "MutateIgnoreProtection.log"
     },
     {
@@ -531,7 +529,7 @@
         "generated": 65,
         "distinct": 24
       },
-      "seconds": 0.808,
+      "seconds": 0.963,
       "log": "MutatePrematureStop.log"
     },
     {
@@ -547,7 +545,7 @@
         "generated": 541,
         "distinct": 235
       },
-      "seconds": 0.864,
+      "seconds": 0.976,
       "log": "SimulationFailure.log"
     },
     {
@@ -563,8 +561,680 @@
         "generated": 4,
         "distinct": 4
       },
-      "seconds": 0.775,
+      "seconds": 0.854,
       "log": "WitnessSimulationFailure.log"
+    },
+    {
+      "name": "WitnessQualityJobs",
+      "config": "WitnessQualityJobs.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.792,
+      "log": "WitnessQualityJobs.log"
+    },
+    {
+      "name": "WitnessQualityEvictions",
+      "config": "WitnessQualityEvictions.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.798,
+      "log": "WitnessQualityEvictions.log"
+    },
+    {
+      "name": "WitnessQualityRelocations",
+      "config": "WitnessQualityRelocations.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.873,
+      "log": "WitnessQualityRelocations.log"
+    },
+    {
+      "name": "WitnessQualityRanks",
+      "config": "WitnessQualityRanks.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.809,
+      "log": "WitnessQualityRanks.log"
+    },
+    {
+      "name": "QualityPrimaryDominance",
+      "config": "QualityPrimaryDominance.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null,
+      "passed": true,
+      "detail": "completed",
+      "exit_code": 0,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.796,
+      "log": "QualityPrimaryDominance.log"
+    },
+    {
+      "name": "MutateQualityPrimaryDominance",
+      "config": "MutateQualityPrimaryDominance.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.786,
+      "log": "MutateQualityPrimaryDominance.log"
+    },
+    {
+      "name": "WitnessQualityPrimaryDominance",
+      "config": "WitnessQualityPrimaryDominance.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.785,
+      "log": "WitnessQualityPrimaryDominance.log"
+    },
+    {
+      "name": "QualityBatchInterleave",
+      "config": "QualityBatchInterleave.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null,
+      "passed": true,
+      "detail": "completed",
+      "exit_code": 0,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.797,
+      "log": "QualityBatchInterleave.log"
+    },
+    {
+      "name": "MutateQualityBatchInterleave",
+      "config": "MutateQualityBatchInterleave.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.814,
+      "log": "MutateQualityBatchInterleave.log"
+    },
+    {
+      "name": "WitnessQualityBatchInterleave",
+      "config": "WitnessQualityBatchInterleave.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.801,
+      "log": "WitnessQualityBatchInterleave.log"
+    },
+    {
+      "name": "QualityPrefix",
+      "config": "QualityPrefix.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null,
+      "passed": true,
+      "detail": "completed",
+      "exit_code": 0,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.821,
+      "log": "QualityPrefix.log"
+    },
+    {
+      "name": "MutateQualityPrefix",
+      "config": "MutateQualityPrefix.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.8,
+      "log": "MutateQualityPrefix.log"
+    },
+    {
+      "name": "WitnessQualityPrefix",
+      "config": "WitnessQualityPrefix.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.799,
+      "log": "WitnessQualityPrefix.log"
+    },
+    {
+      "name": "QualityDirectIndirect",
+      "config": "QualityDirectIndirect.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null,
+      "passed": true,
+      "detail": "completed",
+      "exit_code": 0,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.78,
+      "log": "QualityDirectIndirect.log"
+    },
+    {
+      "name": "MutateQualityDirectIndirect",
+      "config": "MutateQualityDirectIndirect.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.791,
+      "log": "MutateQualityDirectIndirect.log"
+    },
+    {
+      "name": "WitnessQualityDirectIndirect",
+      "config": "WitnessQualityDirectIndirect.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.774,
+      "log": "WitnessQualityDirectIndirect.log"
+    },
+    {
+      "name": "QualitySharedCollateral",
+      "config": "QualitySharedCollateral.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null,
+      "passed": true,
+      "detail": "completed",
+      "exit_code": 0,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.78,
+      "log": "QualitySharedCollateral.log"
+    },
+    {
+      "name": "MutateQualitySharedCollateral",
+      "config": "MutateQualitySharedCollateral.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.803,
+      "log": "MutateQualitySharedCollateral.log"
+    },
+    {
+      "name": "WitnessQualitySharedCollateral",
+      "config": "WitnessQualitySharedCollateral.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.775,
+      "log": "WitnessQualitySharedCollateral.log"
+    },
+    {
+      "name": "QualitySplitJob",
+      "config": "QualitySplitJob.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null,
+      "passed": true,
+      "detail": "completed",
+      "exit_code": 0,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.793,
+      "log": "QualitySplitJob.log"
+    },
+    {
+      "name": "MutateQualitySplitJob",
+      "config": "MutateQualitySplitJob.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.786,
+      "log": "MutateQualitySplitJob.log"
+    },
+    {
+      "name": "WitnessQualitySplitJob",
+      "config": "WitnessQualitySplitJob.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.827,
+      "log": "WitnessQualitySplitJob.log"
+    },
+    {
+      "name": "QualityCancellation",
+      "config": "QualityCancellation.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null,
+      "passed": true,
+      "detail": "completed",
+      "exit_code": 0,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.793,
+      "log": "QualityCancellation.log"
+    },
+    {
+      "name": "MutateQualityCancellation",
+      "config": "MutateQualityCancellation.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.803,
+      "log": "MutateQualityCancellation.log"
+    },
+    {
+      "name": "WitnessQualityCancellation",
+      "config": "WitnessQualityCancellation.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.807,
+      "log": "WitnessQualityCancellation.log"
+    },
+    {
+      "name": "QualityBatchDedupe",
+      "config": "QualityBatchDedupe.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null,
+      "passed": true,
+      "detail": "completed",
+      "exit_code": 0,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.799,
+      "log": "QualityBatchDedupe.log"
+    },
+    {
+      "name": "MutateQualityBatchDedupe",
+      "config": "MutateQualityBatchDedupe.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.798,
+      "log": "MutateQualityBatchDedupe.log"
+    },
+    {
+      "name": "WitnessQualityBatchDedupe",
+      "config": "WitnessQualityBatchDedupe.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.823,
+      "log": "WitnessQualityBatchDedupe.log"
+    },
+    {
+      "name": "QualityNodePlacement",
+      "config": "QualityNodePlacement.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null,
+      "passed": true,
+      "detail": "completed",
+      "exit_code": 0,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.787,
+      "log": "QualityNodePlacement.log"
+    },
+    {
+      "name": "MutateQualityNodePlacement",
+      "config": "MutateQualityNodePlacement.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.789,
+      "log": "MutateQualityNodePlacement.log"
+    },
+    {
+      "name": "WitnessQualityNodePlacement",
+      "config": "WitnessQualityNodePlacement.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.791,
+      "log": "WitnessQualityNodePlacement.log"
+    },
+    {
+      "name": "QualityResizeNode",
+      "config": "QualityResizeNode.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null,
+      "passed": true,
+      "detail": "completed",
+      "exit_code": 0,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.774,
+      "log": "QualityResizeNode.log"
+    },
+    {
+      "name": "MutateQualityResizeNode",
+      "config": "MutateQualityResizeNode.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.808,
+      "log": "MutateQualityResizeNode.log"
+    },
+    {
+      "name": "WitnessQualityResizeNode",
+      "config": "WitnessQualityResizeNode.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.782,
+      "log": "WitnessQualityResizeNode.log"
+    },
+    {
+      "name": "QualityMultiRoot",
+      "config": "QualityMultiRoot.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null,
+      "passed": true,
+      "detail": "completed",
+      "exit_code": 0,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.808,
+      "log": "QualityMultiRoot.log"
+    },
+    {
+      "name": "MutateQualityMultiRoot",
+      "config": "MutateQualityMultiRoot.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.814,
+      "log": "MutateQualityMultiRoot.log"
+    },
+    {
+      "name": "WitnessQualityMultiRoot",
+      "config": "WitnessQualityMultiRoot.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.797,
+      "log": "WitnessQualityMultiRoot.log"
+    },
+    {
+      "name": "MutateSemanticPrimaryDominance",
+      "config": "MutateSemanticPrimaryDominance.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.822,
+      "log": "MutateSemanticPrimaryDominance.log"
+    },
+    {
+      "name": "MutateSemanticBatchInterleave",
+      "config": "MutateSemanticBatchInterleave.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.776,
+      "log": "MutateSemanticBatchInterleave.log"
+    },
+    {
+      "name": "MutateSemanticDirectIndirect",
+      "config": "MutateSemanticDirectIndirect.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.796,
+      "log": "MutateSemanticDirectIndirect.log"
+    },
+    {
+      "name": "MutateSemanticSharedCollateral",
+      "config": "MutateSemanticSharedCollateral.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.792,
+      "log": "MutateSemanticSharedCollateral.log"
+    },
+    {
+      "name": "MutateSemanticNodePlacement",
+      "config": "MutateSemanticNodePlacement.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner",
+      "passed": true,
+      "detail": "expected counterexample",
+      "exit_code": 12,
+      "states": {
+        "generated": 2,
+        "distinct": 2
+      },
+      "seconds": 0.791,
+      "log": "MutateSemanticNodePlacement.log"
     }
   ],
   "input_sha256": {
@@ -578,35 +1248,77 @@
     "MutateIgnoreProtection.cfg": "cd6031f72da22c223bb25484721ac6ee06ea8a33130c5366e1b668f3a18e1fc6",
     "MutateIgnoreValidator.cfg": "9a09751607390df288dda6f31ef129dc7f8f7cf4f35f54db36f2fc33d1c0c04a",
     "MutateLeak.cfg": "317c84747583335773de9e8ead6e8fff862d256ca2f7060461b88c36ce1fd55e",
-    "MutateOmitRelocation.cfg": "b5afe8e5aedc183089c1385051754b460b8f35e41ea43052acf588257dee0937",
+    "MutateOmitRelocation.cfg": "94d448f78c03c96e5fe9af046615913cef0580a14f5b3cb2d5187f154ea4dafc",
     "MutatePrematureStop.cfg": "8f2bd7f4752e6783eb881b75660e41e43155d97b56b467b0e55d4ba076daf806",
-    "MutateQualityEvictions.cfg": "1b3e2bd3340be33b64c56a9e23f0fd12f4cfc0dd35ffcbb76de3d2596e1b0158",
-    "MutateQualityJobs.cfg": "84ad59af07143d3cc7a71cb97f8572dd86621eb3953683b24970a706e66c9c15",
-    "MutateQualityRanks.cfg": "c15b7c8ba518a9d0158381e88fbc5f84d358df0410eb3ef93a5e5d047d231066",
-    "MutateQualityRelocations.cfg": "d41e7eb732a73756dccaadbbd80c7f20e5100d4cba7d837b274035aea09e48cb",
+    "MutateQualityBatchDedupe.cfg": "9239b3558c81d64ac4d8194a2aa18a6a9bee49b76c47935f6804ea2c818dde20",
+    "MutateQualityBatchInterleave.cfg": "31ebac2e552bd6f3023b4cfb8b802c19bfb09875215988c3ecc2f8c7f95e4a32",
+    "MutateQualityCancellation.cfg": "4b4f3adfbd19f790e6c60910af5cbb92c27fd9b2b82d588d47a13c6a49e24514",
+    "MutateQualityDirectIndirect.cfg": "402fdc6d06d8af0037c55fa14d9d5e9aaea244c539ffb9db22b6952f5a91019e",
+    "MutateQualityEvictions.cfg": "f81d852a3f1a5df6756331d85525aaff7168efad0c96276fba4543291cc3b739",
+    "MutateQualityJobs.cfg": "49868a207f7a104d7f4c313c7d2a86a0763d4f13354f594f034de7c6c7fad42f",
+    "MutateQualityMultiRoot.cfg": "879aa0f13c7d3cb23aa2e7a84e0fa9c4861609fe0c1aa8dc469cdf28aaaf2074",
+    "MutateQualityNodePlacement.cfg": "e1e3d62b19e78d893ef7047272897a510d9883a9878a6198e55ac16b3bd35b37",
+    "MutateQualityPrefix.cfg": "010aaa63a08763689767826dfd9113c715a62d0c46d5adf319041f0a08958735",
+    "MutateQualityPrimaryDominance.cfg": "d6e1eb9c583c492596f9f4452a40c274fc5145d279b873a776b66e4e0e4613c4",
+    "MutateQualityRanks.cfg": "45996863e052480fc0c9f3351b57504bf71667f3277de7bd2a4c1fe611cc7d76",
+    "MutateQualityRelocations.cfg": "7af3aad401b9476be3a26faf0038202dfe80c5159393278bde13b3edf99af5a6",
+    "MutateQualityResizeNode.cfg": "0dfef7c600a902fef320c56fc7e3e4de31fcecab69937a774a8ae1296cb36788",
+    "MutateQualitySharedCollateral.cfg": "ee4fb7b020fd3f34b83656c5813413cf0837cadf7f36cb19b169525ee76b504b",
+    "MutateQualitySplitJob.cfg": "9de6e6242ba8f0c4d388935ef9e3288a6cbba6b687e926c384a8e51217624663",
+    "MutateSemanticBatchInterleave.cfg": "76d550849308f3983296bc2cc2584055c44efba949110900728332d332eec124",
+    "MutateSemanticDirectIndirect.cfg": "ed47381b91e4732c10cbd62c34f16b05366357e9196b87562c88938dac2c4953",
+    "MutateSemanticNodePlacement.cfg": "824fcf763419fde5d29c3020694bb45b8209fe252501d685ab609f0070d2cda5",
+    "MutateSemanticPrimaryDominance.cfg": "247a6dd5aa3208d754761be595ac2c9509fc909727172f8b09c63deca4389cde",
+    "MutateSemanticSharedCollateral.cfg": "ed785c1e00c5ced6375fcbb802b906b8479a4c98bab9ca692a6951cdd2d0df2d",
     "MutateSplitBatch.cfg": "0a8578ef0f1b02dcc4ef2d80c981f6682fea8e4f509c183c5a2f91ebda2b23fc",
     "MutateWrongQuality.cfg": "baf3eaa65b049f34fd35d63207bf84f9c4d5090d92592ced891540fc26c8906a",
     "Protected.cfg": "671cb08ea4e53b0824acaadf89419901da5dfe2f0b4ecea9ecbe3ad581e6b5d4",
     "ProtectedOnly.cfg": "ae42bfb14e1c7001c6d69d57feb7fe39fc2585c43b2b9208d98fbe023848f72b",
-    "QualityEvictions.cfg": "4d0cae4ee51e6c8f11b5df2744f3dcb7c4f76bca44c800cae962c5515f38845b",
-    "QualityJobs.cfg": "01c3d7173d40f758d123a88eeb38da013261dba00b4763c054e71c93da36244a",
-    "QualityOrdering.tla": "23c0e381e8256b9b9cb5192ddf0834d822d1ec36e1aaded54d6ff200abe4b62f",
-    "QualityRanks.cfg": "ad80e878fafba0335de210829b0dbb4fd7ff2692e8ac560a511c098ac3b06855",
-    "QualityRelocations.cfg": "437a95624b0dc8350ef4d209c6d3f45ba5ad7d4548793c151728f7fc3bbb8cc9",
+    "QualityBatchDedupe.cfg": "c344276d8d713b1d2ed14c55bb8c52a3562a7ad1932143523c1c0a7694eafc0c",
+    "QualityBatchInterleave.cfg": "5331072910ff00ea0811c13e34195c9930f81c5f13cfced1b779df15b4260349",
+    "QualityCancellation.cfg": "97bd0a4d635f096d648649c4c011410cfeecb246652e29cce12389c032eb3fe4",
+    "QualityDirectIndirect.cfg": "c6eebf12dc1a3b73f981284dad8527ebf97dc89706a276f7456e89665198fb83",
+    "QualityEvictions.cfg": "c143bfc025c4cc3177ab41f966a8d4b7564ac1c7a9d61fd5068a8e139baef413",
+    "QualityJobs.cfg": "defcf250fcd77e50355d1708ea474c2308c16cdcaa9e0d8abde4af18f9602f1b",
+    "QualityMultiRoot.cfg": "e03277ed15bef862c9773e20c26284fb5e8417c0dfeccbaa639c5463ce1d7cab",
+    "QualityNodePlacement.cfg": "9ee0aaff232957e81603499d699e62a4618fdd1e147dc1dc534755ff0ab1d61b",
+    "QualityOrdering.tla": "34d4b17e8c5d9882fd207e7dd978bf0b4cfe49b2dade87ae45c4e6feabb82330",
+    "QualityPrefix.cfg": "3b8a2d6dcc8964e6ae03a08da7b436759386817180a2eb74ad65da5e326fb12c",
+    "QualityPrimaryDominance.cfg": "43dd40dc125112e449c64240c953e068f38322dc1dc80f997e8992577e9de12f",
+    "QualityRanks.cfg": "bcdaa4b59b2e0f20fa517c41875d2d31420e30e6c5526fb151bcf70c6449e4be",
+    "QualityRelocations.cfg": "b71db8ebd4367a9f86bc02e16a269609a5b6ff8ffa814ab8010efd2d69cf37e2",
+    "QualityResizeNode.cfg": "bc2774cda4e105e6fe425ee40bc77b132e5bbec86accdb7ba5de39f54a3a7290",
+    "QualitySharedCollateral.cfg": "8ab749df178989034fee8a821fd1b1c8621ae04a67da162f8996cb09272cfdbc",
+    "QualitySplitJob.cfg": "a390dec5b9ae86321577e8902cca5900d5aafed4a93c2078abb39c126070cd5d",
     "Relocation.cfg": "c4474942046124efeb2090f9b7835de9acf922bf2917f6534060569b0ee474df",
     "Resize.cfg": "5c9d05036ccc8b9e8966edff618ded2258ca82489e2dd0033d9714e4ea4b3646",
     "SimulationFailure.cfg": "bc0fed066aeba725864c56cacbd9f0e3cf67f7ee81408ca5bcca6caddb11c6b3",
-    "SolverContract.tla": "8217ec76acc690bab15c377a838b510c5817ab20a2ec953b3fb2160595bc8e5c",
+    "SolverContract.tla": "0a5abcf4f04c0e07fe1eece5455f4f513f7720201794b117dd8f5d77122ae834",
     "WitnessAdmission.cfg": "cf6566bba8616b3ea227671aa392e0dc4e8e803416269688b0d9b5e01decfe87",
     "WitnessCancellation.cfg": "7ac3bbfead33554e72950b9318317194e1c8a0e8e1e2da1a485a80d56ac7c247",
     "WitnessPartialCommit.cfg": "66fea5c5a26d5581e1de8f09407bd24a6e510dd0f25f6e4efe01226795b5753a",
     "WitnessProtection.cfg": "9372b063ba760366645143db61176f4adb444913c2d4eb1db5563c5c125f4888",
+    "WitnessQualityBatchDedupe.cfg": "a6b114d3a2477ea3ccc90d12581bd430486ef6f30e992733df8fd02385932188",
+    "WitnessQualityBatchInterleave.cfg": "58a6edb3847d10be881877e16712c2bb2621c5322f6defb9b744f0436640a3a1",
+    "WitnessQualityCancellation.cfg": "d6de8d6123f9f8468d150c968a4062a3c68ed7787f2b0cd5d85cb42572af99dc",
+    "WitnessQualityDirectIndirect.cfg": "cab781ddd39048d64f8bc69bc24077e524f15892f0f5e8cb2c6768d815a1ac45",
+    "WitnessQualityEvictions.cfg": "f4f27ced81594cf89aa072816aa754ab7d723a66fac6e7fa5e24dd8c761b8c3c",
+    "WitnessQualityJobs.cfg": "b5145816091d54277283c16e100e174d7c74c55abcea18f97d794870393d42c8",
+    "WitnessQualityMultiRoot.cfg": "79fd787f96e2eb1d4fc615463f88f509a73daec7fbd1f1788319ba1149442ec4",
+    "WitnessQualityNodePlacement.cfg": "d75cdf2f267aa4fff59dfa7832c6b212dde49dc30c0c84a617dc17c6d333dc49",
+    "WitnessQualityPrefix.cfg": "12950c24bc6f300697801f36cf25561a25a992bff90cd0effdd0dd38b433c3b9",
+    "WitnessQualityPrimaryDominance.cfg": "86b5c38015126b02a681d5c8b63fdf0dce6a395f2144b746ffb5523ed5673750",
+    "WitnessQualityRanks.cfg": "04121c5cc660fa8391bc195fb038ca6e4788818206ac39ff8256a627efa26817",
+    "WitnessQualityRelocations.cfg": "da3f25b0059dfee924d5e633024689e7d2ac63dcfe738ef3225b932194230b71",
+    "WitnessQualityResizeNode.cfg": "25eb24b40669d561221afd6375b17fc5d475a902cca68a750ca2ddb8f13f6c42",
+    "WitnessQualitySharedCollateral.cfg": "124345fe9e31c62ff12b25902ad665b03ff4880362effbcf11595b1d53ae2d75",
+    "WitnessQualitySplitJob.cfg": "b51b07a0b742ebfeb407b7ce82992d9981d6720e545638599c26abc91cb836a6",
     "WitnessRelocation.cfg": "0b99d26841b1b325ebdfb843afc7c977d14d6cd1445479bc384eddad0b62a098",
     "WitnessResize.cfg": "91b7c5c3c5b9b2b9ba53cdaf8138d1d371937e9fcfc8ce54444fea57c71b9da6",
     "WitnessSimulationFailure.cfg": "e933e4d45b6f1dbbd295bed9016cc3b4a0b89b0e6e40381ba3d74c62d922bb74",
     "WitnessUnknown.cfg": "8155b30a3c562f3014f03cfefa0ea4ee813d8de114bbb6b7af2e6e8e788650eb",
     "run_tlc.py": "9a223d968afba0dc45006fbf94b2a0c8859843c4a5c63cc9f6c8f45ef40661bb",
-    "suite.json": "e62e70deec3cda649ceda0943d09199a1b58540b46fa7d623853d31ab0b8b5c9"
+    "suite.json": "e8ba76879532bd930036d43e629b0051088daf4e2192d4e54f557376c563172a"
   },
   "inputs_unchanged": true,
   "all_passed": true

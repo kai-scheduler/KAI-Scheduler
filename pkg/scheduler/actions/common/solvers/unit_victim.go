@@ -4,9 +4,18 @@
 package solvers
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 )
+
+// Only the default generator's peek of the first single-task batch can use the
+// unit shortcut. A custom or later single victim still needs priority scoring.
+func (s *JobSolver) firstUnitScenario(candidate *scenario.ByNodeScenario) bool {
+	tasks := candidate.PotentialVictimsTasks()
+	return s.firstUnitVictim != "" && len(candidate.PendingTasks()) == 1 &&
+		len(candidate.RecordedVictimsTasks()) == 0 && len(tasks) == 1 && tasks[0].UID == s.firstUnitVictim
+}
 
 // A unit success needs the first eligible victim, not a mutable copy of every
 // queue entry. Failed plans resume ordinary search against the same frozen heap.

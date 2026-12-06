@@ -1,12 +1,14 @@
 <!-- Copyright 2026 NVIDIA CORPORATION -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# Job solver and reclaim result contract, version 0.3
+# Job solver and reclaim result contract, version 0.4
 
-Baseline: upstream `main`, commit `80fdef6373cedf3cec052b2942b8da82bce576db`, fetched 2026-12-05.
+Policy reference: upstream `main`, commit `f02caaa0633bc131e2fa603c17c6a028fc2b13cb`, fetched 2026-12-06.
+The implementation baseline preserves pre-rewrite solvers from `80415270` with
+shared retained components integrated from this main reference.
 Status: accepted behavioral decisions encoded in TLA+ with independently reconstructed
 reclaim comparison scenarios. The implementation on this branch is evaluated against
-the frozen baseline; see [algorithm validation](solver-algorithms-validation.md). [decisions.md](decisions.md) records the user-approved
+the frozen baseline; see [layered quality validation](layered-quality-validation.md). [decisions.md](decisions.md) records the user-approved
 choices and supersedes the former open policy questions in version 0.1.
 The executable model is [tla/SolverContract.tla](tla/SolverContract.tla). Its finite
 bounds, abstract retained-component contracts, and TLC evidence are documented
@@ -347,25 +349,48 @@ approved rewrite nevertheless has a precise *regression* comparison against vali
 baseline solutions on common pre-search snapshots. Among valid, policy-accepted
 solutions, minimize this tuple lexicographically:
 
-1. Number of distinct disrupted victim jobs.
-2. Number of distinct pods requiring actual eviction.
-3. Number of distinct relocated victim tasks.
-4. The descending sequence of frozen reference ranks of distinct disrupted jobs,
-   compared lexicographically with the smaller sequence better.
+1. Descending sequence of unique frozen DIRECT victim batch ranks, compared
+   lexicographically with the smaller sequence better.
+2. Number of distinct secondary disrupted victim job UIDs.
+3. Number of distinct secondary pods requiring actual eviction.
+4. Number of distinct secondary relocated victim tasks or existing reservations.
+5. Descending sequence of frozen secondary job ranks, compared lexicographically.
+
+Direct rank strictly outranks every secondary cost, even if preserving it requires
+more downstream disruption. For example direct batches {1,2} beat {0,3}: compare
+[2,1] with [3,0]. Compare whole sequences, including length for proper prefixes;
+there is no summed-rank objective or direct job-count objective.
+
+Freeze the actual retained victim queue traversal before either search. Each
+GetTasksToEvict removal is one atomic batch; requeue the residual CloneWithTasks
+through PushJob before continuing. Separate surplus/core batches of one JobUID
+retain separate ranks. Queue hierarchy and the configured plugin comparator chain
+remain authoritative; elasticity does not override an earlier comparator.
+Secondary job rank is that JobUID's first occurrence in this same frozen stream.
+
+Classify only actual affected tasks from final effects after cancellation. The
+root nodes are final destinations of selected admission tasks, or the existing
+node of the selected resize task. An affected victim is DIRECT when its original
+node is one of those root nodes. Its batch contributes once to the direct vector.
+Every other affected task is secondary, including off-root atomic gang companions,
+shared descendants and disconnected collateral. A job with direct tasks can also
+contribute once to the secondary job count through its secondary tasks. No effect
+is discarded because it lacks a dependency path.
+
+For explanations, connect a relocated victim's final reservation node to affected
+victims originally on that node, retaining shared children and multiple parents.
+Root adjacency takes precedence over any longer path; count each task/job once
+per applicable counter. This is the approved NODE ASSOCIATION rule, not a claim
+that particular GPU/NUMA/CPU resources caused an eviction. Co-location therefore
+suffices; no resource-overlap inference is needed.
 
 A job is disrupted if an actual eviction or a relocation of a task/existing
-reservation survives speculative cancellation. Relocation includes node, GPU/device
-or NUMA placement changes, including within the same node. Relocating a reservation
-alone does not count as a pod eviction. Evicting a running pod and restoring it
-elsewhere counts in all applicable counters. A completely undone operation that
-preserves original placement contributes nothing. Count identities once, never
-attempts or logged candidate lists.
-
-Reference ranks use each job UID's first appearance in retained-policy victim
-ordering derived from the common pre-search state. Elastic batches share the job's
-rank; freeze ranks before either solver explores candidates. Lower indexes are
-preferred victims: [1,8] loses to [3,5], because their descending sequences compare
-[8,1] > [5,3]. Higher-priority rank never overrides an earlier tuple criterion.
+reservation survives speculative cancellation. Relocation includes node, GPU/device,
+claim or NUMA placement changes, including within the same node. Relocating or
+cancelling only a reservation does not terminate a real pod. Evicting a running pod
+and restoring it elsewhere counts as eviction and relocation when secondary.
+A completely undone operation preserving original placement contributes nothing.
+Count identities once, never attempts or logged candidate lists.
 
 If the baseline succeeds in a supported test scenario, the replacement must
 succeed with an equal or better valid score. Failure remains Unknown outside that

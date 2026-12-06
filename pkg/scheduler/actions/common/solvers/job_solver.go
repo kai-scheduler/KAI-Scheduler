@@ -37,6 +37,7 @@ type JobSolver struct {
 	rankQueue                      *utils.JobsOrderByQueues
 	peekVictim                     func() *podgroup_info.PodGroupInfo
 	preserveVictimsQueue           func()
+	firstUnitVictim                common_info.PodID
 	searchAttempts, replayAttempts int
 }
 
@@ -113,6 +114,7 @@ func (s *JobSolver) SolveWithResult(
 	// unit plans retain the cheap best-first streaming path.
 	generateVictimsQueue := s.generateVictimsQueue
 	s.rankQueue = generateVictimsQueue()
+	s.firstUnitVictim = ""
 	s.peekVictim = nil
 	s.preserveVictimsQueue = nil
 	if s.rankQueue != nil {
@@ -131,7 +133,13 @@ func (s *JobSolver) SolveWithResult(
 				return nil
 			}
 			peekAvailable = false
-			return s.rankQueue.PeekNextJob()
+			job := s.rankQueue.PeekNextJob()
+			if job != nil && len(job.GetAllPodsMap()) == 1 {
+				for uid := range job.GetAllPodsMap() {
+					s.firstUnitVictim = uid
+				}
+			}
+			return job
 		}
 		s.generateVictimsQueue = func() *utils.JobsOrderByQueues {
 			peekAvailable = false
@@ -150,6 +158,7 @@ func (s *JobSolver) SolveWithResult(
 			s.generateVictimsQueue = generateVictimsQueue
 			s.peekVictim = nil
 			s.preserveVictimsQueue = nil
+			s.firstUnitVictim = ""
 		}()
 	}
 	s.quality = nil
@@ -368,12 +377,15 @@ func (s *JobSolver) evaluateScenarios(
 			}
 		}
 
-		if accept != nil && s.quality == nil && s.rankQueue != nil &&
-			len(scenarioToSolve.RecordedVictimsTasks())+len(scenarioToSolve.PotentialVictimsTasks()) > 1 {
+		if accept != nil && s.quality == nil && s.rankQueue != nil && !s.firstUnitScenario(scenarioToSolve) {
 			// Custom generators may emit plans without requesting their queue.
 			// Preserve that queue before consuming the frozen ranking reference.
 			if s.preserveVictimsQueue != nil {
 				s.preserveVictimsQueue()
+			}
+			batches, complete := s.rankQueue.Clone().DrainVictimBatchesUntil(jobBudget.Exhausted)
+			if !complete {
+				return terminalSearchResult(SearchResultDeadlineExhausted, jobBudget.ReducedBudget())
 			}
 			ranks := map[common_info.PodGroupID]int{}
 			for index := 0; !s.rankQueue.IsEmpty(); index++ {
@@ -385,7 +397,7 @@ func (s *JobSolver) evaluateScenarios(
 					ranks[victim.UID] = index
 				}
 			}
-			s.quality = captureQualityState(ssn, partialPendingJob.UID, ranks)
+			s.quality = captureLayeredQualityState(ssn, partialPendingJob, ranks, batches)
 		}
 		if accept != nil && s.quality != nil && !refinementFrozen {
 			// Successful simulation can add victim nodes to its map. Refinement

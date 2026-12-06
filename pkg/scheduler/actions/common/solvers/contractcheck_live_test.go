@@ -72,6 +72,7 @@ func TestContractComparisonLiveJobSolver(t *testing.T) {
 			}
 			sort.Strings(problem.RequiredTasks)
 			queue := liveVictimQueue(initialSession, pending)
+			problem.VictimBatches = liveVictimBatches(queue)
 			for !queue.IsEmpty() {
 				problem.VictimOrder = append(problem.VictimOrder, string(queue.PopNextJob().UID))
 			}
@@ -234,6 +235,7 @@ func TestContractComparisonLiveDeferredResize(t *testing.T) {
 	}
 	problem := contractcheck.ComparisonCase{Initial: captureTasks(ssn), PendingJobUID: string(job.UID), Mode: contractcheck.Resize, ResizeTask: resizeTask}
 	queue := liveVictimQueue(ssn, job)
+	problem.VictimBatches = liveVictimBatches(queue)
 	for !queue.IsEmpty() {
 		problem.VictimOrder = append(problem.VictimOrder, string(queue.PopNextJob().UID))
 	}
@@ -302,7 +304,20 @@ func TestContractComparisonLiveDeferredResize(t *testing.T) {
 	result, err := contractcheck.RunPaired(problem, runner(true), runner(false), validate)
 	require.NoError(t, err)
 	require.True(t, result.CoverageRequired)
-	require.Equal(t, 1, result.BaselineScore.PodEvictions)
+	require.Equal(t, []int{0}, result.BaselineScore.DirectRanks)
+	require.Zero(t, result.BaselineScore.PodEvictions)
+}
+
+func liveVictimBatches(queue *utils.JobsOrderByQueues) []contractcheck.VictimBatch {
+	var batches []contractcheck.VictimBatch
+	for _, batch := range queue.Clone().DrainVictimBatches() {
+		frozen := contractcheck.VictimBatch{JobUID: string(batch.JobUID)}
+		for _, uid := range batch.TaskUIDs {
+			frozen.TaskUIDs = append(frozen.TaskUIDs, string(uid))
+		}
+		batches = append(batches, frozen)
+	}
+	return batches
 }
 
 func capturedEvictions(before, after contractcheck.Snapshot) []string {

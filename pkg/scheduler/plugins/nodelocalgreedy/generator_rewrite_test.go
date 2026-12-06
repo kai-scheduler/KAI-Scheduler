@@ -142,16 +142,16 @@ func drainCandidateStream(t *testing.T, generator framework.ScenarioGenerator) [
 	return nil
 }
 
-// The old prefix stream needs both early small jobs before it reaches enough
-// capacity. Independent batch search finds the later single gang instead.
-func TestBundleSearchFindsOneJobInsteadOfTwoJobPrefix(t *testing.T) {
+// Protecting the later direct batch takes precedence over disrupting fewer jobs.
+// The later gang must remain available as an atomic alternative.
+func TestBundleSearchProtectsLaterBatchBeforeJobCount(t *testing.T) {
 	for name, factory := range map[string]framework.ScenarioGeneratorFactory{
 		"node-local": NewNodeLocalGreedyGenerator, "multi-node": multinodegang.NewMultiNodeGangGenerator,
 	} {
 		t.Run(name, func(t *testing.T) {
 			ssn := newGeneratorTestSession(t, map[string]int{"small": 2, "large": 2})
-			smallFirst, _ := addGeneratorTestJob(t, ssn, 1, 3, "small-first", "small")
-			smallSecond, _ := addGeneratorTestJob(t, ssn, 1, 2, "small-second", "small")
+			smallFirst, firstTasks := addGeneratorTestJob(t, ssn, 1, 3, "small-first", "small")
+			smallSecond, secondTasks := addGeneratorTestJob(t, ssn, 1, 2, "small-second", "small")
 			large, largeTasks := addGeneratorTestJob(t, ssn, 2, 1, "large", "large", "large")
 			setGeneratorTestMinAvailable(large, 2)
 			pending := addGeneratorTestPendingJob(t, ssn, 2, 10, "pending")
@@ -170,11 +170,23 @@ func TestBundleSearchFindsOneJobInsteadOfTwoJobPrefix(t *testing.T) {
 				oldJobs[task.Job] = true
 			}
 			require.Len(t, oldJobs, 2)
-			candidate := requireByNodeScenario(t, factory(ctx).Next())
-			require.ElementsMatch(t, podNames(largeTasks), podNames(candidate.PotentialVictimsTasks()))
-			for _, task := range candidate.PotentialVictimsTasks() {
-				require.Equal(t, large.UID, task.Job)
+			generator := factory(ctx)
+			candidate := requireByNodeScenario(t, generator.Next())
+			earlierTasks := append(append([]*pod_info.PodInfo{}, firstTasks...), secondTasks...)
+			require.ElementsMatch(t, podNames(earlierTasks), podNames(candidate.PotentialVictimsTasks()))
+			foundLaterGang := false
+			for next := generator.Next(); next != nil; next = generator.Next() {
+				victims := requireByNodeScenario(t, next).PotentialVictimsTasks()
+				for _, task := range victims {
+					if task.Job == large.UID {
+						for _, member := range largeTasks {
+							require.Contains(t, victims, member, "later gang must remain atomic")
+						}
+						foundLaterGang = true
+					}
+				}
 			}
+			require.True(t, foundLaterGang)
 		})
 	}
 }

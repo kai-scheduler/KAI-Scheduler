@@ -52,18 +52,31 @@ Candidates == <<"Reject", "A", "B">>
 InitialRunning == {"a", "b"}
 (* c and d are existing reservations, not running pods. *)
 Moved(m) == {t \in Victims : Base[t] # 0 /\ m[t] # 0 /\ Identity(Base[t]) # Identity(m[t])}
-Disrupted(m) == {Job(t) : t \in {v \in Victims : m[v] # Base[v]}}
+Affected(m) == {t \in Victims : m[t] # Base[t]}
+(* Original victim node versus ANY selected root's FINAL node. Resize uses p's
+   existing selected node. This is node association, not exact resource flow. *)
+RootTasks == IF Scenario = "Resize" THEN {"p"} ELSE Required
+RootNodes(m) == {Node(m[t]) : t \in {r \in RootTasks : m[r] # 0}}
+Direct(m) == {t \in Affected(m) : Base[t] # 0 /\ Node(Base[t]) \in RootNodes(m)}
+Secondary(m) == Affected(m) \ Direct(m)
+Disrupted(m) == {Job(t) : t \in Secondary(m)}
 Evicted(m) == {t \in InitialRunning : m[t] # Base[t]}
+(* Actual victim queue pop/batch ordinal, frozen separately from job rank.
+   Both gang members share one batch; only affected direct members add it. *)
+BatchOrdinal(t) == CASE t \in Batch -> 0 [] t = "c" -> 1 [] OTHER -> 2
+DirectBatches(m) == SelectSeq(<<2,1,0>>, LAMBDA r: \E t \in Direct(m): BatchOrdinal(t) = r)
 RanksDescending(js) == SelectSeq(<<8,3,1>>, LAMBDA r: \E j \in js : Rank(j) = r)
-Score(m) == <<Cardinality(Disrupted(m)), Cardinality(Evicted(m)),
-             Cardinality(Moved(m)), RanksDescending(Disrupted(m))>>
+Score(m) == <<DirectBatches(m),
+    <<Cardinality(Disrupted(m)), Cardinality(Evicted(m) \cap Secondary(m)),
+      Cardinality(Moved(m) \cap Secondary(m)), RanksDescending(Disrupted(m))>>>>
 LexSeq(a,b) == \E i \in 1..Len(a) : i <= Len(b) /\ a[i] < b[i] /\
                   \A j \in 1..(i-1) : a[j] = b[j]
 RanksLess(a,b) == LexSeq(a,b) \/
     (Len(a) < Len(b) /\ \A i \in 1..Len(a) : a[i] = b[i])
-Better(a,b) == (\E i \in 1..3 : a[i] < b[i] /\ \A j \in 1..(i-1) : a[j] = b[j])
+SecondaryLess(a,b) == (\E i \in 1..3 : a[i] < b[i] /\ \A j \in 1..(i-1) : a[j] = b[j])
               \/ ((\A i \in 1..3 : a[i] = b[i]) /\ RanksLess(a[4],b[4]))
-Reported(m) == IF Mutation = "omit-relocation" THEN [Score(m) EXCEPT ![3] = 0] ELSE Score(m)
+Better(a,b) == RanksLess(a[1],b[1]) \/ (a[1] = b[1] /\ SecondaryLess(a[2],b[2]))
+Reported(m) == IF Mutation = "omit-relocation" THEN [Score(m) EXCEPT ![2][3] = 0] ELSE Score(m)
 TreeNodes == {"root", "pair", "left", "right", "spare"}
 Children(g) == CASE g = "root" -> {"pair", "spare"}
                   [] g = "pair" -> {"left", "right"} [] OTHER -> {}
@@ -203,8 +216,9 @@ TypeOK == /\ placement \in [Tasks -> 0..6] /\ ledger \in [Slots -> Nat]
           /\ ranks \in [Jobs -> Nat] /\ accepted \subseteq [Tasks -> 0..6]
           /\ best.exists \in BOOLEAN /\ best.map \in [Tasks -> 0..6]
           /\ best.victims \subseteq Victims /\ best.policy \in BOOLEAN
-          /\ Len(best.score) = 4 /\ (\A i \in 1..3 : best.score[i] \in Nat)
-          /\ best.score[4] \in Seq({1,3,8})
+          /\ Len(best.score) = 2 /\ best.score[1] \in Seq(0..2)
+          /\ Len(best.score[2]) = 4 /\ (\A i \in 1..3 : best.score[2][i] \in Nat)
+          /\ best.score[2][4] \in Seq({1,3,8})
           /\ external \subseteq Tasks /\ pos \in 1..4
 Accounting == ledger = Ledger(placement,grown)
 CapacitySafe == \A s \in Slots : ledger[s] <= Capacity(s)

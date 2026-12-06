@@ -54,7 +54,19 @@ same-placement restarts that remain actual evictions. `QualityOrdering.tla`
 therefore checks actual eviction effects as independent sets, including an
 eviction that adds no relocation. Relocation moves reservation c without pod
 eviction and can chain through a's destination. Final effects alone determine
-disrupted jobs, actual evictions and relocations; repeated probes do not count.
+the affected task set; repeated probes do not count. Affected victims whose original
+node is any selected root task's final node are direct. Resize uses the selected
+root's existing node. This node association is deliberately not exact resource
+flow: direct membership wins even for tasks also reachable indirectly. Every
+affected non-direct task is secondary, including disconnected collateral.
+Primary quality is the descending unique eviction-batch ordinal vector, minimized
+lexicographically with shorter proper prefixes preferred. Batch order is the real
+victim queue pop order including elastic/core interleaving, not collapsed job
+rank. Primary improvement beats any secondary cost. Only secondary tasks count
+toward the subsequent disrupted-job, actual-pod-eviction, relocation, descending
+frozen-job-rank criteria. A job split across direct and secondary tasks counts
+its secondary part normally. Removed reservations disrupt a job but are not pod
+evictions; same-node device/NUMA changes remain relocations.
 Frozen job ranks are taken once from the common initial state.
 
 Normative regression checks are `BaselineCovered` and `BaselineQuality`: in the
@@ -65,13 +77,18 @@ never Infeasible. No completeness claim follows for arbitrary inputs.
 `QualityNoWorse` is an unused extra diagnostic of this particular best-seen search,
 not a normative demand that all future heuristics optimize all explored plans.
 
-The separate two-state `QualityOrdering` fixtures isolate each comparison stage:
-distinct disrupted jobs, distinct actual pod evictions, distinct relocations,
-then frozen ranks sorted descending. The rank case compares `[8,1]` with `[5,3]`
-and expects the latter. Each stage has an inversion mutation that fails its
-independently stated expected winner. The main model also mutates omitted
-relocation scoring, statement leaks, split gangs, dropped required tasks,
-validator/protection bypass, rollback, premature failure and baseline quality.
+The separate two-state `QualityOrdering` fixtures isolate the four secondary
+criteria and eleven structural/primary cases: primary dominance, elastic/core
+batch interleaving, proper-prefix ordering, direct plus indirect membership,
+shared descendants and disconnected collateral, a job spanning both layers,
+cancelled effects, batch deduplication, same-node device/NUMA relocation,
+existing resize-root node association, and multiple selected root nodes.
+Every fixture has a winner-inversion mutation and an explicit reachability
+witness. Five additional mutations model actual wrong alternatives: global
+secondary-first comparison, job-rank collapse, indirect overriding direct,
+omitted collateral, and node-only relocation comparison. Fixture invariants
+independently assert concrete sets/vectors, rather than calling the comparator
+as their expected answer. The main model retains lifecycle/validity mutations.
 
 Ordinary successful statements transfer from Solver to Caller; caller discard
 restores the original state. Successful undo is checked independently. Undo
@@ -88,8 +105,4 @@ nonstuttering step advances a finite phase/attempt/completed-operation measure,
 so completion follows under those assumptions. This is neither general
 starvation freedom nor a guarantee for failing/exhausted-budget searches.
 
-Positive generated/distinct state counts before final type strengthening:
-Admission 521/212; Elastic 369/180; Resize 317/164; Relocation 665/244;
-Failure and ProtectedOnly 261/81; BudgetExhaustion 64/23; Protected 521/212;
-SimulationFailure 541/235; each Quality fixture 2/2; FairProgress 453/144.
-Use the runner's final report for authoritative final counts and tool versions.
+Use the runner's final report for authoritative state counts and tool versions.

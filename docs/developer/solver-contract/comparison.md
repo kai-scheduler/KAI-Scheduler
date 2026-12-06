@@ -13,10 +13,11 @@ rebuild has an identical projection). Mutating the input projection is an error.
 The API is independent of either solver implementation; replace the candidate
 runner to test a later rewrite.
 
-`Freeze` copies the case and derives job ranks from the retained-policy victim
-order, drained before either search. Identity is job UID. The first appearance's
-zero-based list index is retained, including gaps from repeated elastic batches.
-Rank maps stay private; the public case accessor returns another deep copy.
+`Freeze` copies the case and uses the retained-policy eviction batch stream,
+drained before either search. Every batch carries its JobUID and task UIDs;
+residual jobs are peeled and requeued under retained ordering. Each batch's
+zero-based stream index is distinct, including surplus/core of the same job.
+Secondary job rank is its first batch occurrence. Rank maps stay private; the public case accessor returns another deep copy.
 Callers must preserve all state relevant to their fixture, including configuration,
 budgets, resource inventories and policy inputs, in the projection or its opaque
 payload. Task identities, job membership, placement identities and ownership are
@@ -34,22 +35,36 @@ no worse than that baseline. Two unknown results carry no completeness claim.
 
 Scores compare these fields in this order, with smaller values better:
 
-1. Distinct disrupted victim job UIDs, including reservation-only changes.
-2. Distinct real pod eviction effects retained after cancellation.
-3. Distinct victim tasks restored to a different node, device set or NUMA set.
-4. Disrupted jobs' frozen ranks sorted descending, compared lexicographically.
+1. Unique direct victim batch ranks sorted descending, compared lexicographically.
+2. Distinct secondary disrupted victim job UIDs, including reservation-only changes.
+3. Distinct secondary real pod eviction effects retained after cancellation.
+4. Distinct secondary relocated victim tasks or existing reservations.
+5. Secondary disrupted jobs' frozen ranks sorted descending, compared lexicographically.
 
-Thus ranks `[1,8]` produce comparison sequence `[8,1]` and lose to `[3,5]`, whose
-sequence is `[5,3]`. No summed-rank objective or additional placement tie break is
-used. Repeated probes and diagnostic victim names never enter the score. A
-reservation move counts as disruption and relocation without a pod eviction.
-Removing a task without a destination counts eviction/disruption, not relocation.
-A same-node device or NUMA change is a relocation. Fully cancelled speculative
-evictions that preserve original placement and state contribute nothing. Explicit
+Direct order strictly wins before secondary disruption counts. Direct {1,2} wins
+over {0,3}, because [2,1] is smaller than [3,0]; proper prefixes prefer the shorter
+sequence. No summed ranks or extra deterministic placement tie break is used.
+
+The root nodes are the FINAL destinations of selected admission tasks, or the
+existing node for resize. An actually affected victim task is direct if its
+original node is in that set. Its frozen batch contributes once to the direct
+vector. Every other affected task is secondary: include off-root atomic companions,
+shared descendants and disconnected collateral. A job can have both direct and
+secondary tasks; count its secondary job identity once. Recursive explanations
+join relocated victims' final reservation nodes to affected victims' original
+nodes, preserving multiple parents. Direct membership takes precedence over a
+longer path. This approved node association deliberately does not assert exact
+GPU/NUMA/CPU resource causality.
+
+Repeated probes and diagnostic victim names never enter the score. A reservation
+move counts disruption/relocation without a real pod eviction. Cancellation of a
+reservation counts disruption without termination or a destination relocation.
+A real pod removed without a destination counts eviction/disruption, not relocation.
+Same-node device, claim or NUMA changes are relocations. Fully cancelled speculative
+evictions preserving original placement and state contribute nothing. Explicit
 eviction of a running pod retained as a same-location reservation counts eviction
-and disruption without relocation; an unchanged running pod cannot be called an
-actual eviction. Duplicate eviction IDs and duplicate/empty device identities
-are rejected. Running victim relocation requires an actual eviction effect.
+and disruption without relocation. Duplicate eviction IDs and duplicate/empty
+device identities are rejected. Running relocation requires an actual eviction.
 
 The scalar `Check` oracle remains independent of search, scheduler resource types
 and predicates. It checks only explicitly represented scalar feasibility and flat
@@ -95,7 +110,7 @@ Valid final results do not need to have invoked a candidate callback at all.
 
 `CompareFixture(t, topology, Options)` runs the baseline and injectable candidate
 on independent builds of an existing fixture, with the same pre-search state,
-frozen job-level ranks, policy, selected batch and budget configuration. Every
+frozen batch/task ranks, policy, selected batch and budget configuration. Every
 returned statement is checked before commit and discarded afterward. Admission
 checks original gang satisfaction and progress; resize separately checks actual
 same-node growth feasibility. Eventual resource ledger sanity is checked too.
@@ -105,8 +120,9 @@ The default baseline now uses `Baseline`: frozen pre-rewrite JobSolver and defau
 generator factories from checkpoint `80415270`. The candidate uses the rewritten
 `Current` implementation. Baseline factories are temporarily installed only for
 that side and restored afterward. `Options.Candidate` can inject another implementation.
-See [algorithm validation](solver-algorithms-validation.md) for the current paired
-results; [the earlier refactor](solver-rewrite-validation.md) is historical.
+See [layered quality validation](layered-quality-validation.md) for current results.
+The earlier [algorithm validation](solver-algorithms-validation.md) and
+[refactor validation](solver-rewrite-validation.md) use the superseded flat objective.
 `Options.Prepare` reproduces prerequisite retained actions or fixture setup
 independently on each side.
 
@@ -131,6 +147,24 @@ not a claim that a postcommit action state owns a live statement or a differenti
 replay of every future scheduling round. The original multi-round tests still
 exercise their complete action sequence. Cluster e2e tests are not instrumented
 by this in-memory adapter.
+
+## Direct priority and secondary disruption regressions
+
+`TestAlgorithmProtectsLaterDirectVictimsBeforeDisruptionCounts` requires the
+same earlier two direct jobs as the frozen baseline, rather than switching to a
+later one-job gang solely to reduce the job counter. Both default generators are
+checked separately.
+
+`TestAlgorithmReducesDownstreamDisruptionWithSameDirectVictim` forces the root
+onto node0 and preserves the entitled four-GPU direct victim through relocation.
+The root queue's higher priority breaks the allocation tie; ordinary in-quota
+priority reclaim stays disabled, so leaving the direct victim evicted is rejected
+by retained policy. The baseline restores it on node1, evicting two two-GPU jobs.
+The replacement restores it on node2, evicting one four-GPU job. Both have direct
+batch ranks `[3]`; secondary jobs/pod evictions improve from 2/2 to 1/1. This is a
+real retained simulation and quota comparison, without a substitute validator.
+The original elastic e2e tests also require one original running pod from each
+job to survive on its original node, preserving surplus-before-core behavior.
 
 ## Input isolation, scores and rollback observations
 
@@ -182,7 +216,7 @@ Artifacts are certificates, not trusted policy assertions: a validator is requir
 on both creation and replay. The API does not serialize a live framework session.
 
 Comparison unit tests include positive and deliberately worse candidates for all
-four score levels, reversed comparisons, `[1,8]` versus `[3,5]`, same-job multiple
+five score levels, reversed comparisons, `[1,8]` versus `[3,5]`, same-job multiple
 pod effects, reservation/node/device/NUMA moves, undone eviction, missing eviction,
 invalid identity, duplicate effects, frozen-rank and input mutation, failed-result
 ownership/state leakage, selected-batch integrity, admission/resize distinction,

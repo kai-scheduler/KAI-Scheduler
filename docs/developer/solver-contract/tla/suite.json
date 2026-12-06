@@ -251,6 +251,300 @@
       "module": "SolverContract",
       "kind": "witness",
       "invariant": "NoSimulationFailureWitness"
+    },
+    {
+      "name": "WitnessQualityJobs",
+      "config": "WitnessQualityJobs.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "WitnessQualityEvictions",
+      "config": "WitnessQualityEvictions.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "WitnessQualityRelocations",
+      "config": "WitnessQualityRelocations.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "WitnessQualityRanks",
+      "config": "WitnessQualityRanks.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "QualityPrimaryDominance",
+      "config": "QualityPrimaryDominance.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityPrimaryDominance",
+      "config": "MutateQualityPrimaryDominance.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "WitnessQualityPrimaryDominance",
+      "config": "WitnessQualityPrimaryDominance.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "QualityBatchInterleave",
+      "config": "QualityBatchInterleave.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityBatchInterleave",
+      "config": "MutateQualityBatchInterleave.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "WitnessQualityBatchInterleave",
+      "config": "WitnessQualityBatchInterleave.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "QualityPrefix",
+      "config": "QualityPrefix.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityPrefix",
+      "config": "MutateQualityPrefix.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "WitnessQualityPrefix",
+      "config": "WitnessQualityPrefix.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "QualityDirectIndirect",
+      "config": "QualityDirectIndirect.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityDirectIndirect",
+      "config": "MutateQualityDirectIndirect.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "WitnessQualityDirectIndirect",
+      "config": "WitnessQualityDirectIndirect.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "QualitySharedCollateral",
+      "config": "QualitySharedCollateral.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualitySharedCollateral",
+      "config": "MutateQualitySharedCollateral.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "WitnessQualitySharedCollateral",
+      "config": "WitnessQualitySharedCollateral.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "QualitySplitJob",
+      "config": "QualitySplitJob.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualitySplitJob",
+      "config": "MutateQualitySplitJob.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "WitnessQualitySplitJob",
+      "config": "WitnessQualitySplitJob.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "QualityCancellation",
+      "config": "QualityCancellation.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityCancellation",
+      "config": "MutateQualityCancellation.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "WitnessQualityCancellation",
+      "config": "WitnessQualityCancellation.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "QualityBatchDedupe",
+      "config": "QualityBatchDedupe.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityBatchDedupe",
+      "config": "MutateQualityBatchDedupe.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "WitnessQualityBatchDedupe",
+      "config": "WitnessQualityBatchDedupe.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "QualityNodePlacement",
+      "config": "QualityNodePlacement.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityNodePlacement",
+      "config": "MutateQualityNodePlacement.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "WitnessQualityNodePlacement",
+      "config": "WitnessQualityNodePlacement.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "QualityResizeNode",
+      "config": "QualityResizeNode.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityResizeNode",
+      "config": "MutateQualityResizeNode.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "WitnessQualityResizeNode",
+      "config": "WitnessQualityResizeNode.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "QualityMultiRoot",
+      "config": "QualityMultiRoot.cfg",
+      "module": "QualityOrdering",
+      "kind": "positive",
+      "invariant": null
+    },
+    {
+      "name": "MutateQualityMultiRoot",
+      "config": "MutateQualityMultiRoot.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "WitnessQualityMultiRoot",
+      "config": "WitnessQualityMultiRoot.cfg",
+      "module": "QualityOrdering",
+      "kind": "witness",
+      "invariant": "NoQualityWitness"
+    },
+    {
+      "name": "MutateSemanticPrimaryDominance",
+      "config": "MutateSemanticPrimaryDominance.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "MutateSemanticBatchInterleave",
+      "config": "MutateSemanticBatchInterleave.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "MutateSemanticDirectIndirect",
+      "config": "MutateSemanticDirectIndirect.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "MutateSemanticSharedCollateral",
+      "config": "MutateSemanticSharedCollateral.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
+    },
+    {
+      "name": "MutateSemanticNodePlacement",
+      "config": "MutateSemanticNodePlacement.cfg",
+      "module": "QualityOrdering",
+      "kind": "mutation",
+      "invariant": "ExpectedWinner"
     }
   ],
   "copyright": "Copyright 2026 NVIDIA CORPORATION",

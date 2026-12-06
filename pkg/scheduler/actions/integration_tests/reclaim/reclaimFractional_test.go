@@ -408,20 +408,19 @@ func getReclaimFractionalTestsMetadata() []integration_tests_utils.TestTopologyM
 				},
 				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
 					"running_job0": {
+						NodeName:     "node0",
 						GPUsRequired: 1,
-						Status:       pod_status.Pending,
+						Status:       pod_status.Running,
 					},
 					"running_job1": {
-						NodeName:     "node0",
 						GPUsRequired: 0.5,
 						GPUGroups:    []string{"0"},
-						Status:       pod_status.Running,
+						Status:       pod_status.Pending,
 					},
 					"running_job2": {
-						NodeName:     "node0",
 						GPUsRequired: 0.5,
 						GPUGroups:    []string{"0"},
-						Status:       pod_status.Running,
+						Status:       pod_status.Pending,
 					},
 					"pending_job0": {
 						NodeName:     "node0",

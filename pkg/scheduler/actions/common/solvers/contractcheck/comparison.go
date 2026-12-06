@@ -54,6 +54,9 @@ type ComparisonCase struct {
 	// VictimOrder is drained using retained policy BEFORE either search. Repeated
 	// elastic batches use the job UID's first appearance, not a fresh batch rank.
 	VictimOrder []string
+	// VictimBatches preserves separate elastic surplus and core removals in
+	// retained policy order. Older cases may omit this list.
+	VictimBatches []VictimBatch
 }
 
 type Outcome struct {
@@ -71,12 +74,18 @@ type Outcome struct {
 }
 
 type Score struct {
+	// DirectRanks contains unique affected batch indices, sorted descending.
+	// The remaining fields count only affected tasks outside root source nodes.
+	DirectRanks                              []int
 	DisruptedJobs, PodEvictions, Relocations int
 	DescendingRanks                          []int
 }
 
 // Compare returns -1 if a is better, +1 if b is better, and 0 on an allowed tie.
 func (a Score) Compare(b Score) int {
+	if order := slices.Compare(a.DirectRanks, b.DirectRanks); order != 0 {
+		return order
+	}
 	for _, pair := range [][2]int{{a.DisruptedJobs, b.DisruptedJobs}, {a.PodEvictions, b.PodEvictions}, {a.Relocations, b.Relocations}} {
 		if pair[0] < pair[1] {
 			return -1
@@ -105,6 +114,9 @@ func Freeze(problem ComparisonCase) (*Reference, error) {
 	}
 	if problem.PendingJobUID == "" {
 		return nil, fmt.Errorf("empty pending job UID")
+	}
+	if err := validateVictimBatches(problem, tasks); err != nil {
+		return nil, err
 	}
 	if problem.Mode == Admission {
 		if len(problem.RequiredTasks) == 0 {
@@ -204,7 +216,22 @@ func (r *Reference) Validate(out Outcome) (Score, error) {
 		evicted[id] = true
 	}
 	disrupted := map[string]bool{}
-	score := Score{PodEvictions: len(evicted)}
+	rootNodes := map[string]bool{}
+	if r.problem.Mode == Resize {
+		rootNodes[before[r.problem.ResizeTask].Location.Node] = true
+	} else {
+		for _, id := range r.problem.RequiredTasks {
+			rootNodes[after[id].Location.Node] = true
+		}
+	}
+	batchRanks := map[string]int{}
+	for rank, batch := range r.problem.VictimBatches {
+		for _, id := range batch.TaskUIDs {
+			batchRanks[id] = rank
+		}
+	}
+	direct := map[int]bool{}
+	score := Score{}
 	for id, task := range before {
 		final := after[id]
 		if task.JobUID == r.problem.PendingJobUID {
@@ -227,11 +254,26 @@ func (r *Reference) Validate(out Outcome) (Score, error) {
 		if task.Running && !evicted[id] {
 			return Score{}, fmt.Errorf("running victim moved without actual eviction %q", id)
 		}
+		if rootNodes[task.Location.Node] {
+			rank, exists := batchRanks[id]
+			if !exists {
+				return Score{}, fmt.Errorf("direct victim %q has no frozen batch rank", id)
+			}
+			direct[rank] = true
+			continue
+		}
 		disrupted[task.JobUID] = true
+		if evicted[id] {
+			score.PodEvictions++
+		}
 		if moved && final.Location.Node != "" {
 			score.Relocations++
 		}
 	}
+	for rank := range direct {
+		score.DirectRanks = append(score.DirectRanks, rank)
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(score.DirectRanks)))
 	score.DisruptedJobs = len(disrupted)
 	for uid := range disrupted {
 		rank, ok := r.ranks[uid]

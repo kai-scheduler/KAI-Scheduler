@@ -49,9 +49,9 @@ func (s *JobSolver) refineSolution(ssn *framework.Session, first *scenario.ByNod
 		return incumbent
 	}
 	best := s.quality.Score()
-	// Stop cheaply on small incumbents; this is a bounded-search heuristic,
-	// not a proof that one-job results cannot be improved.
-	if best.DisruptedJobs <= 1 && best.PodEvictions <= 1 && best.Relocations == 0 {
+	// No downstream effects can beat zero, but any nonempty direct rank vector
+	// can still improve regardless of how few jobs the incumbent disrupts.
+	if len(best.DirectRanks) == 0 && best.DisruptedJobs == 0 {
 		return incumbent
 	}
 	remaining := budget.Remaining()
@@ -101,7 +101,7 @@ func (s *JobSolver) refineSolution(ssn *framework.Session, first *scenario.ByNod
 			outcome = string(SearchResultSolved)
 		}
 		portfolio.ObserveCurrentAttempt(outcome)
-		if best.DisruptedJobs == 0 {
+		if len(best.DirectRanks) == 0 && best.DisruptedJobs == 0 {
 			break
 		}
 	}

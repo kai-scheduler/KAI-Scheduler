@@ -99,7 +99,7 @@ func DescribeReclaimElasticSpecs() bool {
 			Expect(err).To(Succeed())
 			wait.ForPodScheduled(ctx, testCtx.ControllerClient, reclaimerPod)
 
-			// Evicting one whole job disrupts fewer jobs than taking one pod from each.
+			// Consume both earlier elastic surplus batches before either job core.
 			wait.ForPodsWithCondition(ctx, testCtx.ControllerClient, func(watch.Event) bool {
 				pods, err := testCtx.KubeClientset.CoreV1().Pods(reclaimeeNamespace).List(ctx, metav1.ListOptions{
 					LabelSelector: victimSelector,
@@ -117,7 +117,7 @@ func DescribeReclaimElasticSpecs() bool {
 					remainingByJob[pod.Labels[PodGroupLabelName]]++
 				}
 				first, second := remainingByJob[reclaimeePodgroup1.Name], remainingByJob[reclaimeePodgroup2.Name]
-				return (first == 0 && second == 2) || (first == 2 && second == 0)
+				return first == 1 && second == 1
 			})
 		})
 

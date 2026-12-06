@@ -10,10 +10,12 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
@@ -21,11 +23,15 @@ import (
 // solutionQuality measures retained final effects, independently of the candidate's
 // victim descriptors. Smaller values are preferred at the first differing field.
 type solutionQuality struct {
+	DirectRanks                              []int
 	DisruptedJobs, PodEvictions, Relocations int
 	DescendingRanks                          []int
 }
 
 func (a solutionQuality) Compare(b solutionQuality) int {
+	if order := slices.Compare(a.DirectRanks, b.DirectRanks); order != 0 {
+		return order
+	}
 	for _, pair := range [][2]int{{a.DisruptedJobs, b.DisruptedJobs}, {a.PodEvictions, b.PodEvictions}, {a.Relocations, b.Relocations}} {
 		if order := cmp.Compare(pair[0], pair[1]); order != 0 {
 			return order
@@ -50,9 +56,31 @@ type qualityPlacement struct {
 }
 
 type qualityState struct {
-	ssn   *framework.Session
-	tasks []qualityTask
-	ranks map[common_info.PodGroupID]int
+	ssn        *framework.Session
+	tasks      []qualityTask
+	ranks      map[common_info.PodGroupID]int
+	target     common_info.PodGroupID
+	roots      []common_info.PodID
+	batchRanks map[common_info.PodID]int
+}
+
+// Direct order is frozen before speculation. Root task identities select only
+// this admission batch (or resize stand-in), not previously placed target pods.
+func captureLayeredQualityState(ssn *framework.Session, target *podgroup_info.PodGroupInfo,
+	ranks map[common_info.PodGroupID]int, batches []utils.VictimBatch) *qualityState {
+	state := captureQualityState(ssn, target.UID, ranks)
+	state.target = target.UID
+	state.batchRanks = make(map[common_info.PodID]int)
+	for rank, batch := range batches {
+		for _, uid := range batch.TaskUIDs {
+			state.batchRanks[uid] = rank
+		}
+	}
+	for _, task := range podgroup_info.GetTasksToAllocate(target, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
+		podgroup_info.SimulatedTaskAllocation) {
+		state.roots = append(state.roots, task.UID)
+	}
+	return state
 }
 
 // captureQualityState runs in the restored pre-search scheduling state before a
@@ -111,6 +139,15 @@ func captureQualityState(ssn *framework.Session, target common_info.PodGroupID,
 // reservations omitted from a candidate's reported victim list.
 func (state *qualityState) Score() solutionQuality {
 	var score solutionQuality
+	rootNodes := map[string]bool{}
+	if target := state.ssn.ClusterInfo.PodGroupInfos[state.target]; target != nil {
+		for _, uid := range state.roots {
+			if task := target.GetAllPodsMap()[uid]; task != nil && task.NodeName != "" {
+				rootNodes[task.NodeName] = true
+			}
+		}
+	}
+	direct := map[int]bool{}
 	disrupted := make(map[common_info.PodGroupID]struct{})
 	for _, before := range state.tasks {
 		var after *pod_info.PodInfo
@@ -123,6 +160,17 @@ func (state *qualityState) Score() solutionQuality {
 		if !moved && !evicted {
 			continue
 		}
+		// This is the agreed node association, not resource-level provenance.
+		// All remaining effects, including off-root gang companions, are charged
+		// downstream rather than disappearing when no dependency path is known.
+		if rootNodes[before.place.node] {
+			rank, ok := state.batchRanks[before.uid]
+			if !ok {
+				rank = int(^uint(0) >> 1)
+			}
+			direct[rank] = true
+			continue
+		}
 		disrupted[before.job] = struct{}{}
 		if evicted {
 			score.PodEvictions++
@@ -131,6 +179,10 @@ func (state *qualityState) Score() solutionQuality {
 			score.Relocations++
 		}
 	}
+	for rank := range direct {
+		score.DirectRanks = append(score.DirectRanks, rank)
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(score.DirectRanks)))
 	score.DisruptedJobs = len(disrupted)
 	for uid := range disrupted {
 		rank, ok := state.ranks[uid]

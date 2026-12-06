@@ -249,6 +249,13 @@ func CompareFixture(t *testing.T, topology test_utils.TestTopologyBasic, options
 				sort.Strings(problem.RequiredTasks)
 			}
 			queue := ReclaimQueue(initial, job, resizeNode)()
+			for _, batch := range queue.Clone().DrainVictimBatches() {
+				frozen := contractcheck.VictimBatch{JobUID: string(batch.JobUID)}
+				for _, uid := range batch.TaskUIDs {
+					frozen.TaskUIDs = append(frozen.TaskUIDs, string(uid))
+				}
+				problem.VictimBatches = append(problem.VictimBatches, frozen)
+			}
 			for !queue.IsEmpty() {
 				problem.VictimOrder = append(problem.VictimOrder, string(queue.PopNextJob().UID))
 			}

@@ -26,8 +26,8 @@ const victimSearchExpansions = 24
 const victimSearchFrontier = 128
 
 // VictimBundleGenerator searches atomic eviction batches rather than accumulating
-// every earlier queue entry. A bounded best-first frontier prefers fewer disrupted
-// jobs and pods, then protects later victim ranks. Retained simulation and policy
+// every earlier queue entry. The frontier protects later eviction batches before
+// considering raw cost. Retained simulation and policy
 // validation decide whether a bundle is usable; this ordering is only a heuristic
 // for final effects, which can include cancellation and relocation.
 type VictimBundleGenerator struct {
@@ -48,7 +48,6 @@ type VictimBundleGenerator struct {
 	baselineGPU, baselineCPU     float64
 	queue                        *utils.JobsOrderByQueues
 	recorded                     map[common_info.PodID]bool
-	ranks                        map[common_info.PodGroupID]int
 	requiredByJob                map[common_info.PodGroupID]uint64
 	pops                         int
 	poolBuilt                    bool
@@ -61,7 +60,6 @@ type searchVictimBatch struct {
 	materialized   bool
 	tasks          []*pod_info.PodInfo
 	representative *podgroup_info.PodGroupInfo
-	rank           int
 	nodes          map[string]bool
 	// Includes this batch and every earlier removal on which its residual job depends.
 	required uint64
@@ -69,33 +67,25 @@ type searchVictimBatch struct {
 }
 
 type victimBundle struct {
-	indexes    []int
-	jobs, pods int
-	ranks      []int
-	gpu, cpu   float64
+	indexes  []int
+	gpu, cpu float64
 }
 type bundleHeap []victimBundle
 
 func (h bundleHeap) Len() int { return len(h) }
 func (h bundleHeap) Less(i, j int) bool {
 	a, b := h[i], h[j]
-	if a.jobs != b.jobs {
-		return a.jobs < b.jobs
-	}
-	if a.pods != b.pods {
-		return a.pods < b.pods
-	}
-	for k := 0; k < len(a.ranks) && k < len(b.ranks); k++ {
-		if a.ranks[k] != b.ranks[k] {
-			return a.ranks[k] < b.ranks[k]
+	// Indexes are chronological batch ranks in this search stream. Compare the
+	// most protected removal first; elastic surplus and core remain distinct.
+	for ai, bi := len(a.indexes)-1, len(b.indexes)-1; ai >= 0 && bi >= 0; ai, bi = ai-1, bi-1 {
+		if a.indexes[ai] != b.indexes[bi] {
+			return a.indexes[ai] < b.indexes[bi]
 		}
 	}
-	for k := 0; k < len(a.indexes) && k < len(b.indexes); k++ {
-		if a.indexes[k] != b.indexes[k] {
-			return a.indexes[k] < b.indexes[k]
-		}
+	if len(a.indexes) != len(b.indexes) {
+		return len(a.indexes) < len(b.indexes)
 	}
-	return len(a.indexes) < len(b.indexes)
+	return false
 }
 func (h bundleHeap) Swap(i, j int)       { h[i], h[j] = h[j], h[i] }
 func (h *bundleHeap) Push(x interface{}) { *h = append(*h, x.(victimBundle)) }
@@ -239,7 +229,6 @@ func (g *VictimBundleGenerator) initialize() {
 	for _, task := range g.recordedTasks {
 		recorded[task.UID] = true
 	}
-	g.ranks = map[common_info.PodGroupID]int{}
 	g.requiredByJob = map[common_info.PodGroupID]uint64{}
 	// A single-task, first-rank batch already has minimum nonempty raw cost.
 	// Preserve the residual queue so unsuccessful simulation can resume the full
@@ -259,7 +248,7 @@ func (g *VictimBundleGenerator) initialize() {
 }
 
 func (g *VictimBundleGenerator) fillPool(stopAfterFirst bool) bool {
-	queue, recorded, ranks, requiredByJob := g.queue, g.recorded, g.ranks, g.requiredByJob
+	queue, recorded, requiredByJob := g.queue, g.recorded, g.requiredByJob
 	// Bound queue pops as well as batches: empty and recorded-only jobs cannot
 	// consume unbounded work before the caller's next cooperative budget check.
 	for g.pops < victimSearchPool && !queue.IsEmpty() {
@@ -268,11 +257,6 @@ func (g *VictimBundleGenerator) fillPool(stopAfterFirst bool) bool {
 		}
 		g.pops++
 		job := queue.PopNextJob()
-		rank, ok := ranks[job.UID]
-		if !ok {
-			rank = len(ranks)
-			ranks[job.UID] = rank
-		}
 		// Remove recorded tasks before asking for the next elastic batch. A mixed
 		// batch must never silently drop its unrecorded half or requeue itself.
 		remaining := make([]*pod_info.PodInfo, 0, len(job.GetAllPodsMap()))
@@ -318,7 +302,7 @@ func (g *VictimBundleGenerator) fillPool(stopAfterFirst bool) bool {
 		if !more {
 			required |= previous
 		}
-		batch := searchVictimBatch{tasks: tasks, representative: job, rank: rank, nodes: nodes, required: required}
+		batch := searchVictimBatch{tasks: tasks, representative: job, nodes: nodes, required: required}
 		for _, task := range tasks {
 			batch.gpu += task.AcceptedGpuRequirement.GetGpusQuota()
 			batch.cpu += task.ResReqVector.Get(resource_info.CPUIndex)
@@ -451,20 +435,12 @@ func (g *VictimBundleGenerator) enqueue(indexes []int) {
 		return
 	}
 	g.queued[key] = true
-	jobs := map[common_info.PodGroupID]int{}
 	bundle := victimBundle{indexes: indexes}
 	for _, bi := range indexes {
 		batch := g.batches[bi]
-		bundle.pods += len(batch.tasks)
 		bundle.gpu += batch.gpu
 		bundle.cpu += batch.cpu
-		jobs[batch.representative.UID] = batch.rank
 	}
-	bundle.jobs = len(jobs)
-	for _, rank := range jobs {
-		bundle.ranks = append(bundle.ranks, rank)
-	}
-	sort.Sort(sort.Reverse(sort.IntSlice(bundle.ranks)))
 	heap.Push(&g.frontier, bundle)
 }
 func bundleKey(indexes []int) string {

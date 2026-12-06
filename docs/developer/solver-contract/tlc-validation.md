@@ -1,12 +1,13 @@
 <!-- Copyright 2026 NVIDIA CORPORATION -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# TLA+ and initial comparison validation, 2026-12-06
+# TLA+ layered quality validation and historical comparison record, 2026-12-06
 
-The model-check results below remain valid. The later
-[reclaim comparison expansion](reclaim-comparison-validation.md) supersedes the
-six-fixture coverage and ScenarioInfo correspondence limitation of this record;
-final scenarios are now reconstructed independently from observed effects.
+The current TLA+ suite checks the corrected layered quality contract. Earlier
+comparison observations farther below are historical; a gain measured with the
+old global job-count-first ordering is not evidence of improvement under the
+corrected ordering. The [reclaim comparison expansion](reclaim-comparison-validation.md)
+also remains a record of its own inputs, not a rerun under this TLA+ revision.
 
 Accepted decisions: [decisions.md](decisions.md). Baseline is upstream main
 `80fdef6373cedf3cec052b2942b8da82bce576db`; the previous prose/checker groundwork
@@ -15,15 +16,18 @@ placement, policy and Statement implementations are unchanged.
 
 ## TLA+ model checks
 
-The final stable suite passed **35/35**: **14 positive checks**, **13 mutation
-counterexamples**, and **8 reachability witnesses**. See the machine-readable
+The final stable suite passed **77/77**: **25 positive checks**, **29 mutation
+counterexamples**, and **23 reachability witnesses**. See the machine-readable
 [results and input hashes](tlc-results.json), [suite manifest](tla/suite.json),
-and [model assumptions/bounds](tla/README.md). A fresh independent reviewer ran
-the full suite separately with identical outcomes and unchanged input hashes.
+and [model assumptions/bounds](tla/README.md). The current run retained unchanged model/config/runner input hashes. The
+earlier independent review applies to its historical suite, not these revisions.
+The corrected BatchDedupe fixture keeps its shared atomic batch within one job;
+its smaller affected set means a companion was fully restored after atomic
+speculative eviction. A global fixture invariant prohibits batches crossing jobs.
 
 The state-transition module is [SolverContract.tla](tla/SolverContract.tla).
-[QualityOrdering.tla](tla/QualityOrdering.tla) separately checks the four comparison
-stages against independent expected winners. The model is actual executable TLA+;
+[QualityOrdering.tla](tla/QualityOrdering.tla) separately checks all four secondary criteria plus eleven primary/association
+fixtures against independent expected winners. The model is actual executable TLA+;
 no PlusCal translation or prose-only substitution is involved.
 
 | Positive configuration | Generated / distinct states | Checked purpose |
@@ -37,7 +41,8 @@ no PlusCal translation or prose-only substitution is involved.
 | Protected | 521 / 212 | Reject forbidden victim while retaining a legal solution |
 | ProtectedOnly | 261 / 81 | No legal baseline when only forbidden solution remains |
 | SimulationFailure | 541 / 235 | Failed Fit followed by undo and fallback |
-| QualityJobs / Evictions / Relocations / Ranks | 2 / 2 each | Independently expected lexicographic winner at each stage |
+| QualityJobs / Evictions / Relocations / Ranks | 2 / 2 each | Independently expected secondary lexicographic winner at each stage |
+| Eleven additional Quality fixtures | 2 / 2 each | Primary dominance, batch interleaving, prefix, direct/indirect overlap, shared/collateral effects, split job, cancellation, batch dedupe, same-node placement, resize root and multiple roots |
 | FairProgress | 453 / 144 | Conditional temporal eventual completion |
 
 FairProgress checks `EventuallyScheduled` with weak fairness of a finite acyclic
@@ -62,16 +67,22 @@ the runner. Six runner-unit checks exercise this classification.
 | Incomplete speculative undo | CleanRollback |
 | Pick worse-than-baseline result | BaselineQuality |
 | Omit relocation from score | ScoreCorrect |
-| Invert each of four quality stages | ExpectedWinner (four separate configurations) |
+| Invert each of fifteen quality fixtures | ExpectedWinner (fifteen separate configurations) |
+| Compare secondary costs before primary batch vector | ExpectedWinner |
+| Collapse interleaved elastic/core batch ordinals into job ranks | ExpectedWinner |
+| Let indirect membership override direct node association | ExpectedWinner |
+| Omit disconnected collateral from secondary effects | ExpectedWinner |
+| Ignore same-node placement changes in relocation comparison | ExpectedWinner |
 | Ignore protected victim | ProtectedVictims |
 | Premature unsuccessful return despite designated baseline coverage | BaselineCovered |
 
-The eight witness configurations deliberately assert the absence of admission,
+The eight lifecycle witness configurations deliberately assert the absence of admission,
 resize, same-node relocation, partial external commit, clean Unknown, protected
 candidate rejection, cancelled eviction, and failed simulation/fallback. Their
 expected counterexamples establish reachability, preventing claims supported only
 by unreachable success conditions. Witness failure is intentional and distinct
-from a mutation of correct behavior.
+from a mutation of correct behavior. Fifteen additional winner witnesses establish
+that every standalone quality fixture reaches its independently checked decision.
 
 ## Toolchain and reproduction
 
@@ -83,7 +94,7 @@ Pinned official [TLA+ release v1.7.4](https://github.com/tlaplus/tlaplus/release
 ```
 
 TLC identifies itself as Version 2.19, revision 5a47802. Execution used OpenJDK
-21.0.5. The jar is a temporary external tool, not vendored into the repository.
+21.0.9 (Eclipse Adoptium). The jar is a temporary external tool, not vendored into the repository.
 Download the jar from that pinned release and provide a Java 11+ runtime:
 
 ```sh
@@ -99,11 +110,32 @@ configuration, suite and runner. It fails the run if those files change during
 checking. Each JVM gets its own Java temporary directory: concurrent SANY runs
 otherwise race over extracted standard-module filenames such as Naturals.tla.
 
-Local complete logs/counterexamples: `/private/tmp/kai-tlc-results-final/`.
-Portable log archive: `/private/tmp/kai-tlc-evidence.zip`. Those paths are local
-artifacts; the committed JSON and executable suite preserve reproducibility.
+Local complete logs/counterexamples: `/private/tmp/kai-tlc-layered-reviewed/`.
+The earlier `/private/tmp/kai-tlc-evidence.zip` archive is historical. These paths
+are local artifacts; the committed JSON and executable suite preserve reproducibility.
 
-## Comparison harness checks
+## Layered quality scope
+
+Direct membership uses each actually affected victim task's original node and
+any selected reclaimer task's final node. Resize includes the selected existing
+root's node. This is deliberately node association, not exact resource flow.
+Direct tasks contribute their actual frozen victim eviction-batch ordinal once
+per batch. Descending unique batch vectors compare lexicographically; a shorter
+proper prefix wins. No secondary cost can outweigh a primary improvement.
+Every affected non-direct task is secondary, whether a descendant or disconnected
+collateral; direct membership wins for overlapping roles and shared descendants
+are not multiplied by parent count. A job with both direct and secondary members
+counts its secondary part as one secondary disrupted job. The secondary tuple is
+distinct disrupted jobs, actual pod evictions, full-identity relocations, then
+descending unique frozen job ranks. Reservation removal is not a pod eviction.
+
+The lifecycle model computes the partition from final placement maps. Standalone
+quality fixtures supply final effect sets independently, asserting concrete
+vectors/sets and expected winners. These finite checks do not establish that a
+production capture extracted truthful batch order or actual effects; retained
+Go validation and independent extraction tests must establish correspondence.
+
+## Historical comparison harness checks
 
 See [comparison.md](comparison.md) for the injectable paired runner, detached
 starting state, versioned baseline artifacts, exact score, actual capture coverage,

@@ -467,7 +467,7 @@ func getTestsElasticMetadata() []integration_tests_utils.TestTopologyMetadata {
 					"running-job0-0": {
 						NodeName:             "node0",
 						GPUsRequired:         1,
-						Status:               pod_status.Releasing,
+						Status:               pod_status.Running,
 						DontValidateGPUGroup: true,
 					},
 					"running-job0-1": {
@@ -479,7 +479,7 @@ func getTestsElasticMetadata() []integration_tests_utils.TestTopologyMetadata {
 					"running-job1-0": {
 						NodeName:             "node0",
 						GPUsRequired:         1,
-						Status:               pod_status.Running,
+						Status:               pod_status.Releasing,
 						DontValidateGPUGroup: true,
 					},
 					"pending-job-0": {
@@ -576,13 +576,13 @@ func getTestsElasticMetadata() []integration_tests_utils.TestTopologyMetadata {
 					"running-job0-1": {
 						NodeName:             "node0",
 						GPUsRequired:         1,
-						Status:               pod_status.Running,
+						Status:               pod_status.Releasing,
 						DontValidateGPUGroup: true,
 					},
 					"running-job1-0": {
 						NodeName:             "node0",
 						GPUsRequired:         1,
-						Status:               pod_status.Releasing,
+						Status:               pod_status.Running,
 						DontValidateGPUGroup: true,
 					},
 					"running-job1-1": {

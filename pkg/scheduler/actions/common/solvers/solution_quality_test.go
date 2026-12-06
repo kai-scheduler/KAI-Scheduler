@@ -91,7 +91,7 @@ func TestQualityDistinctJobsAndIndependentScore(t *testing.T) {
 		RequiredTasks: []string{"pending"}, VictimOrder: []string{"elastic", "elastic", string(job.UID)}})
 	require.NoError(t, err)
 	final := contractcheck.Snapshot{Tasks: append([]contractcheck.TaskState(nil), before.Tasks...)}
-	final.Tasks[0].Active, final.Tasks[0].Location.Node = true, "node"
+	final.Tasks[0].Active, final.Tasks[0].Location.Node = true, "outside"
 	final.Tasks[1].Running, final.Tasks[1].Status = false, "reservation"
 	final.Tasks[2].Running, final.Tasks[2].Status, final.Tasks[2].Location.Node = false, "reservation", "other"
 	observed, err := reference.Validate(contractcheck.Outcome{Solved: true, LiveStatement: true, PolicyAccepted: true, Final: final, Evicted: []string{"one", "two"}})
@@ -99,16 +99,16 @@ func TestQualityDistinctJobsAndIndependentScore(t *testing.T) {
 	tasks[0].Status = pod_status.Pipelined
 	tasks[1].Status, tasks[1].NodeName = pod_status.Pipelined, "other"
 	score := state.Score()
-	require.Equal(t, observed, contractcheck.Score{DisruptedJobs: score.DisruptedJobs, PodEvictions: score.PodEvictions, Relocations: score.Relocations, DescendingRanks: score.DescendingRanks})
+	require.Equal(t, observed, contractcheck.Score{DirectRanks: score.DirectRanks, DisruptedJobs: score.DisruptedJobs, PodEvictions: score.PodEvictions, Relocations: score.Relocations, DescendingRanks: score.DescendingRanks})
 }
 
 func TestQualityCompareMatchesIndependentComparator(t *testing.T) {
 	scores := []solutionQuality{
-		{}, {1, 0, 1, []int{8}}, {1, 1, 0, []int{0}}, {1, 1, 1, []int{0}},
-		{2, 2, 0, []int{8, 1}}, {2, 2, 0, []int{5, 3}},
+		{}, {nil, 1, 0, 1, []int{8}}, {nil, 1, 1, 0, []int{0}}, {nil, 1, 1, 1, []int{0}},
+		{nil, 2, 2, 0, []int{8, 1}}, {nil, 2, 2, 0, []int{5, 3}},
 	}
 	independent := func(score solutionQuality) contractcheck.Score {
-		return contractcheck.Score{DisruptedJobs: score.DisruptedJobs, PodEvictions: score.PodEvictions, Relocations: score.Relocations, DescendingRanks: score.DescendingRanks}
+		return contractcheck.Score{DirectRanks: score.DirectRanks, DisruptedJobs: score.DisruptedJobs, PodEvictions: score.PodEvictions, Relocations: score.Relocations, DescendingRanks: score.DescendingRanks}
 	}
 	for _, a := range scores {
 		for _, b := range scores {

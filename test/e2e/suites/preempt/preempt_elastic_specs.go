@@ -109,7 +109,7 @@ func DescribePreemptElasticSpecs() bool {
 			Expect(err).To(Succeed())
 			wait.ForPodScheduled(ctx, testCtx.ControllerClient, preemptorPod)
 
-			// Evicting one whole job disrupts fewer jobs than taking one pod from each.
+			// Consume both earlier elastic surplus batches before either job core.
 			wait.ForPodsWithCondition(ctx, testCtx.ControllerClient, func(watch.Event) bool {
 				pods, err := testCtx.KubeClientset.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{
 					LabelSelector: victimSelector,
@@ -127,7 +127,7 @@ func DescribePreemptElasticSpecs() bool {
 					remainingByJob[pod.Labels[rd.PodGroupLabelName]]++
 				}
 				first, second := remainingByJob[podGroup1.Name], remainingByJob[podGroup2.Name]
-				return (first == 0 && second == 2) || (first == 2 && second == 0)
+				return first == 1 && second == 1
 			})
 		})
 

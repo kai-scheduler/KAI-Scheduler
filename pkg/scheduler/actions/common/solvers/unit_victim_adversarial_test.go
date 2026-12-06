@@ -43,9 +43,14 @@ func TestBorrowedUnitRejectedPolicyResumesWithoutRepeatingVictim(t *testing.T) {
 	}()
 	require.True(t, solved)
 	require.NotNil(t, statement)
-	require.Len(t, visits, 2)
+	require.Len(t, visits, 3)
 	require.Equal(t, firstUID, visits[0])
 	require.NotEqual(t, firstUID, visits[1])
+	// The rejected batch is not explored again. Priority refinement replays the
+	// accepted certificate once after discarding its speculative statement.
+	require.Equal(t, visits[1], visits[2])
+	require.Equal(t, 2, solver.searchAttempts)
+	require.Equal(t, 1, solver.replayAttempts)
 	statement.Discard()
 	statement = nil
 	for _, job := range []*podgroup_info.PodGroupInfo{first, second} {

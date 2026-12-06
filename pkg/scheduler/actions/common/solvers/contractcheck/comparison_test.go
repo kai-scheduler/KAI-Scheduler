@@ -280,7 +280,7 @@ func TestPersistedBaselineRevalidatesAndCompares(t *testing.T) {
 	require.ErrorContains(t, err, "lost successful baseline")
 	_, err = CompareBaseline(data, func(Snapshot) (Outcome, error) { return out, nil }, func(Snapshot, Outcome) error { return fmt.Errorf("policy changed") })
 	require.ErrorContains(t, err, "policy changed")
-	_, err = CompareBaseline([]byte(`{"Version":2}`), func(Snapshot) (Outcome, error) { return out, nil }, validate)
+	_, err = CompareBaseline([]byte(`{"Version":1}`), func(Snapshot) (Outcome, error) { return out, nil }, validate)
 	require.ErrorContains(t, err, "unsupported baseline")
 }
 
