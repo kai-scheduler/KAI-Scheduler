@@ -20,6 +20,7 @@ Request a fraction of a GPU for a workload.
 ## NvFractions request and limit
 
 - Examples.
+- The request must not be larger than the limit (moved from the GPU Sharing concept page).
 
 ## Multiple devices and the target container
 

@@ -69,7 +69,7 @@ spec:
     reclaimMinRuntime: "2m"
 ```
 
-- [Scheduling Shards](./scheduling-shards.md) - Advanced cluster partitioning
+- [Scheduling Shards](../administer/manage-scheduling-shards.md) - Advanced cluster partitioning
 - [Resource sizing](./resource-sizing.md) - Requests, limits, and VPA guidance for large clusters
 
 ## Status Conditions

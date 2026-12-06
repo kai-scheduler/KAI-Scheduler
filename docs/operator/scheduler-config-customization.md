@@ -34,7 +34,7 @@ This option is disabled by default. Enable it when investigating unschedulable w
 
 ### Deferred resize preemption
 
-Set `deferred-resize-preemption` to `"true"` to let the preempt and reclaim actions evict pods on a node so that an in-place resize the kubelet marked as `Deferred` can be enacted. See [Deferred resize preemption](../in-place-resize/README.md#deferred-resize-preemption-opt-in).
+Set `deferred-resize-preemption` to `"true"` to let the preempt and reclaim actions evict pods on a node so that an in-place resize the kubelet marked as `Deferred` can be enacted. See [Deferred resize preemption](../overview/concepts/in-place-resize.md#deferred-resize-preemption-opt-in).
 
 ```yaml
 # SchedulingShard
@@ -145,7 +145,7 @@ spec:
 
 Custom plugins default to `enabled: true` and `priority: 0` if not specified.
 
-For NUMA-aware scheduling, see [NUMA-Aware Scheduling](../numa/README.md).
+For NUMA-aware scheduling, see [NUMA-Aware Scheduling](../overview/concepts/numa-aware-scheduling.md).
 
 ### Disable an action
 

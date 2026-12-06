@@ -10,6 +10,7 @@ These pages are for the cluster administrator who configures, sets up, and runs 
 - [Configure Queues, Quota, and Limits](configure-queues-quota-and-limits.md)
 - [Configure Fair Share and Reclaim](configure-fair-share-and-reclaim.md)
 - [Configure Time-Based Fair Share](configure-time-based-fair-share.md)
+- [Configure Minimum Runtime](configure-minimum-runtime.md)
 - [Manage Scheduling Shards](manage-scheduling-shards.md)
 - [Customize the Scheduler Configuration](customize-scheduler-configuration.md)
 
@@ -19,6 +20,7 @@ These pages are for the cluster administrator who configures, sets up, and runs 
 - [Set Up GPU Sharing](set-up-gpu-sharing.md), with [NvFractions](set-up-nvfractions.md), [MPS](set-up-mps.md), [HAMi-core](set-up-hami-core.md), and [GPU sharing autoscaling](set-up-gpu-sharing-autoscaling.md)
 - [Set Up Dynamic Resource Allocation (DRA)](set-up-dynamic-resource-allocation.md)
 - [Set Up NUMA-Aware Scheduling](set-up-numa-aware-scheduling.md)
+- [Set Up Topology-Aware Scheduling](set-up-topology-aware-scheduling.md)
 - [Configure In-Place Pod Resize](configure-in-place-pod-resize.md)
 - [Run Background Pods](run-background-pods.md)
 

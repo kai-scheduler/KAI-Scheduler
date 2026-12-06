@@ -1,27 +1,48 @@
 # Configure Fair Share and Reclaim
 
-> [!NOTE]
-> Outline. This page is not written yet. The sections list what it will cover, and the Sources section lists the existing pages the content comes from.
+The settings that control how resources are divided and reclaimed. To learn how fair share and reclaim work, see [Fair Share and Reclaim](../overview/concepts/fair-share-and-reclaim.md).
 
-The settings that control how resources are divided and reclaimed.
+## Reclaim Sensitivity
+Adjust reclaim aggressiveness using `reclaimerUtilizationMultiplier`:
 
-## Before you begin
+```yaml
+pluginArguments:
+  proportion:
+    reclaimerUtilizationMultiplier: "1.2"  # 20% more conservative
+```
 
-- The concepts, in Fair Share and Reclaim.
+| Value | Behavior |
+|-------|----------|
+| `1.0` | Standard comparison (default) |
+| `> 1.0` | More conservative reclaim |
+| `< 1.0` | Not allowed (prevents infinite cycles) |
 
-## Configure reclaim
+## Priority-Based In-Quota Reclaim
 
-- Reclaim strategies and the plugin arguments, in the SchedulingShard and the Helm values.
+Opt in to letting a strictly higher priority queue reclaim in-quota resources from a strictly lower priority queue, using `queuePriorityInQuotaReclaim`. This is a `proportion` plugin argument, set on the `SchedulingShard` this applies to (see [Scheduler Config Customization](../operator/scheduler-config-customization.md)):
 
-## Examples
+```yaml
+# SchedulingShard
+spec:
+  plugins:
+    proportion:
+      arguments:
+        queuePriorityInQuotaReclaim: "true"
+```
 
-- Example configurations.
+```yaml
+# Helm values — templated into the default SchedulingShard's spec.plugins
+scheduler:
+  plugins:
+    proportion:
+      arguments:
+        queuePriorityInQuotaReclaim: "true"
+```
 
-## Sources
+| Value | Behavior |
+|-------|----------|
+| `false` (default) | Only over-quota resources are ever reclaimed — the quota protection guarantee holds for every queue |
+| `true` | A queue can additionally reclaim in-quota resources from any strictly lower priority queue, provided the reclaimer stays within its own deserved quota |
 
-- [Fairness](../fairness/README.md) (Configuration)
-
-## Open
-
-- Settings stay here. The explanation of fair share moves to Core Concepts.
-
+This is alpha functionality, and the exact behavior of this feature might change in future releases. 
+Enable `queuePriorityInQuotaReclaim` per scheduling shard only when queue `Priority` should outrank quota protection for lower-priority queues.

@@ -208,7 +208,7 @@ OOM-killed before garbage collection releases enough memory. Reduce the
 scheduler limit only after complete-cycle measurements show that it is safe.
 
 See the upstream [VPA mode documentation](https://github.com/kubernetes/autoscaler/blob/master/vertical-pod-autoscaler/docs/quickstart.md)
-and [Scheduling shards](./scheduling-shards.md#go-memory-limit).
+and [Scheduling shards](../administer/manage-scheduling-shards.md#go-memory-limit).
 
 ## Optional operands
 

@@ -23,6 +23,6 @@ Run the MPS server and use MPS with KAI Scheduler.
 
 ## Open
 
-- Which GPU sharing mode the MPS guide assumes.
+- TBD (2026-12-03): the standalone MPS guide is unresolved. It does not say which GPU sharing mode it assumes, and no KAI code was found that uses MPS beyond a binder check that rejects an MPS annotation on a pod without a fractional request. The GPU Sharing concept page now covers MPS only as the requirement of the `sm-sharing` compute mode. Removed from the concept page: "With KAI Scheduler, several pods can share one GPU device and connect to an MPS server that runs on the GPU host." Question for engineering is in the internal plans file.
 - The Doc places HAMi and MPS in Ecosystem; the feature pattern places them here. Decide.
 
