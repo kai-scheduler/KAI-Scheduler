@@ -131,19 +131,17 @@ not the retained policy/simulation dependencies or the model-to-Go refinement ga
 
 ## Repository validation
 
-`make validate` was run. Manifest generation, license generation, mock generation,
-formatting and vet completed; Docker-based lint could not start because the Docker
-daemon was unavailable. No tracked generated output changed.
+`make validate` passed on 2026-12-06 after Docker was started. The complete
+rerun finished with exit code 0, including manifest/license/mock generation,
+formatting, vet, Docker lint with the Makefile-pinned golangci-lint v2.11.3,
+and the final `git diff --exit-code`. Docker lint reported **0 issues** and no
+tracked generated output changed. Final log:
+`/private/tmp/kai-reclaim-expansion-validate-docker-final.log`.
 
-Local fallback:
-
-```sh
-go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.11.4 \
-  run -v -c .golangci.yaml
-```
-
-Passed with **0 issues** on the final code. The Makefile pins Docker lint v2.11.3;
-this fallback uses v2.11.4 and does not make `make validate` a passing run.
+The earlier attempt was blocked by an unavailable Docker daemon; its local
+v2.11.4 lint fallback also passed. A first Docker retry exceeded the command's
+four-minute limit while its lint container continued and eventually exited 0;
+the subsequent full rerun above completed successfully with a longer limit.
 `git diff --check` also passed.
 
 ## TLA+ and performance checks
