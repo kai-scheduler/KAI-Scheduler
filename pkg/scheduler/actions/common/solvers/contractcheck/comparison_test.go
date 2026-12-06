@@ -310,3 +310,16 @@ func TestComparisonRejectsRawStatusOnlyChanges(t *testing.T) {
 	_, err = ref.Validate(out)
 	require.ErrorContains(t, err, "unexplained victim state")
 }
+
+func TestComparisonRejectsPolicyMutationOnSuccessfulResult(t *testing.T) {
+	problem, outcome := comparisonFixture()
+	problem.Initial.Policy = []byte(`{"minSubGroup":2}`)
+	outcome.Final.Policy = []byte(`{"minSubGroup":2}`)
+	reference, err := Freeze(problem)
+	require.NoError(t, err)
+	_, err = reference.Validate(outcome)
+	require.NoError(t, err)
+	outcome.Final.Policy = []byte(`{"minSubGroup":0}`)
+	_, err = reference.Validate(outcome)
+	require.ErrorContains(t, err, "immutable policy inputs changed")
+}

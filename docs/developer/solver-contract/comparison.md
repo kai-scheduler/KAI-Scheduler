@@ -57,67 +57,117 @@ gangs. The required validator passed to `RunPaired` must also cover retained pol
 original subgroup hierarchy, atomic batches, and specialized constraints as
 appropriate. A boolean field alone is not evidence of policy correctness.
 
-## Actual scheduler capture coverage
+## Reconstructed final policy scenario
 
-`contractcheck_live_test.go` lives beside JobSolver in external package
-`solvers_test`. It uses the existing `test_utils.BuildSession` fixture builder,
-real default NodeLocalGreedy and MultiNodeGang registrations, actual JobSolver,
-retained reclaim scenario validator, statements and discard. The solver function
-is injected at the SolveWithResult boundary. These are baseline-versus-current
-self-comparisons that verify capture/comparison plumbing; they do not demonstrate
-a replacement implementation or global quality optimality.
+`pkg/scheduler/test_utils/solver_comparison` provides the reusable scheduler
+adapter. `BeginJob` runs before speculative mutation with a caller-authenticated
+job or resize representative. It freezes the selected ready admission batch and
+original allocated tasks, original full victim jobs, policy metadata, and the
+pre-search victim eligibility/core sets. It never consumes candidate ScenarioInfo,
+reported victim lists, diagnostic names, or callback acceptance as evidence.
 
-The six bounded fixture cases are:
+After solve, `Scenario` derives affected victim UIDs from actual task status,
+node, full fractional-group, claim and NUMA changes. Completely undone operations
+produce no victims. Existing reservations that move remain victims. Each
+reconstructed VictimInfo contains the frozen original full job descriptor and
+the affected tasks' detached **final allocation**: status, node, accepted resource
+vector/GPU quota, GPU groups, NUMA, claims, received type and virtual flag. Immutable
+request metadata remains frozen. This distinction matters when a GPU-memory
+victim is restored onto a different-capacity GPU: final accepted quota can differ
+from its original quota. A regression exercises real destination NodeInfo.AddTask
+accounting and checks the rebuilt descriptor against those final values.
 
-| Test | Actual path | Expected classification |
-| --- | --- | --- |
-| idle single | One pending task, one idle GPU, no victim jobs | Baseline unknown |
-| single reclaim | One pending task, one running victim, one GPU | Successful admission |
-| gang reclaim | Two pending gang tasks, two one-GPU nodes and two victims | Successful admission, including partial probes |
-| validator rejection | Same two-node gang, forced retained validator rejection | Unknown, clean rollback |
-| insufficient capacity | Two-task gang, one one-GPU node | Unknown, clean rollback |
-| deferred resize | Running one-CPU pod targets three CPUs; two-CPU victim on a four-CPU node | Successful resize without task-count progress |
+`ValidateFinal` rejects initially ineligible victims and protected semi-preemptible
+core tasks, then invokes the retained validators on this rebuilt scenario. It uses
+the preattempt `OnJobSolutionStart` queue snapshot; resetting that baseline after
+simulation would miscount quota. Reconstructed preemptor demand stays the exact
+pre-search selected demand, even after the real job becomes allocated. Partial
+selection cannot substitute an unready child for the trusted ready batch.
 
-The first five run in `TestContractComparisonLiveJobSolver`; resize runs in
-`TestContractComparisonLiveDeferredResize`. Every run independently rebuilds the
-fixture and checks common initial task, node, resource-accounting and scheduler
-configuration/budget projection equality. The opaque payload includes configuration,
-node objects and allocatable/idle/used/releasing resource vectors; fixture queues
-and job policies are produced by the same bounded immutable fixture definition.
-The retained validator is wrapped to capture a detached snapshot at each accepted
-callback. Acceptance is usable only if that exact task/status/node/config/accounting
-snapshot matches the returned result; an accepted partial probe cannot authorize a
-changed final state. A deliberate accepted-probe-then-status-mutation candidate is
-rejected even though its placement remains scalar-feasible. Scalar feasibility is
-independently checked after capture. The current JobSolver is trusted to pass the
-actual simulated scenario to that callback. A future implementation that might
-pass stale or fabricated ScenarioInfo needs an adapter that independently rebuilds
-the policy scenario from final effects; a matching snapshot alone cannot prove
-that the supplied ScenarioInfo describes those effects. Task and node
-accounting projections must equal the initial projection after discard or rejection.
-TaskState preserves the complete numeric raw PodStatus, so a failed Pending-to-Gated
-transition cannot disappear from the projection. Real allocated pod classification
-includes Allocated, Binding, Bound and Running; Pipelined is a reservation. Explicit
-capture regression cases check each status and real-pod termination followed by a
-same-placement reservation, which still counts as eviction and disruption.
-These tests project Releasing victims as absent for *eventual* capacity after
-termination; they do not assert pipelined pods can immediately run beside victims.
+There is **no ScenarioInfo truthfulness assumption** in this gate. Tests use the
+same real retained validator to accept omitted/invented victims or a wrong
+preemptor descriptor and reject the actual independently reconstructed illegal
+effects. Separate real minimum-runtime/non-preemptible/core cases verify that
+scenario quota acceptance alone cannot authorize an initially forbidden victim.
+Valid final results do not need to have invoked a candidate callback at all.
 
-The admission fixtures are homogeneous whole-GPU tasks and flat gangs. They do not
-exercise restoration chains, device-level sharing, MIG, DRA, NUMA, topology,
-affinity, storage, or hierarchy. Device/NUMA and reservation moves are covered by
-explicit comparison-unit certificates, not claimed as live solver coverage. The
-retained specialized integration tests remain necessary. No common hook was added
-to all existing action/scenario tests. In particular, an action's final committed
-state cannot stand in for a returned live statement ownership check.
+## Existing reclaim fixture coverage
 
-Two baseline interface facts are preserved, not fixed: direct Reclaim JobSolver
-with no victim jobs returns unknown even with idle GPU capacity; resize returns a
-live statement and `SearchResultSolved` while its ordinary admission-progress
-boolean is false. The resize caller already uses the returned statement. The
-resize adapter explicitly asserts that raw discrepancy and normalizes success by
-statement ownership, solved search result and retained same-node growth feasibility.
-Using the raw admission boolean would incorrectly lose valid resize coverage.
+`CompareFixture(t, topology, Options)` runs the baseline and injectable candidate
+on independent builds of an existing fixture, with the same pre-search state,
+frozen job-level ranks, policy, selected batch and budget configuration. Every
+returned statement is checked before commit and discarded afterward. Admission
+checks original gang satisfaction and progress; resize separately checks actual
+same-node growth feasibility. Eventual resource ledger sanity is checked too.
+The original action assertions and multi-round integration tests remain intact.
+
+The default baseline and candidate are both the current JobSolver. This validates
+comparison plumbing and records current outcomes; it is not evidence that a future
+rewrite passes. Develop an alternative through `Options.Candidate` while retaining
+`Current` as the baseline. `Options.Prepare` reproduces prerequisite retained actions
+or fixture setup independently on each side.
+
+The catalog adapters cover 97 action fixtures (fair share, gangs, departments,
+elastic jobs, nested subgroups, GPU memory, MIG, anti-affinity, NUMA and resize)
+and 55 integration fixtures (basic, fractional, MIG and GPU-DRA). Integration
+catalogs prepare with allocate/consolidation before the compared reclaim solve.
+Bespoke existing regressions also invoke the helper: protected queue anchors,
+terminating DRA claims, missing PVCs, duplicate scenarios, distributed topology,
+cross-hierarchy queues, many single-GPU jobs, fractional compute-mode transition,
+DRA overflow, and deferred resize with pending demand.
+
+See [coverage and validation](reclaim-comparison-validation.md) and the
+[machine-readable results](reclaim-comparison-results.json) for final counts and
+exact fixture invocation names. A fixture without an eligible admission/resize at
+that boundary is logged explicitly. An attempted search returning Unknown is not
+counted as a skip or as mathematical infeasibility. Plumbing-only queue/budget
+unit tests retain their ordinary assertions; they do not return scored solutions.
+
+This is comparison of individual solver invocations at the recorded boundary,
+not a claim that a postcommit action state owns a live statement or a differential
+replay of every future scheduling round. The original multi-round tests still
+exercise their complete action sequence. Cluster e2e tests are not instrumented
+by this in-memory adapter.
+
+## Input isolation, scores and rollback observations
+
+Fixtures with implicit randomly generated resident fractional GPU-group IDs freeze
+those otherwise arbitrary IDs before paired builds. Explicit group sharing is
+preserved. Private subgroup trees are cloned explicitly (JSON alone loses their
+unexported children); mutable minimum/topology pointers are detached as well.
+`Snapshot.Policy` serializes immutable queue/priority/preemptibility and recursive
+hierarchy/membership metadata and must match even on successful results.
+
+Observable placement identity includes full fractional allocations, DRA claims,
+and full NUMA zone amounts/memory groups. A claim-only reservation move therefore
+counts as disruption and relocation even when node/group/zone names stay the same.
+Raw statuses, virtual state, requested resources, node accounting and active
+allocation metadata are retained. Allocated/Binding/Bound/Running are real pods;
+Pipelined is an existing reservation. Source and destination changes are scored
+from final observed effects, not attempt history.
+
+Rollback equality is a **scheduling-state projection**, not byte-for-byte equality
+of every task field. The existing baseline leaves scratch fields after Discard:
+accepted vectors/GPU caches on Pending tasks, and fractional-group/NUMA proposals
+on Pending tasks whose NodeName is empty. The adapter normalizes only those caches,
+logs raw differences separately, and keeps raw node/status/claims/virtual/request
+fields strict. Accepted data for Pipelined, Running, Releasing and StuckInReleasing
+is never normalized. Neither is group/NUMA data on Pending tasks with a node.
+
+Source justification: NodeInfo.GetRequiredInitQuota reads original requests;
+setAcceptedResources recomputes accepted data for active-used tasks on AddTask.
+placeTaskOnNode recomputes NUMA, and AllocateFractionalGPUTaskToNode selects GPU
+groups before actual placement. No production cleanup behavior was changed.
+Regression tests distinguish these narrowly ignored Pending scratch differences
+from active allocations, reservations, claims, statuses and node changes.
+Zero entries left in sparse shared-GPU accounting maps are also canonicalized as
+absence; nonzero resource values remain compared.
+
+The retained simulation and specialized tests still establish physical fit,
+internal atomic victim-batch execution and specialized allocator correctness.
+Final effects alone cannot distinguish an unselected gang member from one whose
+eviction was completely undone. This adapter does not claim a complete independent
+operation-trace proof or a proof of Go refinement from TLA+.
 
 ## Replay and checks
 
@@ -142,7 +192,9 @@ Run:
 
 ```sh
 go test ./pkg/scheduler/actions/common/solvers/contractcheck
+go test ./pkg/scheduler/test_utils/solver_comparison -count=1
 go test ./pkg/scheduler/actions/common/solvers -run 'TestContract' -count=1
+go test ./pkg/scheduler/actions/reclaim ./pkg/scheduler/actions/integration_tests/reclaim -count=1
 ```
 
 These checks establish the stated bounded projections. They do not establish Go

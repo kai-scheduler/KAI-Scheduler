@@ -1,10 +1,11 @@
 <!-- Copyright 2026 NVIDIA CORPORATION -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# Job solver and reclaim result contract, version 0.2
+# Job solver and reclaim result contract, version 0.3
 
 Baseline: upstream `main`, commit `80fdef6373cedf3cec052b2942b8da82bce576db`, fetched 2026-12-05.
-Status: accepted behavioral decisions encoded in TLA+ for a future rewrite; no
+Status: accepted behavioral decisions encoded in TLA+ with independently reconstructed
+reclaim comparison scenarios for a future rewrite; no
 solver implementation change. [decisions.md](decisions.md) records the user-approved
 choices and supersedes the former open policy questions in version 0.1.
 The executable model is [tla/SolverContract.tla](tla/SolverContract.tla). Its finite
@@ -402,7 +403,9 @@ policy again:
   assumptions. TLC success does not establish that mapping automatically.
 - **G-COVERAGE:** record exactly which current fixtures are comparison-instrumented.
   Baseline-versus-itself checks validate harness plumbing; they do not demonstrate
-  a future rewrite's quality. Retain ordinary tests for uninstrumented scenarios.
+  a future rewrite's quality. The existing reclaim catalogs and bespoke cases now
+  have recorded direct-seam comparison coverage; see reclaim-comparison-validation.md.
+  Cluster e2e and whole multi-round differential quality remain outside that adapter.
 - **G-PLUGIN:** independent specialized models for fractional GPU/MIG/DRA/NUMA,
   hierarchy fairness, affinity, volumes and simulation hooks are outside the first
   model. Their implementation and test coverage remain explicit assumptions.

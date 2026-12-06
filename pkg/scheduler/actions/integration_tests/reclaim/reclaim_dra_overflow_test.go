@@ -20,6 +20,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/dra_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/solver_comparison"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 	commonconstants "github.com/kai-scheduler/api/constants"
 )
@@ -32,7 +33,7 @@ func TestDRAOverflowDoesNotBlockReclaimInSameQueue(t *testing.T) {
 		featuregates.SetDynamicResourcesEnabledForTest(false)
 	})
 
-	integration_tests_utils.RunTests(t, []integration_tests_utils.TestTopologyMetadata{
+	fixtures := []integration_tests_utils.TestTopologyMetadata{
 		{
 			Name: "overflowing DRA request does not block reclaim for a valid request in the same queue",
 			TestTopologyBasic: test_utils.TestTopologyBasic{
@@ -160,7 +161,11 @@ func TestDRAOverflowDoesNotBlockReclaimInSameQueue(t *testing.T) {
 			RoundsAfterMatch:   1,
 			SchedulingDuration: time.Millisecond,
 		},
-	})
+	}
+	for _, fixture := range fixtures {
+		solver_comparison.CompareFixture(t, fixture.TestTopologyBasic, solver_comparison.Options{})
+	}
+	integration_tests_utils.RunTests(t, fixtures)
 }
 
 func allocatedDRAClaimStatus(podName string) *resourceapi.ResourceClaimStatus {

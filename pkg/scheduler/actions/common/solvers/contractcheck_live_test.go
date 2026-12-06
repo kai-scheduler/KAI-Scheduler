@@ -26,7 +26,9 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/solver_comparison"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
+	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 // These bounded fixtures exercise the real JobSolver and registered default
@@ -57,7 +59,7 @@ func TestContractComparisonLiveJobSolver(t *testing.T) {
 					node := fmt.Sprintf("node-%d", i)
 					topology.Nodes[node] = nodes_fake.TestNodeBasic{GPUs: 1}
 					if test.victims {
-						topology.Jobs = append(topology.Jobs, &jobs_fake.TestJobBasic{Name: fmt.Sprintf("victim-%d", i), QueueName: "victim-q", RequiredGPUsPerTask: 1, Priority: 100, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Running, NodeName: node}}})
+						topology.Jobs = append(topology.Jobs, &jobs_fake.TestJobBasic{Name: fmt.Sprintf("victim-%d", i), Preemptibility: enginev2alpha2.Preemptible, QueueName: "victim-q", RequiredGPUsPerTask: 1, Priority: 100, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Running, NodeName: node}}})
 					}
 				}
 				return test_utils.BuildSession(topology, gomock.NewController(t))
@@ -93,22 +95,17 @@ func TestContractComparisonLiveJobSolver(t *testing.T) {
 						return contractcheck.Outcome{}, fmt.Errorf("fixture rebuild differs from common starting snapshot")
 					}
 					before := captureTasks(ssn)
-					var acceptedState *contractcheck.Snapshot
-					retained := ssn.ReclaimScenarioValidatorFn
-					validator := func(sn api.ScenarioInfo) bool {
-						acceptedState = nil
-						if test.reject || !retained(sn) {
-							return false
-						}
-						snapshot := captureTasks(ssn)
-						acceptedState = &snapshot
-						return true
+					reconstructed, err := solver_comparison.BeginJob(ssn, job)
+					if err != nil {
+						return contractcheck.Outcome{}, err
 					}
+					retained := ssn.ReclaimScenarioValidatorFn
+					validator := func(sn api.ScenarioInfo) bool { return !test.reject && retained(sn) }
 					solved, statement := impl(ssn, job, validator)
 					if statement != nil {
 						defer statement.Discard()
 					}
-					out := contractcheck.Outcome{Solved: solved, LiveStatement: statement != nil, PolicyAccepted: acceptedState != nil && reflect.DeepEqual(*acceptedState, captureTasks(ssn)), Final: captureTasks(ssn)}
+					out := contractcheck.Outcome{Solved: solved, LiveStatement: statement != nil, PolicyAccepted: reconstructed.ValidateFinal(validator) == nil, Final: captureTasks(ssn)}
 					out.Evicted = capturedEvictions(before, out.Final)
 					if solved && !job.IsGangSatisfied() {
 						return out, fmt.Errorf("original gang not satisfied")
@@ -140,16 +137,7 @@ func TestContractComparisonLiveJobSolver(t *testing.T) {
 					return current(ssn, job, nil)
 				}
 				_, err = contractcheck.RunPaired(problem, runner(current), runner(bypass), validate)
-				require.ErrorContains(t, err, "retained policy acceptance", "a candidate cannot self-certify policy acceptance")
-				afterAcceptedProbe := func(ssn *framework.Session, job *podgroup_info.PodGroupInfo, validator solvers.SolutionValidator) (bool, *framework.Statement) {
-					solved, statement := current(ssn, job, validator)
-					for _, task := range job.GetAllPodsMap() {
-						require.NoError(t, job.UpdateTaskStatus(task, pod_status.Bound))
-					}
-					return solved, statement
-				}
-				_, err = contractcheck.RunPaired(problem, runner(current), runner(afterAcceptedProbe), validate)
-				require.ErrorContains(t, err, "retained policy acceptance", "an accepted probe cannot authorize changed final state")
+				require.NoError(t, err, "independent final validation accepts valid effects without callback evidence")
 			}
 		})
 	}
@@ -225,7 +213,7 @@ func TestContractComparisonLiveDeferredResize(t *testing.T) {
 			Queues: []test_utils.TestQueueBasic{{Name: "pending-q", DeservedCPUs: test_utils.CreateFloat64Pointer(3000), DeservedMemory: test_utils.CreateFloat64Pointer(100000)}, {Name: "victim-q", DeservedCPUs: test_utils.CreateFloat64Pointer(1000), DeservedMemory: test_utils.CreateFloat64Pointer(100000)}},
 			Jobs: []*jobs_fake.TestJobBasic{
 				{Name: "pending", QueueName: "pending-q", RequiredCPUsPerTask: 3, Priority: 100, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Running, NodeName: "node-0", ResizeStatus: &tasks_fake.TestResizeStatus{ActualCPUs: 1, Deferred: true}}}},
-				{Name: "victim", QueueName: "victim-q", RequiredCPUsPerTask: 2, Priority: 100, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Running, NodeName: "node-0"}}},
+				{Name: "victim", Preemptibility: enginev2alpha2.Preemptible, QueueName: "victim-q", RequiredCPUsPerTask: 2, Priority: 100, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Running, NodeName: "node-0"}}},
 			},
 		}
 		return test_utils.BuildSession(topology, gomock.NewController(t))
@@ -257,16 +245,11 @@ func TestContractComparisonLiveDeferredResize(t *testing.T) {
 			return contractcheck.Outcome{}, fmt.Errorf("fixture needs no reclaim")
 		}
 		representative := job.CloneWithTasks([]*pod_info.PodInfo{pod_info.NewResizeStandIn(task)})
-		var acceptedState *contractcheck.Snapshot
-		validator := func(sn api.ScenarioInfo) bool {
-			acceptedState = nil
-			if !ssn.ReclaimScenarioValidatorFn(sn) {
-				return false
-			}
-			snapshot := captureTasks(ssn)
-			acceptedState = &snapshot
-			return true
+		reconstructed, err := solver_comparison.BeginJob(ssn, representative)
+		if err != nil {
+			return contractcheck.Outcome{}, err
 		}
+		validator := ssn.ReclaimScenarioValidatorFn
 		solver := solvers.NewJobsSolver([]*node_info.NodeInfo{node}, validator, func() *utils.JobsOrderByQueues { return liveVictimQueue(ssn, job) }, framework.Reclaim, nil)
 		ssn.OnJobSolutionStart()
 		admissionSolved, statement, _, search := solver.SolveWithResult(ssn, representative)
@@ -276,7 +259,7 @@ func TestContractComparisonLiveDeferredResize(t *testing.T) {
 		require.False(t, admissionSolved, "baseline ordinary admission progress does not classify resize")
 		require.NotNil(t, statement, "baseline resize caller consumes the returned live statement")
 		require.Equal(t, solvers.SearchResultSolved, search.Reason())
-		out := contractcheck.Outcome{RawAdmissionSolved: &admissionSolved, SearchReason: string(search.Reason()), Solved: statement != nil, LiveStatement: statement != nil, PolicyAccepted: acceptedState != nil && reflect.DeepEqual(*acceptedState, captureTasks(ssn)), Final: captureTasks(ssn), GrowthReady: node.IsInPlaceResizeAllocatable(task)}
+		out := contractcheck.Outcome{RawAdmissionSolved: &admissionSolved, SearchReason: string(search.Reason()), Solved: statement != nil, LiveStatement: statement != nil, PolicyAccepted: reconstructed.ValidateFinal(ssn.ReclaimScenarioValidatorFn) == nil, Final: captureTasks(ssn), GrowthReady: node.IsInPlaceResizeAllocatable(task)}
 		out.Evicted = capturedEvictions(before, out.Final)
 		statement.Discard()
 		require.Equal(t, before, captureTasks(ssn))

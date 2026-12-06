@@ -17,6 +17,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/dra_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/solver_comparison"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 )
 
@@ -84,6 +85,8 @@ func TestReclaimDRAWithDevicesOfReleasingVictims(t *testing.T) {
 			"pending_job0":   {Status: pod_status.Pipelined, NodeName: "node0"},
 		},
 	}
+
+	solver_comparison.CompareFixture(t, testMetadata, solver_comparison.Options{})
 
 	ssn := test_utils.BuildSession(testMetadata, controller)
 	// The DRA manager cache is populated asynchronously.

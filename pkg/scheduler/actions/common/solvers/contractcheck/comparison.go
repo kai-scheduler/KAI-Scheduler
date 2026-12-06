@@ -33,6 +33,9 @@ type TaskState struct {
 type Snapshot struct {
 	Tasks   []TaskState
 	Payload []byte
+	// Policy contains detached immutable policy inputs, such as subgroup minima.
+	// Accounting and other legitimately mutable state belong in Payload.
+	Policy []byte
 }
 
 type Mode string
@@ -139,6 +142,9 @@ func (r *Reference) Case() ComparisonCase { return clone(r.problem) }
 // effects. The required Validator below independently checks retained policies,
 // gang hierarchy, capacity, atomic victim batches and specialized simulation.
 func (r *Reference) Validate(out Outcome) (Score, error) {
+	if !slices.Equal(r.problem.Initial.Policy, out.Final.Policy) {
+		return Score{}, fmt.Errorf("immutable policy inputs changed during search")
+	}
 	before, _ := indexTasks(r.problem.Initial)
 	after, err := indexTasks(out.Final)
 	if err != nil {

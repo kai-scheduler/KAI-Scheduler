@@ -1,7 +1,12 @@
 <!-- Copyright 2026 NVIDIA CORPORATION -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# TLA+ and comparison validation, 2026-12-06
+# TLA+ and initial comparison validation, 2026-12-06
+
+The model-check results below remain valid. The later
+[reclaim comparison expansion](reclaim-comparison-validation.md) supersedes the
+six-fixture coverage and ScenarioInfo correspondence limitation of this record;
+final scenarios are now reconstructed independently from observed effects.
 
 Accepted decisions: [decisions.md](decisions.md). Baseline is upstream main
 `80fdef6373cedf3cec052b2942b8da82bce576db`; the previous prose/checker groundwork

@@ -16,6 +16,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/solver_comparison"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 )
 
@@ -120,6 +121,8 @@ func TestReclaimAnchorVictim(t *testing.T) {
 		},
 	}
 
+	solver_comparison.CompareFixture(t, topology, solver_comparison.Options{})
+
 	ssn := test_utils.BuildSession(topology, controller)
 	reclaim.New().Execute(ssn)
 	test_utils.MatchExpectedAndRealTasks(t, 0, topology, ssn)
@@ -189,6 +192,8 @@ func TestReclaimAnchorVictim_ControlNoProtectedQueue(t *testing.T) {
 			},
 		},
 	}
+
+	solver_comparison.CompareFixture(t, topology, solver_comparison.Options{})
 
 	ssn := test_utils.BuildSession(topology, controller)
 	reclaim.New().Execute(ssn)
