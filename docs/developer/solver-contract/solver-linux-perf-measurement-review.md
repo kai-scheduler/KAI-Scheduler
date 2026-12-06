@@ -348,6 +348,27 @@ full-size final-state outcome audits for original PR/cleanup controls; their
 one-cycle metrics alone do not prove 4,000 final placements. Exact outcome
 audits remain established for main, integrated b5b33af2 and optimized cohorts.
 
+## Target-focused CPU in the incomplete history run
+
+The embedded Go profile symbols permit `go tool pprof -top` focused on the exact
+target benchmark wrapper without downloading the binaries. Across the six target
+cycles, wrapper cumulative sampled CPU is main **203.04 s**, original PR
+**151.76 s**, and cleanup PR **127.47 s**. The corresponding summed benchmark
+wall times are **205.6250 / 154.6562 / 130.7587 s**, giving sampled wrapper CPU /
+wall ratios **0.987 / 0.981 / 0.975**. Thus the larger main wall time in this
+particular run broadly tracks sampled CPU consumed under the target wrapper;
+the profiles do not support describing it primarily as extra blocked/descheduled
+time with otherwise equal sampled CPU.
+
+Shared hot paths account for much of the difference: victim-candidate collection
+has cumulative CPU 74.97 / 54.77 / 43.46 s, minimum-runtime protection checks
+15.87 / 11.48 / 8.64 s, and job ordering 26.23 / 20.55 / 20.26 s. These samples
+do not count machine instructions or establish whether extra CPU seconds reflect
+algorithm work counts, cache effects, CPU frequency, or other host/process
+conditions. Background GC goroutines are excluded by the wrapper focus, and
+wrapper CPU can include setup or untimed teardown. This analysis neither proves
+host steal nor explains the original historical CI slowdown.
+
 ## Separate diagnostic output streams
 
 Further combined-stream parsing would remain fragile because stdout and runtime
@@ -364,10 +385,85 @@ profile-file hashes and final complete checkpoint. The simulation launched no
 subprocesses or Go tests. A real four-block rerun remains necessary to complete
 the cleanup comparison.
 
-## Fresh evidence status
+## Completed split-stream full-history diagnostic
 
-Final native AMD64 fresh-process timing, profiles and outcome audits pass this
-review, including a second cohort. Three original-PR history blocks were audited
-from the incomplete diagnostic artifact; the fourth cleanup control remains
-unmeasured. The historical 54.52% slowdown has not been reproduced and its cause
-remains unresolved. No benchmarks or Go tests were launched by this reviewer.
+[History job 146212226255](https://github.com/kai-scheduler/KAI-Scheduler/actions/runs/47690684470/job/146212226255)
+passed all four full-history processes and all four separate untimed outcome
+audits. Artifact `16006169120` was independently downloaded and audited.
+All **288 samples** match their JSON records and stdout hashes, all stderr hashes
+and GC aggregates reproduce, and every CPU/memory profile and post-run snapshot
+hash matches. Each block has exactly 72 samples, twelve original benchmarks in
+registered order with six counts each; all 24 target measurements execute one
+iteration and report one full cycle. Revision files identify exact main
+`f02caaa0` and original PR `3574634c`.
+
+| Process block, in execution order | Target median seconds/op | Final goroutines | Final HeapAlloc MiB | Ants purge / ticktock each | Cache controller / reflector / resync / FIFO each | Whole-process GC cycles |
+|---|---:|---:|---:|---:|---:|---:|
+| Main | 30.703992874 | 4,118 | 47.00 | 243 | 726 | 1,048 |
+| Original PR | 30.346084924 | 4,815 | 50.05 | 284 | 849 | 941 |
+| Original PR with cleanup | 30.062792386 | 3 | 25.98 | 1 | 0 | 1,315 |
+| Main with cleanup | 29.890140722 | 3 | 26.48 | 1 | 0 | 1,415 |
+
+All GC cycle IDs are consecutive from one through each listed total. The one
+remaining ants pool under cleanup is the process-global pool. Original PR is
+about 1.17% faster than main without cleanup and about 0.58% slower with cleanup;
+cleanup reduces main's median about 2.65% and PR's about 0.93%. These small
+single-block differences are not claimed statistically significant. Each block's
+six target counts share process history, cleanup runs later, and earlier
+benchmarks can perform different iteration counts under default duration. Thus
+this completed comparison establishes removal of retained goroutine roots, but
+does not prove a causal runtime interaction or that these roots caused the
+historical 54.52% CI slowdown. Whole-process GC totals also include differing
+prefix iteration counts and forced collections; their increase under cleanup is
+not evidence of a runtime regression by itself.
+
+Every separate outcome audit passes exactly 4,000 releasing tasks, 4,000 pipelined
+tasks and 4,000 solver starts, unchanged original victim nodes, eight releasing
+and eight pipelined tasks per node, and GPU ledgers 0 idle / 0 releasing / 16
+used. These are separate executions of the same four binaries and exact fixture;
+there is no outcome instrumentation inside timed samples. Cleanup timers and
+scope remain as reviewed above.
+
+Target-focused cumulative sampled CPU is main **182.24 s**, PR **179.76 s**,
+cleanup PR **177.15 s**, cleanup main **176.40 s**. The corresponding summed six
+benchmark wall times are **184.2539 / 181.8451 / 180.0691 / 179.3050 s**.
+Wrapper CPU can include untimed setup/teardown and excludes background GC;
+these paired numbers are not exact CPU utilization. They do not support a large
+extra blocked-time explanation or identify the old CI slowdown's cause.
+
+## Third optimized native AMD64 cohort and final workflow review
+
+The latest fresh-process split-stream cohort has twelve matching timing samples,
+stdout/stderr hashes, alternating pair order and one iteration/full cycle each.
+Main/candidate medians are **26.2770659745 / 26.330197084 seconds/op**,
+**+0.2021957%** runtime, **-0.2892883%** bytes and **-0.4928000%** allocations.
+Both exact full-size outcome audits pass. Profile-file hashes and GC summaries
+match their separate stderr files: main/candidate 76/75 cycles, peak live heap
+95/95 MB, background-mark CPU 1577.00/1564.13 ms and mark-assist CPU
+10.323/10.007 ms. Together the three optimized native cohorts consistently show
+allocation reduction and near-parity runtime, not an established speedup.
+
+The final workflow event change retains `workflow_dispatch` and `contents: read`
+while removing automatic PR synchronization triggers. It makes future costly
+replays opt-in and does not change the frozen definition of the completed run.
+No source-review blocker was found. No production scheduling code changed in
+this final workflow adjustment.
+
+The separately requested review of the two elastic e2e assertion diffs found no
+blocking issue: fewer disrupted jobs is the first agreed quality criterion, and
+0/2 survivor distribution is therefore preferred to 1/1 for equal two-pod
+removal. Assertions retain high-priority/reclaimer scheduling, require exactly
+two original surviving UIDs on their original nodes, Running and nonterminating,
+and reject replacements, relocation, excess eviction and 1/1 distribution.
+`ForPodScheduled` checks PodScheduled condition rather than Running; the change
+retains that existing scope. No cluster e2e tests were run by this reviewer.
+
+## Final review status
+
+All requested fresh-process native AMD64 and complete original-PR history,
+profile, GC, identity/placement and cleanup-control artifact audits pass. The
+historical 54.52% slowdown was not reproduced in these later runs and its precise
+cause remains unresolved. The reproducible allocation increase was removed
+without reducing the observed audited workload or weakening quality checks.
+No benchmarks or Go tests were launched by this reviewer; only profile analysis,
+source review, synthetic runner validation and artifact audits were performed.

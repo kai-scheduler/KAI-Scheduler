@@ -4,16 +4,7 @@
 name: Solver Min Runtime Diagnostics
 
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, reopened, synchronize]
-    paths:
-      - '.github/workflows/solver-min-runtime-diagnostics.yaml'
-      - 'docs/developer/solver-contract/run_linux_min_runtime_benchmarks.py'
-      - 'docs/developer/solver-contract/linux_min_runtime_outcomes_test.go.txt'
-      - 'docs/developer/solver-contract/run_linux_min_runtime_history.py'
-      - 'docs/developer/solver-contract/make_linux_cleanup_overlay.py'
-      - 'docs/developer/solver-contract/linux_min_runtime_history_postrun_test.go.txt'
+  # The investigation ran this on the PR. Keep costly replays opt-in afterward.
   workflow_dispatch:
 
 permissions:

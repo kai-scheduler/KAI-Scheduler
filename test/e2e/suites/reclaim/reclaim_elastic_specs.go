@@ -76,6 +76,18 @@ func DescribeReclaimElasticSpecs() bool {
 			preempteePods = append(preempteePods, pods2...)
 			wait.ForPodsScheduled(ctx, testCtx.ControllerClient, reclaimeeNamespace, preempteePods)
 
+			victimSelector := fmt.Sprintf("%s in (%s,%s)", PodGroupLabelName, reclaimeePodgroup1.Name, reclaimeePodgroup2.Name)
+			originalVictims, err := testCtx.KubeClientset.CoreV1().Pods(reclaimeeNamespace).List(ctx, metav1.ListOptions{
+				LabelSelector: victimSelector,
+			})
+			Expect(err).To(Succeed())
+			Expect(originalVictims.Items).To(HaveLen(4))
+			originalNodes := map[string]string{}
+			for _, pod := range originalVictims.Items {
+				Expect(pod.Spec.NodeName).NotTo(BeEmpty())
+				originalNodes[string(pod.UID)] = pod.Spec.NodeName
+			}
+
 			reclaimerPodRequirements := v1.ResourceRequirements{
 				Limits: map[v1.ResourceName]resource.Quantity{
 					constants.NvidiaGpuResource: resource.MustParse("2"),
@@ -83,24 +95,29 @@ func DescribeReclaimElasticSpecs() bool {
 			}
 
 			reclaimerPod := rd.CreatePodObject(reclaimerQueue, reclaimerPodRequirements)
-			reclaimerPod, err := rd.CreatePod(ctx, testCtx.KubeClientset, reclaimerPod)
+			reclaimerPod, err = rd.CreatePod(ctx, testCtx.KubeClientset, reclaimerPod)
 			Expect(err).To(Succeed())
 			wait.ForPodScheduled(ctx, testCtx.ControllerClient, reclaimerPod)
 
+			// Evicting one whole job disrupts fewer jobs than taking one pod from each.
 			wait.ForPodsWithCondition(ctx, testCtx.ControllerClient, func(watch.Event) bool {
 				pods, err := testCtx.KubeClientset.CoreV1().Pods(reclaimeeNamespace).List(ctx, metav1.ListOptions{
-					LabelSelector: fmt.Sprintf("%s=%s", PodGroupLabelName, reclaimeePodgroup1.Name),
+					LabelSelector: victimSelector,
 				})
 				Expect(err).To(Succeed())
-				return len(pods.Items) == 1
-			})
-
-			wait.ForPodsWithCondition(ctx, testCtx.ControllerClient, func(watch.Event) bool {
-				pods, err := testCtx.KubeClientset.CoreV1().Pods(reclaimeeNamespace).List(ctx, metav1.ListOptions{
-					LabelSelector: fmt.Sprintf("%s=%s", PodGroupLabelName, reclaimeePodgroup2.Name),
-				})
-				Expect(err).To(Succeed())
-				return len(pods.Items) == 1
+				if len(pods.Items) != 2 {
+					return false
+				}
+				remainingByJob := map[string]int{}
+				for _, pod := range pods.Items {
+					originalNode, original := originalNodes[string(pod.UID)]
+					if !original || pod.Spec.NodeName != originalNode || pod.Status.Phase != v1.PodRunning || pod.DeletionTimestamp != nil {
+						return false
+					}
+					remainingByJob[pod.Labels[PodGroupLabelName]]++
+				}
+				first, second := remainingByJob[reclaimeePodgroup1.Name], remainingByJob[reclaimeePodgroup2.Name]
+				return (first == 0 && second == 2) || (first == 2 && second == 0)
 			})
 		})
 

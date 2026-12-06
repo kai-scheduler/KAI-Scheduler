@@ -375,3 +375,101 @@ heredocs passed AST parsing, including the overlay-merge heredoc nested inside
 the shell loop. No actionable blocker was found in the current fresh capture or
 workflow wiring. This was source/plumbing validation, not execution of the
 native four-block experiment or its Go outcome audits.
+
+## Elastic reclaim/preemption e2e expectation review
+
+The parent supplied concrete failure evidence from run 47690684478: the
+requesting 2-GPU pod had scheduled successfully, and the first victim-count wait
+failed in each of the two elastic specs (reclaim line 90 and preempt line 100 at
+the failing revision). Final state preserved both original 1-GPU pods of one
+elastic job and removed the other elastic job: victim distribution 2/0. The old
+checks required 1/1. GitHub CLI network access failed in this review environment;
+these exact remote log observations are parent-provided, not independently
+fetched by this reviewer.
+
+The fixture creates two ordinary preemptible jobs, two pods each, minimum one.
+Retained `GetTasksToEvict` first offers elastic surplus, then permits full core
+eviction for ordinary preemptible jobs. Whole core removal is not prohibited:
+proportion accounts core resources as a group and checks queue boundaries;
+minimum-runtime validation protects only configured/protected jobs. Here taking
+two GPUs leaves the victim reclaim queue at its deserved two GPUs. The accepted
+quality objective prioritizes fewer disrupted jobs before pod count or frozen
+victim rank: one disrupted job/two actual evictions beats two disrupted jobs/two
+evictions. Which equally eligible whole job wins is not a fixed identity rule.
+
+This is not a new borrowed-unit trigger: both original victim jobs contain two
+pods, so the unit peek guard rejects them. The selected-plan ranking and elastic
+batch closure already existed before the unit optimization. No production
+correctness change was made in response to these two e2e failures.
+
+With the parent's authorization, updated only
+`test/e2e/suites/reclaim/reclaim_elastic_specs.go` and
+`test/e2e/suites/preempt/preempt_elastic_specs.go`. Both retain the requesting
+pod's Scheduled admission check. Before admission, the test records all four
+original victim UIDs and nodes. One eventual list snapshot must contain exactly
+two original, same-node, Running, nonterminating victims, with per-job counts
+2/0 or 0/2. This requires the agreed quality improvement and rejects 1/1,
+over-eviction, replacements and relocation. Neither test hardcodes the victim
+job identity or adds application-readiness requirements. Test titles remain
+unchanged.
+
+Compile-only validation passed:
+
+```sh
+GOCACHE=/private/tmp/kai-contract-go-cache go test \
+  ./test/e2e/suites/reclaim ./test/e2e/suites/preempt -run '^$' -count=1
+```
+
+No cluster e2e ran in this reviewer environment; the next CI run must validate
+the stronger live assertions. No new runtime or regression-cause inference is
+made from these e2e expectation corrections.
+
+## Historical elastic e2e evidence
+
+The parent additionally fetched the same two failing spec titles from the
+preoptimization revision `41da86ae` (production solver `b5b33af2`), CI run
+47682434741: reclaim job 146187987235 at 18:20:28 and preempt job 146187987310 at
+18:22:20. This establishes the two old distribution assertions already failed
+before `4c597ea3` introduced the borrowed-unit optimization. These remote log
+observations are parent-provided evidence. Together with the two-task victim
+guard and retained policy analysis above, they distinguish the old quality
+expectation mismatch from a new fast-path correctness regression.
+
+## Final canonical native history evidence review
+
+Independently checked the completed artifact under
+`/private/tmp/kai-linux-perf-20261206/native-history-split/`, from native run
+47690684470, job 146212226255. All four process blocks report completion. Both
+stdout and stderr hashes match each block's metadata. Re-parsing recovered
+exactly 288 rows total (72 per block), identical to recorded samples; all target
+medians recomputed exactly. GC IDs are contiguous within every stderr file and
+counts equal post-run `Memory.NumGC`.
+
+| Variant | Target median seconds | Whole-process GC cycles | Post-run goroutines |
+| --- | ---: | ---: | ---: |
+| main | 30.703992874 | 1048 | 4118 |
+| original 357 | 30.346084924 | 941 | 4815 |
+| original 357 with cleanup | 30.062792386 | 1315 | 3 |
+| main with cleanup | 29.890140722 | 1415 | 3 |
+
+The original 357/main target median comparison is -1.1657%; with cleanup the
+357/main comparison is +0.5776%. These are diagnostic medians from one
+instrumented process block per variant, with six correlated benchmark repeats
+inside each. They are not six independent process trials, an unprofiled timing
+cohort, or a significance test. Cleanup eliminates the observed excess post-run
+goroutines under this benchmark configuration. GC cycle counts increase in the
+cleanup variants; fewer goroutines must not be presented as fewer collections or
+as proof of the original differential runtime cause.
+
+All four separately launched full-size outcome audit logs contain explicit test
+PASS and no FAIL. Each reports 4,000 solver starts, 4,000 releasing victims,
+4,000 pipelined replacements, 500 nodes with eight of each, GPU ledger 0/0/16,
+and original victim nodes preserved. These are cold, untimed processes. They
+confirm full work for the explicit audit scenario on all four binaries, but do
+not instrument or prove the outcome of every history-warmed timed iteration.
+
+No historical 54.52% runtime regression was reproduced or causally explained by
+this evidence. The production optimization's allocation savings and measured
+runtime parity are separate conclusions; the evidence does not support saying
+that a demonstrated 54.52% runtime cause was fixed. No further Go/workflow change
+or benchmark was performed in this final independent review.

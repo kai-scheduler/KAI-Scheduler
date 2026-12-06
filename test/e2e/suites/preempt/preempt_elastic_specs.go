@@ -85,6 +85,18 @@ func DescribePreemptElasticSpecs() bool {
 			preempteePods = append(preempteePods, pods2...)
 			wait.ForPodsScheduled(ctx, testCtx.ControllerClient, namespace, preempteePods)
 
+			victimSelector := fmt.Sprintf("%s in (%s,%s)", rd.PodGroupLabelName, podGroup1.Name, podGroup2.Name)
+			originalVictims, err := testCtx.KubeClientset.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{
+				LabelSelector: victimSelector,
+			})
+			Expect(err).To(Succeed())
+			Expect(originalVictims.Items).To(HaveLen(4))
+			originalNodes := map[string]string{}
+			for _, pod := range originalVictims.Items {
+				Expect(pod.Spec.NodeName).NotTo(BeEmpty())
+				originalNodes[string(pod.UID)] = pod.Spec.NodeName
+			}
+
 			highPodRequirements := v1.ResourceRequirements{
 				Limits: map[v1.ResourceName]resource.Quantity{
 					constants.NvidiaGpuResource: resource.MustParse("2"),
@@ -93,24 +105,29 @@ func DescribePreemptElasticSpecs() bool {
 
 			preemptorPod := rd.CreatePodObject(testQueue, highPodRequirements)
 			preemptorPod.Labels[PriorityClassNameLabelName] = highPriority
-			_, err := rd.CreatePod(ctx, testCtx.KubeClientset, preemptorPod)
+			_, err = rd.CreatePod(ctx, testCtx.KubeClientset, preemptorPod)
 			Expect(err).To(Succeed())
 			wait.ForPodScheduled(ctx, testCtx.ControllerClient, preemptorPod)
 
+			// Evicting one whole job disrupts fewer jobs than taking one pod from each.
 			wait.ForPodsWithCondition(ctx, testCtx.ControllerClient, func(watch.Event) bool {
 				pods, err := testCtx.KubeClientset.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{
-					LabelSelector: fmt.Sprintf("%s=%s", rd.PodGroupLabelName, podGroup1.Name),
+					LabelSelector: victimSelector,
 				})
 				Expect(err).To(Succeed())
-				return len(pods.Items) == 1
-			})
-
-			wait.ForPodsWithCondition(ctx, testCtx.ControllerClient, func(watch.Event) bool {
-				pods, err := testCtx.KubeClientset.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{
-					LabelSelector: fmt.Sprintf("%s=%s", rd.PodGroupLabelName, podGroup2.Name),
-				})
-				Expect(err).To(Succeed())
-				return len(pods.Items) == 1
+				if len(pods.Items) != 2 {
+					return false
+				}
+				remainingByJob := map[string]int{}
+				for _, pod := range pods.Items {
+					originalNode, original := originalNodes[string(pod.UID)]
+					if !original || pod.Spec.NodeName != originalNode || pod.Status.Phase != v1.PodRunning || pod.DeletionTimestamp != nil {
+						return false
+					}
+					remainingByJob[pod.Labels[rd.PodGroupLabelName]]++
+				}
+				first, second := remainingByJob[podGroup1.Name], remainingByJob[podGroup2.Name]
+				return (first == 0 && second == 2) || (first == 2 && second == 0)
 			})
 		})
 
