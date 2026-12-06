@@ -22,32 +22,56 @@ from run_linux_min_runtime_benchmarks import BENCHMARK, gc_summary, sha256
 
 def parse_rows(content):
     rows = []
+    pending = None
     for line in content.splitlines():
-        match = re.match(r'^(Benchmark\S+)-(\d+)\s+(\d+)\s+(.+)$', line)
-        if not match:
+        # GC output can follow the printed benchmark name before its result.
+        # Keep that name until the numeric result arrives on a later line.
+        named = re.match(r'^(Benchmark\S+)-(\d+)(?:\s+|$)(.*)$', line)
+        if named:
+            if pending is not None:
+                raise ValueError('benchmark name without a completed result: ' + pending[0])
+            pending = (named[1], int(named[2]))
+            line = named[3]
+        result = re.match(r'^\s*(\d+)\s+(.+\bns/op\b.*)$', line)
+        if not result:
+            if 'ns/op' in line:
+                raise ValueError('malformed benchmark result: ' + line)
             continue
-        tokens = match[4].split()
+        if pending is None:
+            raise ValueError('numeric benchmark result without a benchmark name: ' + line)
+        name, procs = pending
+        tokens = result[2].split()
         if len(tokens) % 2:
             raise ValueError('incomplete benchmark metrics: ' + line)
+        units = tokens[1::2]
+        if len(set(units)) != len(units):
+            raise ValueError('duplicate benchmark metric: ' + line)
         metrics = {tokens[i + 1]: float(tokens[i]) for i in range(0, len(tokens), 2)}
+        if not {'ns/op', 'B/op', 'allocs/op'}.issubset(metrics):
+            raise ValueError('missing benchmark metrics: ' + line)
         rows.append({
-            'Benchmark': match[1], 'GOMAXPROCS': int(match[2]),
-            'Iterations': int(match[3]), 'Ordinal': len(rows) + 1,
-            'BenchmarkCountOrdinal': 1 + sum(r['Benchmark'] == match[1] for r in rows),
+            'Benchmark': name, 'GOMAXPROCS': procs,
+            'Iterations': int(result[1]), 'Ordinal': len(rows) + 1,
+            'BenchmarkCountOrdinal': 1 + sum(r['Benchmark'] == name for r in rows),
             'Nanoseconds': int(metrics['ns/op']),
             'AllocatedBytes': int(metrics['B/op']),
             'Allocations': int(metrics['allocs/op']), 'metrics': metrics,
         })
+        pending = None
+    if pending is not None:
+        raise ValueError('benchmark name without a completed result: ' + pending[0])
+    names = [f'BenchmarkReclaimLargeJobs_{size}Node' for size in [10, 50, 100, 200, 500, 1000]]
+    names.extend(f'BenchmarkReclaimManySingleGPUJobsFullCycle_{size}Node' for size in [10, 50, 100, 200, 500])
+    names.append(BENCHMARK)
     counts = Counter(row['Benchmark'] for row in rows)
-    required = {f'BenchmarkReclaimLargeJobs_{size}Node' for size in [10, 50, 100, 200, 500, 1000]}
-    required.update(f'BenchmarkReclaimManySingleGPUJobsFullCycle_{size}Node' for size in [10, 50, 100, 200, 500])
-    required.add(BENCHMARK)
-    if not required.issubset(counts) or any(count != 6 for count in counts.values()):
-        raise ValueError('expected six measurements of every selected benchmark: ' + str(counts))
+    if counts != Counter({name: 6 for name in names}):
+        raise ValueError('expected six measurements of all twelve original benchmarks: ' + str(counts))
+    if [row['Benchmark'] for row in rows] != [name for name in names for _ in range(6)]:
+        raise ValueError('unexpected benchmark process history order')
     if any(row['GOMAXPROCS'] != 4 or row['Iterations'] < 1 for row in rows):
         raise ValueError('unexpected GOMAXPROCS or iteration count')
-    if '\nPASS\n' not in content:
-        raise ValueError('benchmark process did not report PASS')
+    if '\nPASS\n' not in content or re.search(r'(?m)^(?:FAIL|--- FAIL:)', content):
+        raise ValueError('benchmark process did not report an unambiguous PASS')
     return rows
 
 
@@ -153,7 +177,9 @@ def main():
                 block['target_medians'] = {key: statistics.median(row[key] for row in target)
                                            for key in ['Nanoseconds', 'AllocatedBytes', 'Allocations']}
                 if args.profiles:
-                    block['gc'] = gc_summary(content)
+                    # A GC trace may start on the same line as a benchmark name.
+                    gc_content = re.sub(r'(?m)^Benchmark\S+-\d+\s+(?=gc )', '', content)
+                    block['gc'] = gc_summary(gc_content)
                 block['complete'] = True
             except Exception as error:
                 block['error'] = str(error)

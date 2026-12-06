@@ -215,8 +215,93 @@ causal version-by-cleanup interaction. Repeating the full order in reverse would
 help separate treatment from time/order effects. CPU/GC-profiled blocks remain
 instrumented diagnostics, not replacements for ordinary unprofiled timing.
 
+## Standard full-history CI rerun before optimization
+
+The reviewer fetched the complete logs for [standard performance job
+146186370888](https://github.com/kai-scheduler/KAI-Scheduler/actions/runs/47682434733/job/146186370888).
+The job checks out `41da86ae`, runs `make benchmark`, then checks out main
+`f02caaa0` and runs the same target. It uses native Linux/amd64 with Go 1.26.10;
+the target samples report GOMAXPROCS=4. This is the ordinary full package-history
+workflow, with six counts and default duration, rather than the focused fresh
+process diagnostic. Candidate production scheduler code is still the integrated
+pre-optimization `b5b33af2` tree.
+
+Recomputed target medians from all twelve raw benchmark rows are main
+18.1942869475 seconds/op and candidate 18.1003492035 seconds/op, **-0.5163%**.
+The workflow's benchstat report gives `p=1.000 n=6`, allocated bytes +2.46% and
+allocation count -0.21%. This provides another pre-optimization run that does
+not reproduce the original 54.52% slowdown, now with normal package history.
+Its one candidate block followed by one main block is not an interleaved process
+comparison. It does not establish the historical slowdown's cause, rule out
+host/process effects, or reproduce the exact original `3574634c` candidate.
+The lifecycle retention path remains a hypothesis requiring separate evidence;
+these results do not show that a leak caused the original CI timing gap.
+
+## Local ARM64 optimization timing audit
+
+All twelve rows and raw-log hashes in `fixed-timings.json` were independently
+checked, including six alternating pairs, one iteration and one full cycle per
+sample. Main median is 32.298377640 seconds/op; fixed median is 32.061410369
+seconds/op, **-0.73368%** runtime, **-0.30676%** allocated bytes and allocation
+count 32,474,934 to 32,314,870. Conditions are Linux/arm64, Go 1.26.10, CPUs 8–11
+and 6 GiB container memory. This establishes results only for that environment.
+The small runtime difference is not claimed statistically significant. Separate
+before/fixed cohorts have changing baseline times, so absolute cross-cohort
+runtime changes must not be attributed to the optimization.
+
+## Final optimized native AMD64 artifact audit
+
+All twelve timing samples and raw-log SHA-256 values in `native-fixed` match
+their JSON records. Every sample executes exactly one iteration and one full
+cycle; the six pair orders alternate correctly. The independently recomputed
+medians are main **34.347473090 seconds/op** and optimized candidate
+**34.271514715 seconds/op**, **-0.2211469%** runtime. Allocated bytes fall from
+5,323,802,028 to 5,308,562,328 (**-0.2862559%**), and allocations from
+32,474,959 to 32,314,887. The small runtime difference is not claimed
+statistically significant. Revision files identify main `f02caaa0` and candidate
+`4c597ea3`. These are fresh-process measurements on native Linux/amd64,
+Go 1.26.10, GOMAXPROCS=4, not the full package-history diagnostic.
+
+Both separate outcome audits pass exactly 4,000 releasing tasks, 4,000 pipelined
+tasks and 4,000 solver starts, with the full per-node/node-identity/ledger checks
+unchanged. CPU/memory profile file hashes, profile log hashes and every GC
+aggregate match. Each profile process has 75 GC cycles and 94 MB peak live heap;
+main/candidate background-mark CPU is 1632.27/1646.12 ms and mark-assist CPU is
+12.496/15.437 ms. These are individual instrumented whole-process observations.
+No substantial GC reduction or statistically established speedup follows from
+these profiles. The optimization removes a small reproducible allocation
+increase without reducing the observed completed workload.
+
+## History diagnostic parser repair
+
+The first native full-history diagnostic completed all main benchmarks and
+reported PASS, then its runner failed parsing. Go GC output can interrupt the
+printed benchmark label: the label is followed by a GC line and the numeric
+result arrives much later without its label. The original parser accepted only
+single-line labeled results. All raw rows remain available; the failure is in
+result collection, not evidence of a scheduler/benchmark failure.
+
+The runner now tracks the pending benchmark label across intervening GC output,
+requires exactly all twelve original benchmarks with six counts each in their
+original order, and rejects unnamed/unfinished results, malformed metrics,
+wrong GOMAXPROCS, invalid iteration counts and ambiguous PASS/FAIL output.
+The actual failed main log recovers all 72 samples, with the target at ordinal
+positions 67–72 and median 34.7965350835 seconds/op. It supplies no PR or cleanup
+comparison yet. A separate normalization recovers GC lines printed on the same
+line as benchmark labels: all 1,029 cycle IDs are present consecutively; the
+previous summary silently omitted 60 such lines.
+
+Python syntax validation, the actual failed raw log, a conventional single-line
+version of the same 72 rows, and ten malformed controls were checked. Controls
+include missing rows/names/PASS, malformed metrics, a dangling label, an unnamed
+result, complete six-row blocks swapped with counts preserved, wrong
+GOMAXPROCS and zero iterations. No Go source or benchmark workload changed.
+
 ## Fresh evidence status
 
-The faithful full-history original-PR comparison, cleanup ablation results and
-post-optimization final measurements remain pending this review. No benchmarks
-or Go tests were launched by this reviewer.
+Final native AMD64 fresh-process timing, profiles and outcome audits pass this
+review. The faithful full-history original-PR cleanup ablation remains pending
+rerun after the result-parser repair. The historical 54.52% slowdown has not been
+reproduced by the audited fresh-process or normal full-history pre-optimization
+reruns, and its cause remains unresolved. No benchmarks or Go tests were
+launched by this reviewer.

@@ -79,8 +79,34 @@ bytes+2.45%. Optimized cohort: main32.2984s, optimized32.0614s (-0.73%), bytes
 5,308,504,752 versus5,324,839,048 (-0.31%). These small timing differences are not
 claimed statistically significant or proof about the historical run.
 
-Native fixed comparison, faithful history/cleanup ablation, final profile/hash
-audits remain pending. `make validate` passed, including regeneration and lint.
+The normal full-history CI rerun on pre-optimization `41da86ae` also completed:
+main18.1943s versus candidate18.1003s (-0.52%, p=1.000), bytes+2.46%. This run
+uses the usual package history but is candidate-then-main rather than interleaved.
+It does not reproduce the historical slowdown or establish its cause.
+
+Separate local fixed profiles show the sampled `PriorityQueue.CopyItemsFrom`
+allocation (129.03 MiB) in the unfixed profile disappears from the optimized
+profile. Whole-process GC counts are 78 versus76 (three forced collections each),
+background mark CPU1,061.92 versus1,059.92ms, assist11.076 versus9.115ms and peak
+live heap94MiB in both. Instrumented elapsed times are not used as timing samples.
+
+Native AMD64 fixed fresh-process medians (run `47686107262`, AMD EPYC7763):
+main34.3475s, fixed34.2715s (-0.22%); bytes5,323,802,028 versus5,308,562,328
+(-0.29%); allocations32,474,959 versus32,314,887 (-0.49%). Both untimed 500-node
+outcome audits passed with all4,000 evictions/pipelines and expected GPU ledgers.
+Separate whole-process profiles show75GCs and94MiB peaklive on both; background
+mark CPU1,632.27 versus1,646.12ms. No substantial GC reduction is claimed.
+The different AMD CPU models across native cohorts preclude treating their
+absolute elapsed times as a direct before/after comparison.
+[Timing samples, hashes and GC summaries](solver-linux-perf-measurements.json).
+
+The first history replay completed main's full72rows, but the runner's parser
+rejected GC-interleaved repeated measurements whose name Go omits after the first
+row. Raw measurements and profiles were preserved; this is a diagnostic parser
+failure, not a scheduler failure. Main's post-run snapshot contains3,999 goroutines
+and48,884,368 allocated heap bytes after profile-triggered GC. Cleanup ablation
+and final profile/hash audits remain pending. `make validate` passed, including
+regeneration and lint.
 
 ## Independent reviews
 

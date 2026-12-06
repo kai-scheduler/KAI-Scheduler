@@ -253,3 +253,74 @@ framework's plugin-close registry, so `CloseSession` cannot invoke every plugin'
 has its own `Stop` API and is not closed by stopping the shared informer factory;
 the package's default DRA flag is false. Thus the experiment tests the named
 lifetime paths, without claiming every possible test-fixture root is eliminated.
+
+## Final committed production review: 4c597ea3
+
+Reviewed the exact production diff in commit
+`4c597ea3b23c008f52645660fdb1d807a6557765` and both new Go test files. The reviewed
+working-tree versions match the committed production and test files exactly.
+No remaining actionable correctness or solution-quality findings were identified.
+
+- The initial feasible-node map is aliased only until quality refinement is
+  needed. Failed simulation, validator rejection, and post-update error results
+  remove speculative victim-node additions before failed-plan fingerprinting.
+  The eviction-error path returns before adding nodes. A scored path clones its
+  original feasible-node set before simulation can retain successful additions.
+  Hint success returns immediately to its caller, so its local grown map cannot
+  contaminate a later scenario fingerprint. Exceptional undo failures retain
+  their existing recovery semantics and are not claimed clean.
+- The unit peek runs the same hierarchy traversal as the first queue pop and
+  performs only pending heap reorders. Membership and victim history remain
+  intact. The one-use callback is shared across the solve and disabled on a
+  mutable queue request or rank preservation; normal exit restores the original
+  factory and clears both callbacks. Reusing the solver resets per-solve state.
+- Before frozen ranks are drained, the custom-generator case preserves an
+  unrequested first mutable queue with an exact heap clone. Later requests
+  receive that saved queue rather than cloning the consumed rank queue.
+- The optimized candidate still requires one pending task, no recorded victims,
+  a one-task original job, and retained eviction selection with no residual.
+  It retains local capacity screening, fresh accumulated filters, original
+  policy, final allocation acceptance, simulation, and statement ownership.
+  Failed candidates resume the ordinary independent-bundle and fallback stream
+  with emitted-key deduplication. No scoring criterion, elastic prerequisite,
+  atomic batch rule, or rollback implementation changed in this commit.
+- The tests meaningfully cover queue-order/history equivalence, rejection and
+  restoration, continuation into fallback, no duplicate borrowed victim,
+  callback lifetime, solver reuse, the custom-generator drain regression, and
+  actual unit success without mutable-queue creation. The previously executed
+  20-repeat tests and overlay controls apply to these exact committed files.
+
+The parent reports full targeted package tests, 237 quality comparisons, and
+`make validate` passing for this commit. Those broader runs are parent-provided
+validation, not independently rerun here. This final source review makes no
+claim about the cause of the original 54.52% result or the outcome of ongoing
+same-process native cleanup-ablation controls.
+
+## Independent history-parser correction review
+
+Reviewed the correction to `run_linux_min_runtime_history.py` against the actual
+native artifact
+`/private/tmp/kai-linux-perf-20261206/native-history-first/history-profiles-round-1-main.log`.
+Benchmark names can precede GC traces on one line while the numerical benchmark
+result arrives later without its name. Retaining one pending benchmark identity
+until its numeric result is therefore necessary; the previous single-line regex
+missed legitimate repeated rows.
+
+Independent replay of the corrected parser recovered exactly 72 rows: all twelve
+registered benchmarks six times each, in the original process order. The target
+six durations were 34.100226704, 33.999558959, 34.280898536, 36.913635072,
+35.758494575 and 35.312171631 seconds. These are one correlated, instrumented
+main-only history block, not a comparative timing result.
+
+Normalizing a benchmark-name prefix immediately before a `gc` trace recovers
+1,029 GC records, compared with 969 without normalization. An independent regex
+scan of the raw log found IDs exactly 1 through 1,029, with no gaps or duplicates;
+the parsed cycle IDs matched that scan exactly. The post-run diagnostic reports
+`Memory.NumGC == 1029`, providing an independent runtime count check.
+
+Seven malformed-log controls were rejected: missing final numeric result,
+additional orphan numeric result, explicit FAIL combined with PASS, missing
+required metric, missing benchmark name, duplicated metric unit, and invalid
+numeric metric. The parser also requires all twelve expected names and exact
+history order. No actionable blocker was found for the corrected history runner.
+Only Python/log replay ran; no Go or benchmark workload changed in this review.

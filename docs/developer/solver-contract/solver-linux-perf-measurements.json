@@ -1,0 +1,1865 @@
+{
+  "copyright": "Copyright 2026 NVIDIA CORPORATION",
+  "license": "Apache-2.0",
+  "benchmark": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node",
+  "limitations": [
+    "Runtime changes are within each alternating main/candidate cohort. Different hosts and separate cohorts must not be compared as a direct before/after runtime measurement.",
+    "CPU/GC profiles are separate instrumented processes and are not included in timing medians.",
+    "The historical 54.52 percent result is not reproduced by the fresh-process runs or the standard integrated pre-fix CI rerun. Its cause is not established."
+  ],
+  "cohorts": {
+    "native_before": {
+      "candidate": "41da86aeb685786d8fdd515fd35ee376a6da0c0f",
+      "main": "f02caaa0633bc131e2fa603c17c6a028fc2b13cb",
+      "workflow_run": 47682434832,
+      "environment": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43\ngo version go1.26.10 linux/amd64\naffinity=[0, 1, 2, 3]\nGOGC=unset\nGOMEMLIMIT=unset\nGODEBUG=unset\n",
+      "binary_hashes": {
+        "main": "aecf4fe128a227cbfd1cff66bd381ca7038aeb23400b1f6b82a5a321ea2ef489",
+        "candidate": "c94da2cb40b6fcb6fca94e7323d54a3d5cc038dc5a4bf69b7f6e4a28b7e153ac"
+      },
+      "medians": {
+        "main": {
+          "Nanoseconds": 29504919665.0,
+          "AllocatedBytes": 5324360472.0,
+          "Allocations": 32475004.0
+        },
+        "candidate": {
+          "Nanoseconds": 30224679170.5,
+          "AllocatedBytes": 5453921172.0,
+          "Allocations": 32406908.0
+        }
+      },
+      "samples": [
+        {
+          "label": "main",
+          "round": 1,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 29284166133,
+          "AllocatedBytes": 5323512648,
+          "Allocations": 32474939,
+          "metrics": {
+            "ns/op": 29284166133.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5323512648.0,
+            "allocs/op": 32474939.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-1-main.log",
+          "log_sha256": "06c86c13f59b820d7833884807831ff7596a76d9eb232adba51c0499c17273f3",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 1,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 29290254175,
+          "AllocatedBytes": 5453670888,
+          "Allocations": 32406921,
+          "metrics": {
+            "ns/op": 29290254175.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5453670888.0,
+            "allocs/op": 32406921.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-1-candidate.log",
+          "log_sha256": "0332b002131032d2a78ecf4a744d1fe756dc0b3733b07a93bfa0a1308f91a826",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 2,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31031547025,
+          "AllocatedBytes": 5454555400,
+          "Allocations": 32407032,
+          "metrics": {
+            "ns/op": 31031547025.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5454555400.0,
+            "allocs/op": 32407032.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-2-candidate.log",
+          "log_sha256": "cc939297f914440dc249be2296be0fe93ddf0c6fe9f208ce0aad3e60810e9b63",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 2,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 30795204132,
+          "AllocatedBytes": 5324568408,
+          "Allocations": 32475034,
+          "metrics": {
+            "ns/op": 30795204132.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5324568408.0,
+            "allocs/op": 32475034.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-2-main.log",
+          "log_sha256": "030056536d8c14a3aecf6618e5c9aca6ab8aac61a85c95c2d53e6d6f4346ad84",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 3,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 29725673197,
+          "AllocatedBytes": 5325283416,
+          "Allocations": 32475090,
+          "metrics": {
+            "ns/op": 29725673197.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5325283416.0,
+            "allocs/op": 32475090.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-3-main.log",
+          "log_sha256": "e47aa4c9b5146855f5e2dcc30ccf0889d04142b843513659276465214fc1067c",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 3,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 28357870691,
+          "AllocatedBytes": 5453152464,
+          "Allocations": 32406822,
+          "metrics": {
+            "ns/op": 28357870691.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5453152464.0,
+            "allocs/op": 32406822.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-3-candidate.log",
+          "log_sha256": "03952d552cb204c359fc6479bf67a7289a4818b2c677ed5081d1aa4390c849ad",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 4,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 29417811316,
+          "AllocatedBytes": 5453345800,
+          "Allocations": 32406863,
+          "metrics": {
+            "ns/op": 29417811316.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5453345800.0,
+            "allocs/op": 32406863.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-4-candidate.log",
+          "log_sha256": "2e40abc615a6f6bdcac03663aa76890590275ac2e119bc77e5f7aaec3e180272",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 4,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 28491693351,
+          "AllocatedBytes": 5324782248,
+          "Allocations": 32475015,
+          "metrics": {
+            "ns/op": 28491693351.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5324782248.0,
+            "allocs/op": 32475015.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-4-main.log",
+          "log_sha256": "5f178623fdc892796066f52b157f9b732b62ca049c2c731ebb5f9a0aacd39c4c",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 5,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 29070227506,
+          "AllocatedBytes": 5323731608,
+          "Allocations": 32474839,
+          "metrics": {
+            "ns/op": 29070227506.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5323731608.0,
+            "allocs/op": 32474839.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-5-main.log",
+          "log_sha256": "cab18641f4950a6188f638145c82088bb35425ef6288b0eedd7b1391a5eb217b",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 5,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31607458474,
+          "AllocatedBytes": 5454171456,
+          "Allocations": 32406895,
+          "metrics": {
+            "ns/op": 31607458474.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5454171456.0,
+            "allocs/op": 32406895.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-5-candidate.log",
+          "log_sha256": "5edcfd2da39eca2f25fb3367ec6e780a6c4ad69fd3b419993395631a04651396",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 6,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 39377270717,
+          "AllocatedBytes": 5454587272,
+          "Allocations": 32406991,
+          "metrics": {
+            "ns/op": 39377270717.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5454587272.0,
+            "allocs/op": 32406991.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-6-candidate.log",
+          "log_sha256": "d2d7e9dd837053866b75ae9bf3500b611eeb4e28e30733c23ccea6b1557b381d",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 6,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31118357273,
+          "AllocatedBytes": 5324152536,
+          "Allocations": 32474993,
+          "metrics": {
+            "ns/op": 31118357273.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5324152536.0,
+            "allocs/op": 32474993.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-6-main.log",
+          "log_sha256": "e498b0385ed29178fb657762c397d8f6188a34addbd6afadceb36007cf274fff",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        }
+      ],
+      "timings_sha256": "e20ca43707d160ee5542044de980e5f248b0d521e053a9d2d3aeebeed83760ce",
+      "profiles_sha256": "b221198bedebea8f8ce70e79fc4f9854eb437f66d42e19ada28fc6fc47d7d370",
+      "gc_diagnostics": [
+        {
+          "label": "main",
+          "summary": {
+            "count": 76,
+            "scope": "Whole process, including benchmark startup and final heap-profile collections",
+            "forced_count": 3,
+            "stw_clock_ms": 6.022,
+            "mark_assist_cpu_ms": 12.672,
+            "mark_background_cpu_ms": 1395.91,
+            "mark_idle_cpu_ms": 2858.58,
+            "peak_heap_after_mb": 187,
+            "peak_heap_live_mb": 96
+          }
+        },
+        {
+          "label": "candidate",
+          "summary": {
+            "count": 77,
+            "scope": "Whole process, including benchmark startup and final heap-profile collections",
+            "forced_count": 3,
+            "stw_clock_ms": 4.446000000000001,
+            "mark_assist_cpu_ms": 9.597,
+            "mark_background_cpu_ms": 1391.46,
+            "mark_idle_cpu_ms": 2841.28,
+            "peak_heap_after_mb": 185,
+            "peak_heap_live_mb": 94
+          }
+        }
+      ]
+    },
+    "native_fixed": {
+      "candidate": "4c597ea3b23c008f52645660fdb1d807a6557765",
+      "main": "f02caaa0633bc131e2fa603c17c6a028fc2b13cb",
+      "workflow_run": 47686107262,
+      "environment": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43\ngo version go1.26.10 linux/amd64\naffinity=[0, 1, 2, 3]\nGOGC=unset\nGOMEMLIMIT=unset\nGODEBUG=unset\n",
+      "binary_hashes": {
+        "main": "aecf4fe128a227cbfd1cff66bd381ca7038aeb23400b1f6b82a5a321ea2ef489",
+        "candidate": "10be11b9bf01df220afce0f436452fe7e9bf329585a1a6ace99a0fa06ca1fcd1"
+      },
+      "medians": {
+        "main": {
+          "Nanoseconds": 34347473090.0,
+          "AllocatedBytes": 5323802028.0,
+          "Allocations": 32474959.0
+        },
+        "candidate": {
+          "Nanoseconds": 34271514715.0,
+          "AllocatedBytes": 5308562328.0,
+          "Allocations": 32314887.0
+        }
+      },
+      "samples": [
+        {
+          "label": "main",
+          "round": 1,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 36254905551,
+          "AllocatedBytes": 5323257864,
+          "Allocations": 32474935,
+          "metrics": {
+            "ns/op": 36254905551.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5323257864.0,
+            "allocs/op": 32474935.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-1-main.log",
+          "log_sha256": "780685d8ba7f99fc29dedb5ab30a3edc4ad5d1f0d7bc1b475baf7ad73f028a6a",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 1,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 36124956320,
+          "AllocatedBytes": 5307565584,
+          "Allocations": 32314834,
+          "metrics": {
+            "ns/op": 36124956320.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5307565584.0,
+            "allocs/op": 32314834.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-1-candidate.log",
+          "log_sha256": "5f7ba39a198a3d8cc275a15ec0a36b0b94af2d569c94720c1236c53284cd717e",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 2,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 33549097194,
+          "AllocatedBytes": 5308651936,
+          "Allocations": 32314973,
+          "metrics": {
+            "ns/op": 33549097194.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5308651936.0,
+            "allocs/op": 32314973.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-2-candidate.log",
+          "log_sha256": "71f787e9fb6978657b73da4406c86966bbbd4a61f854e314e853972b26ad4167",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 2,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 33057401282,
+          "AllocatedBytes": 5323661440,
+          "Allocations": 32474975,
+          "metrics": {
+            "ns/op": 33057401282.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5323661440.0,
+            "allocs/op": 32474975.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-2-main.log",
+          "log_sha256": "d3d83d56cbb25e13bbe6bb501514832472aa38af3add9f4fd3b7db433e7ab11a",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 3,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 33327889147,
+          "AllocatedBytes": 5324142744,
+          "Allocations": 32475060,
+          "metrics": {
+            "ns/op": 33327889147.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5324142744.0,
+            "allocs/op": 32475060.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-3-main.log",
+          "log_sha256": "37c4db4945d15dc49da739e6c003c14b946c3ebae0aee9594282031925c342fb",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 3,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 34166449017,
+          "AllocatedBytes": 5308963280,
+          "Allocations": 32314894,
+          "metrics": {
+            "ns/op": 34166449017.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5308963280.0,
+            "allocs/op": 32314894.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-3-candidate.log",
+          "log_sha256": "127f6c55a1bd0bea23a9f7cdfc3aa299db83837f19a650d5f0da658dd0c71e70",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 4,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 34376580413,
+          "AllocatedBytes": 5308472720,
+          "Allocations": 32314939,
+          "metrics": {
+            "ns/op": 34376580413.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5308472720.0,
+            "allocs/op": 32314939.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-4-candidate.log",
+          "log_sha256": "91f9399b3815121a96d33d21d331f6b4335c89d861a9e14c943b050e02893b01",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 4,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 35367057033,
+          "AllocatedBytes": 5323942616,
+          "Allocations": 32474943,
+          "metrics": {
+            "ns/op": 35367057033.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5323942616.0,
+            "allocs/op": 32474943.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-4-main.log",
+          "log_sha256": "c4f6e6b6a627fce89c1f72d48b1f9558bcd9e50f20a9957e3d2b9975136c5eb5",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 5,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 33210044358,
+          "AllocatedBytes": 5325479680,
+          "Allocations": 32475078,
+          "metrics": {
+            "ns/op": 33210044358.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5325479680.0,
+            "allocs/op": 32475078.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-5-main.log",
+          "log_sha256": "5bd0c24ba64d372ecd4b207aa3a7ffedd03ff14693d0cca149ae3ee5c3e876f5",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 5,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 33663621494,
+          "AllocatedBytes": 5309068608,
+          "Allocations": 32314880,
+          "metrics": {
+            "ns/op": 33663621494.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5309068608.0,
+            "allocs/op": 32314880.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-5-candidate.log",
+          "log_sha256": "f26bc8422ffff62226a395cf67fb651a681ed03504ad56675e5446c72c710107",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "candidate",
+          "round": 6,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/candidate.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 34927181214,
+          "AllocatedBytes": 5307804480,
+          "Allocations": 32314855,
+          "metrics": {
+            "ns/op": 34927181214.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5307804480.0,
+            "allocs/op": 32314855.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-6-candidate.log",
+          "log_sha256": "367400315b98cae14709b60987fa6cc69397cfdc9d87c0650e4fb2d44ed674c4",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 6,
+          "command": [
+            "/home/runner/work/_temp/solver-min-runtime/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 35414163634,
+          "AllocatedBytes": 5323478552,
+          "Allocations": 32474855,
+          "metrics": {
+            "ns/op": 35414163634.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5323478552.0,
+            "allocs/op": 32474855.0
+          },
+          "log": "/home/runner/work/_temp/solver-min-runtime/timings-round-6-main.log",
+          "log_sha256": "809e6d742f53f9c7c47d939605299f07b861f4b59295d4a40cb65c265daf62d3",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        }
+      ],
+      "timings_sha256": "ba5c6a38f31790073db5c58c3046f3da684dd861bfdf1aa31a2c746f6c0c6564",
+      "profiles_sha256": "207432983bc215b722ec0040dd8717ac11d92ba9b80b12bd694fb36621b6bcfd",
+      "gc_diagnostics": [
+        {
+          "label": "main",
+          "summary": {
+            "count": 75,
+            "scope": "Whole process, including benchmark startup and final heap-profile collections",
+            "forced_count": 3,
+            "stw_clock_ms": 5.312,
+            "mark_assist_cpu_ms": 12.496,
+            "mark_background_cpu_ms": 1632.27,
+            "mark_idle_cpu_ms": 3300.7,
+            "peak_heap_after_mb": 185,
+            "peak_heap_live_mb": 94
+          }
+        },
+        {
+          "label": "candidate",
+          "summary": {
+            "count": 75,
+            "scope": "Whole process, including benchmark startup and final heap-profile collections",
+            "forced_count": 3,
+            "stw_clock_ms": 4.871,
+            "mark_assist_cpu_ms": 15.437,
+            "mark_background_cpu_ms": 1646.12,
+            "mark_idle_cpu_ms": 3312.15,
+            "peak_heap_after_mb": 185,
+            "peak_heap_live_mb": 94
+          }
+        }
+      ]
+    },
+    "local_before": {
+      "candidate": "b5b33af2",
+      "main": "f02caaa0633bc131e2fa603c17c6a028fc2b13cb",
+      "workflow_run": null,
+      "environment": "Linux e3c500afc86a 7.0.14-linuxkit #1 SMP PREEMPT Sun Sep 20 16:14:09 UTC 2026 aarch64 GNU/Linux\ngo version go1.26.10 linux/arm64\n8-11\n6442450944\n",
+      "binary_hashes": {
+        "main": "9f80c87c7aab7b279e577081fce1be8753c1ebfabd4bd99a5d3cf410308293ce",
+        "before": "853e3ba70a0439ee53c88abe48249637aaf2a87dfed56d1540e02ce6ebacf0cf"
+      },
+      "medians": {
+        "main": {
+          "Nanoseconds": 31343520055.5,
+          "AllocatedBytes": 5324240092.0,
+          "Allocations": 32474873.5
+        },
+        "before": {
+          "Nanoseconds": 30708655472.5,
+          "AllocatedBytes": 5454731608.0,
+          "Allocations": 32406958.0
+        }
+      },
+      "samples": [
+        {
+          "label": "main",
+          "round": 1,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31562236889,
+          "AllocatedBytes": 5325263984,
+          "Allocations": 32474934,
+          "metrics": {
+            "ns/op": 31562236889.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5325263984.0,
+            "allocs/op": 32474934.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/before-timings-round-1-main.log",
+          "log_sha256": "3feac0adb281651d3342a25ba40195edff05eb2e6e35f42993b1c78967589ed0"
+        },
+        {
+          "label": "before",
+          "round": 1,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/before.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 30428360639,
+          "AllocatedBytes": 5454673664,
+          "Allocations": 32406845,
+          "metrics": {
+            "ns/op": 30428360639.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5454673664.0,
+            "allocs/op": 32406845.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/before-timings-round-1-before.log",
+          "log_sha256": "08b74886866acfc2273a5bf8381991a9bb7397556dfbd17ea26a78926ae098d7"
+        },
+        {
+          "label": "before",
+          "round": 2,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/before.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 30725454098,
+          "AllocatedBytes": 5454789552,
+          "Allocations": 32407008,
+          "metrics": {
+            "ns/op": 30725454098.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5454789552.0,
+            "allocs/op": 32407008.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/before-timings-round-2-before.log",
+          "log_sha256": "74c2ce0265076ea1e1343be3f84eee2a38e84747a8479c285197d02e8cb281d6"
+        },
+        {
+          "label": "main",
+          "round": 2,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 30159008930,
+          "AllocatedBytes": 5324574992,
+          "Allocations": 32474925,
+          "metrics": {
+            "ns/op": 30159008930.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5324574992.0,
+            "allocs/op": 32474925.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/before-timings-round-2-main.log",
+          "log_sha256": "ef7d369bc7330409c8cc954aa4b1fbb57b9c26734b9c1c450abf6a84dc9f8333"
+        },
+        {
+          "label": "main",
+          "round": 3,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 32600664806,
+          "AllocatedBytes": 5323321648,
+          "Allocations": 32474841,
+          "metrics": {
+            "ns/op": 32600664806.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5323321648.0,
+            "allocs/op": 32474841.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/before-timings-round-3-main.log",
+          "log_sha256": "6ef628d26add1badd184091459b9e7bc81c78562789ab48b829bf64541446465"
+        },
+        {
+          "label": "before",
+          "round": 3,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/before.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 30752966723,
+          "AllocatedBytes": 5453759144,
+          "Allocations": 32406882,
+          "metrics": {
+            "ns/op": 30752966723.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5453759144.0,
+            "allocs/op": 32406882.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/before-timings-round-3-before.log",
+          "log_sha256": "b72fd8cb35bb919a27f8ca200491b89d09f492560b23a15b24569022f29e091d"
+        },
+        {
+          "label": "before",
+          "round": 4,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/before.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31192755264,
+          "AllocatedBytes": 5453980664,
+          "Allocations": 32406924,
+          "metrics": {
+            "ns/op": 31192755264.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5453980664.0,
+            "allocs/op": 32406924.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/before-timings-round-4-before.log",
+          "log_sha256": "196051dd4d26a8167a2d09dfefe02250fa7d10ac4d5062214d51444d60b40e64"
+        },
+        {
+          "label": "main",
+          "round": 4,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31124803222,
+          "AllocatedBytes": 5322621360,
+          "Allocations": 32474761,
+          "metrics": {
+            "ns/op": 31124803222.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5322621360.0,
+            "allocs/op": 32474761.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/before-timings-round-4-main.log",
+          "log_sha256": "fc682144041a74f481e95b5525d5d0c8e6391589251250588a91437854feca31"
+        },
+        {
+          "label": "main",
+          "round": 5,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 29341605680,
+          "AllocatedBytes": 5323905192,
+          "Allocations": 32474851,
+          "metrics": {
+            "ns/op": 29341605680.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5323905192.0,
+            "allocs/op": 32474851.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/before-timings-round-5-main.log",
+          "log_sha256": "ebfd49cd9c6c7fd760a06694c1d5ec321e5066e4b174bc53d345cd5ade475a44"
+        },
+        {
+          "label": "before",
+          "round": 5,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/before.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 30691856847,
+          "AllocatedBytes": 5454997304,
+          "Allocations": 32407078,
+          "metrics": {
+            "ns/op": 30691856847.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5454997304.0,
+            "allocs/op": 32407078.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/before-timings-round-5-before.log",
+          "log_sha256": "d09265b6a891354218d10ede7ed7225e68da1f90605339028ca30f475fa41ce4"
+        },
+        {
+          "label": "before",
+          "round": 6,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/before.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 29934680639,
+          "AllocatedBytes": 5455398896,
+          "Allocations": 32406992,
+          "metrics": {
+            "ns/op": 29934680639.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5455398896.0,
+            "allocs/op": 32406992.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/before-timings-round-6-before.log",
+          "log_sha256": "871269f91737f2a91e9ec85fb53be06cb0f1c5afcdf1b8523eb7269092247ec7"
+        },
+        {
+          "label": "main",
+          "round": 6,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 32441121598,
+          "AllocatedBytes": 5324728360,
+          "Allocations": 32474896,
+          "metrics": {
+            "ns/op": 32441121598.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5324728360.0,
+            "allocs/op": 32474896.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/before-timings-round-6-main.log",
+          "log_sha256": "d372cadb47427fb24afbcb0109c55c1239a484434dd81d2739f913899f35cfe4"
+        }
+      ],
+      "timings_sha256": "c5c76415b513e05f938f1b0dcf39d9d8ef9644643e73524b78529d5ead0e44af",
+      "profiles_sha256": "e39ff7f5cf32450352a7b0045543df2010ed2a98b733c3defbf36e3ae9ea007e",
+      "gc_diagnostics": [
+        {
+          "label": "main",
+          "summary": {
+            "count": 76,
+            "stw_clock_ms": 10.908,
+            "mark_assist_cpu_ms": 10.416,
+            "mark_background_cpu_ms": 1298.22,
+            "mark_idle_cpu_ms": 2596.47,
+            "peak_heap_after_mb": 184,
+            "peak_heap_live_mb": 94
+          }
+        },
+        {
+          "label": "before",
+          "summary": {
+            "count": 78,
+            "stw_clock_ms": 8.23,
+            "mark_assist_cpu_ms": 10.188,
+            "mark_background_cpu_ms": 1203.89,
+            "mark_idle_cpu_ms": 2481.96,
+            "peak_heap_after_mb": 185,
+            "peak_heap_live_mb": 94
+          }
+        }
+      ]
+    },
+    "local_fixed": {
+      "candidate": "4c597ea3b23c008f52645660fdb1d807a6557765",
+      "main": "f02caaa0633bc131e2fa603c17c6a028fc2b13cb",
+      "workflow_run": null,
+      "environment": "Linux 7e476d510d7d 7.0.14-linuxkit #1 SMP PREEMPT Sun Sep 20 16:14:09 UTC 2026 aarch64 GNU/Linux\ngo version go1.26.10 linux/arm64\n8-11\n6442450944\n",
+      "binary_hashes": {
+        "main": "9f80c87c7aab7b279e577081fce1be8753c1ebfabd4bd99a5d3cf410308293ce",
+        "fixed": "c5b5165a01d120ff5083154d3e4b2a2badb9adc4f5d4140f11ad05d7c7f5a1a6"
+      },
+      "medians": {
+        "main": {
+          "Nanoseconds": 32298377640.0,
+          "AllocatedBytes": 5324839048.0,
+          "Allocations": 32474934.0
+        },
+        "fixed": {
+          "Nanoseconds": 32061410369.0,
+          "AllocatedBytes": 5308504752.0,
+          "Allocations": 32314870.0
+        }
+      },
+      "samples": [
+        {
+          "label": "main",
+          "round": 1,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 32313258765,
+          "AllocatedBytes": 5324917760,
+          "Allocations": 32474912,
+          "metrics": {
+            "ns/op": 32313258765.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5324917760.0,
+            "allocs/op": 32474912.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/fixed-timings-round-1-main.log",
+          "log_sha256": "806d994392c32f4cacc067a74980921869defeb21f25083b61bba2965259c268",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "fixed",
+          "round": 1,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/fixed.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 30802521680,
+          "AllocatedBytes": 5307469552,
+          "Allocations": 32314754,
+          "metrics": {
+            "ns/op": 30802521680.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5307469552.0,
+            "allocs/op": 32314754.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/fixed-timings-round-1-fixed.log",
+          "log_sha256": "e25265731896e859b611f2a1cf23aa4dc3b1440e50206b4d0c7fd10bdb7ab56a",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "fixed",
+          "round": 2,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/fixed.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31805395723,
+          "AllocatedBytes": 5309274048,
+          "Allocations": 32315020,
+          "metrics": {
+            "ns/op": 31805395723.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5309274048.0,
+            "allocs/op": 32315020.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/fixed-timings-round-2-fixed.log",
+          "log_sha256": "228d2b035153006874eefde186b8f91c345235b6444890dc2374913d19256aab",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 2,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 31424523222,
+          "AllocatedBytes": 5323124256,
+          "Allocations": 32474839,
+          "metrics": {
+            "ns/op": 31424523222.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5323124256.0,
+            "allocs/op": 32474839.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/fixed-timings-round-2-main.log",
+          "log_sha256": "fcb5afab27e8049cc88452fa13409cc75864277aafba2774f1fa79d21e296235",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 3,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 30279618639,
+          "AllocatedBytes": 5325339600,
+          "Allocations": 32475010,
+          "metrics": {
+            "ns/op": 30279618639.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5325339600.0,
+            "allocs/op": 32475010.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/fixed-timings-round-3-main.log",
+          "log_sha256": "a48387417b515d49df861ea26278701d66e301545c783e8e46cb9aecb1262530",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "fixed",
+          "round": 3,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/fixed.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 30365221014,
+          "AllocatedBytes": 5308093184,
+          "Allocations": 32314823,
+          "metrics": {
+            "ns/op": 30365221014.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5308093184.0,
+            "allocs/op": 32314823.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/fixed-timings-round-3-fixed.log",
+          "log_sha256": "a20c59d6fccdcb228b2cc87334c1ae31e3781054bf50e4dc5b0c5b588efd25da",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "fixed",
+          "round": 4,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/fixed.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 32317425015,
+          "AllocatedBytes": 5308802544,
+          "Allocations": 32314987,
+          "metrics": {
+            "ns/op": 32317425015.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5308802544.0,
+            "allocs/op": 32314987.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/fixed-timings-round-4-fixed.log",
+          "log_sha256": "dc6022aa5faa660471a55af09f3d1c47950a52b7590462bd58f8c674ef167f7e",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 4,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 33016173307,
+          "AllocatedBytes": 5323140608,
+          "Allocations": 32474840,
+          "metrics": {
+            "ns/op": 33016173307.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5323140608.0,
+            "allocs/op": 32474840.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/fixed-timings-round-4-main.log",
+          "log_sha256": "75c4a72443d9490680977c673ef51a005a20783c40f07ec895a65a3cfe972d1a",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 5,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 32283496515,
+          "AllocatedBytes": 5325614192,
+          "Allocations": 32475108,
+          "metrics": {
+            "ns/op": 32283496515.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5325614192.0,
+            "allocs/op": 32475108.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/fixed-timings-round-5-main.log",
+          "log_sha256": "c4f9817e580c18fad85f4e800acae59a91b36ed4f191e5234e73fe88eee45cec",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "fixed",
+          "round": 5,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/fixed.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 34192833641,
+          "AllocatedBytes": 5308653488,
+          "Allocations": 32314858,
+          "metrics": {
+            "ns/op": 34192833641.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5308653488.0,
+            "allocs/op": 32314858.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/fixed-timings-round-5-fixed.log",
+          "log_sha256": "2cab3c479968209b1c969943bef6e1168c9e2a920ad654a18a6b7ee31ee8e958",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "fixed",
+          "round": 6,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/fixed.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 32665302182,
+          "AllocatedBytes": 5308356016,
+          "Allocations": 32314882,
+          "metrics": {
+            "ns/op": 32665302182.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5308356016.0,
+            "allocs/op": 32314882.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/fixed-timings-round-6-fixed.log",
+          "log_sha256": "e8ed738cf33538f39d252872a35b8b1f8a36a8c149dae3cf4476477d7f3962e1",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        },
+        {
+          "label": "main",
+          "round": 6,
+          "command": [
+            "docker",
+            "run",
+            "--rm",
+            "--cpuset-cpus=8-11",
+            "--memory=6g",
+            "-u",
+            "502:20",
+            "-e",
+            "GOMAXPROCS=4",
+            "-v",
+            "/private/tmp/kai-linux-perf-20261206:/out",
+            "-w",
+            "/out",
+            "builder:1.26.10-bookworm",
+            "/out/main.test",
+            "-test.run=^$",
+            "-test.bench=^BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node$",
+            "-test.benchtime=1x",
+            "-test.benchmem=true",
+            "-test.count=1",
+            "-test.timeout=15m"
+          ],
+          "Nanoseconds": 33747746640,
+          "AllocatedBytes": 5324760336,
+          "Allocations": 32474956,
+          "metrics": {
+            "ns/op": 33747746640.0,
+            "full_cycles/op": 1.0,
+            "B/op": 5324760336.0,
+            "allocs/op": 32474956.0
+          },
+          "log": "/private/tmp/kai-linux-perf-20261206/fixed-timings-round-6-main.log",
+          "log_sha256": "ef3a263f62cd4f6cf39dc41f9ed2021f82c4289d06ec6175c3fda0a8a135dda6",
+          "effective_environment": {
+            "GOMAXPROCS": "4",
+            "GODEBUG": "unset"
+          }
+        }
+      ],
+      "timings_sha256": "cd5ac8ba56f270aeff7167b47c2c1ecd0128d3011b2c92514fb60e9d741c4cf8",
+      "profiles_sha256": "0e3ef86181f9128bf330116ac998edfaab44f15fcfa397ebbca7728d4e923052",
+      "gc_diagnostics": [
+        {
+          "label": "unfixed",
+          "summary": {
+            "count": 78,
+            "scope": "Whole process, including benchmark startup and final heap-profile collections",
+            "forced_count": 3,
+            "stw_clock_ms": 7.885,
+            "mark_assist_cpu_ms": 11.076,
+            "mark_background_cpu_ms": 1061.92,
+            "mark_idle_cpu_ms": 2212.39,
+            "peak_heap_after_mb": 184,
+            "peak_heap_live_mb": 94
+          }
+        },
+        {
+          "label": "fixed",
+          "summary": {
+            "count": 76,
+            "scope": "Whole process, including benchmark startup and final heap-profile collections",
+            "forced_count": 3,
+            "stw_clock_ms": 7.15,
+            "mark_assist_cpu_ms": 9.115,
+            "mark_background_cpu_ms": 1059.92,
+            "mark_idle_cpu_ms": 2129.58,
+            "peak_heap_after_mb": 184,
+            "peak_heap_live_mb": 94
+          }
+        }
+      ],
+      "profile_comparison": "Profiles compare unfixed integrated before.test against fixed.test; timing samples compare main.test against fixed.test."
+    }
+  }
+}
