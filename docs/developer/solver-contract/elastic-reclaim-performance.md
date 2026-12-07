@@ -400,8 +400,9 @@ material in live profiles and more expensive in the branch. Idle-GPU filtering
 is present in the benchmark and must not be described as omitted.
 
 This is an observed cost shift and a confirmed benchmark coverage gap, not an
-isolated proof that affinity alone caused the difference. An otherwise matched
-affinity-on/off control would be required for that claim. The previously measured
+isolated proof that affinity alone caused the historical live difference. The
+synthetic affinity-on/off control below isolates its cost within a packed fixture;
+the actual historical placement remains unknown. The previously measured
 layout-only control also showed how strongly the local speedup depends on fixture
 geometry; actual historical victim rank/placement geometry remains unavailable.
 
@@ -430,6 +431,73 @@ not be added to reconstruct completion time. The full-capacity case has a modest
 observed reclaim saving, while the elastic fix restores near-baseline completion.
 The detailed CPU/block attribution above applies specifically to half-capacity
 reclaim, not automatically to either of these other workloads.
+
+## Live-shaped half-cluster benchmark with KWOK affinity
+
+`BenchmarkReclaimKWOKHalfCluster` now exercises the half-cluster solver workload
+at 500 and 1000 nodes. It includes eight one-GPU victim jobs per eight-GPU node,
+one N/2-pod gang requesting eight GPUs per pod, five CPU-only workers, required
+`type In [kwok]` affinity, the matching node taint and pod toleration. Every
+iteration verifies the full gang is pipelined on N/2 distinct KWOK nodes, with
+exactly eight victims releasing on each selected node and no extra reclaimed
+nodes. Session construction, fixture preparation, assertions and mock teardown
+are outside the timer; only `reclaim.Execute` is timed.
+
+The historical rank/placement geometry was not captured. The benchmark therefore
+makes that variable explicit rather than claiming a snapshot replay:
+
+- `PackedKWOK`: victim rank `i` is on node `i/8`, with KWOK affinity.
+- `PackedNoAffinityControl`: identical packed fixture, omitting only required
+  affinity; node taints and pod tolerations remain present.
+- `RoundRobinKWOKControl`: KWOK affinity with victim rank `i` on node `i%N`,
+  exposing the layout used by the earlier synthetic benchmark.
+
+The identical new benchmark file was overlaid onto exact main `80fdef63`; its
+fixture helpers are byte-identical to the branch helpers. Branch source is
+`966dcc56`, whose production solver code remains `5c8adc28`. Six measured
+alternating pairs follow one excluded warmup pair, with one iteration per case,
+Go 1.26.10, `GOMAXPROCS=5`, and `GOGC=100`. These are native **Darwin/arm64 Apple
+M3 Pro** results; Docker was stopped, so this is not a new Linux comparison.
+All 84 measured/warmup benchmark iterations passed their solution checks.
+
+| Fixture | Nodes | Main median | Branch median | Runtime change | benchstat p |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PackedKWOK | 500 | 0.583s | 0.525s | -9.93% | .009 |
+| PackedNoAffinityControl | 500 | 0.483s | 0.349s | -27.61% | .002 |
+| RoundRobinKWOKControl | 500 | 2.581s | 0.663s | -74.30% | .002 |
+| PackedKWOK | 1000 | 1.910s | 2.009s | +5.20% | .065 |
+| PackedNoAffinityControl | 1000 | 1.506s | 1.217s | -19.15% | .002 |
+| RoundRobinKWOKControl | 1000 | 10.526s | 2.507s | -76.18% | .002 |
+
+At 1000 nodes, packed KWOK affinity **reproduces the disappearance of the large
+benchmark advantage**: main is 1.910s and branch 2.009s. The +5.20% median
+slowdown is **not statistically significant** at p<.05 (`p=.065`, n=6), and the
+comparison does not establish equivalence. At 500 nodes the branch still improves
+9.93%, an absolute saving of about 58ms. Affinity alone is insufficient to
+reproduce the issue: round-robin KWOK retains a 74–76% improvement. Removing
+affinity from the packed control restores 19–28% improvements.
+
+A separate single profiled pair of `1000Nodes/PackedKWOK` reaches the same
+retained fallback and affinity-filter path as the live profile. Inclusive
+node-affinity-filter CPU is 0.24s on main and 0.38s on branch; retained generator
+CPU is 0.48s and 0.57s respectively. These sampled, overlapping values are
+descriptive, not another runtime sample or a stable effect-size estimate.
+
+This closes the identified affinity/layout coverage gap and supplies a small
+solver-phase reproducer for further optimization. It does not reproduce live
+API throttling or the 146/147-second end-to-end metric, nor prove which victim
+layout occurred historically. Queue entitlement remains explicit in the fixture;
+the historical resolved live entitlement was not captured. No solver algorithm,
+search limit or existing expected result changed. The JSON companion retains all
+samples, medians, benchstat output, fixture/helper/binary hashes and log digests.
+
+Run just the reproducer with:
+
+```sh
+go test ./pkg/scheduler/actions/integration_tests/reclaim -run '^$' \
+  -bench '^BenchmarkReclaimKWOKHalfCluster$/^1000Nodes$/^PackedKWOK$' \
+  -benchtime=1x -count=6
+```
 
 ## Fresh live 500/1000-node comparison (complete)
 

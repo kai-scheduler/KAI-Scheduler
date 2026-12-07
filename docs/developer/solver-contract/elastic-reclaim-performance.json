@@ -10753,5 +10753,779 @@
       },
       "limitation": "Sparse completed gauges only; allocation durations not consistently captured; detailed CPU/block attribution restricted to half-capacity."
     }
+  },
+  "kwok_half_cluster_benchmark": {
+    "baseline": "80fdef6373cedf3cec052b2942b8da82bce576db",
+    "branch_source": "966dcc56",
+    "production_code": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
+    "platform": "darwin/arm64 Apple M3 Pro",
+    "go": "go1.26.10",
+    "GOMAXPROCS": 5,
+    "GOGC": 100,
+    "measured_alternating_pairs": 6,
+    "warmup_pairs_excluded": 1,
+    "benchtime": "1x",
+    "summary": {
+      "BenchmarkReclaimKWOKHalfCluster/500Nodes/PackedKWOK-5": {
+        "medians": {
+          "branch": {
+            "ns/op": 525011375.0,
+            "B/op": 101620564.0,
+            "allocs/op": 761609.5
+          },
+          "main": {
+            "ns/op": 582899229.5,
+            "B/op": 161137268.0,
+            "allocs/op": 1447142.0
+          }
+        },
+        "delta_percent": {
+          "ns/op": -9.931022648572574,
+          "B/op": -36.93540590498282,
+          "allocs/op": -47.37147425753658
+        },
+        "samples": {
+          "branch": [
+            {
+              "round": 1,
+              "ns/op": 535474291,
+              "B/op": 101601472,
+              "allocs/op": 761615
+            },
+            {
+              "round": 2,
+              "ns/op": 532674834,
+              "B/op": 101599240,
+              "allocs/op": 761593
+            },
+            {
+              "round": 3,
+              "ns/op": 517347916,
+              "B/op": 101606048,
+              "allocs/op": 761640
+            },
+            {
+              "round": 4,
+              "ns/op": 578691209,
+              "B/op": 101678288,
+              "allocs/op": 761644
+            },
+            {
+              "round": 5,
+              "ns/op": 515863708,
+              "B/op": 101635280,
+              "allocs/op": 761604
+            },
+            {
+              "round": 6,
+              "ns/op": 507488459,
+              "B/op": 101635080,
+              "allocs/op": 761596
+            }
+          ],
+          "main": [
+            {
+              "round": 1,
+              "ns/op": 636372418,
+              "B/op": 161135696,
+              "allocs/op": 1447125
+            },
+            {
+              "round": 2,
+              "ns/op": 589847709,
+              "B/op": 161065016,
+              "allocs/op": 1447140
+            },
+            {
+              "round": 3,
+              "ns/op": 550164416,
+              "B/op": 161382384,
+              "allocs/op": 1447159
+            },
+            {
+              "round": 4,
+              "ns/op": 581146043,
+              "B/op": 161101080,
+              "allocs/op": 1447128
+            },
+            {
+              "round": 5,
+              "ns/op": 554072084,
+              "B/op": 161144456,
+              "allocs/op": 1447176
+            },
+            {
+              "round": 6,
+              "ns/op": 584652416,
+              "B/op": 161138840,
+              "allocs/op": 1447144
+            }
+          ]
+        }
+      },
+      "BenchmarkReclaimKWOKHalfCluster/500Nodes/PackedNoAffinityControl-5": {
+        "medians": {
+          "branch": {
+            "ns/op": 349444416.5,
+            "B/op": 98796912.0,
+            "allocs/op": 709187.0
+          },
+          "main": {
+            "ns/op": 482722584.0,
+            "B/op": 150275260.0,
+            "allocs/op": 1288160.5
+          }
+        },
+        "delta_percent": {
+          "ns/op": -27.60968140243465,
+          "B/op": -34.25603655585091,
+          "allocs/op": -44.94575792379909
+        },
+        "samples": {
+          "branch": [
+            {
+              "round": 1,
+              "ns/op": 349871083,
+              "B/op": 98897424,
+              "allocs/op": 709185
+            },
+            {
+              "round": 2,
+              "ns/op": 349017750,
+              "B/op": 98730080,
+              "allocs/op": 709180
+            },
+            {
+              "round": 3,
+              "ns/op": 351646250,
+              "B/op": 98730848,
+              "allocs/op": 709187
+            },
+            {
+              "round": 4,
+              "ns/op": 392351750,
+              "B/op": 98901952,
+              "allocs/op": 709209
+            },
+            {
+              "round": 5,
+              "ns/op": 343892458,
+              "B/op": 98731824,
+              "allocs/op": 709189
+            },
+            {
+              "round": 6,
+              "ns/op": 346070584,
+              "B/op": 98862000,
+              "allocs/op": 709187
+            }
+          ],
+          "main": [
+            {
+              "round": 1,
+              "ns/op": 470104668,
+              "B/op": 150150304,
+              "allocs/op": 1288111
+            },
+            {
+              "round": 2,
+              "ns/op": 514186250,
+              "B/op": 150321712,
+              "allocs/op": 1288144
+            },
+            {
+              "round": 3,
+              "ns/op": 440341042,
+              "B/op": 150228808,
+              "allocs/op": 1288151
+            },
+            {
+              "round": 4,
+              "ns/op": 505312457,
+              "B/op": 150195032,
+              "allocs/op": 1288179
+            },
+            {
+              "round": 5,
+              "ns/op": 451440667,
+              "B/op": 150378784,
+              "allocs/op": 1288170
+            },
+            {
+              "round": 6,
+              "ns/op": 495340500,
+              "B/op": 150489744,
+              "allocs/op": 1288191
+            }
+          ]
+        }
+      },
+      "BenchmarkReclaimKWOKHalfCluster/500Nodes/RoundRobinKWOKControl-5": {
+        "medians": {
+          "branch": {
+            "ns/op": 663228958.5,
+            "B/op": 131691324.0,
+            "allocs/op": 868925.5
+          },
+          "main": {
+            "ns/op": 2580860395.5,
+            "B/op": 346853300.0,
+            "allocs/op": 3023218.5
+          }
+        },
+        "delta_percent": {
+          "ns/op": -74.30202115323986,
+          "B/op": -62.032558433205054,
+          "allocs/op": -71.25826333756558
+        },
+        "samples": {
+          "branch": [
+            {
+              "round": 1,
+              "ns/op": 681454250,
+              "B/op": 131758648,
+              "allocs/op": 868923
+            },
+            {
+              "round": 2,
+              "ns/op": 663889208,
+              "B/op": 131667192,
+              "allocs/op": 868938
+            },
+            {
+              "round": 3,
+              "ns/op": 661703376,
+              "B/op": 131715456,
+              "allocs/op": 868902
+            },
+            {
+              "round": 4,
+              "ns/op": 741072500,
+              "B/op": 131589280,
+              "allocs/op": 868908
+            },
+            {
+              "round": 5,
+              "ns/op": 662568709,
+              "B/op": 131584232,
+              "allocs/op": 868928
+            },
+            {
+              "round": 6,
+              "ns/op": 662133000,
+              "B/op": 131759504,
+              "allocs/op": 868950
+            }
+          ],
+          "main": [
+            {
+              "round": 1,
+              "ns/op": 2719849959,
+              "B/op": 346801176,
+              "allocs/op": 3023203
+            },
+            {
+              "round": 2,
+              "ns/op": 2483937958,
+              "B/op": 346879864,
+              "allocs/op": 3023216
+            },
+            {
+              "round": 3,
+              "ns/op": 2471077333,
+              "B/op": 346826736,
+              "allocs/op": 3023242
+            },
+            {
+              "round": 4,
+              "ns/op": 2730117208,
+              "B/op": 346975856,
+              "allocs/op": 3023221
+            },
+            {
+              "round": 5,
+              "ns/op": 2474116874,
+              "B/op": 347327416,
+              "allocs/op": 3023273
+            },
+            {
+              "round": 6,
+              "ns/op": 2677782833,
+              "B/op": 346618648,
+              "allocs/op": 3023187
+            }
+          ]
+        }
+      },
+      "BenchmarkReclaimKWOKHalfCluster/1000Nodes/PackedKWOK-5": {
+        "medians": {
+          "branch": {
+            "ns/op": 2008925249.5,
+            "B/op": 287297076.0,
+            "allocs/op": 1525200.0
+          },
+          "main": {
+            "ns/op": 1909713709.0,
+            "B/op": 417030456.0,
+            "allocs/op": 2910092.5
+          }
+        },
+        "delta_percent": {
+          "ns/op": 5.195100188705815,
+          "B/op": -31.108850237067575,
+          "allocs/op": -47.58929484200245
+        },
+        "samples": {
+          "branch": [
+            {
+              "round": 1,
+              "ns/op": 2026804750,
+              "B/op": 287275608,
+              "allocs/op": 1525195
+            },
+            {
+              "round": 2,
+              "ns/op": 2005573208,
+              "B/op": 287409288,
+              "allocs/op": 1525205
+            },
+            {
+              "round": 3,
+              "ns/op": 1969962167,
+              "B/op": 287274608,
+              "allocs/op": 1525177
+            },
+            {
+              "round": 4,
+              "ns/op": 2120655834,
+              "B/op": 287320096,
+              "allocs/op": 1525232
+            },
+            {
+              "round": 5,
+              "ns/op": 2012277291,
+              "B/op": 287275184,
+              "allocs/op": 1525188
+            },
+            {
+              "round": 6,
+              "ns/op": 1958692833,
+              "B/op": 287318544,
+              "allocs/op": 1525220
+            }
+          ],
+          "main": [
+            {
+              "round": 1,
+              "ns/op": 2004999917,
+              "B/op": 416967624,
+              "allocs/op": 2910159
+            },
+            {
+              "round": 2,
+              "ns/op": 1903860709,
+              "B/op": 417097192,
+              "allocs/op": 2910051
+            },
+            {
+              "round": 3,
+              "ns/op": 1878017000,
+              "B/op": 417028312,
+              "allocs/op": 2910075
+            },
+            {
+              "round": 4,
+              "ns/op": 2024078500,
+              "B/op": 417187032,
+              "allocs/op": 2910122
+            },
+            {
+              "round": 5,
+              "ns/op": 1871914000,
+              "B/op": 416918792,
+              "allocs/op": 2910069
+            },
+            {
+              "round": 6,
+              "ns/op": 1915566709,
+              "B/op": 417032600,
+              "allocs/op": 2910110
+            }
+          ]
+        }
+      },
+      "BenchmarkReclaimKWOKHalfCluster/1000Nodes/PackedNoAffinityControl-5": {
+        "medians": {
+          "branch": {
+            "ns/op": 1217338312.5,
+            "B/op": 281658656.0,
+            "allocs/op": 1421169.5
+          },
+          "main": {
+            "ns/op": 1505756667.0,
+            "B/op": 393778024.0,
+            "allocs/op": 2578866.5
+          }
+        },
+        "delta_percent": {
+          "ns/op": -19.154380041672425,
+          "B/op": -28.47273366377602,
+          "allocs/op": -44.89169951216939
+        },
+        "samples": {
+          "branch": [
+            {
+              "round": 1,
+              "ns/op": 1240618376,
+              "B/op": 281653888,
+              "allocs/op": 1421160
+            },
+            {
+              "round": 2,
+              "ns/op": 1215517249,
+              "B/op": 281916632,
+              "allocs/op": 1421171
+            },
+            {
+              "round": 3,
+              "ns/op": 1225358958,
+              "B/op": 281657832,
+              "allocs/op": 1421187
+            },
+            {
+              "round": 4,
+              "ns/op": 1217533667,
+              "B/op": 281786136,
+              "allocs/op": 1421168
+            },
+            {
+              "round": 5,
+              "ns/op": 1217142958,
+              "B/op": 281652952,
+              "allocs/op": 1421152
+            },
+            {
+              "round": 6,
+              "ns/op": 1215179709,
+              "B/op": 281659480,
+              "allocs/op": 1421191
+            }
+          ],
+          "main": [
+            {
+              "round": 1,
+              "ns/op": 1678705708,
+              "B/op": 393778704,
+              "allocs/op": 2578879
+            },
+            {
+              "round": 2,
+              "ns/op": 1494568917,
+              "B/op": 393774240,
+              "allocs/op": 2578840
+            },
+            {
+              "round": 3,
+              "ns/op": 1491143583,
+              "B/op": 393753152,
+              "allocs/op": 2578865
+            },
+            {
+              "round": 4,
+              "ns/op": 1516010251,
+              "B/op": 393777344,
+              "allocs/op": 2578857
+            },
+            {
+              "round": 5,
+              "ns/op": 1496063917,
+              "B/op": 393965256,
+              "allocs/op": 2578899
+            },
+            {
+              "round": 6,
+              "ns/op": 1515449417,
+              "B/op": 393852112,
+              "allocs/op": 2578868
+            }
+          ]
+        }
+      },
+      "BenchmarkReclaimKWOKHalfCluster/1000Nodes/RoundRobinKWOKControl-5": {
+        "medians": {
+          "branch": {
+            "ns/op": 2506936458.0,
+            "B/op": 390500516.0,
+            "allocs/op": 1743884.5
+          },
+          "main": {
+            "ns/op": 10525784646.0,
+            "B/op": 937093204.0,
+            "allocs/op": 6491869.5
+          }
+        },
+        "delta_percent": {
+          "ns/op": -76.18290187085783,
+          "B/op": -58.32852972008108,
+          "allocs/op": -73.1374067208221
+        },
+        "samples": {
+          "branch": [
+            {
+              "round": 1,
+              "ns/op": 2640792708,
+              "B/op": 390586320,
+              "allocs/op": 1743896
+            },
+            {
+              "round": 2,
+              "ns/op": 2517727500,
+              "B/op": 390395472,
+              "allocs/op": 1743846
+            },
+            {
+              "round": 3,
+              "ns/op": 2528972542,
+              "B/op": 390535416,
+              "allocs/op": 1743919
+            },
+            {
+              "round": 4,
+              "ns/op": 2473035624,
+              "B/op": 390354664,
+              "allocs/op": 1743853
+            },
+            {
+              "round": 5,
+              "ns/op": 2496145416,
+              "B/op": 390497408,
+              "allocs/op": 1743899
+            },
+            {
+              "round": 6,
+              "ns/op": 2494174001,
+              "B/op": 390503624,
+              "allocs/op": 1743873
+            }
+          ],
+          "main": [
+            {
+              "round": 1,
+              "ns/op": 10914531833,
+              "B/op": 936444752,
+              "allocs/op": 6491801
+            },
+            {
+              "round": 2,
+              "ns/op": 10424257334,
+              "B/op": 937179624,
+              "allocs/op": 6491859
+            },
+            {
+              "round": 3,
+              "ns/op": 10407730791,
+              "B/op": 937006784,
+              "allocs/op": 6491880
+            },
+            {
+              "round": 4,
+              "ns/op": 10511943125,
+              "B/op": 937487496,
+              "allocs/op": 6491897
+            },
+            {
+              "round": 5,
+              "ns/op": 10707710000,
+              "B/op": 936971456,
+              "allocs/op": 6491857
+            },
+            {
+              "round": 6,
+              "ns/op": 10539626167,
+              "B/op": 937475760,
+              "allocs/op": 6491911
+            }
+          ]
+        }
+      }
+    },
+    "records": [
+      {
+        "round": 0,
+        "warmup": true,
+        "side": "main",
+        "elapsed_seconds": 23.20404314994812,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-0-main.log",
+        "sha256": "9f42040e0e89327706cdd2301a1495f8c868e69117325b5cebd99377c4930744"
+      },
+      {
+        "round": 0,
+        "warmup": true,
+        "side": "branch",
+        "elapsed_seconds": 10.201411724090576,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-0-branch.log",
+        "sha256": "2aba31e32c965f5654a725864d93279d0ec8ea3bb0dc43a1db702fc131840575"
+      },
+      {
+        "round": 1,
+        "warmup": false,
+        "side": "branch",
+        "elapsed_seconds": 8.66987419128418,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-1-branch.log",
+        "sha256": "0ec10ae1cccde678212b988909ea72beb7e5835fe0cecadd57ddec95a3725911"
+      },
+      {
+        "round": 1,
+        "warmup": false,
+        "side": "main",
+        "elapsed_seconds": 19.721192121505737,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-1-main.log",
+        "sha256": "205ac22cf2737da3823ebbda08280f8fc637681f024d0f23fc3c3c9421acbc58"
+      },
+      {
+        "round": 2,
+        "warmup": false,
+        "side": "main",
+        "elapsed_seconds": 18.67634916305542,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-2-main.log",
+        "sha256": "d376fb93f9354902ac788c655349e97e0924dcc0c9e53a2ca03b7b033917e165"
+      },
+      {
+        "round": 2,
+        "warmup": false,
+        "side": "branch",
+        "elapsed_seconds": 8.487093925476074,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-2-branch.log",
+        "sha256": "feb6cc7c3db9283843e3dbacb3e6f6ac8ccb863e960fe2ba3fc76baa44af3ae8"
+      },
+      {
+        "round": 3,
+        "warmup": false,
+        "side": "branch",
+        "elapsed_seconds": 8.443804264068604,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-3-branch.log",
+        "sha256": "d8dfb79cb1f921b267649e5c20c105e02a001945cba93d1ff8b35e11b9880f0c"
+      },
+      {
+        "round": 3,
+        "warmup": false,
+        "side": "main",
+        "elapsed_seconds": 18.426270961761475,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-3-main.log",
+        "sha256": "3e8a102fbd33741e87291144df60d75921587448dc094d0b315bf0607284a41b"
+      },
+      {
+        "round": 4,
+        "warmup": false,
+        "side": "main",
+        "elapsed_seconds": 19.097649097442627,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-4-main.log",
+        "sha256": "ca08ce48741ff74a0ae4fc255a0869f92e3411eec0477be06d0b200a0c5685a3"
+      },
+      {
+        "round": 4,
+        "warmup": false,
+        "side": "branch",
+        "elapsed_seconds": 8.77503490447998,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-4-branch.log",
+        "sha256": "88b71407dcffd9ae6499bd1d0dfdecf49efa5f706563337c3045f786fc5cc1e3"
+      },
+      {
+        "round": 5,
+        "warmup": false,
+        "side": "branch",
+        "elapsed_seconds": 8.43628215789795,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-5-branch.log",
+        "sha256": "3cbef7c6cd7cad00025912b74113cec90e32f8e57dac463faaed0f834c717e6a"
+      },
+      {
+        "round": 5,
+        "warmup": false,
+        "side": "main",
+        "elapsed_seconds": 18.739573001861572,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-5-main.log",
+        "sha256": "9e42c203458bdc4aa9e40d088699f326b3890863dd631d218fcd93a63a9bdc34"
+      },
+      {
+        "round": 6,
+        "warmup": false,
+        "side": "main",
+        "elapsed_seconds": 18.952844858169556,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-6-main.log",
+        "sha256": "31b28e3ac99130b1e1c47e1a7d37333ff18a9287e4259663bf9073adba9fb677"
+      },
+      {
+        "round": 6,
+        "warmup": false,
+        "side": "branch",
+        "elapsed_seconds": 8.357988119125366,
+        "exit_code": 0,
+        "log": "/Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/round-6-branch.log",
+        "sha256": "78e02ec36994a4f5f28c243fad0fab83b1466250917e37c2e7cf1d1b890cc329"
+      }
+    ],
+    "benchstat": "                                                           \u2502 /Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/main-combined.txt \u2502 /Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/branch-combined.txt \u2502\n                                                           \u2502                                                  sec/op                                                   \u2502                                        sec/op                                         vs base               \u2502\nReclaimKWOKHalfCluster/500Nodes/PackedKWOK-5                                                                                                              582.9m \u00b1  9%                                                                           525.0m \u00b1 10%   -9.93% (p=0.009 n=6)\nReclaimKWOKHalfCluster/500Nodes/PackedNoAffinityControl-5                                                                                                 482.7m \u00b1  9%                                                                           349.4m \u00b1 12%  -27.61% (p=0.002 n=6)\nReclaimKWOKHalfCluster/500Nodes/RoundRobinKWOKControl-5                                                                                                  2580.9m \u00b1  6%                                                                           663.2m \u00b1 12%  -74.30% (p=0.002 n=6)\nReclaimKWOKHalfCluster/1000Nodes/PackedKWOK-5                                                                                                              1.910 \u00b1  6%                                                                            2.009 \u00b1  6%        ~ (p=0.065 n=6)\nReclaimKWOKHalfCluster/1000Nodes/PackedNoAffinityControl-5                                                                                                 1.506 \u00b1 11%                                                                            1.217 \u00b1  2%  -19.15% (p=0.002 n=6)\nReclaimKWOKHalfCluster/1000Nodes/RoundRobinKWOKControl-5                                                                                                  10.526 \u00b1  4%                                                                            2.507 \u00b1  5%  -76.18% (p=0.002 n=6)\ngeomean                                                                                                                                                    1.674                                                                                 952.3m        -43.10%\n\n                                                           \u2502 /Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/main-combined.txt \u2502 /Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/branch-combined.txt \u2502\n                                                           \u2502                                                   B/op                                                    \u2502                                         B/op                                          vs base               \u2502\nReclaimKWOKHalfCluster/500Nodes/PackedKWOK-5                                                                                                             153.67Mi \u00b1 0%                                                                           96.91Mi \u00b1 0%  -36.94% (p=0.002 n=6)\nReclaimKWOKHalfCluster/500Nodes/PackedNoAffinityControl-5                                                                                                143.31Mi \u00b1 0%                                                                           94.22Mi \u00b1 0%  -34.26% (p=0.002 n=6)\nReclaimKWOKHalfCluster/500Nodes/RoundRobinKWOKControl-5                                                                                                   330.8Mi \u00b1 0%                                                                           125.6Mi \u00b1 0%  -62.03% (p=0.002 n=6)\nReclaimKWOKHalfCluster/1000Nodes/PackedKWOK-5                                                                                                             397.7Mi \u00b1 0%                                                                           274.0Mi \u00b1 0%  -31.11% (p=0.002 n=6)\nReclaimKWOKHalfCluster/1000Nodes/PackedNoAffinityControl-5                                                                                                375.5Mi \u00b1 0%                                                                           268.6Mi \u00b1 0%  -28.47% (p=0.002 n=6)\nReclaimKWOKHalfCluster/1000Nodes/RoundRobinKWOKControl-5                                                                                                  893.7Mi \u00b1 0%                                                                           372.4Mi \u00b1 0%  -58.33% (p=0.002 n=6)\ngeomean                                                                                                                                                   314.8Mi                                                                                177.6Mi       -43.56%\n\n                                                           \u2502 /Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/main-combined.txt \u2502 /Users/dlifshitz/Documents/Projects/KAI-Scheduler/coverage/kwok-half-cluster-comparison/branch-combined.txt \u2502\n                                                           \u2502                                                 allocs/op                                                 \u2502                                      allocs/op                                        vs base               \u2502\nReclaimKWOKHalfCluster/500Nodes/PackedKWOK-5                                                                                                              1447.1k \u00b1 0%                                                                            761.6k \u00b1 0%  -47.37% (p=0.002 n=6)\nReclaimKWOKHalfCluster/500Nodes/PackedNoAffinityControl-5                                                                                                 1288.2k \u00b1 0%                                                                            709.2k \u00b1 0%  -44.95% (p=0.002 n=6)\nReclaimKWOKHalfCluster/500Nodes/RoundRobinKWOKControl-5                                                                                                   3023.2k \u00b1 0%                                                                            868.9k \u00b1 0%  -71.26% (p=0.002 n=6)\nReclaimKWOKHalfCluster/1000Nodes/PackedKWOK-5                                                                                                              2.910M \u00b1 0%                                                                            1.525M \u00b1 0%  -47.59% (p=0.002 n=6)\nReclaimKWOKHalfCluster/1000Nodes/PackedNoAffinityControl-5                                                                                                 2.579M \u00b1 0%                                                                            1.421M \u00b1 0%  -44.89% (p=0.002 n=6)\nReclaimKWOKHalfCluster/1000Nodes/RoundRobinKWOKControl-5                                                                                                   6.492M \u00b1 0%                                                                            1.744M \u00b1 0%  -73.14% (p=0.002 n=6)\ngeomean                                                                                                                                                    2.549M                                                                                 1.100M       -56.84%\n",
+    "binary_sha256": {
+      "main": "333ae30d541586de52562795fb8f506d5bb618c4621d64a0c97a0b4e09d03aab",
+      "branch": "a74ba1d57fdda6b9ec0206566f94595602eaacab39c561039d728e121336ef24"
+    },
+    "benchmark_sha256": "22c9330962518116c5cc74974d22ba1f36f9b293cb6b3abeadbaf1e44b0b180b",
+    "helper_sha256": {
+      "pkg/scheduler/actions/integration_tests/reclaim/reclaim_large_job_topology_test.go": "20885730a18afd579a047494781ab970c3bad0cd498672d6a0d6de2af51544f8",
+      "pkg/scheduler/test_utils/tasks_fake/tasks.go": "d645c7c541e9e565f8ee551d7d06aaa44dc0d37a681aad14ec9de15298e52d7b",
+      "pkg/scheduler/test_utils/nodes_fake/nodes.go": "baa895d7e48fc400ade669d5d36db13568a2ff7c6d253001ede64efe2229cd5d",
+      "pkg/scheduler/test_utils/jobs_fake/jobs.go": "8b39c0f73aaa7a5b8b2d30fac844bd0f96c1aa6883a2465f44ca739066b0dfb7",
+      "pkg/scheduler/test_utils/test_utils_builder.go": "7d84b7116897adc2ae14774867ff42ec7e65e74d64fdfc28f1f1c1cf85bbec7c"
+    },
+    "profile_artifact_sha256": {
+      "main-packed1000.cpu": "42847ea173ba6fb094d2926daa5a99d1da0cfea64891271c11362be7f3c6e161",
+      "branch-packed1000.cpu": "00fb2d41f3e7ac24e529d76833f5c53bd66a584cb0c04c438be18c43aacb5fe2",
+      "main-packed1000-cpu.txt": "1d1a85fbc32cb846fe3a2fc0f2505ae96aa6d5cbdf78b6ae7673e1a45483a97d",
+      "branch-packed1000-cpu.txt": "b8de583c7bd2ae28ae49e5d97589b4475429b01c0c9959b27e952d3a044f0b95"
+    },
+    "profile_observations_cpu_seconds": {
+      "node_affinity_filter": [
+        0.24,
+        0.38
+      ],
+      "retained_generator": [
+        0.48,
+        0.57
+      ]
+    },
+    "controls": {
+      "PackedKWOK": "victim rank i on node i/8; KWOK required type affinity, tolerations and node taints",
+      "PackedNoAffinityControl": "same packed fixture, only required affinity omitted",
+      "RoundRobinKWOKControl": "same KWOK fixture, victim rank i on node i%N"
+    },
+    "scope": "Timed reclaim.Execute only; setup/mocks/checks excluded; no client API/close/binding timing",
+    "reproduction": "At1000 packedKWOK, large prior advantage disappears (median+5.20%,p=.065,n=6); not a statistically established slowdown or equivalence.",
+    "limitations": [
+      "darwin/arm64; Docker stopped, no new Linux numbers",
+      "historical live rank/placement geometry not captured; controlled workload, not exact replay",
+      "fixed deserved quota in synthetic session; historical resolved live quota not captured",
+      "single profiling pair descriptive only; runtime comparison sixpairs",
+      "500packedKWOK stillimproves9.93%; reproduction refers losslargeadvantage at1000",
+      "no production algorithm changes or new search limits"
+    ],
+    "validation": {
+      "branch_reclaim_integration_package": "go test ./pkg/scheduler/actions/integration_tests/reclaim -count=1: passed",
+      "exact_main_small_fixture_tests": "main.test -test.run ^TestReclaimKWOKHalfCluster$ -test.count=1: passed",
+      "make_validate": "make validate DOCKER_GO_LINTER_COMMAND=/private/tmp/kai-native-lint: passed; exact pinned golangci-lintv2.11.3",
+      "independent_reviews": "fixture/source/timing and all84iterations/loghashes/stats verified independently; report provenance reviewed separately"
+    }
   }
 }
