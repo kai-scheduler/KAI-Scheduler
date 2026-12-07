@@ -1,0 +1,173 @@
+<!-- Copyright 2026 NVIDIA CORPORATION -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# Affinity and reclaim fallback performance
+
+The local Linux half-cluster benchmarks improve across all six fixtures while
+preserving the previous candidate's scored solutions. The additional Linux
+comparisons and standard Docker validation are complete. The live four-run
+comparison remains **IN PROGRESS**.
+
+Branch: `codex/solver-affinity-fallback`; parent:
+`a1c7b53d2ebc0fec0cabd401122429532bdd7a67`. Candidate code commit:
+`43cd7cd0e1f12dc3efe249b954e8f3e57b5d8c9b`. Exact main baseline:
+`80fdef6373cedf3cec052b2942b8da82bce576db`.
+
+## Linux measurements
+
+Precompiled Go 1.26.10 Linux ARM64 binaries ran sequentially in Docker on Apple
+M3 Pro, with five CPUs, 7 GiB memory (`--memory=7g`), `GOMAXPROCS=5` and `GOGC=100`. Six measured
+triplets followed one excluded warmup triplet. Main/candidate order alternated;
+before remained in the middle. All 21 logs passed: 126 single-iteration cases
+including warmup, 108 measured cases. Independent review verified every log
+hash, sample, median and percentage calculation. Benchmark source is identical
+across builds; 472 main production/dependency files match the exact baseline.
+
+Times are medians in seconds; changes compare candidate to main.
+
+| Nodes | Fixture | Exact main | Before | Candidate | Time | Bytes | Allocations |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 | PackedKWOK | 0.648681 | 0.575815 | 0.322219 | -50.33% | -52.20% | -49.30% |
+| 500 | PackedNoAffinityControl | 0.560383 | 0.422506 | 0.327312 | -41.59% | -50.71% | -47.12% |
+| 500 | RoundRobinKWOKControl | 2.673956 | 0.741500 | 0.461909 | -82.73% | -69.16% | -72.18% |
+| 1000 | PackedKWOK | 2.307442 | 2.297079 | 1.134916 | -50.81% | -54.70% | -49.65% |
+| 1000 | PackedNoAffinityControl | 1.889864 | 1.474561 | 1.128353 | -40.29% | -53.51% | -47.22% |
+| 1000 | RoundRobinKWOKControl | 11.386763 | 2.892328 | 1.709250 | -84.99% | -68.82% | -74.06% |
+
+Benchstat reports `p=0.002, n=6` for every candidate/main time comparison;
+all six candidate times are below all six main times in each fixture.
+Candidate time uncertainty shown by benchstat is ±7%, ±35%, ±4%, ±3%, ±8%
+and ±5%, respectively, in table order. These are small samples from one machine;
+the 500-node no-affinity control has a visibly noisy sample. The JSON retains
+all medians, samples, percentage comparisons and complete benchstat output.
+
+Timing covers `reclaim.New().Execute(ssn)`. Session construction and correctness
+assertions are excluded. API propagation, binding, subsequent scheduling cycles
+and live completion time are outside this scheduler-action measurement.
+
+## Additional Linux comparisons
+
+The same Linux limits and toolchain were used for six alternating measured
+main/candidate pairs after an excluded warmup pair. All 28 logs passed: 168
+single-iteration cases including warmup, 144 measured cases. An incomplete
+candidate warmup was restarted; all completed measured runs were retained.
+Independent review checked every hash and raw sample, recomputed all medians
+and percentage changes, and reproduced every reported two-sided Mann–Whitney
+p-value by enumerating all 924 allocations of six samples per side.
+
+| Benchmark | Exact main seconds | Candidate seconds | Time change | p-value |
+| --- | ---: | ---: | ---: | ---: |
+| ReclaimUnschedulableDistributedJob_10Node | 0.125879 | 0.129700 | +3.04% | 0.026 |
+| ReclaimUnschedulableDistributedJob_100Node | 3.427393 | 3.800662 | +10.89% | 0.002 |
+| ReclaimLargeJobs_10Node | 0.112449 | 0.110559 | -1.68% | 0.004 |
+| ReclaimLargeJobs_100Node | 0.217692 | 0.150948 | -30.66% | 0.002 |
+| ReclaimLargeJobs_500Node | 1.857637 | 0.616133 | -66.83% | 0.002 |
+| ReclaimLargeJobs_1000Node | 7.007129 | 1.844692 | -73.67% | 0.002 |
+| ReclaimManySingleGPUJobsFullCycle_10Node | 0.120958 | 0.120581 | -0.31% | 0.818 |
+| ReclaimManySingleGPUJobsFullCycle_100Node | 1.016174 | 0.979176 | -3.64% | 0.310 |
+| ReclaimManySingleGPUJobsFullCycle_500Node | 31.837544 | 31.217391 | -1.95% | 0.937 |
+| ReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node | 33.836267 | 32.376106 | -4.32% | 0.485 |
+| ReclaimKWOKElasticFullCycle/500Nodes | 0.423867 | 0.366642 | -13.50% | 0.002 |
+| ReclaimKWOKElasticFullCycle/1000Nodes | 1.665024 | 1.428480 | -14.21% | 0.002 |
+
+**Regression versus exact main:** the 100-node unschedulable distributed fixture
+is 10.89% slower (`p=0.002`); the 10-node fixture is 3.04% slower (`p=0.026`).
+The 100-node parent isolation below supports treating this as an inherited
+tradeoff; the main-relative regression remains and is not claimed solved. Fewer simulated scenarios (15 versus 16 in the
+10-node case) do not establish lower wall-clock cost.
+
+The heavy 500-node full-cycle fixtures remain near baseline, with no detected
+time difference (`p=0.937` and `p=0.485`); these results do not prove equality.
+Elastic full-cycle medians improve 13.50% at 500 nodes and 14.21% at 1,000 nodes
+(both `p=0.002`). These are fixture-specific scheduler-action measurements;
+they do not establish live end-to-end improvement. The JSON retains every
+metric, raw sample and the complete benchstat output, including nonsignificant
+comparisons and allocation statistics.
+
+## Parent isolation and CPU profiles
+
+Six alternating parent/candidate pairs, after an excluded warmup pair, isolate
+the 100-node unschedulable case against parent `a1c7b53d`. All 14 log hashes and
+raw samples were checked. Parent median is 3.780969 s; candidate is 3.870917 s
+(+2.38%, `p=0.818`). Both retain 91 duplicates and 195 simulations per operation
+in every sample. No additional parent/candidate difference was detected; this
+does not prove equivalence. The +10.89% exact-main regression remains an inherited
+tradeoff and is not claimed fixed. The 10-node case was not separately isolated.
+
+One Linux profiled PackedKWOK/1000Nodes run per ref gives the following
+cumulative CPU attribution:
+
+| Ref | Reclaim Execute CPU-s | Retained generator CPU-s | Affinity Filter CPU-s |
+| --- | ---: | ---: | ---: |
+| Exact main | 2.11 | 0.78 | 0.38 |
+| Parent | 1.87 | 1.10 | 0.79 |
+| Candidate | 0.92 | 0.04 | No attributed samples in supplied summary |
+
+The generator column uses the retained accumulated-scenario/MultiNodeGang path;
+the parent's outer `VictimBundleGenerator.Next` instead has 1.11 CPU-s. These
+nested cumulative values overlap and must not be added. Profiles are descriptive
+single runs, not additional unprofiled runtime samples. The candidate's focused
+top-70 summary has no affinity Filter attribution; that does not establish zero
+actual affinity execution time. Raw profiles, summaries and run-log hashes are
+preserved in the JSON evidence manifest.
+
+## Mechanism and proof boundary
+
+The prefix GPU gate maintains an optimistic whole-GPU capacity sum before the
+retained accumulating filters. It includes every cluster node, clips negative
+initial capacity to zero, and credits recorded and appended victims.
+Inaccessible nodes and duplicate credits loosen the bound. Whole-GPU requests,
+victim quotas and integer node capacities avoid making aggregate rejection
+stricter than retained per-pod floating tolerance. Unsupported victim device
+modes or noninteger/nonfinite node capacity disable the gate. Retained filters
+and simulation still determine feasibility.
+
+Every victim batch follows the existing queue order. The gate skips only outer
+prefixes the retained idle-GPU filter must reject; elastic-before-core ordering
+and later-batch protection are preserved. Projected fallback bundles retain
+their separate stale-gang completion safeguard.
+
+The affinity filter processes appended victim suffixes, groups equal required
+constraints and caches successful node witnesses. Pending/recorded lists are
+fixed at construction, potential victims append, and a filter's feasible-node
+set only grows. Replacing the scenario resets cursors and rebuilds pending
+constraints. Independent bundles use fresh builders and filters; their nil
+victim queue also disables the prefix gate. Sharing a filter across unrelated
+alternatives would violate this boundary.
+
+## Solution quality
+
+Independent parsing confirms **238 attempts: 208 scored successes and 30 unknown
+outcomes**. Every candidate and baseline score object matches the corresponding
+attempt in the previous report. All 208 successful candidate scores are
+unchanged: **207 ties and one gain** against the frozen pre-rewrite solver. The gain preserves
+direct victim rank `[3]` while reducing downstream disrupted jobs and pod
+evictions from two to one. Unknown outcomes are not scored wins.
+
+Three additional frozen queue-priority cases passed: `PackedKWOK`,
+`PackedNoAffinityControl` and `RoundRobinKWOKControl`. Both quality and
+victim-order logs contain no failures. These fixture checks support the ordering
+and downstream-quality claims without establishing all-workload equivalence.
+
+## Outstanding work
+
+- Extra Linux comparison benchmarks: **complete**, including the regressions above.
+- Unschedulable 100-node parent isolation: **complete**, with no detected additional
+  difference; the main-relative regression remains.
+- Full repository validation: **passed** (`make test` and standard Docker-backed
+  `make validate`, including generated-output checks).
+- Live four-run matrix: **IN PROGRESS**. Baseline runs `47886055232` /
+  `47886102461`; candidate runs `47891934555` / `47891965101` (500 / 1000 nodes).
+
+Live harness ref: `2c855f98049908d7d8d966e0a29ae6cedd699f3e`, based on master
+`e4627713093615534308087ce57e08995d030a46`. Its sole behavior change moves
+cleanup from the evening to the next morning (cron 20 to 10), with
+an explanatory comment; test definitions and resources are unchanged.
+No live result or end-to-end speedup is claimed here.
+
+Raw local evidence is under `coverage/affinity-fallback-linux/`,
+`coverage/affinity-fallback-quality.jsonl` and
+`coverage/affinity-fallback-victim-order.jsonl`. The adjacent
+[JSON report](affinity-fallback-performance.json) preserves measurements,
+source/binary/log hashes and pending run metadata. The earlier
+[elastic report](elastic-reclaim-performance.md) remains unchanged.
