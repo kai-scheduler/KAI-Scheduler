@@ -10529,7 +10529,7 @@
         "overlaps CPU work; do not add to benchmark time",
         "other requests sharing bucket may consume tokens",
         "bound remains conditional; historical block profile separately verifies actual client throttling",
-        "candidate1000 deployed scheduler arguments contain no QPS/burst override; no paired baseline telemetry"
+        "candidate1000 deployed scheduler arguments contain no QPS/burst override; paired baseline telemetry is recorded separately"
       ]
     }
   },
@@ -10596,12 +10596,13 @@
     },
     "deployed_scheduler_qps_burst_override": false,
     "limitations": [
-      "candidate-only; no paired baseline profiles",
+      "initial capture candidate-only; paired evidence follows",
       "gauge updates after completion; no session/job IDs",
       "allocate observation first visible08:25:45 after test end",
       "block profile sums concurrent goroutine time; not a wall-time decomposition",
       "CPU samples include background work",
-      "actual victim rank/placement geometry not captured"
+      "actual victim rank/placement geometry not captured",
+      "Superseded for CPU phase attribution by paired padded profiles; narrow candidate CPU query omitted reclaim samples."
     ],
     "artifact_sha256": {
       "half-cpu-scheduler.json": "8780a969a88cf2e794e555a5a7ca1b6e815ad2ae7212d28c57a390484b285292",
@@ -10610,8 +10611,147 @@
       "kai_close_session_latency_milliseconds.json": "42fa07d6c8a1c67f065ff9df01180abeaac9290e7787cc6d2642e0fdd98e23fa",
       "search-sum.json": "efb9393f07bed2d101faeff891e539f375818d650a73e1ff1c7cd5637d8be36d",
       "search-count.json": "dee824745574cc7a91bc25d6a53dfe56c87e4aa3d3ddb88001bb555d31165c58",
-      "retrieval-provenance.json": "ec365e2df749c72e6e6c9d552a55d239ab6f5553c71f77ec7d30d4a4fe264067"
+      "retrieval-provenance.json": "cd4a64439b950cb3cbc5f6aa57a3d97decab6c25c35f730f86eb70c00b2d453c"
     },
     "sampled_cpu_seconds_measurement": "flamebearer root numTicks / 1e9; timeline bucket sum is a separate aggregation"
+  },
+  "paired_live_half_capacity_profiles": {
+    "baseline_commit": "80fdef6373cedf3cec052b2942b8da82bce576db",
+    "candidate_commit": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
+    "node_count": 1000,
+    "cluster_mutations": false,
+    "observations_seconds": {
+      "completion": [
+        146,
+        147
+      ],
+      "reclaim_action_gauge": [
+        5.522,
+        5.455
+      ],
+      "close_session_gauge": [
+        73.761,
+        73.87
+      ],
+      "allocate_action_gauge": [
+        64.365,
+        64.78
+      ],
+      "WaitForWorkers_block": [
+        73.41270818,
+        73.507347359
+      ],
+      "BindRequest_Create_throttle_block": [
+        50.106862954,
+        51.670143338
+      ]
+    },
+    "reclaim_inclusive_cpu_seconds": {
+      "reclaim_action": [
+        3.85,
+        4.42
+      ],
+      "JobSolver": [
+        3.64,
+        4.18
+      ],
+      "scenario_accumulation": [
+        1.76,
+        2.72
+      ],
+      "node_affinity_filter": [
+        0.94,
+        1.68
+      ],
+      "idle_GPU_filter": [
+        0.67,
+        0.98
+      ],
+      "pod_simulation": [
+        1.46,
+        1.07
+      ]
+    },
+    "array_order": [
+      "exact_main",
+      "candidate"
+    ],
+    "padded_cpu_windows_utc": {
+      "baseline": [
+        "2026-12-07T08:03:30Z",
+        "2026-12-07T08:07:00Z"
+      ],
+      "candidate": [
+        "2026-12-07T08:22:30Z",
+        "2026-12-07T08:26:00Z"
+      ]
+    },
+    "selector": "{service_name=\"kai-scheduler\"}",
+    "fixture_gap": "Live KWOK pods have required type In [kwok] affinity; local large-job pending fixture has no required affinity, so node-affinity filter returns nil.",
+    "observed_cost_shift": "Simulation saves0.39CPU-s; retained scenario accumulation costs0.96CPU-s more; total reclaim CPU rises0.57CPU-s. Inclusive rows overlap.",
+    "conclusion": "No substantial live elapsed reclaim saving (5.522\u21925.455s); shared transport waits remain similar. Benchmark speedup is not reproduced in the live solve.",
+    "limitations": [
+      "single matched run per side",
+      "gauges update after completion and lack session/job IDs; no exact additive timer decomposition",
+      "allocation gauges first visible after runner endpoints",
+      "CPU queries require padding; narrow candidate query omitted reclaim samples",
+      "profile rows inclusive and overlapping; concurrent blocking not wall time",
+      "affinity gap is confirmed but no isolated affinity-on/off causal control",
+      "historical victim rank/placement geometry not captured",
+      "search histogram cumulative boundaries lack explicit zero samples"
+    ],
+    "artifact_sha256": {
+      "baseline": {
+        "half-cpu-scheduler.json": "fbc845fa3a42fe552d64c34f6683b6788fd5235198e7001ca78ed17d82881268",
+        "half-cpu-padded-scheduler.json": "79966bb7a28b56b4581d693ebefa68afbb4787a44a2c7d2559951c3b06561cf2",
+        "half-block-scheduler.json": "f9673c17fa018f7c8362a7e8fed559ed77a172117b6f3857586a4db27229620f",
+        "retrieval-provenance.json": "d18e17e90d55ded50aa622d458b89ac0153d602828a7e0b5a8fba4f351bf02b8",
+        "kai_action_scheduling_latency_milliseconds.json": "f2fd311f78ada7d67dccfe09843555d16fc49bb44e45ca86833368eb0053eaaf",
+        "kai_close_session_latency_milliseconds.json": "d84d09d8a654e481e480b95f521f1e3bf5e1040368981e136cc6309131ecffde",
+        "full-elastic-kai_action_scheduling_latency_milliseconds.json": "fbe55fc64cdaefa1e3c100bbcbf04145c7794aeb998d1a9cf6ee84c6cdb9dcd6",
+        "full-elastic-kai_close_session_latency_milliseconds.json": "4da1514ca8606e534935d5d8174f84d667f2848b3822a8c8f890b2ca378fe6af"
+      },
+      "candidate": {
+        "half-cpu-scheduler.json": "8780a969a88cf2e794e555a5a7ca1b6e815ad2ae7212d28c57a390484b285292",
+        "half-cpu-padded-scheduler.json": "779108e23ac8ec2129dce3916a7465a2a3ddd26a4fa5c0430554e49e04e4fa80",
+        "half-block-scheduler.json": "696eb4980d9721402acbd77ee5349ae55345d4afb13964243732065885b0fb39",
+        "retrieval-provenance.json": "cd4a64439b950cb3cbc5f6aa57a3d97decab6c25c35f730f86eb70c00b2d453c",
+        "kai_action_scheduling_latency_milliseconds.json": "ad67c4e0a79a37bef9b3a3a20461f6226946f0c297070713af6c55c39370db82",
+        "kai_close_session_latency_milliseconds.json": "42fa07d6c8a1c67f065ff9df01180abeaac9290e7787cc6d2642e0fdd98e23fa",
+        "full-elastic-kai_action_scheduling_latency_milliseconds.json": "2ab105392a4ccf697c2eb7e220a53fe9d97fcaa95993cd606fdb943ea842e620",
+        "full-elastic-kai_close_session_latency_milliseconds.json": "c6fcfa978a0b8202faa67062a4c7b3f096a1e0c3acd1a987b79a290dd431f1e9"
+      }
+    },
+    "companion_scenarios_seconds": {
+      "full_capacity": {
+        "completion": [
+          57,
+          57
+        ],
+        "reclaim_gauge": [
+          3.243,
+          2.69
+        ],
+        "close_gauge": [
+          13.873,
+          13.861
+        ]
+      },
+      "elastic": {
+        "completion": [
+          23.725870627,
+          23.815178855
+        ],
+        "reclaim_gauge": [
+          0.729,
+          0.687
+        ],
+        "close_gauge": [
+          1.613,
+          0.991
+        ]
+      },
+      "limitation": "Sparse completed gauges only; allocation durations not consistently captured; detailed CPU/block attribution restricted to half-capacity."
+    }
   }
 }

@@ -310,22 +310,126 @@ The historical block profile supplies the missing causal evidence:
   → Request.tryThrottle → WaitN` for about **51.670 recorded blocking seconds**.
   BindRequest creation is a separate client from core pod deletion; this is
   additional evidence of client throttling, not contention on one shared bucket.
-- The scheduler CPU profile records **22.61 sampled CPU seconds** across this
-  150-second selection, including background work. CPU seconds are not elapsed
-  time and do not isolate the reclaimer.
+- The original narrow CPU selection records **22.61 sampled CPU seconds**,
+  including background work. Subsequent padded queries recovered reclaim samples
+  omitted by that selection; use the padded phase comparison below, rather than
+  treating this narrow selection as a complete test CPU measurement.
 
 This establishes that the live counterpart pays substantial client-side rate
 limiting during eviction and BindRequest creation, whereas the benchmark mocks
 those operations. Reducing reclaim search cannot proportionally reduce those
 waits. Fixture geometry remains a separate source of benchmark sensitivity;
 the actual live victim rank/placement geometry was not captured. These are
-candidate-only historical profiles, not paired baseline profiles, so they do not
-establish how each phase changed relative to main. Scrape cadence and profile
-sampling also prevent an exact reconstruction of the test timer.
+initial candidate-only historical profiles. The paired comparison below now
+provides main-relative observations. Scrape cadence and profile sampling still
+prevent an exact reconstruction of the test timer.
 
 The JSON companion records the profile selectors, epoch interval, artifact hashes
 and extracted blocking paths. Scheduler rate-limiter Prometheus series were not
 available; the direct throttling evidence comes from the block profile.
+
+## Exact-main versus branch: paired half-capacity profiles at 1000 nodes
+
+The baseline is the actual `80fdef6373cedf3cec052b2942b8da82bce576db` run,
+not a newer main checkout. Candidate code is `5c8adc28`. Baseline telemetry was
+read from its existing test cluster using the same read-only method as candidate
+telemetry; no workloads, configuration, or limits were changed.
+
+The baseline runner entered this test at 08:03:55.776 UTC and exited at
+08:06:24.355; candidate entered at 08:23:00.469 and exited at 08:25:28.918.
+These runner intervals include setup/polling and differ from the reported metric,
+which measures PodGroup creation to the last successful PodScheduled timestamp.
+
+| Half-capacity measurement | Exact main | Branch | Branch minus main |
+| --- | ---: | ---: | ---: |
+| Reported scheduling completion | 146s | 147s | +1s |
+| Completed reclaim action gauge | 5.522s | 5.455s | -0.067s |
+| Completed close-session gauge | 73.761s | 73.870s | +0.109s |
+| Completed allocate action gauge | 64.365s | 64.780s | +0.415s |
+| Profiled worker-wait blocking | 73.413s | 73.507s | +0.095s |
+| BindRequest creation → client limiter blocking | 50.107s | 51.670s | +1.563s |
+
+The last two rows overlap the action/close observations; do not add the rows.
+Gauges update after completion and lack session/job IDs. Main allocation is first
+visible at 08:06:45 and branch allocation at 08:25:45, after each runner endpoint.
+Thus this is a comparison of nearby completed-phase observations and profile
+stacks, not an exact additive decomposition of either test timer.
+
+Both block profiles directly contain eviction `pods.Delete → tryThrottle →
+WaitN` and allocation `bindRequests.Create → tryThrottle → WaitN` paths. The
+concurrent eviction-worker limiter totals are approximately 136,385 and 136,917
+goroutine-seconds respectively; these are not elapsed wall times. Shared rate
+limits are therefore a real common cost, but they do not by themselves explain
+why one solver should improve relative to the other.
+
+**The important correction is that the large benchmark speedup did not appear
+in live reclaim elapsed time:** the action improves only 67 milliseconds, about
+1.2%, while close and allocate remain similar. A roughly 5.5-second action is only
+about 4% of the 146-second completion scale to begin with. There is no multi-second
+live search saving in this pair that needs a compensating rate-limit slowdown.
+
+CPU profiles also identify where the expected search benefit was lost. Narrow
+queries can omit CPU-profile collection intervals: the initial candidate query
+showed only 0.01 CPU-seconds under reclaim despite a 5.455-second action. Padded,
+aligned 210-second selections (main 08:03:30–08:07:00; branch
+08:22:30–08:26:00) recover the reclaim samples on both sides:
+
+| Inclusive CPU under reclaim | Exact main | Branch |
+| --- | ---: | ---: |
+| Reclaim action | 3.85 CPU-s | 4.42 CPU-s |
+| JobSolver | 3.64 CPU-s | 4.18 CPU-s |
+| Scenario generation / accumulated scenario builder | 1.76 CPU-s | 2.72 CPU-s |
+| Node-affinity filter | 0.94 CPU-s | 1.68 CPU-s |
+| Idle-GPU filter | 0.67 CPU-s | 0.98 CPU-s |
+| Pod simulation | 1.46 CPU-s | 1.07 CPU-s |
+
+These are sampled inclusive subtree values, so rows overlap. The branch saves
+about 0.39 CPU-seconds in pod simulation but spends about 0.96 CPU-seconds more
+in scenario generation/accumulation. Total recorded reclaim CPU rises by about
+0.57 CPU-seconds. The branch stack explicitly reaches
+`VictimBundleGenerator.Next → baselineMultiNodeGangGenerator.Next →
+PodAccumulatedScenarioBuilder`, showing that the retained fallback remains a
+substantial part of this live case.
+
+There is a concrete fixture gap beyond API mocks and placement geometry: live
+`createDistributedJobForKwok` calls `addKWOKTaintsAndAffinity`, giving every pod
+required node affinity `type In [kwok]`. The local large-job benchmark pending
+fixture has no required node affinity; `NewNodeAffinitiesFilter` returns nil for
+that case. Its measured large speedup therefore omits a filter workload that is
+material in live profiles and more expensive in the branch. Idle-GPU filtering
+is present in the benchmark and must not be described as omitted.
+
+This is an observed cost shift and a confirmed benchmark coverage gap, not an
+isolated proof that affinity alone caused the difference. An otherwise matched
+affinity-on/off control would be required for that claim. The previously measured
+layout-only control also showed how strongly the local speedup depends on fixture
+geometry; actual historical victim rank/placement geometry remains unavailable.
+
+The narrow search histograms show cumulative main sum 4.963671289/count10 and
+branch sum 5.222704093/count1, first appearing mid-test. Without explicit zero
+boundary samples, do not convert these into a claim of ten versus one attempts
+for this test or compare per-attempt means as workload throughput.
+
+The supported explanation has two parts: the representative live solve does not
+show the large synthetic benchmark saving, and both versions then pay similar
+large transport waits outside solver search. This is one matched run per side,
+with sampled profiles and coarse metrics; it establishes the observed mechanism
+and costs, not statistical significance or a general performance guarantee.
+
+The same 1000-node clusters also retain nearby phase gauges for the other reclaim
+cases, providing context beyond the half-capacity case:
+
+| Scenario | Completion: main → branch | Reclaim gauge: main → branch | Close gauge: main → branch |
+| --- | ---: | ---: | ---: |
+| Full-capacity gang | 57 → 57s | 3.243 → 2.690s | 13.873 → 13.861s |
+| Elastic distributed job | 23.726 → 23.815s | 0.729 → 0.687s | 1.613 → 0.991s |
+
+These are sparse completed-duration gauge observations, not complete phase traces;
+allocation durations were not consistently captured for these cases. They must
+not be added to reconstruct completion time. The full-capacity case has a modest
+observed reclaim saving, while the elastic fix restores near-baseline completion.
+The detailed CPU/block attribution above applies specifically to half-capacity
+reclaim, not automatically to either of these other workloads.
 
 ## Fresh live 500/1000-node comparison (complete)
 
@@ -385,9 +489,11 @@ metrics also varied substantially across the original and refreshed runs. Their
 single-run directions cannot establish causes. Overall live performance remains
 mixed, with unresolved latency regressions. The source-supported 50-QPS bound
 remains conditional. Aggregate uploaded reports lack phase attribution; recovered
-candidate1000 block profiles directly establish client throttling during eviction
-and BindRequest creation. Paired baseline phase attribution remains unavailable,
-and this does not establish API-server saturation or binder-service latency.
+paired 1000-node block profiles directly establish client throttling during
+eviction and BindRequest creation on both sides. The paired half-capacity comparison
+shows similar elapsed reclaim times, with simulation CPU savings offset by
+scenario-accumulation/filter CPU costs. This does not establish API-server
+saturation or binder-service latency.
 
 The following private-repository uploader runs contain the exact reports. All
 listed launchers and uploaders completed successfully; the report metadata,
