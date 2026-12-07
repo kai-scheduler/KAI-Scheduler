@@ -71,13 +71,13 @@ type TestJobs struct {
 }
 
 type TestNodes struct {
-	GPUs  int `yaml:"GPUs"`
-	Count int `yaml:"count"` // default is 1
+	GPUs  int  `yaml:"GPUs"`
+	Count *int `yaml:"count"` // default is 1; 0 creates no nodes
 }
 
 func (n *TestNodes) SetDefaults() {
-	if n.Count == 0 {
-		n.Count = 1
+	if n.Count == nil {
+		n.Count = ptr.To(1)
 	}
 }
 
@@ -298,7 +298,10 @@ func RunSimulation(
 func createNodes(ctx context.Context, ctrlClient client.Client, nodes []TestNodes, simulationName string) error {
 	nodeIndex := 0
 	for _, node := range nodes {
-		for range node.Count {
+		if *node.Count < 0 {
+			return fmt.Errorf("invalid node count %d for %d-GPU nodes: must not be negative", *node.Count, node.GPUs)
+		}
+		for range *node.Count {
 			nodeConfig := utils.DefaultNodeConfig(fmt.Sprintf("test-node-%d", nodeIndex))
 			nodeIndex++
 			nodeConfig.GPUs = node.GPUs
