@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Admission rejects GPU compute fraction keys outside NvFractions mode and makes compute keys and sharing mode immutable
+custom:
+  Author: "SiorMeir"
+  Issue: "2912"

@@ -1207,3 +1207,46 @@ func findSubstring(s, substr string) bool {
 	}
 	return false
 }
+
+func TestValidateRejectsComputeKeys(t *testing.T) {
+	prefix := constants.NvFractionsAnnotationPrefix + "container-0"
+	memoryKey := prefix + ".gpu-memory.request"
+	tests := []struct {
+		name        string
+		annotations map[string]string
+		wantErr     string
+	}{
+		{name: "request", annotations: map[string]string{memoryKey: "1Gi", prefix + constants.GpuComputeRequestSuffix: "0.5"},
+			wantErr: prefix + constants.GpuComputeRequestSuffix},
+		{name: "limit", annotations: map[string]string{memoryKey: "1Gi", prefix + constants.GpuComputeLimitSuffix: "2"},
+			wantErr: prefix + constants.GpuComputeLimitSuffix},
+		{name: "shareable", annotations: map[string]string{memoryKey: "1Gi", prefix + constants.GpuComputeShareableSuffix: "true"},
+			wantErr: prefix + constants.GpuComputeShareableSuffix},
+		{name: "invalid value is still a mode rejection",
+			annotations: map[string]string{memoryKey: "1Gi", prefix + constants.GpuComputeRequestSuffix: "abc"},
+			wantErr:     "NvFractions GPU sharing mode"},
+		{name: "mode alone is accepted",
+			annotations: map[string]string{memoryKey: "1Gi", prefix + constants.GpuComputeSharingModeSuffix: "sm-sharing"}},
+		{name: "applied is accepted",
+			annotations: map[string]string{memoryKey: "1Gi", prefix + constants.GpuComputeAppliedSuffix: "0.5"}},
+		{name: "memory only is accepted", annotations: map[string]string{memoryKey: "1Gi"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pod := &v1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "ns", Annotations: tt.annotations},
+				Spec:       v1.PodSpec{Containers: []v1.Container{{Name: "container-0"}}},
+			}
+			err := New(fake.NewClientBuilder().Build(), true, false).Validate(context.Background(), nil, pod)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Errorf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("expected error containing %q, got %v", tt.wantErr, err)
+			}
+		})
+	}
+}
