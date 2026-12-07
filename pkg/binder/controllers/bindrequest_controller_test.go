@@ -61,11 +61,6 @@ var baseRequest *schedulingv1alpha2.BindRequest = &schedulingv1alpha2.BindReques
 	},
 }
 
-func nodeNameIndexer(rawObj client.Object) []string {
-	pod := rawObj.(*v1.Pod)
-	return []string{pod.Spec.NodeName}
-}
-
 var _ = Describe("BindRequest Controller", func() {
 	var (
 		fakeClient        client.WithWatch
@@ -78,7 +73,7 @@ var _ = Describe("BindRequest Controller", func() {
 		Expect(v1.AddToScheme(testScheme)).Should(Succeed())
 		Expect(kubeaischedulerscheme.AddToScheme(testScheme)).Should(Succeed())
 		fakeClient = fake.NewClientBuilder().WithScheme(testScheme).
-			WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).
+			WithIndex(&v1.Pod{}, resourcereservation.PodNodeNameIndex, resourcereservation.PodNodeName).
 			WithIndex(&v1.Pod{}, resourcereservation.PodGPUGroupIndex, resourcereservation.PodGPUGroups).
 			WithIndex(&schedulingv1alpha2.BindRequest{}, resourcereservation.BindRequestGPUGroupIndex, resourcereservation.BindRequestGPUGroups).
 			WithStatusSubresource(&schedulingv1alpha2.BindRequest{}).

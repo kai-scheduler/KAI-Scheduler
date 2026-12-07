@@ -50,11 +50,6 @@ func TestResourceReservation(t *testing.T) {
 	RunSpecs(t, "resource reservation")
 }
 
-func nodeNameIndexer(rawObj runtimeClient.Object) []string {
-	pod := rawObj.(*v1.Pod)
-	return []string{pod.Spec.NodeName}
-}
-
 func initializeTestService(
 	client runtimeClient.WithWatch,
 ) *service {
@@ -336,7 +331,7 @@ var _ = Describe("ResourceReservationService", func() {
 				if testData.reservationPod != nil {
 					podsInCluster = append(podsInCluster, testData.reservationPod)
 				}
-				clientWithObjs := newReservationClientBuilder().WithRuntimeObjects(podsInCluster...).WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+				clientWithObjs := newReservationClientBuilder().WithRuntimeObjects(podsInCluster...).Build()
 				fakeClient := interceptor.NewClient(clientWithObjs, testData.clientInterceptFuncs)
 				rsc := initializeTestService(fakeClient)
 
@@ -621,7 +616,7 @@ var _ = Describe("ResourceReservationService", func() {
 			testName := testName
 			testData := testData
 			It(testName, func() {
-				clientWithObjs := newReservationClientBuilder().WithRuntimeObjects(testData.podsInCluster...).WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+				clientWithObjs := newReservationClientBuilder().WithRuntimeObjects(testData.podsInCluster...).Build()
 				fakeClient := interceptor.NewClient(clientWithObjs, testData.clientInterceptFuncs)
 				rsc := initializeTestService(fakeClient)
 
@@ -879,7 +874,7 @@ var _ = Describe("ResourceReservationService", func() {
 			testName := testName
 			testData := testData
 			It(testName, func() {
-				clientWithObjs := newReservationClientBuilder().WithRuntimeObjects(testData.podsInCluster...).WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+				clientWithObjs := newReservationClientBuilder().WithRuntimeObjects(testData.podsInCluster...).Build()
 				fakeClient := interceptor.NewClient(clientWithObjs, testData.clientInterceptFuncs)
 				rsc := initializeTestService(fakeClient)
 
@@ -1531,8 +1526,7 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 			}
 
 			clientWithObjs := newReservationClientBuilder().
-				WithRuntimeObjects(reservationPod.DeepCopy(), activeBindRequest).
-				WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+				WithRuntimeObjects(reservationPod.DeepCopy(), activeBindRequest).Build()
 			rsc := initializeTestService(clientWithObjs)
 
 			err := rsc.SyncForGpuGroup(context.TODO(), gpuGroup)
@@ -1546,7 +1540,7 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 		})
 
 		It("should delete reservation pod when no active BindRequests exist", func() {
-			clientWithObjs := newReservationClientBuilder().WithRuntimeObjects(reservationPod.DeepCopy()).WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+			clientWithObjs := newReservationClientBuilder().WithRuntimeObjects(reservationPod.DeepCopy()).Build()
 			rsc := initializeTestService(clientWithObjs)
 
 			err := rsc.SyncForGpuGroup(context.TODO(), gpuGroup)
@@ -1576,8 +1570,7 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 			}
 
 			clientWithObjs := newReservationClientBuilder().
-				WithRuntimeObjects(reservationPod.DeepCopy(), succeededBindRequest).
-				WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+				WithRuntimeObjects(reservationPod.DeepCopy(), succeededBindRequest).Build()
 			rsc := initializeTestService(clientWithObjs)
 
 			err := rsc.SyncForGpuGroup(context.TODO(), gpuGroup)
@@ -1616,8 +1609,7 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 			}
 
 			clientWithObjs := newReservationClientBuilder().
-				WithRuntimeObjects(reservationPod.DeepCopy(), livePod, succeededBindRequest).
-				WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+				WithRuntimeObjects(reservationPod.DeepCopy(), livePod, succeededBindRequest).Build()
 			rsc := initializeTestService(clientWithObjs)
 
 			err := rsc.SyncForGpuGroup(context.TODO(), gpuGroup)
@@ -1648,8 +1640,7 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 			}
 
 			clientWithObjs := newReservationClientBuilder().
-				WithRuntimeObjects(reservationPod.DeepCopy(), failedBindRequest).
-				WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+				WithRuntimeObjects(reservationPod.DeepCopy(), failedBindRequest).Build()
 			rsc := initializeTestService(clientWithObjs)
 
 			err := rsc.SyncForGpuGroup(context.TODO(), gpuGroup)
@@ -1662,7 +1653,7 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 				"Reservation pod should be deleted when only terminal BindRequests exist")
 		})
 
-		It("should preserve reservation pod when BindRequest for different group is active but one for this group is active too", func() {
+		DescribeTable("only matching active BindRequests protect the reservation", func(includeMatchingRequest bool, expectedPods int) {
 			activeBindRequestOtherGroup := &schedulingv1alpha2.BindRequest{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "bind-request-other",
@@ -1692,9 +1683,11 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 				},
 			}
 
-			clientWithObjs := newReservationClientBuilder().
-				WithRuntimeObjects(reservationPod.DeepCopy(), activeBindRequestOtherGroup, activeBindRequest).
-				WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+			objects := []runtime.Object{reservationPod.DeepCopy(), activeBindRequestOtherGroup}
+			if includeMatchingRequest {
+				objects = append(objects, activeBindRequest)
+			}
+			clientWithObjs := newReservationClientBuilder().WithRuntimeObjects(objects...).Build()
 			rsc := initializeTestService(clientWithObjs)
 
 			err := rsc.SyncForGpuGroup(context.TODO(), gpuGroup)
@@ -1703,9 +1696,11 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 			pods := &v1.PodList{}
 			err = clientWithObjs.List(context.Background(), pods)
 			Expect(err).To(Succeed())
-			Expect(len(pods.Items)).To(Equal(1),
-				"Reservation pod should be preserved when an active BindRequest exists")
-		})
+			Expect(pods.Items).To(HaveLen(expectedPods))
+		},
+			Entry("with matching and unrelated active requests", true, 1),
+			Entry("with only an unrelated active request", false, 0),
+		)
 	})
 
 	Context("SecurityContext", func() {
@@ -1720,8 +1715,7 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 				ReadOnlyRootFilesystem:   ptrBool(true),
 			}
 
-			clientWithObjs := newReservationClientBuilder().
-				WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+			clientWithObjs := newReservationClientBuilder().Build()
 			svc := NewService(false, clientWithObjs, "test-image", 40*time.Millisecond,
 				resourceReservationNameSpace, resourceReservationServiceAccount,
 				resourceReservationAppLabelValue, scalingPodsNamespace, "",
@@ -1745,8 +1739,7 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 		})
 
 		It("should not set security contexts when nil", func() {
-			clientWithObjs := newReservationClientBuilder().
-				WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+			clientWithObjs := newReservationClientBuilder().Build()
 			svc := NewService(false, clientWithObjs, "test-image", 40*time.Millisecond,
 				resourceReservationNameSpace, resourceReservationServiceAccount,
 				resourceReservationAppLabelValue, scalingPodsNamespace, "",
@@ -1772,8 +1765,7 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 
 	Context("FIPS only", func() {
 		createPod := func(fipsOnly bool) *v1.Pod {
-			clientWithObjs := newReservationClientBuilder().
-				WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+			clientWithObjs := newReservationClientBuilder().Build()
 			svc := NewService(false, clientWithObjs, "test-image", 40*time.Millisecond,
 				resourceReservationNameSpace, resourceReservationServiceAccount,
 				resourceReservationAppLabelValue, scalingPodsNamespace, "",
@@ -1830,8 +1822,7 @@ var _ = Describe("Reservation pod duplicate gpu-group race", func() {
 	// distinct physical GPU index. Deterministic per-(node, gpu-group) naming plus
 	// AlreadyExists handling must collapse the second create onto the first pod.
 	It("creates a single reservation pod for a gpu-group despite cache lag", func() {
-		base := newReservationClientBuilder().
-			WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).Build()
+		base := newReservationClientBuilder().Build()
 
 		var gpuIndexCounter int32
 		laggingClient := interceptor.NewClient(base, interceptor.Funcs{
@@ -1905,6 +1896,7 @@ func ptrInt64(i int64) *int64 { return &i }
 
 func newReservationClientBuilder() *fake.ClientBuilder {
 	return fake.NewClientBuilder().WithScheme(testScheme).
+		WithIndex(&v1.Pod{}, PodNodeNameIndex, PodNodeName).
 		WithIndex(&v1.Pod{}, PodGPUGroupIndex, PodGPUGroups).
 		WithIndex(&schedulingv1alpha2.BindRequest{}, BindRequestGPUGroupIndex, BindRequestGPUGroups)
 }

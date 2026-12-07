@@ -12,7 +12,6 @@ import (
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 	"k8s.io/client-go/rest"
 
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/informers"
@@ -85,7 +84,7 @@ func New(options *Options, config *rest.Config) (*App, error) {
 		return nil, err
 	}
 
-	if err := createIndexesForResourceReservation(mgr); err != nil {
+	if err := resourcereservation.RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return nil, err
 	}
 
@@ -185,22 +184,4 @@ func (app *App) Run(ctx context.Context) error {
 		return err
 	}
 	return nil
-}
-
-func createIndexesForResourceReservation(mgr manager.Manager) error {
-	if err := mgr.GetFieldIndexer().IndexField(
-		context.Background(), &corev1.Pod{}, "spec.nodeName",
-		func(obj client.Object) []string {
-			nodeName := obj.(*corev1.Pod).Spec.NodeName
-			if nodeName == "" {
-				return nil
-			}
-			return []string{nodeName}
-		},
-	); err != nil {
-		setupLog.Error(err, "failed to create index for spec.nodeName")
-		return err
-	}
-
-	return resourcereservation.RegisterGPUGroupIndexes(context.Background(), mgr.GetFieldIndexer())
 }

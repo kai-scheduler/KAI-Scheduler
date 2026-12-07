@@ -16,12 +16,16 @@ import (
 )
 
 const (
+	PodNodeNameIndex         = "spec.nodeName"
 	PodGPUGroupIndex         = "kai.gpuGroups"
 	BindRequestGPUGroupIndex = "kai.selectedGPUGroupIDs"
 )
 
-// RegisterGPUGroupIndexes indexes the objects that can hold a GPU reservation.
-func RegisterGPUGroupIndexes(ctx context.Context, indexer client.FieldIndexer) error {
+// RegisterIndexes configures the indexes used by reservation sync.
+func RegisterIndexes(ctx context.Context, indexer client.FieldIndexer) error {
+	if err := indexer.IndexField(ctx, &v1.Pod{}, PodNodeNameIndex, PodNodeName); err != nil {
+		return fmt.Errorf("index Pods by node name: %w", err)
+	}
 	if err := indexer.IndexField(ctx, &v1.Pod{}, PodGPUGroupIndex, PodGPUGroups); err != nil {
 		return fmt.Errorf("index Pods by GPU group: %w", err)
 	}
@@ -29,6 +33,15 @@ func RegisterGPUGroupIndexes(ctx context.Context, indexer client.FieldIndexer) e
 		return fmt.Errorf("index BindRequests by GPU group: %w", err)
 	}
 	return nil
+}
+
+// PodNodeName returns the assigned node name for the reservation index.
+func PodNodeName(obj client.Object) []string {
+	node := obj.(*v1.Pod).Spec.NodeName
+	if node == "" {
+		return nil
+	}
+	return []string{node}
 }
 
 // PodGPUGroups returns the Pod's primary GPU group and valid additional GPU groups.

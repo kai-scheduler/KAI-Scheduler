@@ -97,7 +97,7 @@ func TestReconcileBindingResponse(t *testing.T) {
 			kubeClient := fake.NewClientBuilder().WithScheme(scheme).
 				WithObjects(pod, node, br, reservation).
 				WithStatusSubresource(&schedulingv1alpha2.BindRequest{}, &v1.Pod{}).
-				WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).
+				WithIndex(&v1.Pod{}, resourcereservation.PodNodeNameIndex, resourcereservation.PodNodeName).
 				WithIndex(&v1.Pod{}, resourcereservation.PodGPUGroupIndex, resourcereservation.PodGPUGroups).
 				WithIndex(&schedulingv1alpha2.BindRequest{}, resourcereservation.BindRequestGPUGroupIndex, resourcereservation.BindRequestGPUGroups).
 				WithInterceptorFuncs(interceptor.Funcs{

@@ -46,7 +46,7 @@ func TestBinderReservationLifecycle(t *testing.T) {
 	} {
 		t.Run("retry must retain reservation/"+testCase.name, func(t *testing.T) {
 			apiClient := fake.NewClientBuilder().WithScheme(scheme).
-				WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).
+				WithIndex(&v1.Pod{}, resourcereservation.PodNodeNameIndex, resourcereservation.PodNodeName).
 				WithIndex(&v1.Pod{}, resourcereservation.PodGPUGroupIndex, resourcereservation.PodGPUGroups).
 				WithIndex(&schedulingv1alpha2.BindRequest{}, resourcereservation.BindRequestGPUGroupIndex, resourcereservation.BindRequestGPUGroups).
 				WithIndex(&v1.Pod{}, "metadata.name", func(obj client.Object) []string { return []string{obj.GetName()} }).

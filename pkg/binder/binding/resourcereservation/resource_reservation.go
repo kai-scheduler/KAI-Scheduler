@@ -128,7 +128,7 @@ func (rsc *service) SyncForNode(ctx context.Context, nodeName string) error {
 	podsList := &v1.PodList{}
 	err := rsc.kubeClient.List(ctx, podsList,
 		client.HasLabels{constants.GPUGroup},
-		client.MatchingFields{"spec.nodeName": nodeName},
+		client.MatchingFields{PodNodeNameIndex: nodeName},
 	)
 	if err != nil {
 		return err

@@ -47,6 +47,7 @@ var testContext context.Context
 var cancelTestContext context.CancelFunc
 var cfg *rest.Config
 var k8sClient client.Client
+var reservationClient client.WithWatch
 var testEnv *envtest.Environment
 var k8sManager ctrl.Manager
 var rrs resourcereservation.Interface
@@ -107,17 +108,14 @@ var _ = BeforeSuite(func() {
 		InformerFactory: informerFactory,
 	}, plugins.DefaultConfig(plugins.DefaultBindTimeoutSeconds, plugins.DefaultCDIEnabled))
 	Expect(err).NotTo(HaveOccurred())
-	Expect(resourcereservation.RegisterGPUGroupIndexes(testContext, k8sManager.GetFieldIndexer())).To(Succeed())
-	Expect(k8sManager.GetFieldIndexer().IndexField(testContext, &corev1.Pod{}, "spec.nodeName", func(obj client.Object) []string {
-		return []string{obj.(*corev1.Pod).Spec.NodeName}
-	})).To(Succeed())
-	clientWithWatch, err := client.NewWithWatch(cfg, client.Options{
+	Expect(resourcereservation.RegisterIndexes(testContext, k8sManager.GetFieldIndexer())).To(Succeed())
+	reservationClient, err = client.NewWithWatch(cfg, client.Options{
 		Scheme: scheme.Scheme,
 		Cache:  &client.CacheOptions{Reader: k8sManager.GetCache()},
 	})
 	Expect(err).NotTo(HaveOccurred())
 
-	rrs = resourcereservation.NewService(false, clientWithWatch, "", 40*time.Second,
+	rrs = resourcereservation.NewService(false, reservationClient, "", 40*time.Second,
 		resourceReservationNameSpace, resourceReservationServiceAccount, resourceReservationAppLabelValue, scalingPodsNamespace, "",
 		nil, nil, nil, false)
 	podBinder := binding.NewBinder(k8sManager.GetClient(), k8sManager.GetAPIReader(), rrs, binderPlugins)

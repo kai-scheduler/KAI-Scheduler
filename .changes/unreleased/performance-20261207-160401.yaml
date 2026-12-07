@@ -1,4 +1,4 @@
-kind: Changed
+kind: Performance
 body: |-
   Speed up binder GPU reservation cleanup with indexed Pod and BindRequest lookups
 custom:
