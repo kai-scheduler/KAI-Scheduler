@@ -5,7 +5,8 @@
 
 The local Linux half-cluster benchmarks improve across all six fixtures while
 preserving the previous candidate's scored solutions. The additional Linux
-comparisons and standard Docker validation are complete. The live four-run
+comparisons and standard Docker validation of code `43cd7cd0` are complete.
+The refined test fixture also passed standard validation. The live four-run
 comparison remains **IN PROGRESS**.
 
 Branch: `codex/solver-affinity-fallback`; parent:
@@ -13,37 +14,55 @@ Branch: `codex/solver-affinity-fallback`; parent:
 `43cd7cd0e1f12dc3efe249b954e8f3e57b5d8c9b`. Exact main baseline:
 `80fdef6373cedf3cec052b2942b8da82bce576db`.
 
-## Linux measurements
+## Linux measurements with observed inventory
+
+The primary fixture reflects the node inventory measured in all four live
+clusters: N eight-GPU KWOK nodes plus five one-GPU workers and three CPU-only
+system nodes (eight physical `m5.2xlarge` nodes). Scheduler resources are three
+requested CPUs, five CPU limit and 7 GiB memory. This models measured inventory;
+it is not a full captured-cluster snapshot replay.
+
+`PackedNoAffinityControl` omits only the pending gang's required affinity.
+Victims remain constrained to KWOK nodes in every fixture, so they cannot
+relocate onto the one-GPU workers. This makes the control isolate gang affinity.
+The refinement changes tests only; production code remains
+`43cd7cd0e1f12dc3efe249b954e8f3e57b5d8c9b`. Identical fixture source was overlaid
+onto all three refs; fixture SHA-256 is
+`ebc058862c5bc8c82c3a34b5877635764238ec8758c1496498f75d535fbfcbc8`.
 
 Precompiled Go 1.26.10 Linux ARM64 binaries ran sequentially in Docker on Apple
-M3 Pro, with five CPUs, 7 GiB memory (`--memory=7g`), `GOMAXPROCS=5` and `GOGC=100`. Six measured
-triplets followed one excluded warmup triplet. Main/candidate order alternated;
-before remained in the middle. All 21 logs passed: 126 single-iteration cases
-including warmup, 108 measured cases. Independent review verified every log
-hash, sample, median and percentage calculation. Benchmark source is identical
-across builds; 472 main production/dependency files match the exact baseline.
+M3 Pro, with five CPUs, 7 GiB memory (`--memory=7g`), `GOMAXPROCS=5` and `GOGC=100`.
+Six measured triplets followed one excluded warmup triplet. Main/candidate order
+alternated; before remained in the middle. All 21 logs passed: 126 single-iteration
+cases including warmup, 108 measured cases. Independent review checked every
+log hash and sample and recomputed medians, deltas and candidate/main p-values.
 
-Times are medians in seconds; changes compare candidate to main.
+Times are medians in seconds; changes compare candidate to exact main.
 
 | Nodes | Fixture | Exact main | Before | Candidate | Time | Bytes | Allocations |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 500 | PackedKWOK | 0.648681 | 0.575815 | 0.322219 | -50.33% | -52.20% | -49.30% |
-| 500 | PackedNoAffinityControl | 0.560383 | 0.422506 | 0.327312 | -41.59% | -50.71% | -47.12% |
-| 500 | RoundRobinKWOKControl | 2.673956 | 0.741500 | 0.461909 | -82.73% | -69.16% | -72.18% |
-| 1000 | PackedKWOK | 2.307442 | 2.297079 | 1.134916 | -50.81% | -54.70% | -49.65% |
-| 1000 | PackedNoAffinityControl | 1.889864 | 1.474561 | 1.128353 | -40.29% | -53.51% | -47.22% |
-| 1000 | RoundRobinKWOKControl | 11.386763 | 2.892328 | 1.709250 | -84.99% | -68.82% | -74.06% |
+| 500 | PackedKWOK | 0.540107 | 0.430867 | 0.260782 | -51.72% | -52.08% | -49.45% |
+| 500 | PackedNoAffinityControl | 0.456615 | 0.319716 | 0.270702 | -40.72% | -50.63% | -47.70% |
+| 500 | RoundRobinKWOKControl | 2.052010 | 0.559088 | 0.359487 | -82.48% | -68.49% | -70.86% |
+| 1000 | PackedKWOK | 1.824958 | 1.672884 | 0.902473 | -50.55% | -54.44% | -49.76% |
+| 1000 | PackedNoAffinityControl | 1.469006 | 1.122349 | 0.919333 | -37.42% | -53.25% | -47.80% |
+| 1000 | RoundRobinKWOKControl | 8.541984 | 2.260541 | 1.273177 | -85.10% | -68.32% | -72.72% |
 
-Benchstat reports `p=0.002, n=6` for every candidate/main time comparison;
-all six candidate times are below all six main times in each fixture.
-Candidate time uncertainty shown by benchstat is ±7%, ±35%, ±4%, ±3%, ±8%
-and ±5%, respectively, in table order. These are small samples from one machine;
-the 500-node no-affinity control has a visibly noisy sample. The JSON retains
-all medians, samples, percentage comparisons and complete benchstat output.
+All candidate/main time comparisons have `p=0.002, n=6`; all candidate samples
+are below all main samples. Candidate uncertainty shown by benchstat is ±11%,
+±5%, ±5%, ±5%, ±8% and ±4%, respectively, in table order. PackedKWOK improves
+39.48% at 500 nodes and 46.05% at 1,000 nodes relative to parent `a1c7b53d`.
+These are small samples from one machine. The JSON retains every metric,
+sample and complete benchstat output.
 
 Timing covers `reclaim.New().Execute(ssn)`. Session construction and correctness
 assertions are excluded. API propagation, binding, subsequent scheduling cycles
 and live completion time are outside this scheduler-action measurement.
+
+The earlier half-cluster results used CPU-only physical-node inventory and a
+less isolated no-affinity control. They remain under `legacy_cpu_only_inventory`
+in the JSON for provenance, and are superseded by the primary table above.
+The additional 12-case comparisons below are unchanged.
 
 ## Additional Linux comparisons
 
@@ -94,22 +113,25 @@ in every sample. No additional parent/candidate difference was detected; this
 does not prove equivalence. The +10.89% exact-main regression remains an inherited
 tradeoff and is not claimed fixed. The 10-node case was not separately isolated.
 
-One Linux profiled PackedKWOK/1000Nodes run per ref gives the following
-cumulative CPU attribution:
+One Linux profiled PackedKWOK/1000Nodes run per ref with the primary
+observed-inventory fixture gives cumulative CPU attribution:
 
 | Ref | Reclaim Execute CPU-s | Retained generator CPU-s | Affinity Filter CPU-s |
 | --- | ---: | ---: | ---: |
-| Exact main | 2.11 | 0.78 | 0.38 |
-| Parent | 1.87 | 1.10 | 0.79 |
-| Candidate | 0.92 | 0.04 | No attributed samples in supplied summary |
+| Exact main | 1.45 | 0.52 | 0.29 |
+| Parent | 1.46 | 0.80 | 0.52 |
+| Candidate | 0.80 | 0.03 | No attributed samples in supplied summary |
 
-The generator column uses the retained accumulated-scenario/MultiNodeGang path;
-the parent's outer `VictimBundleGenerator.Next` instead has 1.11 CPU-s. These
-nested cumulative values overlap and must not be added. Profiles are descriptive
-single runs, not additional unprofiled runtime samples. The candidate's focused
-top-70 summary has no affinity Filter attribution; that does not establish zero
-actual affinity execution time. Raw profiles, summaries and run-log hashes are
-preserved in the JSON evidence manifest.
+The generator column is `PodAccumulatedScenarioBuilder.iterate`. These nested
+cumulative values overlap and must not be added. Profiles are descriptive
+single runs, not additional unprofiled runtime samples. Missing affinity Filter
+attribution does not establish zero actual execution time. Raw profile,
+summary and run-log hashes are preserved in the JSON evidence manifest.
+
+The old profiles remain under `legacy_cpu_only_inventory_cpu_profiles`.
+Absolute values across the legacy and refined batches do not isolate an
+inventory-only causal effect: solver refs were interleaved within each batch,
+not between the two experiments.
 
 ## Mechanism and proof boundary
 
@@ -154,8 +176,11 @@ and downstream-quality claims without establishing all-workload equivalence.
 - Extra Linux comparison benchmarks: **complete**, including the regressions above.
 - Unschedulable 100-node parent isolation: **complete**, with no detected additional
   difference; the main-relative regression remains.
-- Full repository validation: **passed** (`make test` and standard Docker-backed
-  `make validate`, including generated-output checks).
+- Production code `43cd7cd0`: **passed** `make test` and standard Docker-backed
+  `make validate`, including generated-output checks.
+- Refined fixture: **passed** all six targeted fixture/priority tests and standard
+  `make validate`. Its test-only commit is pending; algorithm code and all four
+  live pins remain `43cd7cd0`.
 - Live four-run matrix: **IN PROGRESS**. Baseline runs `47886055232` /
   `47886102461`; candidate runs `47891934555` / `47891965101` (500 / 1000 nodes).
 

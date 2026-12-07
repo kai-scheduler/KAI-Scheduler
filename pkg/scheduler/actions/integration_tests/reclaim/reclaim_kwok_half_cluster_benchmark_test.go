@@ -85,7 +85,10 @@ func kwokHalfClusterReclaimTopology(nodes int, fixture kwokHalfClusterCase) test
 		topology.Nodes[name] = node
 	}
 	for i := range 5 {
-		topology.Nodes[fmt.Sprintf("real-worker-%d", i)] = nodes_fake.TestNodeBasic{}
+		topology.Nodes[fmt.Sprintf("real-worker-%d", i)] = nodes_fake.TestNodeBasic{GPUs: 1}
+	}
+	for i := range 3 {
+		topology.Nodes[fmt.Sprintf("system-node-%d", i)] = nodes_fake.TestNodeBasic{}
 	}
 	if fixture.packed {
 		for i, job := range topology.Jobs[:nodes*8] {
@@ -112,7 +115,9 @@ func applyKWOKHalfClusterConstraints(ssn *framework.Session, affinity bool) {
 			task.Pod.Spec.Tolerations = []v1.Toleration{{
 				Key: "kwok.x-k8s.io/node", Value: "fake", Effect: v1.TaintEffectNoSchedule,
 			}}
-			if !affinity {
+			// Keep victim placement identical in the control: real workers have
+			// one GPU, so dropping victim affinity would allow their relocation.
+			if !affinity && job.Name == "kwok-half-cluster-gang" {
 				continue
 			}
 			task.Pod.Spec.Affinity = &v1.Affinity{NodeAffinity: &v1.NodeAffinity{
