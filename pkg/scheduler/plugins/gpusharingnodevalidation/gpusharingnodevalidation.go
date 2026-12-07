@@ -127,6 +127,7 @@ func newGpuGroupsCount(task *pod_info.PodInfo, node *node_info.NodeInfo, ssn *fr
 func countNewGpuGroups(groups []string, node *node_info.NodeInfo) int {
 	count := 0
 	for _, gpuGroup := range groups {
+		// KAI creates every group with a UUID and keeps it on reuse.
 		if node.UsedSharedGPUsMemory[gpuGroup] != 0 {
 			continue
 		}
