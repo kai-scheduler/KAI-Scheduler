@@ -7545,7 +7545,7 @@
     "docker": "make test and standard make validate passed; zero lint issues"
   },
   "live_matrix": {
-    "status": "in_progress",
+    "status": "complete",
     "baseline_sha": "80fdef6373cedf3cec052b2942b8da82bce576db",
     "sizes": [
       500,
@@ -7553,11 +7553,10 @@
     ],
     "candidate_sha": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
     "completed_scales": [
-      500
-    ],
-    "pending_scales": [
+      500,
       1000
     ],
+    "pending_scales": [],
     "scales": [
       {
         "nodes": 500,
@@ -7623,7 +7622,46 @@
                 }
               }
             }
-          }
+          },
+          "artifact": {
+            "id": 16042820921,
+            "name": "kai-scale-test-results-47754813731",
+            "size_in_bytes": 2721,
+            "digest": "sha256:ce886f7f94e62fd812edc064b812b90d99ac6e3b55ae125c5676c673b5faaad1",
+            "expired": false,
+            "created_at": "2026-12-07T08:31:01Z",
+            "workflow_run": {
+              "id": 47781042919,
+              "repository_id": 740119678,
+              "head_repository_id": 740119678,
+              "head_branch": "master",
+              "head_sha": "e4627713093615534308087ce57e08995d030a46"
+            }
+          },
+          "uploader": {
+            "id": 47781042919,
+            "html_url": "https://github.com/run-ai/runai-engine/actions/runs/47781042919",
+            "name": "Upload KAI Scale Test Results",
+            "status": "completed",
+            "conclusion": "success",
+            "head_sha": "e4627713093615534308087ce57e08995d030a46",
+            "run_attempt": 1,
+            "created_at": "2026-12-07T08:30:48Z",
+            "updated_at": "2026-12-07T08:31:11Z"
+          },
+          "launcher": {
+            "id": 47754813731,
+            "html_url": "https://github.com/run-ai/runai-engine/actions/runs/47754813731",
+            "name": "KAI-Scheduler Scale Test",
+            "status": "completed",
+            "conclusion": "success",
+            "head_sha": "e4627713093615534308087ce57e08995d030a46",
+            "run_attempt": 1,
+            "created_at": "2026-12-07T05:14:37Z",
+            "updated_at": "2026-12-07T05:53:11Z"
+          },
+          "report_status": "success",
+          "successful_test_records": 20
         },
         "candidate": {
           "path": "/private/tmp/kai-live-scale-audit/refreshed-candidate-500.json",
@@ -7687,7 +7725,46 @@
                 }
               }
             }
-          }
+          },
+          "artifact": {
+            "id": 16043939758,
+            "name": "kai-scale-test-results-47757644763",
+            "size_in_bytes": 2707,
+            "digest": "sha256:ba767dc1b02b72409d3e0efb1b37c55e7e9041ffa723dc11c12a3fa4a52cb05f",
+            "expired": false,
+            "created_at": "2026-12-07T08:55:48Z",
+            "workflow_run": {
+              "id": 47784893429,
+              "repository_id": 740119678,
+              "head_repository_id": 740119678,
+              "head_branch": "master",
+              "head_sha": "e4627713093615534308087ce57e08995d030a46"
+            }
+          },
+          "uploader": {
+            "id": 47784893429,
+            "html_url": "https://github.com/run-ai/runai-engine/actions/runs/47784893429",
+            "name": "Upload KAI Scale Test Results",
+            "status": "completed",
+            "conclusion": "success",
+            "head_sha": "e4627713093615534308087ce57e08995d030a46",
+            "run_attempt": 1,
+            "created_at": "2026-12-07T08:55:37Z",
+            "updated_at": "2026-12-07T08:55:55Z"
+          },
+          "launcher": {
+            "id": 47757644763,
+            "html_url": "https://github.com/run-ai/runai-engine/actions/runs/47757644763",
+            "name": "KAI-Scheduler Scale Test",
+            "status": "completed",
+            "conclusion": "success",
+            "head_sha": "e4627713093615534308087ce57e08995d030a46",
+            "run_attempt": 1,
+            "created_at": "2026-12-07T05:37:19Z",
+            "updated_at": "2026-12-07T06:18:51Z"
+          },
+          "report_status": "success",
+          "successful_test_records": 20
         },
         "rows": [
           {
@@ -8173,8 +8250,709 @@
             }
           }
         ]
+      },
+      {
+        "nodes": 1000,
+        "baseline": {
+          "path": "/private/tmp/kai-live-scale-audit/refreshed-baseline-1000.json",
+          "sha256": "6fa56cc52bf3490c0d9cdfb0faabd10e647e9a4fc5813b86ba588ce78f9648b6",
+          "metadata": {
+            "kai_scheduler_ref": "80fdef6373cedf3cec052b2942b8da82bce576db",
+            "kai_commit_hash": "80fdef6373cedf3cec052b2942b8da82bce576db",
+            "kwok_node_count": 1000,
+            "cluster_node_count": 5,
+            "test_focus": "",
+            "timestamp": "2026-12-07T10:22:14Z",
+            "service_resources": {
+              "scheduler": {
+                "limits": {
+                  "cpu": "5",
+                  "memory": "7Gi"
+                },
+                "requests": {
+                  "cpu": "3",
+                  "memory": "7Gi"
+                }
+              },
+              "binder": {
+                "limits": {
+                  "cpu": "4",
+                  "memory": "16Gi"
+                },
+                "requests": {
+                  "cpu": "2",
+                  "memory": "16Gi"
+                }
+              },
+              "podGroupController": {
+                "limits": {
+                  "cpu": "200m",
+                  "memory": "8000Mi"
+                },
+                "requests": {
+                  "cpu": "50m",
+                  "memory": "8000Mi"
+                }
+              },
+              "queueController": {
+                "limits": {
+                  "cpu": "200m",
+                  "memory": "2Gi"
+                },
+                "requests": {
+                  "cpu": "50m",
+                  "memory": "2Gi"
+                }
+              },
+              "podGrouper": {
+                "limits": {
+                  "cpu": "2",
+                  "memory": "8Gi"
+                },
+                "requests": {
+                  "cpu": "1",
+                  "memory": "8Gi"
+                }
+              }
+            }
+          },
+          "artifact": {
+            "id": 16050881599,
+            "name": "kai-scale-test-results-47754824308",
+            "size_in_bytes": 3757,
+            "digest": "sha256:2d11a6dba230eda358d5865e702d695279bccd18d388b4b3666ea005f1181175",
+            "expired": false,
+            "created_at": "2026-12-07T10:22:15Z",
+            "workflow_run": {
+              "id": 47799419273,
+              "repository_id": 740119678,
+              "head_repository_id": 740119678,
+              "head_branch": "master",
+              "head_sha": "e4627713093615534308087ce57e08995d030a46"
+            }
+          },
+          "uploader": {
+            "id": 47799419273,
+            "html_url": "https://github.com/run-ai/runai-engine/actions/runs/47799419273",
+            "name": "Upload KAI Scale Test Results",
+            "status": "completed",
+            "conclusion": "success",
+            "head_sha": "e4627713093615534308087ce57e08995d030a46",
+            "run_attempt": 1,
+            "created_at": "2026-12-07T10:22:04Z",
+            "updated_at": "2026-12-07T10:22:21Z"
+          },
+          "launcher": {
+            "id": 47754824308,
+            "html_url": "https://github.com/run-ai/runai-engine/actions/runs/47754824308",
+            "name": "KAI-Scheduler Scale Test",
+            "status": "completed",
+            "conclusion": "success",
+            "head_sha": "e4627713093615534308087ce57e08995d030a46",
+            "run_attempt": 1,
+            "created_at": "2026-12-07T05:14:42Z",
+            "updated_at": "2026-12-07T05:57:02Z"
+          },
+          "report_status": "success",
+          "successful_test_records": 20
+        },
+        "candidate": {
+          "path": "/private/tmp/kai-live-scale-audit/refreshed-candidate-1000.json",
+          "sha256": "be0d4585f8d92b401ff4ea96ed27fb5775f98b927c8c2f6f7556e92949125a60",
+          "metadata": {
+            "kai_scheduler_ref": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
+            "kai_commit_hash": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
+            "kwok_node_count": 1000,
+            "cluster_node_count": 5,
+            "test_focus": "",
+            "timestamp": "2026-12-07T10:48:30Z",
+            "service_resources": {
+              "scheduler": {
+                "limits": {
+                  "cpu": "5",
+                  "memory": "7Gi"
+                },
+                "requests": {
+                  "cpu": "3",
+                  "memory": "7Gi"
+                }
+              },
+              "binder": {
+                "limits": {
+                  "cpu": "4",
+                  "memory": "16Gi"
+                },
+                "requests": {
+                  "cpu": "2",
+                  "memory": "16Gi"
+                }
+              },
+              "podGroupController": {
+                "limits": {
+                  "cpu": "200m",
+                  "memory": "8000Mi"
+                },
+                "requests": {
+                  "cpu": "50m",
+                  "memory": "8000Mi"
+                }
+              },
+              "queueController": {
+                "limits": {
+                  "cpu": "200m",
+                  "memory": "2Gi"
+                },
+                "requests": {
+                  "cpu": "50m",
+                  "memory": "2Gi"
+                }
+              },
+              "podGrouper": {
+                "limits": {
+                  "cpu": "2",
+                  "memory": "8Gi"
+                },
+                "requests": {
+                  "cpu": "1",
+                  "memory": "8Gi"
+                }
+              }
+            }
+          },
+          "artifact": {
+            "id": 16053031308,
+            "name": "kai-scale-test-results-47757654040",
+            "size_in_bytes": 3751,
+            "digest": "sha256:172f5b0e2dbf8089c5afda627daf69662bc9bd74fa36987e36072c21bc178842",
+            "expired": false,
+            "created_at": "2026-12-07T10:48:31Z",
+            "workflow_run": {
+              "id": 47803762257,
+              "repository_id": 740119678,
+              "head_repository_id": 740119678,
+              "head_branch": "master",
+              "head_sha": "e4627713093615534308087ce57e08995d030a46"
+            }
+          },
+          "uploader": {
+            "id": 47803762257,
+            "html_url": "https://github.com/run-ai/runai-engine/actions/runs/47803762257",
+            "name": "Upload KAI Scale Test Results",
+            "status": "completed",
+            "conclusion": "success",
+            "head_sha": "e4627713093615534308087ce57e08995d030a46",
+            "run_attempt": 1,
+            "created_at": "2026-12-07T10:48:18Z",
+            "updated_at": "2026-12-07T10:48:42Z"
+          },
+          "launcher": {
+            "id": 47757654040,
+            "html_url": "https://github.com/run-ai/runai-engine/actions/runs/47757654040",
+            "name": "KAI-Scheduler Scale Test",
+            "status": "completed",
+            "conclusion": "success",
+            "head_sha": "e4627713093615534308087ce57e08995d030a46",
+            "run_attempt": 2,
+            "created_at": "2026-12-07T05:37:23Z",
+            "updated_at": "2026-12-07T06:20:32Z"
+          },
+          "report_status": "success",
+          "successful_test_records": 20
+        },
+        "rows": [
+          {
+            "name": "Allocate with preferred topology",
+            "metric": "time",
+            "main_seconds": 82.880788653,
+            "fixed_seconds": 78.684831885,
+            "delta_percent": -5.062640976508281,
+            "outcome_changes": {},
+            "main_details": {
+              "distributed jobs": 1,
+              "nodes": 1024,
+              "pods": 512,
+              "time": "1m22.880788653s"
+            },
+            "fixed_details": {
+              "distributed jobs": 1,
+              "nodes": 1024,
+              "pods": 512,
+              "time": "1m18.684831885s"
+            }
+          },
+          {
+            "name": "Allocate without preferred topology",
+            "metric": "time",
+            "main_seconds": 73.262234655,
+            "fixed_seconds": 18.276321145,
+            "delta_percent": -75.05355763298071,
+            "outcome_changes": {},
+            "main_details": {
+              "distributed jobs": 1,
+              "nodes": 1024,
+              "pods": 512,
+              "time": "1m13.262234655s"
+            },
+            "fixed_details": {
+              "distributed jobs": 1,
+              "nodes": 1024,
+              "pods": 512,
+              "time": "18.276321145s"
+            }
+          },
+          {
+            "name": "Disaggregated inference allocation",
+            "metric": "duration_seconds",
+            "main_seconds": 80.134084473,
+            "fixed_seconds": 42.93539989,
+            "delta_percent": -46.420552287626805,
+            "outcome_changes": {},
+            "main_details": {
+              "deployments": 256,
+              "duration_seconds": 80.134084473,
+              "nodes": 1024,
+              "pods": 2048,
+              "pods_per_deployment": 8,
+              "decode_block_spread_histogram": {
+                "1": 256
+              }
+            },
+            "fixed_details": {
+              "deployments": 256,
+              "duration_seconds": 42.93539989,
+              "nodes": 1024,
+              "pods": 2048,
+              "pods_per_deployment": 8,
+              "decode_block_spread_histogram": {
+                "1": 256
+              }
+            }
+          },
+          {
+            "name": "Disaggregated inference reclaim",
+            "metric": "duration_seconds",
+            "main_seconds": 1.201688091,
+            "fixed_seconds": 1.022948733,
+            "delta_percent": -14.874022580290347,
+            "outcome_changes": {},
+            "main_details": {
+              "duration_seconds": 1.201688091,
+              "nodes": 1024,
+              "pods": 8,
+              "victim_scheduled_gpus_after": 8160,
+              "victim_scheduled_gpus_before": 8192,
+              "victim_scheduled_pods_after": 2040,
+              "victim_scheduled_pods_before": 2048,
+              "decode_block_spread_histogram": {
+                "1": 1
+              }
+            },
+            "fixed_details": {
+              "duration_seconds": 1.022948733,
+              "nodes": 1024,
+              "pods": 8,
+              "victim_scheduled_gpus_after": 8160,
+              "victim_scheduled_gpus_before": 8192,
+              "victim_scheduled_pods_after": 2040,
+              "victim_scheduled_pods_before": 2048,
+              "decode_block_spread_histogram": {
+                "1": 1
+              }
+            }
+          },
+          {
+            "name": "Zone-constrained hero job reclaim",
+            "metric": "duration_seconds",
+            "main_seconds": 150.309060444,
+            "fixed_seconds": 146.119627448,
+            "delta_percent": -2.7872125496791744,
+            "outcome_changes": {},
+            "main_details": {
+              "duration_seconds": 150.309060444,
+              "nodes": 1024,
+              "pods": 512,
+              "required_topology_level": "cloud.provider.com/topology-zone",
+              "topology_domain": "cloud.provider.com/topology-zone=zone2",
+              "total_requested_gpus": 4096,
+              "victim_scheduled_pods_after": 4096,
+              "victim_scheduled_pods_before": 8192
+            },
+            "fixed_details": {
+              "duration_seconds": 146.119627448,
+              "nodes": 1024,
+              "pods": 512,
+              "required_topology_level": "cloud.provider.com/topology-zone",
+              "topology_domain": "cloud.provider.com/topology-zone=zone2",
+              "total_requested_gpus": 4096,
+              "victim_scheduled_pods_after": 4096,
+              "victim_scheduled_pods_before": 8192
+            }
+          },
+          {
+            "name": "Fill Cluster with single GPU Jobs",
+            "metric": "time",
+            "main_seconds": 156.03262283499998,
+            "fixed_seconds": 157.19433113600002,
+            "delta_percent": 0.7445291118566288,
+            "outcome_changes": {},
+            "main_details": {
+              "jobs": 8000,
+              "nodes": 1000,
+              "time": "2m36.032622835s"
+            },
+            "fixed_details": {
+              "jobs": 8000,
+              "nodes": 1000,
+              "time": "2m37.194331136s"
+            }
+          },
+          {
+            "name": "Fill Cluster with single GPU Jobs - scheduler is running while submitting jobs",
+            "metric": "time",
+            "main_seconds": 350.397740381,
+            "fixed_seconds": 348.799562903,
+            "delta_percent": -0.4561038196942313,
+            "outcome_changes": {},
+            "main_details": {
+              "jobs": 8000,
+              "nodes": 1000,
+              "time": "5m50.397740381s"
+            },
+            "fixed_details": {
+              "jobs": 8000,
+              "nodes": 1000,
+              "time": "5m48.799562903s"
+            }
+          },
+          {
+            "name": "Fill Cluster with single GPU Jobs with 400 pending tasks in background",
+            "metric": "time",
+            "main_seconds": 158.136558082,
+            "fixed_seconds": 157.50599882400002,
+            "delta_percent": -0.3987435072875467,
+            "outcome_changes": {},
+            "main_details": {
+              "jobs": 8000,
+              "nodes": 1000,
+              "time": "2m38.136558082s"
+            },
+            "fixed_details": {
+              "jobs": 8000,
+              "nodes": 1000,
+              "time": "2m37.505998824s"
+            }
+          },
+          {
+            "name": "Average time to unschedulable for distributed job",
+            "metric": "average time to unschedulable (seconds)",
+            "main_seconds": 268.6,
+            "fixed_seconds": 249.9,
+            "delta_percent": -6.9620253164556996,
+            "outcome_changes": {},
+            "main_details": {
+              "average time to unschedulable (seconds)": 268.6,
+              "nodes": 1000,
+              "pods": 10,
+              "total requested gpus": 80
+            },
+            "fixed_details": {
+              "average time to unschedulable (seconds)": 249.9,
+              "nodes": 1000,
+              "pods": 10,
+              "total requested gpus": 80
+            }
+          },
+          {
+            "name": "Reclaim time for one very large job (500 pods)",
+            "metric": "time to reclaim (seconds)",
+            "main_seconds": 146.0,
+            "fixed_seconds": 147.0,
+            "delta_percent": 0.6849315068493178,
+            "outcome_changes": {},
+            "main_details": {
+              "number of pods": 500,
+              "time to reclaim (seconds)": 146,
+              "total requested gpus": 4000
+            },
+            "fixed_details": {
+              "number of pods": 500,
+              "time to reclaim (seconds)": 147,
+              "total requested gpus": 4000
+            }
+          },
+          {
+            "name": "Measuring reclaim time for single GPU",
+            "metric": "average time to reclaim single GPU (seconds)",
+            "main_seconds": 1.6859570224999998,
+            "fixed_seconds": 2.1420742539999997,
+            "delta_percent": 27.05390620359067,
+            "outcome_changes": {},
+            "main_details": {
+              "average time to reclaim single GPU (seconds)": 1.6859570224999998,
+              "running jobs": 8000
+            },
+            "fixed_details": {
+              "average time to reclaim single GPU (seconds)": 2.1420742539999997,
+              "running jobs": 8000
+            }
+          },
+          {
+            "name": "Reclaim 8000 single GPU Jobs",
+            "metric": "time",
+            "main_seconds": 856.254474935,
+            "fixed_seconds": 735.255953633,
+            "delta_percent": -14.131140314470791,
+            "outcome_changes": {},
+            "main_details": {
+              "jobs": 8000,
+              "nodes": 1000,
+              "time": "14m16.254474935s"
+            },
+            "fixed_details": {
+              "jobs": 8000,
+              "nodes": 1000,
+              "time": "12m15.255953633s"
+            }
+          },
+          {
+            "name": "Multi Node Reclaim for distributed jobs",
+            "metric": "time",
+            "main_seconds": 251.299879158,
+            "fixed_seconds": 198.952466525,
+            "delta_percent": -20.830655712368074,
+            "outcome_changes": {},
+            "main_details": {
+              "distributed jobs": 100,
+              "nodes": 1000,
+              "pods": 1000,
+              "time": "4m11.299879158s"
+            },
+            "fixed_details": {
+              "distributed jobs": 100,
+              "nodes": 1000,
+              "pods": 1000,
+              "time": "3m18.952466525s"
+            }
+          },
+          {
+            "name": "Consolidation to run multiple distributed jobs",
+            "metric": "time",
+            "main_seconds": 103.953001207,
+            "fixed_seconds": 81.371640607,
+            "delta_percent": -21.722663451567005,
+            "outcome_changes": {},
+            "main_details": {
+              "distributed jobs": 83,
+              "nodes": 1000,
+              "pods": 830,
+              "time": "1m43.953001207s"
+            },
+            "fixed_details": {
+              "distributed jobs": 83,
+              "nodes": 1000,
+              "pods": 830,
+              "time": "1m21.371640607s"
+            }
+          },
+          {
+            "name": "Reclaim time for one very large job (1000 pods)",
+            "metric": "time to reclaim (seconds)",
+            "main_seconds": 57.0,
+            "fixed_seconds": 57.0,
+            "delta_percent": 0.0,
+            "outcome_changes": {},
+            "main_details": {
+              "number of pods": 1000,
+              "time to reclaim (seconds)": 57,
+              "total requested gpus": 8000
+            },
+            "fixed_details": {
+              "number of pods": 1000,
+              "time to reclaim (seconds)": 57,
+              "total requested gpus": 8000
+            }
+          },
+          {
+            "name": "Elastic distributed job reclaim",
+            "metric": "duration_seconds",
+            "main_seconds": 23.725870627,
+            "fixed_seconds": 23.815178855,
+            "delta_percent": 0.37641707402031876,
+            "outcome_changes": {},
+            "main_details": {
+              "duration_seconds": 23.725870627,
+              "nodes": 1000,
+              "reclaimer_pods": 500,
+              "victim_min_member": 500,
+              "victim_pods": 1000,
+              "victim_scheduled_pods_after": 500,
+              "victim_scheduled_pods_before": 1000
+            },
+            "fixed_details": {
+              "duration_seconds": 23.815178855,
+              "nodes": 1000,
+              "reclaimer_pods": 500,
+              "victim_min_member": 500,
+              "victim_pods": 1000,
+              "victim_scheduled_pods_after": 500,
+              "victim_scheduled_pods_before": 1000
+            }
+          },
+          {
+            "name": "Mixed fractions saturation - allocation",
+            "metric": "allocation_seconds",
+            "main_seconds": 833.223803045,
+            "fixed_seconds": 838.682748959,
+            "delta_percent": 0.6551596214666944,
+            "outcome_changes": {},
+            "main_details": {
+              "allocated_pods": 40000,
+              "allocation_seconds": 833.223803045,
+              "bind_lag_max_seconds": 25,
+              "bind_lag_p50_seconds": 1,
+              "bind_lag_p95_seconds": 14,
+              "gpu_utilization_pct": 100,
+              "nodes": 1000,
+              "pods": 40000,
+              "scheduling_seconds": 838.223803045,
+              "unschedulable_pods": 0
+            },
+            "fixed_details": {
+              "allocated_pods": 40000,
+              "allocation_seconds": 838.682748959,
+              "bind_lag_max_seconds": 4,
+              "bind_lag_p50_seconds": 1,
+              "bind_lag_p95_seconds": 2,
+              "gpu_utilization_pct": 100,
+              "nodes": 1000,
+              "pods": 40000,
+              "scheduling_seconds": 838.682748959,
+              "unschedulable_pods": 0
+            }
+          },
+          {
+            "name": "Mixed fractions saturation - scheduling",
+            "metric": "scheduling_seconds",
+            "main_seconds": 838.223803045,
+            "fixed_seconds": 838.682748959,
+            "delta_percent": 0.05475219295048017,
+            "outcome_changes": {},
+            "main_details": {
+              "allocated_pods": 40000,
+              "allocation_seconds": 833.223803045,
+              "bind_lag_max_seconds": 25,
+              "bind_lag_p50_seconds": 1,
+              "bind_lag_p95_seconds": 14,
+              "gpu_utilization_pct": 100,
+              "nodes": 1000,
+              "pods": 40000,
+              "scheduling_seconds": 838.223803045,
+              "unschedulable_pods": 0
+            },
+            "fixed_details": {
+              "allocated_pods": 40000,
+              "allocation_seconds": 838.682748959,
+              "bind_lag_max_seconds": 4,
+              "bind_lag_p50_seconds": 1,
+              "bind_lag_p95_seconds": 2,
+              "gpu_utilization_pct": 100,
+              "nodes": 1000,
+              "pods": 40000,
+              "scheduling_seconds": 838.682748959,
+              "unschedulable_pods": 0
+            }
+          },
+          {
+            "name": "Research workloads - decision latency p95",
+            "metric": "decision_p95_seconds",
+            "main_seconds": 222.637920858,
+            "fixed_seconds": 234.364682738,
+            "delta_percent": 5.2671898097177205,
+            "outcome_changes": {},
+            "main_details": {
+              "cpu_nodes": 200,
+              "decision_max_seconds": 222.637920858,
+              "decision_p50_seconds": 68.637920858,
+              "decision_p95_seconds": 222.637920858,
+              "experiment_decision_p95_seconds": 222.637920858,
+              "gpu_utilization_pct": 100,
+              "nodes": 1000,
+              "pods": 7020,
+              "preprocess_decision_p95_seconds": 222.637920858,
+              "queues": 8,
+              "rl_decision_p95_seconds": 222.637920858,
+              "scheduled_workloads": 25,
+              "unschedulable_workloads": 11,
+              "workloads": 36
+            },
+            "fixed_details": {
+              "cpu_nodes": 200,
+              "decision_max_seconds": 234.364682738,
+              "decision_p50_seconds": 70.364682738,
+              "decision_p95_seconds": 234.364682738,
+              "experiment_decision_p95_seconds": 234.364682738,
+              "gpu_utilization_pct": 100,
+              "nodes": 1000,
+              "pods": 7020,
+              "preprocess_decision_p95_seconds": 234.364682738,
+              "queues": 8,
+              "rl_decision_p95_seconds": 234.364682738,
+              "scheduled_workloads": 25,
+              "unschedulable_workloads": 11,
+              "workloads": 36
+            }
+          },
+          {
+            "name": "Research workloads - decision latency max",
+            "metric": "decision_max_seconds",
+            "main_seconds": 222.637920858,
+            "fixed_seconds": 234.364682738,
+            "delta_percent": 5.2671898097177205,
+            "outcome_changes": {},
+            "main_details": {
+              "cpu_nodes": 200,
+              "decision_max_seconds": 222.637920858,
+              "decision_p50_seconds": 68.637920858,
+              "decision_p95_seconds": 222.637920858,
+              "experiment_decision_p95_seconds": 222.637920858,
+              "gpu_utilization_pct": 100,
+              "nodes": 1000,
+              "pods": 7020,
+              "preprocess_decision_p95_seconds": 222.637920858,
+              "queues": 8,
+              "rl_decision_p95_seconds": 222.637920858,
+              "scheduled_workloads": 25,
+              "unschedulable_workloads": 11,
+              "workloads": 36
+            },
+            "fixed_details": {
+              "cpu_nodes": 200,
+              "decision_max_seconds": 234.364682738,
+              "decision_p50_seconds": 70.364682738,
+              "decision_p95_seconds": 234.364682738,
+              "experiment_decision_p95_seconds": 234.364682738,
+              "gpu_utilization_pct": 100,
+              "nodes": 1000,
+              "pods": 7020,
+              "preprocess_decision_p95_seconds": 234.364682738,
+              "queues": 8,
+              "rl_decision_p95_seconds": 234.364682738,
+              "scheduled_workloads": 25,
+              "unschedulable_workloads": 11,
+              "workloads": 36
+            }
+          }
+        ]
       }
-    ]
+    ],
+    "successful_test_records": 80,
+    "comparison": "One fresh baseline/candidate pair per requested scale; single-run comparisons, no statistical significance claim.",
+    "normalization": "Only randomized decode deployment names are replaced by a histogram of spread counts; all other recorded details are preserved.",
+    "topology_node_counts": {
+      "500": 512,
+      "1000": 1024
+    },
+    "outcome_count_changes": []
   },
   "linux_profiled_reproduction": {
     "platform": "Linux ARM64 Docker builder:1.26.10-bookworm; --cpus=4; GOMAXPROCS=4; GODEBUG=gctrace=1; precompiled identical benchmark overlay",
@@ -9722,10 +10500,10 @@
       "fixture_sha256": "59551d78794ef6b2df38a0220b365c28c97bacbf592cce9a2b3556383eb0743b"
     },
     "control_change": "Only running-job NodeName changes from node=i%NumNodes to node=i/GPUsPerNode. These benchmark cases use8GPUs/node,1GPU/victim; job creation ordering and requests unchanged. No production source or live workload changes.",
-    "actual_live_layout": "not captured; existing AWS sessions expired; cannot attribute live behavior to packed geometry",
+    "actual_live_layout": "rank/placement geometry not captured; read-only historical telemetry recovered for candidate1000",
     "live_timer": "PodGroup.CreationTimestamp to maximum successful PodScheduled.LastTransitionTime",
     "benchmark_timer": "BuildSession + reclaim.Execute + final Pipelined/Releasing validation + mocks; no external eviction/binding",
-    "existing_live_phase_access": "Requested refreshed AWS profile from user; matrix execution unaffected",
+    "existing_live_phase_access": "Vault-authorized read-only candidate1000 telemetry; no workload/configuration changes",
     "control_binaries": {
       "main": "13b96d1acd6cf061ded261b46eb8fef10bbfdeadeaf20c6bc278176f68e42fd5",
       "fixed": "6159de04171bb2c6ce9cc49e108e0c17e38ba4f9e96b49256fcc9d619c2516dc"
@@ -9748,10 +10526,10 @@
         "initial cluster fully occupied by single-GPU victims"
       ],
       "limitations": [
-        "not an observed runtime throttle attribution",
         "overlaps CPU work; do not add to benchmark time",
         "other requests sharing bucket may consume tokens",
-        "deployed flags/request telemetry not available with expired AWS access"
+        "bound remains conditional; historical block profile separately verifies actual client throttling",
+        "candidate1000 deployed scheduler arguments contain no QPS/burst override; no paired baseline telemetry"
       ]
     }
   },
@@ -9780,5 +10558,60 @@
       "LargeJobs1000_runtime_percent": -71.04,
       "elastic_main_delta": "unavailable: benchmark exists only on PR side"
     }
+  },
+  "historical_live_half_capacity_profile": {
+    "candidate_code_commit": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
+    "cluster": "kai-scale-test-e0dc9e65",
+    "scope": "read-only historical candidate1000 telemetry; no cluster mutations",
+    "window_utc": [
+      "2026-12-07T08:23:00Z",
+      "2026-12-07T08:25:30Z"
+    ],
+    "window_epoch_seconds": [
+      1796631780,
+      1796631930
+    ],
+    "runner_it_utc": [
+      "2026-12-07T08:23:00.469073Z",
+      "2026-12-07T08:25:28.918333Z"
+    ],
+    "reported_scheduling_seconds": 147,
+    "gauges_seconds": {
+      "reclaim": 5.455,
+      "close_session": 73.87,
+      "allocate": 64.78
+    },
+    "solved_search_seconds": 5.222704093,
+    "solved_search_count": 1,
+    "pyroscope_selector": "{service_name=\"kai-scheduler\"}",
+    "pyroscope_profile_types": [
+      "process_cpu:cpu:nanoseconds:cpu:nanoseconds",
+      "block:delay:nanoseconds:contentions:count"
+    ],
+    "sampled_cpu_seconds": 22.61,
+    "blocking_seconds": {
+      "closeSession_WaitForWorkers": 73.507347359,
+      "eviction_workers_pods_Delete_tryThrottle_WaitN_cumulative_concurrent": 136916.722885844,
+      "allocate_BindRequest_Create_tryThrottle_WaitN": 51.670143338
+    },
+    "deployed_scheduler_qps_burst_override": false,
+    "limitations": [
+      "candidate-only; no paired baseline profiles",
+      "gauge updates after completion; no session/job IDs",
+      "allocate observation first visible08:25:45 after test end",
+      "block profile sums concurrent goroutine time; not a wall-time decomposition",
+      "CPU samples include background work",
+      "actual victim rank/placement geometry not captured"
+    ],
+    "artifact_sha256": {
+      "half-cpu-scheduler.json": "8780a969a88cf2e794e555a5a7ca1b6e815ad2ae7212d28c57a390484b285292",
+      "half-block-scheduler.json": "696eb4980d9721402acbd77ee5349ae55345d4afb13964243732065885b0fb39",
+      "kai_action_scheduling_latency_milliseconds.json": "ad67c4e0a79a37bef9b3a3a20461f6226946f0c297070713af6c55c39370db82",
+      "kai_close_session_latency_milliseconds.json": "42fa07d6c8a1c67f065ff9df01180abeaac9290e7787cc6d2642e0fdd98e23fa",
+      "search-sum.json": "efb9393f07bed2d101faeff891e539f375818d650a73e1ff1c7cd5637d8be36d",
+      "search-count.json": "dee824745574cc7a91bc25d6a53dfe56c87e4aa3d3ddb88001bb555d31165c58",
+      "retrieval-provenance.json": "ec365e2df749c72e6e6c9d552a55d239ab6f5553c71f77ec7d30d4a4fe264067"
+    },
+    "sampled_cpu_seconds_measurement": "flamebearer root numTicks / 1e9; timeline bucket sum is a separate aggregation"
   }
 }

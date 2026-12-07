@@ -140,8 +140,8 @@ Exact-final-source quality capture and all affected solver/helper/plugin/action
 packages pass. Native `make validate` with the exact pinned golangci-lint v2.11.3
 override passed generation, formatting, vet, lint (zero issues) and final diff.
 Standard Docker-backed `make test` and `make validate` also pass, including
-zero lint issues. Live results are pending; do not interpret launcher success
-as a completed scale test. [Machine-readable evidence](elastic-reclaim-performance.json)
+zero lint issues. The full live 500/1000-node comparison is complete; its
+uploaded reports and all individual outcomes are recorded below. [Machine-readable evidence](elastic-reclaim-performance.json)
 records the source hashes, paired samples and exact comparison attempts.
 
 ## Why earlier benchmark gains did not establish scale-test gains
@@ -210,8 +210,8 @@ counts, GPU requests and creation ordering unchanged. Six alternating pairs give
 | 1000 | 1.544 | 1.244 | -19.43% |
 
 This demonstrates that the benchmark gain depends strongly on rank/placement
-geometry. It does not establish the live geometry: direct cluster access was
-unavailable with expired local AWS sessions, and refreshed access was requested.
+geometry. It does not establish the live geometry: historical telemetry was
+recovered, but live victim rank/placement geometry was not captured.
 The live reclaimer queue also uses automatic quota within a hierarchy, whereas
 the benchmark fixes its deserved GPU quota at `8N`; resolved live entitlement must
 be inspected before assigning that difference an effect.
@@ -248,7 +248,8 @@ There is a concrete unmodeled transport mechanism beyond generic API overhead.
 The scheduler's CLI defaults are 50 QPS and burst 300; server initialization applies
 those to its Kubernetes REST config. The standard live launcher and scale setup
 leave those scheduler flags unchanged, although the setup raises binder and
-podgrouper client limits. Actual deployed arguments remain unobserved here.
+podgrouper client limits. Read-only inspection of the candidate1000 deployment
+confirmed that its scheduler arguments contain no QPS or burst override.
 
 `SchedulerCache.Evict` dispatches asynchronous workers, and each default-evictor
 worker makes an individual Kubernetes pod DELETE. Framework session closure
@@ -271,48 +272,133 @@ Other requests sharing the bucket consume more tokens; server and informer
 latencies can add further delay. These bounds overlap solver CPU and must not be
 added to benchmark time. They establish a concrete conditional mechanism for
 large action-CPU gains to have a modest effect on live completion, not a measured
-decomposition of the 69s/155s observations. Inspect deployed flags, actual DELETE
+decomposition of the fresh 69s/147s observations. Inspect deployed flags, actual DELETE
 counts, close-session timing and client-throttling evidence before declaring the
 actual bottleneck. A live result below a bound would falsify at least one of its
 assumptions.
 
-## Fresh live 500-node comparison (interim)
+## Historical live profiling: half-capacity reclaim at 1000 nodes
 
-Both reports contain 20 successful test records, use the pinned `80fdef63`/`5c8adc28`
-sources, and match declared resources, five real nodes, 500 simulated nodes and
-empty test focus. Workload dimensions and recorded outcome counters match;
-there are no outcome-count changes. This is one fresh pair, not a significance
-study. The 1000-node pair remains pending.
+Read-only access to the existing candidate cluster recovered Prometheus metrics
+and Pyroscope CPU/block profiles for 2026-12-07 08:23:00–08:25:30 UTC. The runner
+entered the half-capacity test at 08:23:00.469 and exited at 08:25:28.918; its
+reported scheduling metric is 147 seconds. No workload or configuration was changed.
 
-| Metric | Main seconds | Fixed seconds | Change |
-| --- | ---: | ---: | ---: |
-| Allocate with preferred topology | 113.169 | 89.826 | -20.63% |
-| Allocate without preferred topology | 58.644 | 89.565 | +52.73% |
-| Disaggregated inference allocation | 91.032 | 32.251 | -64.57% |
-| Disaggregated inference reclaim | 1.834 | 1.052 | -42.63% |
-| Zone-constrained hero job reclaim | 74.480 | 71.506 | -3.99% |
-| Fill Cluster with single GPU Jobs | 77.076 | 76.560 | -0.67% |
-| Fill Cluster with single GPU Jobs - scheduler is running while submitting jobs | 174.272 | 174.051 | -0.13% |
-| Fill Cluster with single GPU Jobs with 400 pending tasks in background | 76.955 | 76.733 | -0.29% |
-| Average time to unschedulable for distributed job | 216.100 | 203.500 | -5.83% |
-| Reclaim time for one very large job (250 pods) | 68.000 | 69.000 | +1.47% |
-| Measuring reclaim time for single GPU | 1.422 | 1.386 | -2.53% |
-| Reclaim 4000 single GPU Jobs | 241.002 | 214.105 | -11.16% |
-| Multi Node Reclaim for distributed jobs | 95.833 | 88.912 | -7.22% |
-| Consolidation to run multiple distributed jobs | 34.839 | 31.184 | -10.49% |
-| Reclaim time for one very large job (500 pods) | 25.000 | 28.000 | +12.00% |
-| Elastic distributed job reclaim | 11.852 | 12.383 | +4.49% |
-| Mixed fractions saturation - allocation | 407.797 | 410.048 | +0.55% |
-| Mixed fractions saturation - scheduling | 407.797 | 410.048 | +0.55% |
-| Research workloads - decision latency p95 | 224.750 | 293.816 | +30.73% |
-| Research workloads - decision latency max | 224.750 | 293.816 | +30.73% |
+| Completed phase observation | Duration | First visible query time UTC |
+| --- | ---: | --- |
+| Reclaim action | 5.455s | 08:23:45 |
+| Solved MultiNodeGang search (inside reclaim) | 5.223s | 08:23:45 |
+| Close session | 73.870s | 08:24:45 |
+| Allocate action | 64.780s | 08:25:45 |
 
-The large elastic slowdown is removed at 500 nodes: the previous branch run took
-34.5s; the fixed run takes 12.383s against 11.852s on fresh main. This establishes
-return to near-baseline timing in this pair, not a statistically demonstrated
-live speedup. Half-capacity reclaim remains 68→69s despite the microbenchmark
-improvement. Research p95 remains worse, 224.750→293.816s. Allocate without
-preferred topology is also slower in this pair; several topology/inference
-metrics vary substantially across the original and refreshed runs, so their
-single-run direction must not be treated as causal proof. Overall performance
-remains mixed.
+Action/close metrics are last-completed-duration gauges. Query timestamps are
+observation times, not phase boundaries, and these series lack job/session IDs.
+The allocation observation appears after the test endpoint. Consequently these
+values must not be presented as an exact additive decomposition of the 147s;
+the search histogram overlaps reclaim rather than adding another phase.
+
+The historical block profile supplies the missing causal evidence:
+
+- `framework.closeSession → SchedulerCache.WaitForWorkers` accounts for about
+  **73.507 seconds of recorded blocking**. This identifies eviction-worker
+  completion as the dominant blocking path within that close-session observation.
+- Eviction workers block in `pods.Delete → Request.tryThrottle →
+  tokenBucketRateLimiter.Wait → rate.Limiter.WaitN`. This path totals about
+  **136,917 goroutine-seconds**, accumulated across concurrent workers. It is not
+  elapsed wall time, and must not be compared directly with 147 seconds.
+- The allocation commit path blocks in `createBindRequest → bindRequests.Create
+  → Request.tryThrottle → WaitN` for about **51.670 recorded blocking seconds**.
+  BindRequest creation is a separate client from core pod deletion; this is
+  additional evidence of client throttling, not contention on one shared bucket.
+- The scheduler CPU profile records **22.61 sampled CPU seconds** across this
+  150-second selection, including background work. CPU seconds are not elapsed
+  time and do not isolate the reclaimer.
+
+This establishes that the live counterpart pays substantial client-side rate
+limiting during eviction and BindRequest creation, whereas the benchmark mocks
+those operations. Reducing reclaim search cannot proportionally reduce those
+waits. Fixture geometry remains a separate source of benchmark sensitivity;
+the actual live victim rank/placement geometry was not captured. These are
+candidate-only historical profiles, not paired baseline profiles, so they do not
+establish how each phase changed relative to main. Scrape cadence and profile
+sampling also prevent an exact reconstruction of the test timer.
+
+The JSON companion records the profile selectors, epoch interval, artifact hashes
+and extracted blocking paths. Scheduler rate-limiter Prometheus series were not
+available; the direct throttling evidence comes from the block profile.
+
+## Fresh live 500/1000-node comparison (complete)
+
+All four uploaded reports are successful, with 20 successful test records each
+(80 total). They use pinned main `80fdef63` and candidate `5c8adc28`, matching
+service resources, five real nodes, requested simulated-node counts of 500/1000,
+and empty test focus. Workload dimensions and recorded outcome counters match
+within each pair; there are no outcome-count changes. Each scale has one fresh
+pair, so these comparisons do not establish statistical significance.
+
+| Metric | 500 main seconds | 500 fixed seconds | Change | 1000 main seconds | 1000 fixed seconds | Change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Allocate with preferred topology | 113.169 | 89.826 | -20.63% | 82.881 | 78.685 | -5.06% |
+| Allocate without preferred topology | 58.644 | 89.565 | +52.73% | 73.262 | 18.276 | -75.05% |
+| Disaggregated inference allocation | 91.032 | 32.251 | -64.57% | 80.134 | 42.935 | -46.42% |
+| Disaggregated inference reclaim | 1.834 | 1.052 | -42.63% | 1.202 | 1.023 | -14.87% |
+| Zone-constrained hero job reclaim | 74.480 | 71.506 | -3.99% | 150.309 | 146.120 | -2.79% |
+| Fill Cluster with single GPU Jobs | 77.076 | 76.560 | -0.67% | 156.033 | 157.194 | +0.74% |
+| Fill Cluster with single GPU Jobs - scheduler is running while submitting jobs | 174.272 | 174.051 | -0.13% | 350.398 | 348.800 | -0.46% |
+| Fill Cluster with single GPU Jobs with 400 pending tasks in background | 76.955 | 76.733 | -0.29% | 158.137 | 157.506 | -0.40% |
+| Average time to unschedulable for distributed job | 216.100 | 203.500 | -5.83% | 268.600 | 249.900 | -6.96% |
+| Reclaim time for one very large job (half capacity: 250/500 pods) | 68.000 | 69.000 | +1.47% | 146.000 | 147.000 | +0.68% |
+| Measuring reclaim time for single GPU | 1.422 | 1.386 | -2.53% | 1.686 | 2.142 | +27.05% |
+| Reclaim 4000/8000 single GPU Jobs | 241.002 | 214.105 | -11.16% | 856.254 | 735.256 | -14.13% |
+| Multi Node Reclaim for distributed jobs | 95.833 | 88.912 | -7.22% | 251.300 | 198.952 | -20.83% |
+| Consolidation to run multiple distributed jobs | 34.839 | 31.184 | -10.49% | 103.953 | 81.372 | -21.72% |
+| Reclaim time for one very large job (full capacity: 500/1000 pods) | 25.000 | 28.000 | +12.00% | 57.000 | 57.000 | +0.00% |
+| Elastic distributed job reclaim | 11.852 | 12.383 | +4.49% | 23.726 | 23.815 | +0.38% |
+| Mixed fractions saturation - allocation | 407.797 | 410.048 | +0.55% | 833.224 | 838.683 | +0.66% |
+| Mixed fractions saturation - scheduling | 407.797 | 410.048 | +0.55% | 838.224 | 838.683 | +0.05% |
+| Research workloads - decision latency p95 | 224.750 | 293.816 | +30.73% | 222.638 | 234.365 | +5.27% |
+| Research workloads - decision latency max | 224.750 | 293.816 | +30.73% | 222.638 | 234.365 | +5.27% |
+
+Requested scale labels are 500/1000 nodes. The topology allocation, disaggregated
+inference and zone-constrained hero fixtures round those up to 512/1024 nodes;
+the JSON preserves each record's actual node and pod counts. Allocation and
+scheduling for mixed fractions remain separate metrics: at 1000 nodes, main
+records 833.224s allocation and 838.224s scheduling. Research p95 and maximum
+are separate records even though their values coincide in these runs.
+
+The large elastic regression is removed at both scales. At 500 nodes, the
+previous branch run took 34.5s; the fixed run takes 12.383s against fresh main's
+11.852s (+4.49%). At 1000 nodes, fresh main takes 23.726s and the fixed run
+23.815s (+0.38%). This establishes return to near-baseline timing in these pairs,
+with no demonstrated live speedup.
+
+The half-capacity local CPU improvements of 62.00%/69.87% do not translate into
+live completion gains: 68→69s at 500 nodes and 146→147s at 1000 nodes. Full-capacity
+reclaim is 25→28s and 57→57s. Research decision p95/max remains worse at both
+scales: 224.750→293.816s (+30.73%) and 222.638→234.365s (+5.27%). Average
+single-GPU reclaim also worsens at 1000 nodes, 1.686→2.142s (+27.05%), despite
+all-8000-job reclaim improving from 856.254→735.256s (-14.13%).
+
+Distributed reclaim and consolidation improve in both pairs. Allocate without
+preferred topology worsens at 500 nodes and improves at 1000; topology/inference
+metrics also varied substantially across the original and refreshed runs. Their
+single-run directions cannot establish causes. Overall live performance remains
+mixed, with unresolved latency regressions. The source-supported 50-QPS bound
+remains conditional. Aggregate uploaded reports lack phase attribution; recovered
+candidate1000 block profiles directly establish client throttling during eviction
+and BindRequest creation. Paired baseline phase attribution remains unavailable,
+and this does not establish API-server saturation or binder-service latency.
+
+The following private-repository uploader runs contain the exact reports. All
+listed launchers and uploaders completed successfully; the report metadata,
+individual statuses and artifact-to-uploader association were checked separately.
+The workflow `head_sha` identifies the launcher repository, while report metadata
+identifies the tested KAI source. Full report hashes, ZIP digests and run metadata
+are retained in the companion JSON.
+
+| Side | Requested nodes | Launcher | Uploader | Artifact |
+| --- | ---: | --- | --- | --- |
+| baseline | 500 | [47754813731](https://github.com/run-ai/runai-engine/actions/runs/47754813731) | [47781042919](https://github.com/run-ai/runai-engine/actions/runs/47781042919) | [16042820921](https://github.com/run-ai/runai-engine/actions/runs/47781042919/artifacts/16042820921) |
+| candidate | 500 | [47757644763](https://github.com/run-ai/runai-engine/actions/runs/47757644763) | [47784893429](https://github.com/run-ai/runai-engine/actions/runs/47784893429) | [16043939758](https://github.com/run-ai/runai-engine/actions/runs/47784893429/artifacts/16043939758) |
+| baseline | 1000 | [47754824308](https://github.com/run-ai/runai-engine/actions/runs/47754824308) | [47799419273](https://github.com/run-ai/runai-engine/actions/runs/47799419273) | [16050881599](https://github.com/run-ai/runai-engine/actions/runs/47799419273/artifacts/16050881599) |
+| candidate | 1000 | [47757654040](https://github.com/run-ai/runai-engine/actions/runs/47757654040) | [47803762257](https://github.com/run-ai/runai-engine/actions/runs/47803762257) | [16053031308](https://github.com/run-ai/runai-engine/actions/runs/47803762257/artifacts/16053031308) |
