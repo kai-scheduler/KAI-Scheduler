@@ -1,6 +1,0 @@
-kind: Changed
-body: |-
-  NodeLocalGreedy skips nodes that cannot host a pending task once their victims are evicted, as MultiNodeGang does
-custom:
-  Author: "sam-huang1223"
-  Issue: "2826"
