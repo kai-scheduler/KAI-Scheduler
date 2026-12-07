@@ -51,6 +51,7 @@ function renderTestInfo(info) {
     `<h4>Flow</h4>${renderList(info.flow, 'ol')}`,
     info.variants ? `<h4>Variants</h4>${renderList(info.variants)}` : '',
     `<h4>What is measured</h4><p>${esc(info.timing)}</p>`,
+    info.latency ? `<p>${esc(info.latency)}</p>` : '',
   ];
   return `<details class="test-info"><summary>About this test</summary>${parts.join('')}</details>`;
 }
