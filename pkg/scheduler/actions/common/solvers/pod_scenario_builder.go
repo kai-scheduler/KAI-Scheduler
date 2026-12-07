@@ -34,6 +34,7 @@ type PodAccumulatedScenarioBuilder struct {
 	// scenario emitter uses it to compute "baseline capacity" already available to
 	// the simulation regardless of which potential victims it chooses.
 	feasibleNodes map[string]*node_info.NodeInfo
+	gpuCapacity   *prefixGPUCapacity
 
 	// subEmitter, when non-nil, owns the active sub-scenario emission for the current
 	// outer state. Each Get*Scenario call drains one sub-scenario from it; when it
@@ -60,6 +61,7 @@ func NewPodAccumulatedScenarioBuilder(
 	}
 
 	var scenarioFilters []accumulated_scenario_filters.Interface
+	var gpuCapacity *prefixGPUCapacity
 	// A resize stand-in is only checked for room on its own node, in AllocateJob.
 	if !pendingJob.IsResizeStandIn() {
 		// Filter scenario if it has any pods with node affinities that cannot be satisfied by the available nodes for allocation
@@ -78,6 +80,9 @@ func NewPodAccumulatedScenarioBuilder(
 		idleGpusScenarioFilter := idle_gpus_filter.NewIdleGpusFilter(scenario, session.ClusterInfo.Nodes)
 		if idleGpusScenarioFilter != nil {
 			scenarioFilters = append(scenarioFilters, idleGpusScenarioFilter)
+			if victimsJobsQueue != nil {
+				gpuCapacity = newPrefixGPUCapacity(scenario, session.ClusterInfo.Nodes)
+			}
 		}
 	}
 
@@ -88,6 +93,7 @@ func NewPodAccumulatedScenarioBuilder(
 		lastScenario:         scenario,
 		scenarioFilters:      scenarioFilters,
 		feasibleNodes:        feasibleNodes,
+		gpuCapacity:          gpuCapacity,
 	}
 }
 
@@ -250,12 +256,18 @@ func (asb *PodAccumulatedScenarioBuilder) addNextPotentialVictims() bool {
 	}
 
 	if asb.lastScenario != nil {
+		if asb.gpuCapacity != nil && !asb.gpuCapacity.addVictims(potentialVictimTasks) {
+			asb.gpuCapacity = nil
+		}
 		asb.lastScenario.AddPotentialVictimsTasks(potentialVictimTasks)
 	}
 	return true
 }
 
 func (asb *PodAccumulatedScenarioBuilder) isScenarioValid() (bool, string) {
+	if asb.gpuCapacity != nil && asb.gpuCapacity.available < asb.gpuCapacity.required {
+		return false, "AccumulatedGPUCapacity"
+	}
 	for _, filter := range asb.scenarioFilters {
 		validScenario, err := filter.Filter(asb.lastScenario)
 		if err != nil {

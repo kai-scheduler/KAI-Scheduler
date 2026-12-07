@@ -35,12 +35,23 @@ type NodeAffinitiesFilter struct {
 	nodeAffinityPlugin ksf.Plugin
 	matchingNodes      map[[32]byte]nodeAffinityMatches
 	constraintKeys     map[common_info.PodID][32]byte
+	lastScenario       *scenario.ByNodeScenario
+	potentialCount     int
+	recordedCount      int
+	pendingConstraints []pendingNodeAffinity
+}
+
+type pendingNodeAffinity struct {
+	key [32]byte
+	pod *v1.Pod
 }
 
 type nodeAffinityMatches struct {
 	nodes sets.Set[string]
 	// hasExplicitNodeNames allows named nodes that can be freed through preemption.
 	hasExplicitNodeNames bool
+	// A builder's available node set only grows as victims accumulate.
+	satisfied bool
 }
 
 func NewNodeAffinitiesFilter(
@@ -96,12 +107,36 @@ func (naf *NodeAffinitiesFilter) Filter(scenario *scenario.ByNodeScenario) (bool
 }
 
 func (naf *NodeAffinitiesFilter) updateStateWithScenario(scenario *scenario.ByNodeScenario) {
-	for _, task := range scenario.PotentialVictimsTasks() {
+	if naf.lastScenario != scenario {
+		naf.lastScenario = scenario
+		naf.potentialCount, naf.recordedCount = 0, 0
+		naf.pendingConstraints = nil
+		seen := make(map[[32]byte]bool)
+		for _, task := range scenario.PendingTasks() {
+			if !hasRequiredNodeAffinity(task) {
+				continue
+			}
+			key, found := naf.constraintKeys[task.UID]
+			if !found {
+				key = nodeAffinityKey(task.Pod)
+				naf.constraintKeys[task.UID] = key
+			}
+			if !seen[key] {
+				seen[key] = true
+				naf.pendingConstraints = append(naf.pendingConstraints, pendingNodeAffinity{key: key, pod: task.Pod})
+			}
+		}
+	}
+	// ByNodeScenario appends potential victims and fixes its pending/recorded
+	// tasks at construction. A different scenario takes the UID-based path again.
+	for _, task := range scenario.PotentialVictimsTasks()[naf.potentialCount:] {
 		naf.updateVictimNodesFromTask(task)
 	}
-	for _, task := range scenario.RecordedVictimsTasks() {
+	for _, task := range scenario.RecordedVictimsTasks()[naf.recordedCount:] {
 		naf.updateVictimNodesFromTask(task)
 	}
+	naf.potentialCount = len(scenario.PotentialVictimsTasks())
+	naf.recordedCount = len(scenario.RecordedVictimsTasks())
 }
 
 func (naf *NodeAffinitiesFilter) updateVictimNodesFromTask(task *pod_info.PodInfo) {
@@ -119,11 +154,8 @@ func (naf *NodeAffinitiesFilter) updateVictimNodesFromTask(task *pod_info.PodInf
 }
 
 func (naf *NodeAffinitiesFilter) allPendingPodsHaveMatchingNodes(scenario *scenario.ByNodeScenario) bool {
-	for _, task := range scenario.PendingTasks() {
-		if !hasRequiredNodeAffinity(task) {
-			continue
-		}
-		if !naf.hasNodeMatchingPodInSet(task) {
+	for _, constraint := range naf.pendingConstraints {
+		if !naf.hasNodeMatchingPodInSet(constraint) {
 			return false
 		}
 	}
@@ -143,22 +175,22 @@ func hasRequiredNodeAffinity(task *pod_info.PodInfo) bool {
 	return task.Pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution != nil
 }
 
-func (naf *NodeAffinitiesFilter) hasNodeMatchingPodInSet(task *pod_info.PodInfo) bool {
-	key, found := naf.constraintKeys[task.UID]
+func (naf *NodeAffinitiesFilter) hasNodeMatchingPodInSet(constraint pendingNodeAffinity) bool {
+	matches, found := naf.matchingNodes[constraint.key]
 	if !found {
-		key = nodeAffinityKey(task.Pod)
-		naf.constraintKeys[task.UID] = key
+		matches = naf.findMatchingNodes(constraint.pod)
+		naf.matchingNodes[constraint.key] = matches
 	}
-	matches, found := naf.matchingNodes[key]
-	if !found {
-		matches = naf.findMatchingNodes(task.Pod)
-		naf.matchingNodes[key] = matches
+	if matches.satisfied {
+		return true
 	}
 	if matches.hasExplicitNodeNames {
 		return matches.nodes.Len() > 0
 	}
 	for nodeName := range matches.nodes {
 		if _, feasible := naf.feasibleNodes[nodeName]; feasible {
+			matches.satisfied = true
+			naf.matchingNodes[constraint.key] = matches
 			return true
 		}
 	}
