@@ -153,7 +153,11 @@ func (s *BaseScenario) appendTasksAsVictimJob(
 		s.victims[job.UID] = victim
 	}
 	victim.Tasks = append(victim.Tasks, tasks...)
-	pipelined := originalJob.PodStatusIndex[pod_status.Pipelined]
+	recordPipelinedVictimCharges(victim, tasks, originalJob.PodStatusIndex[pod_status.Pipelined])
+	return job
+}
+
+func recordPipelinedVictimCharges(victim *api.VictimInfo, tasks []*pod_info.PodInfo, pipelined pod_info.PodsMap) {
 	for _, task := range tasks {
 		original, found := pipelined[task.UID]
 		if !found {
@@ -164,7 +168,6 @@ func (s *BaseScenario) appendTasksAsVictimJob(
 		}
 		victim.PipelinedBeforeSimulation[task.UID] = original.AcceptedResourceVector.Clone()
 	}
-	return job
 }
 
 func (s *BaseScenario) GetVictimJobRepresentativeById(victimPodInfo *pod_info.PodInfo) *podgroup_info.PodGroupInfo {
