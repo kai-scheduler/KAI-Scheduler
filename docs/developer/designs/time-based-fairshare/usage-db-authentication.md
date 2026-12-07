@@ -33,7 +33,7 @@ The workaround is an authenticating reverse proxy next to the scheduler, restric
 - Client certificates, `insecureSkipVerify` and other TLS settings beyond a CA. They fit under the same `tls` block later.
 - OAuth2, SigV4 and other schemes that need a token exchange or request signing.
 - Authentication for any usage database client other than `prometheus`.
-- Authentication for the operator's own probe of `spec.prometheus.externalPrometheusUrl` (see [Interaction with `externalPrometheusUrl`](#interaction-with-externalprometheusurl)).
+- Any change to `spec.prometheus.externalPrometheusUrl` of the Config, including authentication for the operator's health probe of that URL.
 - A general way to add environment variables or volumes to the scheduler pod.
 
 ## API
@@ -215,23 +215,6 @@ The scheduler stops logging the raw connection string, with or without `auth`, a
 - Anything else is logged as `<redacted>`. That includes `user:pass@host:9090`, which `url.Parse` accepts as an opaque URL with scheme `user`.
 - Errors do not carry the raw string. `url.Parse` errors embed it (`parse "https://user:pass@host:badport": invalid port`), and `NewPrometheusClient` wraps them into the error that `NewScheduler` returns. They are replaced by `invalid usage db connection string` and the reduced form.
 
-### Interaction with `externalPrometheusUrl`
-
-`spec.prometheus.externalPrometheusUrl` of the Config does several things today:
-
-- `getUsageDBConfig` uses it as the connection string of a shard that sets none, when `spec.prometheus.enabled` is false.
-- With `spec.prometheus.enabled: true`, it makes the operator skip the in-cluster Prometheus CR and the `usage-prometheus` Service, and create ServiceMonitors for the external instance when `serviceMonitor.enabled` is true.
-- It starts a health probe in the operator, which requests `<url>/api/v1/status/config` without credentials and sets the Config's `Available` condition to false on any non-2xx answer.
-
-This design does not change any of that. A shard with `auth` must set its own `connectionString`, so `externalPrometheusUrl` is never used as the address of an authenticated store. Two combinations are supported:
-
-| Setup | Config `spec.prometheus` | Shard `usageDBConfig` |
-|---|---|---|
-| Each cluster runs its own Prometheus or agent, which scrapes KAI through the ServiceMonitors and remote-writes to the central store. | `enabled: true`, `externalPrometheusUrl` set to the cluster's own Prometheus, which does not require authentication, `serviceMonitor.enabled: true` | `connectionString` of the central store, and `auth` |
-| The user scrapes KAI with their own configuration, and KAI manages no Prometheus objects. | `enabled: false`, no `externalPrometheusUrl` | `connectionString` of the central store, and `auth` |
-
-Setting `externalPrometheusUrl` to the authenticated store itself is not supported: the probe fails and the Config reports `Available=False`. Giving the probe credentials is possible later, but the Config is cluster-wide and `auth` is per shard, so it needs its own decision.
-
 ### Status reporting
 
 A failed reconcile is not visible on the SchedulingShard today. `lastDesiredState` is set only when `DesiredState` succeeds. The deferred `ReconcileStatus` then writes `Reconciling=False` with `Reconciliation completed successfully`. `IsDeployed` and `IsAvailable` run over an empty list and return true, and `HasMissingDependencies` returns `""` for anything that is not a `*kaiv1.Config`. Every `Validate()` failure and every missing Secret therefore appears only in the operator log, while the shard shows Ready with its old configuration.
@@ -299,7 +282,14 @@ Unit tests for the scheduler, against an `httptest.NewTLSServer`:
 - A configuration with `usageDBConfig.auth`, or with `auth` for the fake client, is rejected.
 - The log and error output of `https://user:pass@host`, `https://TOKEN@host`, `https://host/?token=x`, `user:pass@host:9090` and `https://user:pass@host:badport` contains no credential.
 
-One end-to-end case in the time-aware suite. The fixture is a second Prometheus that serves its API with native basic auth and TLS from a `--web.config.file`, with a certificate from a CA that the test generates. It federates the `kai_queue_allocated_*` series from the operator-managed Prometheus. A shard with `auth` and `tls.ca` points at it, and the test checks that usage reaches the scheduler. No authenticating proxy is involved.
+### End-to-end
+
+One case in the time-aware suite ([`test/e2e/suites/timeaware`](../../../../test/e2e/suites/timeaware)) runs against a protected Prometheus and shows that the scheduler reads usage from it.
+
+- **Fixture.** A second Prometheus that serves its API with native basic auth and TLS from a `--web.config.file`, with a certificate from a CA that the test generates. It federates the `kai_queue_allocated_*` series from the operator-managed Prometheus. No authenticating proxy is involved.
+- **Setup.** The test creates the labelled credential Secret and the CA ConfigMap, and sets `connectionString`, `auth.basicAuth` and `auth.tls.ca` on the shard. The fixture is then the scheduler's only source of usage.
+- **The store is protected.** A query without credentials gets a 401, so a pass cannot come from an open store.
+- **The scheduler reads usage.** The existing scenario of the suite runs unchanged: queue-a fills all GPUs, and a queue-b pod is scheduled by reclaim. That only happens when queue-a's usage history reaches the scheduler, so it shows that the authenticated queries succeed.
 
 ## Rollout
 
