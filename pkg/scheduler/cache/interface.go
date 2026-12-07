@@ -51,6 +51,7 @@ type Cache interface {
 	CreateBindRequest(context.Context, *schedulingv1alpha2.BindRequest) (*schedulingv1alpha2.BindRequest, error)
 	GetBindRequest(context.Context, string, string) (*schedulingv1alpha2.BindRequest, error)
 	PublishBindRequest(*schedulingv1alpha2.BindRequest) error
+	PreBind(*v1.Pod)
 	FinalizeBindRequest(*pod_info.PodInfo, string, error) error
 	DeletePod(context.Context, *v1.Pod) error
 	FinalizeEviction(*v1.Pod, *podgroup_info.PodGroupInfo, eviction_info.EvictionMetadata, string) error

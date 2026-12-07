@@ -42,6 +42,7 @@ type actionJournal struct {
 	closed                 bool
 	nextSequence           int
 	nextBatch              int
+	startBatches           map[int]common_info.PodGroupID
 }
 
 type openingPodState struct {
@@ -126,6 +127,7 @@ func (ssn *Session) initActionJournal() {
 	}
 	ssn.actionJournal = &actionJournal{opening: map[common_info.PodID]openingPodState{}, initial: map[common_info.PodID]*podBaseline{}, effects: map[common_info.PodID]*sessionAction{}}
 	ssn.actionJournal.initialStartTimestamps = map[common_info.PodGroupID]*time.Time{}
+	ssn.actionJournal.startBatches = map[int]common_info.PodGroupID{}
 	for _, job := range ssn.ClusterInfo.PodGroupInfos {
 		ssn.actionJournal.initialStartTimestamps[job.UID] = nil
 		if job.LastStartTimestamp != nil {
@@ -300,6 +302,9 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 			node := ssn.ClusterInfo.Nodes[action.task.NodeName]
 			numa := cache.NUMAPrediction{Zones: numaPlacementToZones(action.task, node), MemoryGroups: numaPlacementToMemoryGroups(action.task, node)}
 			action.request = ssn.Cache.PrepareBindRequest(action.task, action.task.NodeName, annotations, numa).DeepCopy()
+			if ctx.Err() == nil {
+				ssn.Cache.PreBind(action.task.Pod)
+			}
 		}
 	}
 	type result struct {
@@ -308,6 +313,7 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 		err        error
 		publishErr error
 		deleted    bool
+		completed  time.Time
 	}
 	queue := make(chan *sessionAction, len(actions))
 	results := make(chan result, len(actions))
@@ -374,6 +380,7 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 					}
 					metrics.RecordSessionAction(action.kind, action.actionName, outcome)
 				})
+				out.completed = time.Now()
 				if out.err == nil && action.kind == allocate {
 					out.publishErr = ssn.Cache.PublishBindRequest(out.request)
 					if out.publishErr != nil {
@@ -395,8 +402,21 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 		action   string
 	}
 	committedEvictions := map[evictionEventKey]struct{}{}
+	type startResult struct {
+		completed time.Time
+		failed    bool
+	}
+	starts := map[int]startResult{}
 	for out := range results {
 		action := out.action
+		if jobID, tracksStart := ssn.actionJournal.startBatches[action.batch]; tracksStart && action.kind == allocate && action.task.Job == jobID {
+			start := starts[action.batch]
+			start.failed = start.failed || out.err != nil
+			if out.completed.After(start.completed) {
+				start.completed = out.completed
+			}
+			starts[action.batch] = start
+		}
 		job := ssn.ClusterInfo.PodGroupInfos[action.task.Job]
 		task := job.GetAllPodsMap()[action.task.UID]
 		if out.err != nil {
@@ -438,6 +458,26 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 	}
 	for key := range committedEvictions {
 		ssn.Cache.RecordPodGroupEvictionEvent(ssn.ClusterInfo.PodGroupInfos[key.podGroup], key.action)
+	}
+	firstStarts := map[common_info.PodGroupID]time.Time{}
+	for batch, start := range starts {
+		if start.failed {
+			continue
+		}
+		jobID := ssn.actionJournal.startBatches[batch]
+		if first := firstStarts[jobID]; first.IsZero() || start.completed.Before(first) {
+			firstStarts[jobID] = start.completed
+		}
+	}
+	for id, completed := range firstStarts {
+		job := ssn.ClusterInfo.PodGroupInfos[id]
+		if job.LastStartTimestamp == nil && !job.CreationTimestamp.IsZero() {
+			if queue := ssn.ClusterInfo.Queues[job.Queue]; queue != nil {
+				metrics.ObservePodGroupTimeToFirstAllocation(queue.Name, string(queue.UID), queue.DisplayName,
+					completed.Sub(job.CreationTimestamp.Time))
+			}
+		}
+		job.LastStartTimestamp = &completed
 	}
 	for _, action := range pipelines {
 		if ctx.Err() != nil {

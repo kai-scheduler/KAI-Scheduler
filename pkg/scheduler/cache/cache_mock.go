@@ -180,6 +180,18 @@ func (mr *MockCacheMockRecorder) KubeInformerFactory() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "KubeInformerFactory", reflect.TypeOf((*MockCache)(nil).KubeInformerFactory))
 }
 
+// PreBind mocks base method.
+func (m *MockCache) PreBind(arg0 *v1.Pod) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "PreBind", arg0)
+}
+
+// PreBind indicates an expected call of PreBind.
+func (mr *MockCacheMockRecorder) PreBind(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PreBind", reflect.TypeOf((*MockCache)(nil).PreBind), arg0)
+}
+
 // PrepareBindRequest mocks base method.
 func (m *MockCache) PrepareBindRequest(podInfo *pod_info.PodInfo, hostname string, annotations map[string]string, numa NUMAPrediction) *v1alpha2.BindRequest {
 	m.ctrl.T.Helper()

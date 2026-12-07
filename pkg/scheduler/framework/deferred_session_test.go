@@ -39,6 +39,7 @@ type deferredTestCache struct {
 	creates                                  []*schedulingv1alpha2.BindRequest
 	deletes                                  []*v1.Pod
 	published, finalized, evicted, pipelined int
+	prebound                                 []common_info.PodID
 	createErr                                error
 	createHook                               func(context.Context) error
 	publishHook                              func(*schedulingv1alpha2.BindRequest) error
@@ -54,6 +55,10 @@ type deferredEvictionEvent struct {
 
 func (c *deferredTestCache) RecordPodGroupEvictionEvent(job *podgroup_info.PodGroupInfo, action string) {
 	c.evictionEvents = append(c.evictionEvents, deferredEvictionEvent{job.UID, action})
+}
+
+func (c *deferredTestCache) PreBind(pod *v1.Pod) {
+	c.prebound = append(c.prebound, common_info.PodID(pod.UID))
 }
 
 func (c *deferredTestCache) PrepareBindRequest(task *pod_info.PodInfo, hostname string, annotations map[string]string,
@@ -644,6 +649,10 @@ func TestDeferredSessionAlreadyExistsRequiresMatchingIntent(t *testing.T) {
 			if test.change != nil {
 				test.change(c.existing)
 			}
+			c.createHook = func(context.Context) error {
+				assert.Equal(t, []common_info.PodID{task.UID}, c.prebound)
+				return nil
+			}
 			c.createErr = apierrors.NewAlreadyExists(schema.GroupResource{Resource: "bindrequests"}, c.existing.Name)
 			err := ssn.FlushActions(context.Background())
 			require.Len(t, c.creates, 1)
@@ -734,4 +743,45 @@ func TestDeferredBaselineCapturedBeforePrePredicate(t *testing.T) {
 	require.NoError(t, stmt.Commit())
 	require.NoError(t, ssn.FlushActions(context.Background()))
 	require.Nil(t, task.ExtendedResourceClaim)
+}
+
+func TestDeferredStartRequiresAllRemainingBindRequests(t *testing.T) {
+	for _, failSecond := range []bool{false, true} {
+		t.Run(map[bool]string{false: "both accepted", true: "partial failure"}[failSecond], func(t *testing.T) {
+			ssn, first, _, c := deferredTestSessionWithTasks(pod_status.Pending, 2)
+			job := ssn.ClusterInfo.PodGroupInfos[first.Job]
+			second := job.GetAllPodsMap()["job0-1"]
+			stmt := ssn.Statement()
+			require.NoError(t, stmt.Allocate(first, "node0"))
+			require.NoError(t, stmt.Allocate(second, "node0"))
+			require.NoError(t, stmt.CommitAllocation(job, true))
+			var secondCreate, secondPublish time.Time
+			c.createHook = func(context.Context) error {
+				if len(c.creates) == 2 {
+					secondCreate = time.Now()
+					if failSecond {
+						return errors.New("second Create failed")
+					}
+				}
+				return nil
+			}
+			c.publishHook = func(br *schedulingv1alpha2.BindRequest) error {
+				if br.Spec.PodName == second.Name {
+					secondPublish = time.Now()
+				}
+				return nil
+			}
+
+			err := ssn.FlushActions(context.Background())
+			if failSecond {
+				require.Error(t, err)
+				require.Nil(t, job.LastStartTimestamp)
+			} else {
+				require.NoError(t, err)
+				require.NotNil(t, job.LastStartTimestamp)
+				require.False(t, job.LastStartTimestamp.Before(secondCreate))
+				require.False(t, job.LastStartTimestamp.After(secondPublish))
+			}
+		})
+	}
 }

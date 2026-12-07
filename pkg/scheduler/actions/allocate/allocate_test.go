@@ -20,7 +20,9 @@ limitations under the License.
 package allocate_test
 
 import (
+	"context"
 	"fmt"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	"testing"
 
 	. "go.uber.org/mock/gomock"
@@ -28,7 +30,6 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/allocate"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/integration_tests_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
@@ -1811,11 +1812,9 @@ type failingBindCache struct {
 	cache.Cache
 }
 
-func (f *failingBindCache) Bind(
-	podInfo *pod_info.PodInfo,
-	hostname string,
-	bindRequestAnnotations map[string]string,
-	numa cache.NUMAPrediction,
-) error {
-	return fmt.Errorf("create pod error")
+func (f *failingBindCache) CreateBindRequest(
+	_ context.Context, _ *schedulingv1alpha2.BindRequest,
+) (*schedulingv1alpha2.BindRequest, error) {
+	return nil, fmt.Errorf("create pod error")
+
 }

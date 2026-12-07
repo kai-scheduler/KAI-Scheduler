@@ -376,9 +376,13 @@ func (sc *SchedulerCache) RecordPodGroupEvictionEvent(podGroup *podgroup_info.Po
 	metrics.IncPodGroupEvictionEvents(podGroup.PodGroup, nodepool, action)
 }
 
+// PreBind clears queued Pod status before dispatch.
+func (sc *SchedulerCache) PreBind(pod *v1.Pod) {
+	sc.StatusUpdater.PreBind(pod)
+}
+
 // FinalizeBindRequest reports scheduler-owned binding results after dispatch.
 func (sc *SchedulerCache) FinalizeBindRequest(taskInfo *pod_info.PodInfo, hostname string, bindError error) error {
-	sc.StatusUpdater.PreBind(taskInfo.Pod)
 	if bindError != nil {
 		return sc.StatusUpdater.Bound(taskInfo.Pod, hostname, bindError, sc.getNodPoolName())
 	}

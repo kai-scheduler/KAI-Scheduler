@@ -425,6 +425,7 @@ func GetTestCacheMock(
 	}
 
 	if cacheRequirements.NumberOfCacheBinds != 0 {
+		cacheMock.EXPECT().PreBind(Any()).MaxTimes(cacheRequirements.NumberOfCacheBinds)
 		cacheMock.EXPECT().PrepareBindRequest(Any(), Any(), Any(), Any()).DoAndReturn(func(task *pod_info.PodInfo, node string, annotations map[string]string, numa cache.NUMAPrediction) *schedulingv1alpha2.BindRequest {
 			return &schedulingv1alpha2.BindRequest{ObjectMeta: metav1.ObjectMeta{Name: task.Name, Namespace: task.Namespace}, Spec: schedulingv1alpha2.BindRequestSpec{PodName: task.Name, SelectedNode: node}}
 		}).MaxTimes(cacheRequirements.NumberOfCacheBinds)

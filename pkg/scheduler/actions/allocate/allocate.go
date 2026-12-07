@@ -20,8 +20,6 @@ limitations under the License.
 package allocate
 
 import (
-	"time"
-
 	"golang.org/x/exp/maps"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common"
@@ -62,13 +60,7 @@ func (alloc *allocateAction) Execute(ssn *framework.Session) {
 		alreadyAllocated := job.GetNumAllocatedTasks() > 0
 		if ok, pipelined := attemptToAllocateJob(ssn, stmt, job); ok {
 			metrics.IncPodgroupScheduledByAction()
-			err := stmt.Commit()
-			if err == nil && !pipelined && !alreadyAllocated {
-				if job.LastStartTimestamp == nil {
-					observeTimeToFirstAllocation(ssn, job)
-				}
-				setLastStartTimestamp(job)
-			}
+			err := stmt.CommitAllocation(job, !pipelined && !alreadyAllocated)
 			if err == nil && podgroup_info.HasTasksToAllocate(job, podgroup_info.RealTaskAllocation) {
 				jobsOrderByQueues.PushJob(job)
 				continue
@@ -113,18 +105,4 @@ func attemptToAllocateJob(ssn *framework.Session, stmt *framework.Statement, job
 	}
 
 	return true, pipelined
-}
-
-func observeTimeToFirstAllocation(ssn *framework.Session, job *podgroup_info.PodGroupInfo) {
-	queue, found := ssn.ClusterInfo.Queues[job.Queue]
-	if !found || job.CreationTimestamp.IsZero() {
-		return
-	}
-	metrics.ObservePodGroupTimeToFirstAllocation(queue.Name, string(queue.UID), queue.DisplayName,
-		time.Since(job.CreationTimestamp.Time))
-}
-
-func setLastStartTimestamp(job *podgroup_info.PodGroupInfo) {
-	timeNow := time.Now()
-	job.LastStartTimestamp = &timeNow
 }

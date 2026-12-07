@@ -577,6 +577,17 @@ func (s *Statement) Discard() {
 	s.clearOperations()
 }
 
+// CommitAllocation records an Allocate statement that may start the job.
+func (s *Statement) CommitAllocation(job *podgroup_info.PodGroupInfo, startsJob bool) error {
+	if err := s.Commit(); err != nil {
+		return err
+	}
+	if startsJob {
+		s.ssn.actionJournal.startBatches[s.ssn.actionJournal.nextBatch] = job.UID
+	}
+	return nil
+}
+
 func (s *Statement) Commit() error {
 	s.ssn.initActionJournal()
 	if s.ssn.actionJournal.closed {
