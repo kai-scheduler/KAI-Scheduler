@@ -27,45 +27,46 @@ func (p *NvFractions) Validate(ctx context.Context, oldPod, pod *v1.Pod) error {
 	return resources.ValidateGPUFractionRequest(pod)
 }
 
-// validateComputeImmutable rejects changes to the compute request keys, and to the compute sharing mode of a
-// fractional pod, from creation on. A GPU group runs one mode, derived by the scheduler from its pods' annotations,
-// and the runtime cannot resize a running container. The applied key is not a request key and may change.
+// validateComputeImmutable rejects, from creation on, changes to the compute request keys and to the compute sharing
+// mode of a fractional pod, and a pod turning fractional. A GPU group runs one mode, derived by the scheduler from its
+// pods' annotations, and the runtime cannot resize a running container. The applied key may change.
 func validateComputeImmutable(oldPod, pod *v1.Pod) error {
 	if oldPod == nil {
 		return nil
 	}
-	for key, oldValue := range oldPod.Annotations {
-		if !gpucompute.IsRequestKey(key) {
-			continue
-		}
-		if value, found := pod.Annotations[key]; !found || value != oldValue {
-			return fmt.Errorf("%s is immutable after pod creation", key)
-		}
+	changed := func(key string) bool {
+		oldValue, oldFound := oldPod.Annotations[key]
+		value, found := pod.Annotations[key]
+		return oldFound != found || oldValue != value
 	}
-	for key := range pod.Annotations {
-		if _, found := oldPod.Annotations[key]; !found && gpucompute.IsRequestKey(key) {
-			return fmt.Errorf("%s is immutable after pod creation", key)
+	for _, annotations := range []map[string]string{oldPod.Annotations, pod.Annotations} {
+		for key := range annotations {
+			if gpucompute.IsRequestKey(key) && changed(key) {
+				return fmt.Errorf("%s is immutable after pod creation", key)
+			}
 		}
 	}
 
-	if !resources.RequestsGPUFraction(oldPod) {
+	oldFractional := resources.RequestsGPUFraction(oldPod)
+	if !oldFractional && resources.RequestsGPUFraction(pod) {
+		return fmt.Errorf("a pod cannot request a GPU fraction after creation")
+	}
+	if !oldFractional {
 		return nil
 	}
-	oldContainer, oldMode := effectiveComputeSharingMode(oldPod)
-	container, mode := effectiveComputeSharingMode(pod)
-	if mode != oldMode {
-		if container == "" {
-			container = oldContainer
+	for _, annotations := range []map[string]string{oldPod.Annotations, pod.Annotations} {
+		for key := range annotations {
+			if gpucompute.IsModeKey(key) && computeSharingMode(oldPod, key) != computeSharingMode(pod, key) {
+				return fmt.Errorf("%s is immutable after pod creation", key)
+			}
 		}
-		return fmt.Errorf("%s is immutable after pod creation",
-			resources.CalcGpuComputeSharingModeAnnotationForContainer(container))
 	}
 	return nil
 }
 
-func effectiveComputeSharingMode(pod *v1.Pod) (string, v1alpha2.GPUComputeSharingMode) {
-	container, rawMode, _ := resources.ExtractGpuComputeSharingModeAnnotation(pod)
-	return container, v1alpha2.DefaultGPUComputeSharingMode(v1alpha2.GPUComputeSharingMode(rawMode))
+// computeSharingMode returns the effective mode of a container's mode key, which defaults to time-slicing.
+func computeSharingMode(pod *v1.Pod, key string) v1alpha2.GPUComputeSharingMode {
+	return v1alpha2.DefaultGPUComputeSharingMode(v1alpha2.GPUComputeSharingMode(pod.Annotations[key]))
 }
 
 func (p *NvFractions) validateDeviceAnnotations(ctx context.Context, oldPod, pod *v1.Pod) error {

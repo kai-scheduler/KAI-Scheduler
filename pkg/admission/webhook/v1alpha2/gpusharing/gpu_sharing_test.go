@@ -1250,3 +1250,15 @@ func TestValidateRejectsComputeKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateRejectsComputeKeysOnUpdate(t *testing.T) {
+	key := constants.NvFractionsAnnotationPrefix + "container-0" + constants.GpuComputeRequestSuffix
+	pod := &v1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "ns", Annotations: map[string]string{key: "0.5"}},
+		Spec:       v1.PodSpec{Containers: []v1.Container{{Name: "container-0"}}},
+	}
+	err := New(fake.NewClientBuilder().Build(), true, false).Validate(context.Background(), pod.DeepCopy(), pod)
+	if err == nil || !strings.Contains(err.Error(), key) {
+		t.Errorf("expected error containing %q, got %v", key, err)
+	}
+}

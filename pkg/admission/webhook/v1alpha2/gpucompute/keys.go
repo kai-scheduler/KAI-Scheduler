@@ -19,3 +19,9 @@ func IsRequestKey(key string) bool {
 		strings.HasSuffix(key, constants.GpuComputeLimitSuffix) ||
 		strings.HasSuffix(key, constants.GpuComputeShareableSuffix)
 }
+
+// IsModeKey reports whether the annotation is a per-container compute sharing mode key.
+func IsModeKey(key string) bool {
+	return strings.HasPrefix(key, constants.NvFractionsAnnotationPrefix) &&
+		strings.HasSuffix(key, constants.GpuComputeSharingModeSuffix)
+}

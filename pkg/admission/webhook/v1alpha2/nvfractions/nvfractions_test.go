@@ -740,6 +740,22 @@ func TestValidateComputeImmutable(t *testing.T) {
 		})
 	}
 
+	t.Run("mode on a second container is compared per container", func(t *testing.T) {
+		other := constants.NvFractionsAnnotationPrefix + "container-1" + constants.GpuComputeSharingModeSuffix
+		oldPod := fractionPod(map[string]string{other: "sm-sharing"})
+		assert.NoError(t, validateComputeImmutable(oldPod, oldPod.DeepCopy()))
+		pod := fractionPod(map[string]string{other: "time-slicing"})
+		assert.ErrorContains(t, validateComputeImmutable(oldPod, pod), other)
+	})
+
+	t.Run("a non-fractional pod cannot turn fractional", func(t *testing.T) {
+		oldPod := &v1.Pod{Spec: v1.PodSpec{Containers: []v1.Container{{Name: "container-0"}}}}
+		for _, annotations := range []map[string]string{{}, {mode: "sm-sharing"}} {
+			pod := fractionPod(annotations)
+			assert.ErrorContains(t, New("").Validate(context.Background(), oldPod, pod), "after creation")
+		}
+	})
+
 	t.Run("mode of a non-fractional pod may change", func(t *testing.T) {
 		oldPod := &v1.Pod{Spec: v1.PodSpec{Containers: []v1.Container{{Name: "container-0"}}}}
 		pod := oldPod.DeepCopy()
