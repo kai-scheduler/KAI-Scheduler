@@ -22,6 +22,7 @@ Related issue: [#2319](https://github.com/kai-scheduler/KAI-Scheduler/issues/231
   - [Test plan](#test-plan)
   - [Readiness criteria](#readiness-criteria)
 - [Alternatives](#alternatives)
+- [Future work](#future-work)
 <!-- /toc -->
 
 ## Summary
@@ -203,3 +204,15 @@ Record operation counts by kind and action: planned, canceled, kept in the final
 - **Delete a BindRequest after later eviction:** Binder may already have bound the Pod; deleting the request cannot undo Events or other changes.
 - **Reorder actions or ban pipelined victims:** may avoid the reported problem but does not allow general cancellation between actions.
 - **Run all end-of-session API calls one at a time:** simplifies ordering but gives up parallel API writes.
+
+## Future work
+
+### Bind moved pipelines when capacity is already free
+
+The current design keeps a moved Pod's final pipeline. If the next session makes the same decisions, that Pod can stay Pending even when its final node has room. A follow-up could turn a final pipeline into a BindRequest when the Pod can bind at its new placement in the same session.
+
+1. At session close, build one read-only view from the latest scheduler snapshot and the final plan. Include surviving allocations and reservations, release canceled in-memory placements, and keep resources charged to running or terminating Pods until they are free.
+2. Use a limited worker pool to check all surviving pipelines moved during the session. Only consider Pods that started Pending without a protected BindRequest. Check the exact final placement against capacity free now, accounting for the Pod's own pipeline reservation once. Give workers read-only or isolated inputs so fit checks cannot change session or plugin state.
+3. Accept promotions on the scheduler goroutine in a stable order. Account for earlier promotions so two candidates cannot claim the same capacity or device, and enforce the job's gang requirements. Keep a Pod pipelined if any check fails. Run `PreBind` and the normal BindRequest path for accepted promotions. Report the bind result in place of a pipeline Event.
+
+Test both Pods from [#2851](https://github.com/kai-scheduler/KAI-Scheduler/issues/2851). The small Pod keeps its UID and gets a BindRequest for `node1`, while the larger Pod stays pipelined on `node0` until a running victim releases capacity. Also test two parallel candidates competing for capacity that fits only one, and check shared-GPU, NUMA, DRA, gang, and first-allocation reporting behavior.
