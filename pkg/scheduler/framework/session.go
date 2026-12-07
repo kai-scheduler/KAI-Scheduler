@@ -175,15 +175,19 @@ func (ssn *Session) Evict(pod *pod_info.PodInfo, message string, evictionMetadat
 	if err := ssn.updatePodOnNode(pod); err != nil {
 		return err
 	}
+	ssn.notifyTaskDeallocated(pod, previousStatus)
+	return nil
+}
+
+func (ssn *Session) notifyTaskDeallocated(task *pod_info.PodInfo, previousStatus pod_status.PodStatus) {
 	for _, eh := range ssn.eventHandlers {
 		if eh.DeallocateFunc != nil {
 			eh.DeallocateFunc(&Event{
-				Task:           pod,
+				Task:           task,
 				PreviousStatus: previousStatus,
 			})
 		}
 	}
-	return nil
 }
 
 func (ssn *Session) AddEventHandler(eh *EventHandler) {

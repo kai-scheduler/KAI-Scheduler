@@ -103,14 +103,7 @@ func (s *Statement) Evict(reclaimeeTask *pod_info.PodInfo, message string,
 		return fmt.Errorf("failed to update task <%v/%v>", reclaimeeTask.Namespace, reclaimeeTask.Name)
 	}
 
-	for _, eh := range s.ssn.eventHandlers {
-		if eh.DeallocateFunc != nil {
-			eh.DeallocateFunc(&Event{
-				Task:           reclaimeeTask,
-				PreviousStatus: previousStatus,
-			})
-		}
-	}
+	s.ssn.notifyTaskDeallocated(reclaimeeTask, previousStatus)
 
 	s.operations = append(s.operations,
 		evictOperation{
@@ -476,14 +469,7 @@ func (s *Statement) unallocate(task *pod_info.PodInfo, previousNodeName string,
 
 	task.IsVirtualStatus = previousIsVirtualStatus
 
-	for _, eh := range s.ssn.eventHandlers {
-		if eh.DeallocateFunc != nil {
-			eh.DeallocateFunc(&Event{
-				Task:           task,
-				PreviousStatus: statusBeforeUnallocate,
-			})
-		}
-	}
+	s.ssn.notifyTaskDeallocated(task, statusBeforeUnallocate)
 
 	task.NodeName = ""
 	task.NUMAPlacement = previousNumaPlacement.Clone()
@@ -534,14 +520,7 @@ func (s *Statement) unpipeline(
 		return fmt.Errorf("node doesnt exist on cluster")
 	}
 
-	for _, eh := range s.ssn.eventHandlers {
-		if eh.DeallocateFunc != nil {
-			eh.DeallocateFunc(&Event{
-				Task:           task,
-				PreviousStatus: statusBeforeUnpipeline,
-			})
-		}
-	}
+	s.ssn.notifyTaskDeallocated(task, statusBeforeUnpipeline)
 
 	task.NodeName = previousNode
 	task.NUMAPlacement = previousNumaPlacement.Clone()
