@@ -7545,11 +7545,635 @@
     "docker": "make test and standard make validate passed; zero lint issues"
   },
   "live_matrix": {
-    "status": "pending",
+    "status": "in_progress",
     "baseline_sha": "80fdef6373cedf3cec052b2942b8da82bce576db",
     "sizes": [
       500,
       1000
+    ],
+    "candidate_sha": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
+    "completed_scales": [
+      500
+    ],
+    "pending_scales": [
+      1000
+    ],
+    "scales": [
+      {
+        "nodes": 500,
+        "baseline": {
+          "path": "/private/tmp/kai-live-scale-audit/refreshed-baseline-500.json",
+          "sha256": "2924617944f7a320c778a725cf74cafbbfe6c67933e0fd237cfd8595a092041e",
+          "metadata": {
+            "kai_scheduler_ref": "80fdef6373cedf3cec052b2942b8da82bce576db",
+            "kai_commit_hash": "80fdef6373cedf3cec052b2942b8da82bce576db",
+            "kwok_node_count": 500,
+            "cluster_node_count": 5,
+            "test_focus": "",
+            "timestamp": "2026-12-07T08:31:00Z",
+            "service_resources": {
+              "scheduler": {
+                "limits": {
+                  "cpu": "5",
+                  "memory": "7Gi"
+                },
+                "requests": {
+                  "cpu": "3",
+                  "memory": "7Gi"
+                }
+              },
+              "binder": {
+                "limits": {
+                  "cpu": "4",
+                  "memory": "16Gi"
+                },
+                "requests": {
+                  "cpu": "2",
+                  "memory": "16Gi"
+                }
+              },
+              "podGroupController": {
+                "limits": {
+                  "cpu": "200m",
+                  "memory": "8000Mi"
+                },
+                "requests": {
+                  "cpu": "50m",
+                  "memory": "8000Mi"
+                }
+              },
+              "queueController": {
+                "limits": {
+                  "cpu": "200m",
+                  "memory": "2Gi"
+                },
+                "requests": {
+                  "cpu": "50m",
+                  "memory": "2Gi"
+                }
+              },
+              "podGrouper": {
+                "limits": {
+                  "cpu": "2",
+                  "memory": "8Gi"
+                },
+                "requests": {
+                  "cpu": "1",
+                  "memory": "8Gi"
+                }
+              }
+            }
+          }
+        },
+        "candidate": {
+          "path": "/private/tmp/kai-live-scale-audit/refreshed-candidate-500.json",
+          "sha256": "aad6aac1ecd366e2a474c7596f6a4f03853cc6dbb202a4e184c193270ff3918a",
+          "metadata": {
+            "kai_scheduler_ref": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
+            "kai_commit_hash": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
+            "kwok_node_count": 500,
+            "cluster_node_count": 5,
+            "test_focus": "",
+            "timestamp": "2026-12-07T08:55:47Z",
+            "service_resources": {
+              "scheduler": {
+                "limits": {
+                  "cpu": "5",
+                  "memory": "7Gi"
+                },
+                "requests": {
+                  "cpu": "3",
+                  "memory": "7Gi"
+                }
+              },
+              "binder": {
+                "limits": {
+                  "cpu": "4",
+                  "memory": "16Gi"
+                },
+                "requests": {
+                  "cpu": "2",
+                  "memory": "16Gi"
+                }
+              },
+              "podGroupController": {
+                "limits": {
+                  "cpu": "200m",
+                  "memory": "8000Mi"
+                },
+                "requests": {
+                  "cpu": "50m",
+                  "memory": "8000Mi"
+                }
+              },
+              "queueController": {
+                "limits": {
+                  "cpu": "200m",
+                  "memory": "2Gi"
+                },
+                "requests": {
+                  "cpu": "50m",
+                  "memory": "2Gi"
+                }
+              },
+              "podGrouper": {
+                "limits": {
+                  "cpu": "2",
+                  "memory": "8Gi"
+                },
+                "requests": {
+                  "cpu": "1",
+                  "memory": "8Gi"
+                }
+              }
+            }
+          }
+        },
+        "rows": [
+          {
+            "name": "Allocate with preferred topology",
+            "metric": "time",
+            "main_seconds": 113.169106811,
+            "fixed_seconds": 89.825701082,
+            "delta_percent": -20.62701243015469,
+            "outcome_changes": {},
+            "main_details": {
+              "distributed jobs": 1,
+              "nodes": 512,
+              "pods": 512,
+              "time": "1m53.169106811s"
+            },
+            "fixed_details": {
+              "distributed jobs": 1,
+              "nodes": 512,
+              "pods": 512,
+              "time": "1m29.825701082s"
+            }
+          },
+          {
+            "name": "Allocate without preferred topology",
+            "metric": "time",
+            "main_seconds": 58.643878786,
+            "fixed_seconds": 89.564954548,
+            "delta_percent": 52.726859822549386,
+            "outcome_changes": {},
+            "main_details": {
+              "distributed jobs": 1,
+              "nodes": 512,
+              "pods": 512,
+              "time": "58.643878786s"
+            },
+            "fixed_details": {
+              "distributed jobs": 1,
+              "nodes": 512,
+              "pods": 512,
+              "time": "1m29.564954548s"
+            }
+          },
+          {
+            "name": "Disaggregated inference allocation",
+            "metric": "duration_seconds",
+            "main_seconds": 91.031926544,
+            "fixed_seconds": 32.250775497,
+            "delta_percent": -64.57201695999295,
+            "outcome_changes": {},
+            "main_details": {
+              "deployments": 128,
+              "duration_seconds": 91.031926544,
+              "nodes": 512,
+              "pods": 1024,
+              "pods_per_deployment": 8,
+              "decode_block_spread_histogram": {
+                "1": 128
+              }
+            },
+            "fixed_details": {
+              "deployments": 128,
+              "duration_seconds": 32.250775497,
+              "nodes": 512,
+              "pods": 1024,
+              "pods_per_deployment": 8,
+              "decode_block_spread_histogram": {
+                "1": 128
+              }
+            }
+          },
+          {
+            "name": "Disaggregated inference reclaim",
+            "metric": "duration_seconds",
+            "main_seconds": 1.833600017,
+            "fixed_seconds": 1.05193608,
+            "delta_percent": -42.63001362090411,
+            "outcome_changes": {},
+            "main_details": {
+              "duration_seconds": 1.833600017,
+              "nodes": 512,
+              "pods": 8,
+              "victim_scheduled_gpus_after": 4064,
+              "victim_scheduled_gpus_before": 4096,
+              "victim_scheduled_pods_after": 1016,
+              "victim_scheduled_pods_before": 1024,
+              "decode_block_spread_histogram": {
+                "1": 1
+              }
+            },
+            "fixed_details": {
+              "duration_seconds": 1.05193608,
+              "nodes": 512,
+              "pods": 8,
+              "victim_scheduled_gpus_after": 4064,
+              "victim_scheduled_gpus_before": 4096,
+              "victim_scheduled_pods_after": 1016,
+              "victim_scheduled_pods_before": 1024,
+              "decode_block_spread_histogram": {
+                "1": 1
+              }
+            }
+          },
+          {
+            "name": "Zone-constrained hero job reclaim",
+            "metric": "duration_seconds",
+            "main_seconds": 74.479840971,
+            "fixed_seconds": 71.505500472,
+            "delta_percent": -3.9934839551525325,
+            "outcome_changes": {},
+            "main_details": {
+              "duration_seconds": 74.479840971,
+              "nodes": 512,
+              "pods": 256,
+              "required_topology_level": "cloud.provider.com/topology-zone",
+              "topology_domain": "cloud.provider.com/topology-zone=zone2",
+              "total_requested_gpus": 2048,
+              "victim_scheduled_pods_after": 2048,
+              "victim_scheduled_pods_before": 4096
+            },
+            "fixed_details": {
+              "duration_seconds": 71.505500472,
+              "nodes": 512,
+              "pods": 256,
+              "required_topology_level": "cloud.provider.com/topology-zone",
+              "topology_domain": "cloud.provider.com/topology-zone=zone2",
+              "total_requested_gpus": 2048,
+              "victim_scheduled_pods_after": 2048,
+              "victim_scheduled_pods_before": 4096
+            }
+          },
+          {
+            "name": "Fill Cluster with single GPU Jobs",
+            "metric": "time",
+            "main_seconds": 77.075650647,
+            "fixed_seconds": 76.559619692,
+            "delta_percent": -0.6695122917137364,
+            "outcome_changes": {},
+            "main_details": {
+              "jobs": 4000,
+              "nodes": 500,
+              "time": "1m17.075650647s"
+            },
+            "fixed_details": {
+              "jobs": 4000,
+              "nodes": 500,
+              "time": "1m16.559619692s"
+            }
+          },
+          {
+            "name": "Fill Cluster with single GPU Jobs - scheduler is running while submitting jobs",
+            "metric": "time",
+            "main_seconds": 174.271906137,
+            "fixed_seconds": 174.050870832,
+            "delta_percent": -0.12683358431062608,
+            "outcome_changes": {},
+            "main_details": {
+              "jobs": 4000,
+              "nodes": 500,
+              "time": "2m54.271906137s"
+            },
+            "fixed_details": {
+              "jobs": 4000,
+              "nodes": 500,
+              "time": "2m54.050870832s"
+            }
+          },
+          {
+            "name": "Fill Cluster with single GPU Jobs with 400 pending tasks in background",
+            "metric": "time",
+            "main_seconds": 76.95539392399999,
+            "fixed_seconds": 76.733009134,
+            "delta_percent": -0.2889788209253008,
+            "outcome_changes": {},
+            "main_details": {
+              "jobs": 4000,
+              "nodes": 500,
+              "time": "1m16.955393924s"
+            },
+            "fixed_details": {
+              "jobs": 4000,
+              "nodes": 500,
+              "time": "1m16.733009134s"
+            }
+          },
+          {
+            "name": "Average time to unschedulable for distributed job",
+            "metric": "average time to unschedulable (seconds)",
+            "main_seconds": 216.1,
+            "fixed_seconds": 203.5,
+            "delta_percent": -5.8306339657565935,
+            "outcome_changes": {},
+            "main_details": {
+              "average time to unschedulable (seconds)": 216.1,
+              "nodes": 500,
+              "pods": 10,
+              "total requested gpus": 80
+            },
+            "fixed_details": {
+              "average time to unschedulable (seconds)": 203.5,
+              "nodes": 500,
+              "pods": 10,
+              "total requested gpus": 80
+            }
+          },
+          {
+            "name": "Reclaim time for one very large job (250 pods)",
+            "metric": "time to reclaim (seconds)",
+            "main_seconds": 68.0,
+            "fixed_seconds": 69.0,
+            "delta_percent": 1.4705882352941124,
+            "outcome_changes": {},
+            "main_details": {
+              "number of pods": 250,
+              "time to reclaim (seconds)": 68,
+              "total requested gpus": 2000
+            },
+            "fixed_details": {
+              "number of pods": 250,
+              "time to reclaim (seconds)": 69,
+              "total requested gpus": 2000
+            }
+          },
+          {
+            "name": "Measuring reclaim time for single GPU",
+            "metric": "average time to reclaim single GPU (seconds)",
+            "main_seconds": 1.4224094752999998,
+            "fixed_seconds": 1.3863697442,
+            "delta_percent": -2.5337099988312906,
+            "outcome_changes": {},
+            "main_details": {
+              "average time to reclaim single GPU (seconds)": 1.4224094752999998,
+              "running jobs": 4000
+            },
+            "fixed_details": {
+              "average time to reclaim single GPU (seconds)": 1.3863697442,
+              "running jobs": 4000
+            }
+          },
+          {
+            "name": "Reclaim 4000 single GPU Jobs",
+            "metric": "time",
+            "main_seconds": 241.002123728,
+            "fixed_seconds": 214.105094515,
+            "delta_percent": -11.160494686493527,
+            "outcome_changes": {},
+            "main_details": {
+              "jobs": 4000,
+              "nodes": 500,
+              "time": "4m1.002123728s"
+            },
+            "fixed_details": {
+              "jobs": 4000,
+              "nodes": 500,
+              "time": "3m34.105094515s"
+            }
+          },
+          {
+            "name": "Multi Node Reclaim for distributed jobs",
+            "metric": "time",
+            "main_seconds": 95.832946841,
+            "fixed_seconds": 88.911755838,
+            "delta_percent": -7.222141477589328,
+            "outcome_changes": {},
+            "main_details": {
+              "distributed jobs": 50,
+              "nodes": 500,
+              "pods": 500,
+              "time": "1m35.832946841s"
+            },
+            "fixed_details": {
+              "distributed jobs": 50,
+              "nodes": 500,
+              "pods": 500,
+              "time": "1m28.911755838s"
+            }
+          },
+          {
+            "name": "Consolidation to run multiple distributed jobs",
+            "metric": "time",
+            "main_seconds": 34.838624127,
+            "fixed_seconds": 31.183922039,
+            "delta_percent": -10.490374346234876,
+            "outcome_changes": {},
+            "main_details": {
+              "distributed jobs": 41,
+              "nodes": 500,
+              "pods": 410,
+              "time": "34.838624127s"
+            },
+            "fixed_details": {
+              "distributed jobs": 41,
+              "nodes": 500,
+              "pods": 410,
+              "time": "31.183922039s"
+            }
+          },
+          {
+            "name": "Reclaim time for one very large job (500 pods)",
+            "metric": "time to reclaim (seconds)",
+            "main_seconds": 25.0,
+            "fixed_seconds": 28.0,
+            "delta_percent": 12.00000000000001,
+            "outcome_changes": {},
+            "main_details": {
+              "number of pods": 500,
+              "time to reclaim (seconds)": 25,
+              "total requested gpus": 4000
+            },
+            "fixed_details": {
+              "number of pods": 500,
+              "time to reclaim (seconds)": 28,
+              "total requested gpus": 4000
+            }
+          },
+          {
+            "name": "Elastic distributed job reclaim",
+            "metric": "duration_seconds",
+            "main_seconds": 11.851521358,
+            "fixed_seconds": 12.383461759,
+            "delta_percent": 4.488372293578413,
+            "outcome_changes": {},
+            "main_details": {
+              "duration_seconds": 11.851521358,
+              "nodes": 500,
+              "reclaimer_pods": 250,
+              "victim_min_member": 250,
+              "victim_pods": 500,
+              "victim_scheduled_pods_after": 250,
+              "victim_scheduled_pods_before": 500
+            },
+            "fixed_details": {
+              "duration_seconds": 12.383461759,
+              "nodes": 500,
+              "reclaimer_pods": 250,
+              "victim_min_member": 250,
+              "victim_pods": 500,
+              "victim_scheduled_pods_after": 250,
+              "victim_scheduled_pods_before": 500
+            }
+          },
+          {
+            "name": "Mixed fractions saturation - allocation",
+            "metric": "allocation_seconds",
+            "main_seconds": 407.796969688,
+            "fixed_seconds": 410.047633538,
+            "delta_percent": 0.551907938826024,
+            "outcome_changes": {},
+            "main_details": {
+              "allocated_pods": 20000,
+              "allocation_seconds": 407.796969688,
+              "bind_lag_max_seconds": 3,
+              "bind_lag_p50_seconds": 0,
+              "bind_lag_p95_seconds": 1,
+              "gpu_utilization_pct": 100,
+              "nodes": 500,
+              "pods": 20000,
+              "scheduling_seconds": 407.796969688,
+              "unschedulable_pods": 0
+            },
+            "fixed_details": {
+              "allocated_pods": 20000,
+              "allocation_seconds": 410.047633538,
+              "bind_lag_max_seconds": 2,
+              "bind_lag_p50_seconds": 0,
+              "bind_lag_p95_seconds": 1,
+              "gpu_utilization_pct": 100,
+              "nodes": 500,
+              "pods": 20000,
+              "scheduling_seconds": 410.047633538,
+              "unschedulable_pods": 0
+            }
+          },
+          {
+            "name": "Mixed fractions saturation - scheduling",
+            "metric": "scheduling_seconds",
+            "main_seconds": 407.796969688,
+            "fixed_seconds": 410.047633538,
+            "delta_percent": 0.551907938826024,
+            "outcome_changes": {},
+            "main_details": {
+              "allocated_pods": 20000,
+              "allocation_seconds": 407.796969688,
+              "bind_lag_max_seconds": 3,
+              "bind_lag_p50_seconds": 0,
+              "bind_lag_p95_seconds": 1,
+              "gpu_utilization_pct": 100,
+              "nodes": 500,
+              "pods": 20000,
+              "scheduling_seconds": 407.796969688,
+              "unschedulable_pods": 0
+            },
+            "fixed_details": {
+              "allocated_pods": 20000,
+              "allocation_seconds": 410.047633538,
+              "bind_lag_max_seconds": 2,
+              "bind_lag_p50_seconds": 0,
+              "bind_lag_p95_seconds": 1,
+              "gpu_utilization_pct": 100,
+              "nodes": 500,
+              "pods": 20000,
+              "scheduling_seconds": 410.047633538,
+              "unschedulable_pods": 0
+            }
+          },
+          {
+            "name": "Research workloads - decision latency p95",
+            "metric": "decision_p95_seconds",
+            "main_seconds": 224.750076144,
+            "fixed_seconds": 293.816056082,
+            "delta_percent": 30.73012526756549,
+            "outcome_changes": {},
+            "main_details": {
+              "cpu_nodes": 100,
+              "decision_max_seconds": 224.750076144,
+              "decision_p50_seconds": 33.750076144,
+              "decision_p95_seconds": 224.750076144,
+              "experiment_decision_p95_seconds": 224.750076144,
+              "gpu_utilization_pct": 100,
+              "nodes": 500,
+              "pods": 3510,
+              "preprocess_decision_p95_seconds": 224.750076144,
+              "queues": 4,
+              "rl_decision_p95_seconds": 224.750076144,
+              "scheduled_workloads": 26,
+              "unschedulable_workloads": 10,
+              "workloads": 36
+            },
+            "fixed_details": {
+              "cpu_nodes": 100,
+              "decision_max_seconds": 293.816056082,
+              "decision_p50_seconds": 33.816056082,
+              "decision_p95_seconds": 293.816056082,
+              "experiment_decision_p95_seconds": 293.816056082,
+              "gpu_utilization_pct": 100,
+              "nodes": 500,
+              "pods": 3510,
+              "preprocess_decision_p95_seconds": 293.816056082,
+              "queues": 4,
+              "rl_decision_p95_seconds": 293.816056082,
+              "scheduled_workloads": 26,
+              "unschedulable_workloads": 10,
+              "workloads": 36
+            }
+          },
+          {
+            "name": "Research workloads - decision latency max",
+            "metric": "decision_max_seconds",
+            "main_seconds": 224.750076144,
+            "fixed_seconds": 293.816056082,
+            "delta_percent": 30.73012526756549,
+            "outcome_changes": {},
+            "main_details": {
+              "cpu_nodes": 100,
+              "decision_max_seconds": 224.750076144,
+              "decision_p50_seconds": 33.750076144,
+              "decision_p95_seconds": 224.750076144,
+              "experiment_decision_p95_seconds": 224.750076144,
+              "gpu_utilization_pct": 100,
+              "nodes": 500,
+              "pods": 3510,
+              "preprocess_decision_p95_seconds": 224.750076144,
+              "queues": 4,
+              "rl_decision_p95_seconds": 224.750076144,
+              "scheduled_workloads": 26,
+              "unschedulable_workloads": 10,
+              "workloads": 36
+            },
+            "fixed_details": {
+              "cpu_nodes": 100,
+              "decision_max_seconds": 293.816056082,
+              "decision_p50_seconds": 33.816056082,
+              "decision_p95_seconds": 293.816056082,
+              "experiment_decision_p95_seconds": 293.816056082,
+              "gpu_utilization_pct": 100,
+              "nodes": 500,
+              "pods": 3510,
+              "preprocess_decision_p95_seconds": 293.816056082,
+              "queues": 4,
+              "rl_decision_p95_seconds": 293.816056082,
+              "scheduled_workloads": 26,
+              "unschedulable_workloads": 10,
+              "workloads": 36
+            }
+          }
+        ]
+      }
     ]
   },
   "linux_profiled_reproduction": {
@@ -7987,6 +8611,1174 @@
       "pkg/scheduler/actions/integration_tests/reclaim/reclaim_kwok_elastic_benchmark_test.go": "3b678822cc4117c4a4e418ee08c96bcdbcd98067165bbd09e9db5104d1323e5d",
       "go.mod": "ce30f62b25b505761067378cca1d682b3e63360622d78418bec975e6b9c932c8",
       "go.sum": "5bb99c85651ce3583a4e4adac40ef0bb0944fe6461485f7d584f4c5f73d6f698"
+    }
+  },
+  "candidate_code_commit": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
+  "linux_elastic_comparison": {
+    "baseline": "80fdef6373cedf3cec052b2942b8da82bce576db",
+    "candidate_parent": "e1c1de792f0d5b5ec0cc19315dd0c2b5ccc60fad",
+    "platform": "Linux ARM64 Docker builder:1.26.10-bookworm; --cpus=4",
+    "GOMAXPROCS": 4,
+    "rounds": 6,
+    "configuration": "precompiled binaries; six alternating baseline/fixed pairs; one iteration of both elastic sizes; session setup and verification excluded",
+    "samples": [
+      {
+        "round": 1,
+        "side": "main",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/500Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 291781083.0,
+          "reclaimers/op": 250.0,
+          "B/op": 285212408.0,
+          "allocs/op": 2845507.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-1-main.log",
+        "sha256": "8bcb49fab2defeb00750f96dee4d71f3e4fa70f3c634a51a8911bf11e07eb32c"
+      },
+      {
+        "round": 1,
+        "side": "main",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 1082780585.0,
+          "reclaimers/op": 500.0,
+          "B/op": 1106893232.0,
+          "allocs/op": 10890220.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-1-main.log",
+        "sha256": "8bcb49fab2defeb00750f96dee4d71f3e4fa70f3c634a51a8911bf11e07eb32c"
+      },
+      {
+        "round": 1,
+        "side": "fixed",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/500Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 235286292.0,
+          "reclaimers/op": 250.0,
+          "B/op": 158843120.0,
+          "allocs/op": 1968738.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-1-fixed.log",
+        "sha256": "4d0491a3bca1a2d9423e48cc5a83a74ebdc54116ac4d18ad159bdf15ed265d37"
+      },
+      {
+        "round": 1,
+        "side": "fixed",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 919630250.0,
+          "reclaimers/op": 500.0,
+          "B/op": 603023544.0,
+          "allocs/op": 7437003.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-1-fixed.log",
+        "sha256": "4d0491a3bca1a2d9423e48cc5a83a74ebdc54116ac4d18ad159bdf15ed265d37"
+      },
+      {
+        "round": 2,
+        "side": "fixed",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/500Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 238163584.0,
+          "reclaimers/op": 250.0,
+          "B/op": 158846192.0,
+          "allocs/op": 1968763.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-2-fixed.log",
+        "sha256": "f3287eadbaaf2ace57f8b86ce8247e1566e678100dbc9349d35d82b47b15af9a"
+      },
+      {
+        "round": 2,
+        "side": "fixed",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 911627918.0,
+          "reclaimers/op": 500.0,
+          "B/op": 602911976.0,
+          "allocs/op": 7436996.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-2-fixed.log",
+        "sha256": "f3287eadbaaf2ace57f8b86ce8247e1566e678100dbc9349d35d82b47b15af9a"
+      },
+      {
+        "round": 2,
+        "side": "main",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/500Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 276969416.0,
+          "reclaimers/op": 250.0,
+          "B/op": 285215624.0,
+          "allocs/op": 2845523.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-2-main.log",
+        "sha256": "6688478259755a185fafdd0960a5be8bff9b80b20b4a56603ca159f479eade66"
+      },
+      {
+        "round": 2,
+        "side": "main",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 1071471543.0,
+          "reclaimers/op": 500.0,
+          "B/op": 1106437128.0,
+          "allocs/op": 10890073.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-2-main.log",
+        "sha256": "6688478259755a185fafdd0960a5be8bff9b80b20b4a56603ca159f479eade66"
+      },
+      {
+        "round": 3,
+        "side": "main",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/500Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 279099209.0,
+          "reclaimers/op": 250.0,
+          "B/op": 285181880.0,
+          "allocs/op": 2845554.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-3-main.log",
+        "sha256": "c0e39b3378755125c16692a629c79e5348e5c4f807d4483dc2cbd1b1206c1ea1"
+      },
+      {
+        "round": 3,
+        "side": "main",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 1071282875.0,
+          "reclaimers/op": 500.0,
+          "B/op": 1106934760.0,
+          "allocs/op": 10890245.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-3-main.log",
+        "sha256": "c0e39b3378755125c16692a629c79e5348e5c4f807d4483dc2cbd1b1206c1ea1"
+      },
+      {
+        "round": 3,
+        "side": "fixed",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/500Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 245317666.0,
+          "reclaimers/op": 250.0,
+          "B/op": 158769912.0,
+          "allocs/op": 1968739.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-3-fixed.log",
+        "sha256": "b2cbf30159959758fd31d6d74cff42586bbde1595fc31b8cd09a85490e964a92"
+      },
+      {
+        "round": 3,
+        "side": "fixed",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 921512750.0,
+          "reclaimers/op": 500.0,
+          "B/op": 602904576.0,
+          "allocs/op": 7436939.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-3-fixed.log",
+        "sha256": "b2cbf30159959758fd31d6d74cff42586bbde1595fc31b8cd09a85490e964a92"
+      },
+      {
+        "round": 4,
+        "side": "fixed",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/500Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 249132250.0,
+          "reclaimers/op": 250.0,
+          "B/op": 158919632.0,
+          "allocs/op": 1968768.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-4-fixed.log",
+        "sha256": "4f5d68f93714cec656f9b38be129c3bc5a68b74673b9db145674b510fa511cfd"
+      },
+      {
+        "round": 4,
+        "side": "fixed",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 954372833.0,
+          "reclaimers/op": 500.0,
+          "B/op": 603102096.0,
+          "allocs/op": 7437040.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-4-fixed.log",
+        "sha256": "4f5d68f93714cec656f9b38be129c3bc5a68b74673b9db145674b510fa511cfd"
+      },
+      {
+        "round": 4,
+        "side": "main",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/500Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 277247376.0,
+          "reclaimers/op": 250.0,
+          "B/op": 285213600.0,
+          "allocs/op": 2845525.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-4-main.log",
+        "sha256": "d2e565d7952e52a81521486390cc614b34d62b603f347b20b55ec944371fe46d"
+      },
+      {
+        "round": 4,
+        "side": "main",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 1095381000.0,
+          "reclaimers/op": 500.0,
+          "B/op": 1107010280.0,
+          "allocs/op": 10890267.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-4-main.log",
+        "sha256": "d2e565d7952e52a81521486390cc614b34d62b603f347b20b55ec944371fe46d"
+      },
+      {
+        "round": 5,
+        "side": "main",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/500Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 282008375.0,
+          "reclaimers/op": 250.0,
+          "B/op": 285252744.0,
+          "allocs/op": 2845537.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-5-main.log",
+        "sha256": "91090629cd3e6b55ec51903cbafa6ddffc087f358757d3538db84cdc0881221a"
+      },
+      {
+        "round": 5,
+        "side": "main",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 1093237542.0,
+          "reclaimers/op": 500.0,
+          "B/op": 1106553896.0,
+          "allocs/op": 10890135.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-5-main.log",
+        "sha256": "91090629cd3e6b55ec51903cbafa6ddffc087f358757d3538db84cdc0881221a"
+      },
+      {
+        "round": 5,
+        "side": "fixed",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/500Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 242396834.0,
+          "reclaimers/op": 250.0,
+          "B/op": 158958784.0,
+          "allocs/op": 1968781.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-5-fixed.log",
+        "sha256": "fe3f69ca3b0b254b46cc6ac66823503cb34c752f6e8b1b30fdd21ac19e5913bb"
+      },
+      {
+        "round": 5,
+        "side": "fixed",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 915168084.0,
+          "reclaimers/op": 500.0,
+          "B/op": 603020336.0,
+          "allocs/op": 7436972.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-5-fixed.log",
+        "sha256": "fe3f69ca3b0b254b46cc6ac66823503cb34c752f6e8b1b30fdd21ac19e5913bb"
+      },
+      {
+        "round": 6,
+        "side": "fixed",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/500Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 237570417.0,
+          "reclaimers/op": 250.0,
+          "B/op": 158804920.0,
+          "allocs/op": 1968729.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-6-fixed.log",
+        "sha256": "484bceaba011b87ff7b96ab279574b5fdbe8deec34e8ea19eabeec6bf7b556b5"
+      },
+      {
+        "round": 6,
+        "side": "fixed",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 937629500.0,
+          "reclaimers/op": 500.0,
+          "B/op": 602951688.0,
+          "allocs/op": 7437009.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-6-fixed.log",
+        "sha256": "484bceaba011b87ff7b96ab279574b5fdbe8deec34e8ea19eabeec6bf7b556b5"
+      },
+      {
+        "round": 6,
+        "side": "main",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/500Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 286422041.0,
+          "reclaimers/op": 250.0,
+          "B/op": 285438808.0,
+          "allocs/op": 2845566.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-6-main.log",
+        "sha256": "c184e47a80f2ea2873c48ad6d7b171ede625668b9bf797da7218ea8cf3282f31"
+      },
+      {
+        "round": 6,
+        "side": "main",
+        "benchmark": "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes",
+        "iterations": 1,
+        "metrics": {
+          "ns/op": 1137704416.0,
+          "reclaimers/op": 500.0,
+          "B/op": 1107080120.0,
+          "allocs/op": 10890255.0
+        },
+        "log": "/private/tmp/kai-elastic-profiles/linux-pair-round-6-main.log",
+        "sha256": "c184e47a80f2ea2873c48ad6d7b171ede625668b9bf797da7218ea8cf3282f31"
+      }
+    ],
+    "summary": {
+      "BenchmarkReclaimKWOKElasticFullCycle/1000Nodes": {
+        "main": {
+          "ns/op": 1088009063.5,
+          "B/op": 1106913996.0,
+          "allocs/op": 10890232.5
+        },
+        "fixed": {
+          "ns/op": 920571500.0,
+          "B/op": 602986012.0,
+          "allocs/op": 7436999.5
+        },
+        "delta_percent": {
+          "ns/op": -15.389353739515055,
+          "B/op": -45.52548669734229,
+          "allocs/op": -31.709451565887136
+        }
+      },
+      "BenchmarkReclaimKWOKElasticFullCycle/500Nodes": {
+        "main": {
+          "ns/op": 280553792.0,
+          "B/op": 285214612.0,
+          "allocs/op": 2845531.0
+        },
+        "fixed": {
+          "ns/op": 240280209.0,
+          "B/op": 158844656.0,
+          "allocs/op": 1968751.0
+        },
+        "delta_percent": {
+          "ns/op": -14.3550307101178,
+          "B/op": -44.30697120104071,
+          "allocs/op": -30.812526730511813
+        }
+      }
+    }
+  },
+  "half_cluster_translation": {
+    "round_robin": {
+      "baseline": "80fdef6373cedf3cec052b2942b8da82bce576db",
+      "candidate_parent": "e1c1de792f0d5b5ec0cc19315dd0c2b5ccc60fad",
+      "platform": "Linux ARM64 Docker builder:1.26.10-bookworm; --cpus=4",
+      "GOMAXPROCS": 4,
+      "rounds": 6,
+      "configuration": "Precompiled Linux ARM64 binaries; six alternating pairs; one iteration per size; original large-job timing includes BuildSession, reclaim.Execute, final checks and mock completion. Topology-description construction precedes timed loop.",
+      "samples": [
+        {
+          "round": 1,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1403676459.0,
+            "B/op": 392769232.0,
+            "allocs/op": 3307661.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-1-main.log",
+          "sha256": "e769c9520d99c3f434c1d8b06a4442a51cd22335f2a4890b28690d97dbb8407b"
+        },
+        {
+          "round": 1,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 4990387711.0,
+            "B/op": 1026119832.0,
+            "allocs/op": 7033474.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-1-main.log",
+          "sha256": "e769c9520d99c3f434c1d8b06a4442a51cd22335f2a4890b28690d97dbb8407b"
+        },
+        {
+          "round": 1,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 520416000.0,
+            "B/op": 188301416.0,
+            "allocs/op": 1263020.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-1-fixed.log",
+          "sha256": "4f141f874971372bc1d5b36683a6c7c2388b04a2e3708878b0b0a0d0a82fed67"
+        },
+        {
+          "round": 1,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1555377334.0,
+            "B/op": 502715392.0,
+            "allocs/op": 2518808.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-1-fixed.log",
+          "sha256": "4f141f874971372bc1d5b36683a6c7c2388b04a2e3708878b0b0a0d0a82fed67"
+        },
+        {
+          "round": 2,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 513811292.0,
+            "B/op": 188211704.0,
+            "allocs/op": 1262996.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-2-fixed.log",
+          "sha256": "574260087c8138eda2a62540da46bffbb58447da1af071cec3ec471673a7a6e9"
+        },
+        {
+          "round": 2,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1549771084.0,
+            "B/op": 502796928.0,
+            "allocs/op": 2518779.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-2-fixed.log",
+          "sha256": "574260087c8138eda2a62540da46bffbb58447da1af071cec3ec471673a7a6e9"
+        },
+        {
+          "round": 2,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1453900709.0,
+            "B/op": 392660712.0,
+            "allocs/op": 3307661.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-2-main.log",
+          "sha256": "2e6909caa284a35c3657301394219b904faf6a92314744e3cc651778dfa8b9e1"
+        },
+        {
+          "round": 2,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 4994772169.0,
+            "B/op": 1025923504.0,
+            "allocs/op": 7033421.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-2-main.log",
+          "sha256": "2e6909caa284a35c3657301394219b904faf6a92314744e3cc651778dfa8b9e1"
+        },
+        {
+          "round": 3,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1332564918.0,
+            "B/op": 393393256.0,
+            "allocs/op": 3307720.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-3-main.log",
+          "sha256": "09e08d49e2834f21cf989ff22e9c3d99747291b21c918e0a3b48b76dfb1f7b77"
+        },
+        {
+          "round": 3,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 5406475086.0,
+            "B/op": 1025674456.0,
+            "allocs/op": 7033410.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-3-main.log",
+          "sha256": "09e08d49e2834f21cf989ff22e9c3d99747291b21c918e0a3b48b76dfb1f7b77"
+        },
+        {
+          "round": 3,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 529061459.0,
+            "B/op": 188301576.0,
+            "allocs/op": 1263003.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-3-fixed.log",
+          "sha256": "57aaa2c300b295e3787ce02e46e5a3bc32d4657fb11ad31b5011ac98b11d674e"
+        },
+        {
+          "round": 3,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1600126292.0,
+            "B/op": 502743680.0,
+            "allocs/op": 2518778.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-3-fixed.log",
+          "sha256": "57aaa2c300b295e3787ce02e46e5a3bc32d4657fb11ad31b5011ac98b11d674e"
+        },
+        {
+          "round": 4,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 544654000.0,
+            "B/op": 188171232.0,
+            "allocs/op": 1262972.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-4-fixed.log",
+          "sha256": "7caa4764b7b3f2b244352ef3648f5b83199010cd9a2b3a66763d8cfa2e7bfea2"
+        },
+        {
+          "round": 4,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1637625376.0,
+            "B/op": 502648040.0,
+            "allocs/op": 2518807.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-4-fixed.log",
+          "sha256": "7caa4764b7b3f2b244352ef3648f5b83199010cd9a2b3a66763d8cfa2e7bfea2"
+        },
+        {
+          "round": 4,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1420605584.0,
+            "B/op": 393226616.0,
+            "allocs/op": 3307698.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-4-main.log",
+          "sha256": "6473984614081c3d4dd02bc174cb349629d2dfdfa32722116c192902373b0bad"
+        },
+        {
+          "round": 4,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 5243882795.0,
+            "B/op": 1025709520.0,
+            "allocs/op": 7033413.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-4-main.log",
+          "sha256": "6473984614081c3d4dd02bc174cb349629d2dfdfa32722116c192902373b0bad"
+        },
+        {
+          "round": 5,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1350166959.0,
+            "B/op": 392674152.0,
+            "allocs/op": 3307668.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-5-main.log",
+          "sha256": "51f119c3f33c379c19f14f557007bd9e1fb17e4baf70e600da37b7593d1d5216"
+        },
+        {
+          "round": 5,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 5151932127.0,
+            "B/op": 1025767344.0,
+            "allocs/op": 7033425.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-5-main.log",
+          "sha256": "51f119c3f33c379c19f14f557007bd9e1fb17e4baf70e600da37b7593d1d5216"
+        },
+        {
+          "round": 5,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 524729959.0,
+            "B/op": 188116632.0,
+            "allocs/op": 1262974.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-5-fixed.log",
+          "sha256": "bfd07c07490aa7acf44a194b0c9a0aac3c33e61547aad6f7a0429869a54dea2c"
+        },
+        {
+          "round": 5,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1556241209.0,
+            "B/op": 502711904.0,
+            "allocs/op": 2518784.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-5-fixed.log",
+          "sha256": "bfd07c07490aa7acf44a194b0c9a0aac3c33e61547aad6f7a0429869a54dea2c"
+        },
+        {
+          "round": 6,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 581008417.0,
+            "B/op": 188264944.0,
+            "allocs/op": 1262999.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-6-fixed.log",
+          "sha256": "b26b59d14af610a777e937ea093ec14129b87b8bb3fb2e152377ef95d6b35a20"
+        },
+        {
+          "round": 6,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1576365876.0,
+            "B/op": 502955992.0,
+            "allocs/op": 2518796.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-6-fixed.log",
+          "sha256": "b26b59d14af610a777e937ea093ec14129b87b8bb3fb2e152377ef95d6b35a20"
+        },
+        {
+          "round": 6,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1369248042.0,
+            "B/op": 393093376.0,
+            "allocs/op": 3307701.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-6-main.log",
+          "sha256": "cd610ec56c020684699d017e4fb9af6b715717afccd4b8bd5c5716f07439ca4f"
+        },
+        {
+          "round": 6,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 5255889003.0,
+            "B/op": 1025337664.0,
+            "allocs/op": 7033412.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-large-pair-round-6-main.log",
+          "sha256": "cd610ec56c020684699d017e4fb9af6b715717afccd4b8bd5c5716f07439ca4f"
+        }
+      ],
+      "summary": {
+        "BenchmarkReclaimLargeJobs_1000Node": {
+          "main": {
+            "ns/op": 5197907461.0,
+            "B/op": 1025738432.0,
+            "allocs/op": 7033417.0
+          },
+          "fixed": {
+            "ns/op": 1566303542.5,
+            "B/op": 502729536.0,
+            "allocs/op": 2518790.0
+          },
+          "delta_percent": {
+            "ns/op": -69.86665202772451,
+            "B/op": -50.98852491860225,
+            "allocs/op": -64.18824591233536
+          }
+        },
+        "BenchmarkReclaimLargeJobs_500Node": {
+          "main": {
+            "ns/op": 1386462250.5,
+            "B/op": 392931304.0,
+            "allocs/op": 3307683.0
+          },
+          "fixed": {
+            "ns/op": 526895709.0,
+            "B/op": 188238324.0,
+            "allocs/op": 1262997.5
+          },
+          "delta_percent": {
+            "ns/op": -61.99711107821467,
+            "B/op": -52.093833684475285,
+            "allocs/op": -61.81624720385841
+          }
+        }
+      },
+      "candidate_code_commit": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
+      "fixture_layout": "round-robin: node=i%N",
+      "metadata_correction": "Timing-boundary description corrected after copying the elastic comparison helper; measured samples/logs unchanged."
+    },
+    "packed_fixture_only_control": {
+      "baseline": "80fdef6373cedf3cec052b2942b8da82bce576db",
+      "candidate_parent": "e1c1de792f0d5b5ec0cc19315dd0c2b5ccc60fad",
+      "platform": "Linux ARM64 Docker builder:1.26.10-bookworm; --cpus=4",
+      "GOMAXPROCS": 4,
+      "rounds": 6,
+      "configuration": "Precompiled Linux ARM64 binaries; six alternating pairs; one iteration per size; original large-job timing includes BuildSession, reclaim.Execute, final checks and mock completion. Topology-description construction precedes timed loop.",
+      "samples": [
+        {
+          "round": 1,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 554495875.0,
+            "B/op": 209911328.0,
+            "allocs/op": 1731638.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-1-main.log",
+          "sha256": "9314c1d1d458b71fce4c9d5cd88fd84ba3d66177315bcf3e3a551b5ebf4d309a"
+        },
+        {
+          "round": 1,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1537765542.0,
+            "B/op": 512127184.0,
+            "allocs/op": 3452311.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-1-main.log",
+          "sha256": "9314c1d1d458b71fce4c9d5cd88fd84ba3d66177315bcf3e3a551b5ebf4d309a"
+        },
+        {
+          "round": 1,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 453282417.0,
+            "B/op": 158454168.0,
+            "allocs/op": 1155425.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-1-fixed.log",
+          "sha256": "7928a6e93877e2e654a96ab33373930f79ef4df1afbd1be7ab77d9882a20fa43"
+        },
+        {
+          "round": 1,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1263440458.0,
+            "B/op": 400079016.0,
+            "allocs/op": 2300127.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-1-fixed.log",
+          "sha256": "7928a6e93877e2e654a96ab33373930f79ef4df1afbd1be7ab77d9882a20fa43"
+        },
+        {
+          "round": 2,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 531579042.0,
+            "B/op": 158523784.0,
+            "allocs/op": 1155402.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-2-fixed.log",
+          "sha256": "1eb94dad4d9d8528b77c18da459909c66d5efdda48a29c23dd3905a8ecdf38c6"
+        },
+        {
+          "round": 2,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1327680667.0,
+            "B/op": 400123024.0,
+            "allocs/op": 2300170.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-2-fixed.log",
+          "sha256": "1eb94dad4d9d8528b77c18da459909c66d5efdda48a29c23dd3905a8ecdf38c6"
+        },
+        {
+          "round": 2,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 572098042.0,
+            "B/op": 209913192.0,
+            "allocs/op": 1731656.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-2-main.log",
+          "sha256": "f2f0fdaaa91aacc1806eb00afd679ea8ea299ff6b49e1095d4e4de950be6a126"
+        },
+        {
+          "round": 2,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1572686084.0,
+            "B/op": 511976968.0,
+            "allocs/op": 3452290.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-2-main.log",
+          "sha256": "f2f0fdaaa91aacc1806eb00afd679ea8ea299ff6b49e1095d4e4de950be6a126"
+        },
+        {
+          "round": 3,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 542353750.0,
+            "B/op": 209876808.0,
+            "allocs/op": 1731661.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-3-main.log",
+          "sha256": "6dccbbe27b6ad56848606ec2afccd22a554278fe1c8aa29a2b2e07b6deeb57b5"
+        },
+        {
+          "round": 3,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1512921709.0,
+            "B/op": 511952200.0,
+            "allocs/op": 3452257.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-3-main.log",
+          "sha256": "6dccbbe27b6ad56848606ec2afccd22a554278fe1c8aa29a2b2e07b6deeb57b5"
+        },
+        {
+          "round": 3,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 443772166.0,
+            "B/op": 158495336.0,
+            "allocs/op": 1155451.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-3-fixed.log",
+          "sha256": "1c5b5311806597bc3834237cad08269036dc88322dbfe02ae80f59c2d1dff56e"
+        },
+        {
+          "round": 3,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1205663959.0,
+            "B/op": 400077752.0,
+            "allocs/op": 2300116.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-3-fixed.log",
+          "sha256": "1c5b5311806597bc3834237cad08269036dc88322dbfe02ae80f59c2d1dff56e"
+        },
+        {
+          "round": 4,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 452878084.0,
+            "B/op": 158618664.0,
+            "allocs/op": 1155408.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-4-fixed.log",
+          "sha256": "0e150edbfc60eb8daf6a9d3c34c7b6db710c7d4ec1737a41377285e84cdd1196"
+        },
+        {
+          "round": 4,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1288549292.0,
+            "B/op": 399988352.0,
+            "allocs/op": 2300143.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-4-fixed.log",
+          "sha256": "0e150edbfc60eb8daf6a9d3c34c7b6db710c7d4ec1737a41377285e84cdd1196"
+        },
+        {
+          "round": 4,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 593707584.0,
+            "B/op": 209876640.0,
+            "allocs/op": 1731644.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-4-main.log",
+          "sha256": "bf32dfa55fe14c9ded8a7317aa184e8d88205a468a3ccbe3692b58bffddeeed2"
+        },
+        {
+          "round": 4,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1549653584.0,
+            "B/op": 511807376.0,
+            "allocs/op": 3452265.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-4-main.log",
+          "sha256": "bf32dfa55fe14c9ded8a7317aa184e8d88205a468a3ccbe3692b58bffddeeed2"
+        },
+        {
+          "round": 5,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 554440250.0,
+            "B/op": 209801688.0,
+            "allocs/op": 1731639.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-5-main.log",
+          "sha256": "deba27d9dcc5935c2a87f33099ea2ced8487bbe7c3eac81ae1142e17bf6a3be6"
+        },
+        {
+          "round": 5,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1513970751.0,
+            "B/op": 511924712.0,
+            "allocs/op": 3452319.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-5-main.log",
+          "sha256": "deba27d9dcc5935c2a87f33099ea2ced8487bbe7c3eac81ae1142e17bf6a3be6"
+        },
+        {
+          "round": 5,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 451468875.0,
+            "B/op": 158414968.0,
+            "allocs/op": 1155402.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-5-fixed.log",
+          "sha256": "f955039e2528eb40c7b13c20fd25ebe99699f21ecfb5c40bc74f5e0ef1be7c5e"
+        },
+        {
+          "round": 5,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1224019542.0,
+            "B/op": 400042656.0,
+            "allocs/op": 2300133.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-5-fixed.log",
+          "sha256": "f955039e2528eb40c7b13c20fd25ebe99699f21ecfb5c40bc74f5e0ef1be7c5e"
+        },
+        {
+          "round": 6,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 444548042.0,
+            "B/op": 158486616.0,
+            "allocs/op": 1155397.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-6-fixed.log",
+          "sha256": "79f0bec90231d059b96fd8ff6db1654764b02eeb42f518806b7df8f25ed46604"
+        },
+        {
+          "round": 6,
+          "side": "fixed",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1213491709.0,
+            "B/op": 399952464.0,
+            "allocs/op": 2300155.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-6-fixed.log",
+          "sha256": "79f0bec90231d059b96fd8ff6db1654764b02eeb42f518806b7df8f25ed46604"
+        },
+        {
+          "round": 6,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_500Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 557460334.0,
+            "B/op": 209796280.0,
+            "allocs/op": 1731612.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-6-main.log",
+          "sha256": "a1283ddbe01026a3fa25bb3f951f9927cfa73cef50ab8eff929813561902b38b"
+        },
+        {
+          "round": 6,
+          "side": "main",
+          "benchmark": "BenchmarkReclaimLargeJobs_1000Node",
+          "iterations": 1,
+          "metrics": {
+            "ns/op": 1629434000.0,
+            "B/op": 511957992.0,
+            "allocs/op": 3452289.0
+          },
+          "log": "/private/tmp/kai-elastic-profiles/linux-packed-large-pair-round-6-main.log",
+          "sha256": "a1283ddbe01026a3fa25bb3f951f9927cfa73cef50ab8eff929813561902b38b"
+        }
+      ],
+      "summary": {
+        "BenchmarkReclaimLargeJobs_1000Node": {
+          "main": {
+            "ns/op": 1543709563.0,
+            "B/op": 511955096.0,
+            "allocs/op": 3452289.5
+          },
+          "fixed": {
+            "ns/op": 1243730000.0,
+            "B/op": 400060204.0,
+            "allocs/op": 2300138.0
+          },
+          "delta_percent": {
+            "ns/op": -19.432383538327535,
+            "B/op": -21.856387967275946,
+            "allocs/op": -33.373548191714505
+          }
+        },
+        "BenchmarkReclaimLargeJobs_500Node": {
+          "main": {
+            "ns/op": 555978104.5,
+            "B/op": 209876724.0,
+            "allocs/op": 1731641.5
+          },
+          "fixed": {
+            "ns/op": 452173479.5,
+            "B/op": 158490976.0,
+            "allocs/op": 1155405.0
+          },
+          "delta_percent": {
+            "ns/op": -18.670631839603313,
+            "B/op": -24.48377648585748,
+            "allocs/op": -33.27689362954168
+          }
+        }
+      },
+      "candidate_code_commit": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
+      "fixture_layout": "packed: node=i/8",
+      "metadata_correction": "Timing-boundary description corrected after copying the elastic comparison helper; measured samples/logs unchanged.",
+      "overlay_sha256": "9d0db466eb3032782c4a720478f7199c909d12a1c521c093714aed1f1d673925",
+      "fixture_sha256": "59551d78794ef6b2df38a0220b365c28c97bacbf592cce9a2b3556383eb0743b"
+    },
+    "control_change": "Only running-job NodeName changes from node=i%NumNodes to node=i/GPUsPerNode. These benchmark cases use8GPUs/node,1GPU/victim; job creation ordering and requests unchanged. No production source or live workload changes.",
+    "actual_live_layout": "not captured; existing AWS sessions expired; cannot attribute live behavior to packed geometry",
+    "live_timer": "PodGroup.CreationTimestamp to maximum successful PodScheduled.LastTransitionTime",
+    "benchmark_timer": "BuildSession + reclaim.Execute + final Pipelined/Releasing validation + mocks; no external eviction/binding",
+    "existing_live_phase_access": "Requested refreshed AWS profile from user; matrix execution unaffected",
+    "control_binaries": {
+      "main": "13b96d1acd6cf061ded261b46eb8fef10bbfdeadeaf20c6bc278176f68e42fd5",
+      "fixed": "6159de04171bb2c6ce9cc49e108e0c17e38ba4f9e96b49256fcc9d619c2516dc"
+    },
+    "conditional_eviction_transport_bound": {
+      "scheduler_client_default_qps": 50,
+      "scheduler_client_default_burst": 300,
+      "setup_overrides_scheduler_rate": false,
+      "per_victim_request": "individual CoreV1.Pod DELETE",
+      "session_close": "waits for cache eviction workers before next cycle",
+      "lower_bound_seconds": {
+        "500nodes_2000deletes": 34,
+        "1000nodes_4000deletes": 74
+      },
+      "formula": "max(0,(required_deletes-initial_full_burst)/QPS)",
+      "conditions": [
+        "one active scheduler client/shard",
+        "no runtime rate override/custom limiter/restarts",
+        "required victim deletes occur after metric start",
+        "initial cluster fully occupied by single-GPU victims"
+      ],
+      "limitations": [
+        "not an observed runtime throttle attribution",
+        "overlaps CPU work; do not add to benchmark time",
+        "other requests sharing bucket may consume tokens",
+        "deployed flags/request telemetry not available with expired AWS access"
+      ]
+    }
+  },
+  "public_ci": {
+    "head": "5c8adc28186cf856aeff97a72d3abd01fba7cd26",
+    "pull_request_run": 47757557146,
+    "pr_conclusion": "success",
+    "pr_attempt": 2,
+    "coverage_failed_job": 146428586385,
+    "coverage_retry_job": 146432264160,
+    "coverage_retry_conclusion": "success",
+    "performance_run": 47757557100,
+    "performance_job": 146424272322,
+    "performance_conclusion": "success",
+    "performance_baseline": "6b9b27739fe775501b267df64e78a0b5129b7054",
+    "run_metadata_base": "f02caaa0633bc131e2fa603c17c6a028fc2b13cb",
+    "pinned_comparison_baseline": "80fdef6373cedf3cec052b2942b8da82bce576db",
+    "regression_gate": "runtime >50% and p<0.05",
+    "benchmark_report_artifact_id": 16034511035,
+    "benchmark_report_artifact_sha256": "5cc94208a37f70c3457668932ace4d8d5ba424eb180a72c0222af8e0841f5806",
+    "reported_examples": {
+      "ManySingleGPU500_runtime_percent": 11.34,
+      "ManySingleGPU500_minruntime_runtime_percent": 9.46,
+      "PreemptActionMedium_runtime_percent": 8.26,
+      "Unschedulable100_runtime_percent": 4.85,
+      "LargeJobs1000_runtime_percent": -71.04,
+      "elastic_main_delta": "unavailable: benchmark exists only on PR side"
     }
   }
 }

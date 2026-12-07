@@ -51,6 +51,18 @@ from 590 to 23 at 500 nodes and 1447 to 42 at 1000 nodes; these counts include
 initialization/setup. These profiled single-iteration results establish the cause
 and its removal, not repeated live-cluster performance.
 
+Six alternating unprofiled Linux pairs confirm the improvement against exact
+main, with no concurrent local builds/tests/lint:
+
+| Nodes | Main median seconds | Fixed median seconds | Runtime | Bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 500 | 0.281 | 0.240 | -14.36% | -44.31% |
+| 1000 | 1.088 | 0.921 | -15.39% | -45.53% |
+
+The tested fixed code commit is
+`5c8adc28186cf856aeff97a72d3abd01fba7cd26`; later report-only updates do not
+change those production sources.
+
 ## Correction and safety conditions
 
 The initial queue peek can now offer its first atomic singleton eviction batch
@@ -131,3 +143,176 @@ Standard Docker-backed `make test` and `make validate` also pass, including
 zero lint issues. Live results are pending; do not interpret launcher success
 as a completed scale test. [Machine-readable evidence](elastic-reclaim-performance.json)
 records the source hashes, paired samples and exact comparison attempts.
+
+## Why earlier benchmark gains did not establish scale-test gains
+
+The earlier six-case local comparison sampled selected 10/100-node job shapes.
+Existing larger CI cases also existed, but increasing node count for many small
+victim jobs does not exercise one large elastic victim repeatedly yielding single
+pods. The former can use the one-task-job shortcut; the latter entered full batch
+rank capture for each independent reclaimer. The new elastic benchmark reproduces
+that missing path and its allocation/GC regression on both Darwin and Linux.
+The failure was workload/path coverage, not evidence that timing benchmarks are
+incapable of detecting the problem.
+
+The measurement boundaries also differ. The original six benchmarks include
+fixture/session construction and scheduler actions with mocked external effects.
+The new elastic benchmark excludes construction to isolate action cost. Live
+tests include API creation, informer propagation, repeated scheduling cycles,
+eviction, binding and controller reconciliation. Lower solver CPU time therefore
+does not establish an equal reduction in end-to-end completion time. This is an
+architectural distinction, not a measured attribution of the topology or research
+regressions to a particular external component.
+
+Aggregate benchmark runtime also does not establish p95 decision latency. Costly
+individual decisions, failed probes and resource pressure can delay other jobs.
+The current investigation measures the elastic rank-capture/GC cause; it does not
+claim CPU attribution for every live-matrix scenario. Distributed reclaim and
+consolidation did improve in the original live runs, but those wins did not
+justify an overall performance claim. The final matrix must retain all outcomes,
+remaining regressions and single-run variability rather than average them into
+one unqualified speedup.
+
+## Half-cluster capacity: the closer benchmark counterpart
+
+`BenchmarkReclaimLargeJobs` does match the live half-capacity scenario's main
+cardinalities: eight single-GPU victim jobs per node and one gang of N/2 pods,
+each requesting eight GPUs. The missing-elastic-workload explanation does not
+explain this case. Six alternating Linux pairs at the matching scales confirm
+that the benchmark improvement survives scaling:
+
+| Nodes | Main median seconds | Fixed median seconds | Runtime |
+| --- | ---: | ---: | ---: |
+| 500 | 1.386 | 0.527 | -62.00% |
+| 1000 | 5.198 | 1.566 | -69.87% |
+
+CPU profiles also show lower reclaim-action CPU, rather than merely faster
+fixture construction. However, the benchmark stops at mocked victim release and
+root pipelining; the live metric is PodGroup creation through the last successful
+PodScheduled timestamp. The benchmark's absolute savings cannot be subtracted
+from live timings measured on different machines/configurations to identify
+which live phase dominates. The available aggregate reports do not provide that
+phase attribution. The live timestamps also have second precision, which limits
+visibility of small changes; this does not establish the cause of any given tie.
+
+There is a further verified fixture sensitivity. Jobs have strictly ordered
+creation times, and victim placement is hardcoded as `node=i%N`. A rank-ordered
+prefix then needs approximately `7N+k` one-GPU victims before k whole eight-GPU
+nodes can become available. Repeated prefix probes can revisit that large prefix;
+full-first search benefits from avoiding those repetitions.
+
+A temporary Go-overlay control changes only placement to `node=i/8`, keeping
+counts, GPU requests and creation ordering unchanged. Six alternating pairs give:
+
+| Nodes | Main packed seconds | Fixed packed seconds | Runtime |
+| --- | ---: | ---: | ---: |
+| 500 | 0.556 | 0.452 | -18.67% |
+| 1000 | 1.544 | 1.244 | -19.43% |
+
+This demonstrates that the benchmark gain depends strongly on rank/placement
+geometry. It does not establish the live geometry: direct cluster access was
+unavailable with expired local AWS sessions, and refreshed access was requested.
+The live reclaimer queue also uses automatic quota within a hierarchy, whereas
+the benchmark fixes its deserved GPU quota at `8N`; resolved live entitlement must
+be inspected before assigning that difference an effect.
+
+The full-capacity live case is a different victim shape: it starts with full-node
+eight-GPU victims. At 500 nodes, half-capacity reclaim can evict 2,000 single-GPU pods,
+while full-capacity reclaim can evict 500 full-node pods. Their GPU-capacity labels
+alone therefore do not make their external eviction work comparable. Neither
+this count difference nor the layout control proves an API/binder bottleneck;
+that still requires actual live phase evidence.
+
+## Public CI, separate baseline
+
+Public build, standard tests and all e2e categories passed for code commit
+`5c8adc28`. A coverage-report artifact download failed with HTTP 502; only that
+reporting job was retried, successfully. Passing tests were not rerun.
+
+The public performance job also passed its own gate, which rejects runtime
+regressions above 50% with p<0.05. Its actual checkout baseline was
+`6b9b27739fe775501b267df64e78a0b5129b7054`, different from the event metadata
+base `f02caaa0` and the exact live baseline `80fdef63`. These results must not be
+silently merged with the pinned-baseline comparison.
+
+Significant reported runtime regressions include single-GPU full-cycle at 500 nodes
++11.34%, its minimum-runtime variant +9.46%, preempt medium +8.26%, and
+unschedulable at 100 nodes +4.85%. Large-job at 1000 nodes improves 71.04%. Elastic benchmark
+rows exist only on the PR side, so this CI report cannot establish a main-relative
+elastic speedup. The 500-node single-GPU regression remains a review flag despite
+the successful CI conclusion.
+
+## Source-supported eviction transport bound
+
+There is a concrete unmodeled transport mechanism beyond generic API overhead.
+The scheduler's CLI defaults are 50 QPS and burst 300; server initialization applies
+those to its Kubernetes REST config. The standard live launcher and scale setup
+leave those scheduler flags unchanged, although the setup raises binder and
+podgrouper client limits. Actual deployed arguments remain unobserved here.
+
+`SchedulerCache.Evict` dispatches asynchronous workers, and each default-evictor
+worker makes an individual Kubernetes pod DELETE. Framework session closure
+waits for these workers before the next scheduling cycle. The benchmark uses
+mock cache operations, so it does not pay the API-token wait or run actual worker
+completion. The typed Kubernetes clientset shares one token bucket between its
+core-resource requests; separate KAI, binder and podgrouper clients have separate
+buckets and must not be counted into this 50 QPS budget.
+
+With one active scheduler client at those defaults, a full initial bucket, no
+client restart/custom limiter, and all needed deletions after the metric starts,
+the optimistic token-issuance lower bound is `max(0,(D-300)/50)` seconds:
+
+| Half-cluster case | Required one-GPU victim deletes | Conditional lower bound |
+| --- | ---: | ---: |
+| 500 fully occupied nodes | 2000 | 34 seconds |
+| 1000 fully occupied nodes | 4000 | 74 seconds |
+
+Other requests sharing the bucket consume more tokens; server and informer
+latencies can add further delay. These bounds overlap solver CPU and must not be
+added to benchmark time. They establish a concrete conditional mechanism for
+large action-CPU gains to have a modest effect on live completion, not a measured
+decomposition of the 69s/155s observations. Inspect deployed flags, actual DELETE
+counts, close-session timing and client-throttling evidence before declaring the
+actual bottleneck. A live result below a bound would falsify at least one of its
+assumptions.
+
+## Fresh live 500-node comparison (interim)
+
+Both reports contain 20 successful test records, use the pinned `80fdef63`/`5c8adc28`
+sources, and match declared resources, five real nodes, 500 simulated nodes and
+empty test focus. Workload dimensions and recorded outcome counters match;
+there are no outcome-count changes. This is one fresh pair, not a significance
+study. The 1000-node pair remains pending.
+
+| Metric | Main seconds | Fixed seconds | Change |
+| --- | ---: | ---: | ---: |
+| Allocate with preferred topology | 113.169 | 89.826 | -20.63% |
+| Allocate without preferred topology | 58.644 | 89.565 | +52.73% |
+| Disaggregated inference allocation | 91.032 | 32.251 | -64.57% |
+| Disaggregated inference reclaim | 1.834 | 1.052 | -42.63% |
+| Zone-constrained hero job reclaim | 74.480 | 71.506 | -3.99% |
+| Fill Cluster with single GPU Jobs | 77.076 | 76.560 | -0.67% |
+| Fill Cluster with single GPU Jobs - scheduler is running while submitting jobs | 174.272 | 174.051 | -0.13% |
+| Fill Cluster with single GPU Jobs with 400 pending tasks in background | 76.955 | 76.733 | -0.29% |
+| Average time to unschedulable for distributed job | 216.100 | 203.500 | -5.83% |
+| Reclaim time for one very large job (250 pods) | 68.000 | 69.000 | +1.47% |
+| Measuring reclaim time for single GPU | 1.422 | 1.386 | -2.53% |
+| Reclaim 4000 single GPU Jobs | 241.002 | 214.105 | -11.16% |
+| Multi Node Reclaim for distributed jobs | 95.833 | 88.912 | -7.22% |
+| Consolidation to run multiple distributed jobs | 34.839 | 31.184 | -10.49% |
+| Reclaim time for one very large job (500 pods) | 25.000 | 28.000 | +12.00% |
+| Elastic distributed job reclaim | 11.852 | 12.383 | +4.49% |
+| Mixed fractions saturation - allocation | 407.797 | 410.048 | +0.55% |
+| Mixed fractions saturation - scheduling | 407.797 | 410.048 | +0.55% |
+| Research workloads - decision latency p95 | 224.750 | 293.816 | +30.73% |
+| Research workloads - decision latency max | 224.750 | 293.816 | +30.73% |
+
+The large elastic slowdown is removed at 500 nodes: the previous branch run took
+34.5s; the fixed run takes 12.383s against 11.852s on fresh main. This establishes
+return to near-baseline timing in this pair, not a statistically demonstrated
+live speedup. Half-capacity reclaim remains 68→69s despite the microbenchmark
+improvement. Research p95 remains worse, 224.750→293.816s. Allocate without
+preferred topology is also slower in this pair; several topology/inference
+metrics vary substantially across the original and refreshed runs, so their
+single-run direction must not be treated as causal proof. Overall performance
+remains mixed.
