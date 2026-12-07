@@ -38,11 +38,39 @@ const migrationLinePlugin = {
 
 Chart.register(migrationLinePlugin);
 
+function renderList(items, tag = 'ul') {
+  return `<${tag}>${items.map(item => `<li>${esc(item)}</li>`).join('')}</${tag}>`;
+}
+
+function renderTestInfo(info) {
+  if (!info) return '';
+  const parts = [
+    `<p>${esc(info.checks)}</p>`,
+    info.notes ? `<p class="info-note">${esc(info.notes)}</p>` : '',
+    `<h4>Services exercised</h4><p>${info.services.map(name => `<code>${esc(name)}</code>`).join(' ')}</p>`,
+    `<h4>Flow</h4>${renderList(info.flow, 'ol')}`,
+    info.variants ? `<h4>Variants</h4>${renderList(info.variants)}` : '',
+    `<h4>What is measured</h4><p>${esc(info.timing)}</p>`,
+  ];
+  return `<details class="test-info"><summary>About this test</summary>${parts.join('')}</details>`;
+}
+
+function renderSetupInfo() {
+  const { SETUP } = ScaleTestInfo;
+  return `
+    <details class="test-info setup-info">
+      <summary>${esc(SETUP.title)}</summary>
+      ${SETUP.paragraphs.map(text => `<p>${esc(text)}</p>`).join('')}
+      <h4>Reproduce locally</h4>${renderList(SETUP.reproduce, 'ol')}
+    </details>`;
+}
+
 function renderChartCards() {
   const grid = document.getElementById('metrics-grid');
-  grid.innerHTML = ScaleTestMetrics.CHART_CONFIGS.map(config => `
+  grid.innerHTML = renderSetupInfo() + ScaleTestMetrics.CHART_CONFIGS.map(config => `
     <section class="chart-card">
-      <h3 class="chart-title">${config.title}</h3>
+      <h3 class="chart-title">${esc(config.title)}</h3>
+      ${renderTestInfo(ScaleTestInfo.INFO[config.id])}
       <div class="chart-wrapper"><canvas id="chart-${config.id}"></canvas></div>
     </section>`).join('');
 }
