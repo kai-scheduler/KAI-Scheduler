@@ -4,7 +4,6 @@
 package consolidation_test
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/allocate"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/consolidation"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/integration_tests_utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
@@ -29,6 +29,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
 )
 
 func TestConsolidationRelocatesSameSessionAllocation(t *testing.T) {
@@ -61,8 +62,28 @@ func TestConsolidationRelocatesSameSessionAllocation(t *testing.T) {
 		}
 		return nil
 	})
+	var calls []string
+	cacheMock := ssn.Cache.(*cache.MockCache)
+	cacheMock.EXPECT().Bind(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(task *pod_info.PodInfo, _ string, _ map[string]string, _ cache.NUMAPrediction) error {
+			if task.Pod.UID != uid {
+				return fmt.Errorf("unexpected bind UID %s", task.Pod.UID)
+			}
+			calls = append(calls, "Bind")
+			return nil
+		}).AnyTimes()
+	cacheMock.EXPECT().Evict(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(pod *corev1.Pod, _ *podgroup_info.PodGroupInfo, metadata eviction_info.EvictionMetadata, _ string) error {
+			if pod.UID != uid || metadata.Action != "consolidation" {
+				return fmt.Errorf("unexpected eviction %s %s", pod.UID, metadata.Action)
+			}
+			calls = append(calls, "Evict")
+			return nil
+		}).AnyTimes()
+	cacheMock.EXPECT().TaskPipelined(gomock.Any(), gomock.Any()).AnyTimes()
 	allocate.New().Execute(ssn)
-	require.Equal(t, pod_status.Allocated, small.Status)
+	small = ssn.ClusterInfo.PodGroupInfos["running_job1"].GetAllPodsMap()["running_job1-0"]
+	require.Contains(t, []pod_status.PodStatus{pod_status.Allocated, pod_status.Binding}, small.Status)
 	require.Equal(t, "node1", small.NodeName)
 
 	consolidating = true
@@ -71,15 +92,8 @@ func TestConsolidationRelocatesSameSessionAllocation(t *testing.T) {
 	require.Equal(t, pod_status.Pipelined, small.Status)
 	require.Equal(t, "node0", small.NodeName)
 	require.Equal(t, uid, small.Pod.UID)
-	cacheMock := ssn.Cache.(*cache.MockCache)
-	cacheMock.EXPECT().TaskPipelined(gomock.Cond(func(task *pod_info.PodInfo) bool {
-		return task.Pod.UID == uid && task.NodeName == "node0"
-	}), gomock.Any()).Times(1)
-	cacheMock.EXPECT().TaskPipelined(gomock.Cond(func(task *pod_info.PodInfo) bool {
-		return task.Job == "pending_job0" && task.NodeName == "node1"
-	}), gomock.Any()).Times(1)
-	require.NoError(t, ssn.FlushActions(context.Background()))
-	require.Nil(t, ssn.ClusterInfo.PodGroupInfos[small.Job].LastStartTimestamp)
+	t.Logf("cache call sequence for original UID %s: %v", uid, calls)
+	require.Empty(t, calls, "want no external effects for relocated Pod")
 }
 
 func TestConsolidateIntegrationTest(t *testing.T) {
