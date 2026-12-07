@@ -37,6 +37,7 @@ func AllocateFractionalGPUTaskToNode(ssn *framework.Session, stmt *framework.Sta
 		return false
 	}
 
+	ssn.CapturePlacementBaseline(pod)
 	pod.SetFractionalGpuGroups(gpuForSharing.FractionalGpuGroups)
 
 	isPipelineOnly := mustPipeline || gpuForSharing.IsReleasing

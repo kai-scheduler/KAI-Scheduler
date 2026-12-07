@@ -41,6 +41,7 @@ func (pp *numaPlugin) seedPlacements(ssn *framework.Session) {
 			}
 			record := resolvePlacementRecord(task.Pod, bindRequestZones(ssn, task.Pod))
 			task.NUMAPlacement = placementFromRecord(record, node.NumaTopology)
+			ssn.SetOpeningNUMAPlacement(task)
 		}
 	}
 }

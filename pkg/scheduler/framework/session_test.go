@@ -92,7 +92,6 @@ func TestCloseSessionReleasesSnapshotReferencesWhileSessionIsLive(t *testing.T) 
 func TestCloseSessionSkipsStatusWritesWhenActionsAreEmpty(t *testing.T) {
 	for _, actions := range []string{"", " , ", "   "} {
 		cacheMock := scheduler_cache.NewMockCache(gomock.NewController(t))
-		cacheMock.EXPECT().WaitForWorkers(gomock.Any()).Times(1)
 		closeSession(sessionWithOneJob(cacheMock, &conf.SchedulerConfiguration{Actions: actions}))
 	}
 }
@@ -101,13 +100,11 @@ func TestCloseSessionRecordsStatusWhenActionsAreConfigured(t *testing.T) {
 	for _, actions := range []string{"allocate", "allocate, , reclaim"} {
 		cacheMock := scheduler_cache.NewMockCache(gomock.NewController(t))
 		cacheMock.EXPECT().RecordJobStatusEvent(gomock.Any(), gomock.Any()).Return(nil).Times(1)
-		cacheMock.EXPECT().WaitForWorkers(gomock.Any()).Times(1)
 		closeSession(sessionWithOneJob(cacheMock, &conf.SchedulerConfiguration{Actions: actions}))
 	}
 
 	cacheMock := scheduler_cache.NewMockCache(gomock.NewController(t))
 	cacheMock.EXPECT().RecordJobStatusEvent(gomock.Any(), gomock.Any()).Return(nil).Times(1)
-	cacheMock.EXPECT().WaitForWorkers(gomock.Any()).Times(1)
 	closeSession(sessionWithOneJob(cacheMock, nil))
 }
 

@@ -65,11 +65,17 @@ func (s *Statement) Rollback(cp Checkpoint) error {
 
 func (s *Statement) Evict(reclaimeeTask *pod_info.PodInfo, message string,
 	evictionMetadata eviction_info.EvictionMetadata) error {
-	job, node, err := s.validateEviction(reclaimeeTask)
+	return s.evict(reclaimeeTask, message, evictionMetadata, false)
+}
+
+func (s *Statement) evict(reclaimeeTask *pod_info.PodInfo, message string,
+	evictionMetadata eviction_info.EvictionMetadata, simulateTermination bool) error {
+	job, node, err := s.validateEviction(reclaimeeTask, simulateTermination)
 	if err != nil {
 		return err
 	}
-	previous := s.captureEvictionState(reclaimeeTask)
+	s.ssn.CapturePlacementBaseline(reclaimeeTask)
+	previous := captureTaskState(reclaimeeTask)
 	if err := s.applyEviction(reclaimeeTask, job, node, previous); err != nil {
 		return err
 	}
@@ -82,9 +88,9 @@ func (s *Statement) Evict(reclaimeeTask *pod_info.PodInfo, message string,
 	return nil
 }
 
-func (s *Statement) validateEviction(task *pod_info.PodInfo) (*podgroup_info.PodGroupInfo, *node_info.NodeInfo, error) {
+func (s *Statement) validateEviction(task *pod_info.PodInfo, simulateTermination bool) (*podgroup_info.PodGroupInfo, *node_info.NodeInfo, error) {
 	s.ssn.initActionJournal()
-	if s.ssn.actionJournal.closed || !pod_status.IsActiveAllocatedStatus(task.Status) {
+	if s.ssn.actionJournal.closed || (!pod_status.IsActiveAllocatedStatus(task.Status) && !(simulateTermination && isTerminating(task))) {
 		return nil, nil, fmt.Errorf("cannot evict task %s in status %s", task.Name, task.Status)
 	}
 	if task.Status == pod_status.Pipelined && !s.ssn.isCancellable(task) {
@@ -109,16 +115,6 @@ func (s *Statement) validateEviction(task *pod_info.PodInfo) (*podgroup_info.Pod
 		return nil, nil, fmt.Errorf("node doesn't exist in sesssion: <%s>", task.NodeName)
 	}
 	return job, node, nil
-}
-
-func (s *Statement) captureEvictionState(task *pod_info.PodInfo) *taskState {
-	previous := captureTaskState(task)
-	if initial := s.ssn.actionJournal.initial[task.UID]; initial != nil &&
-		initial.Status != pod_status.Pending && !task.IsVirtualStatus && initial.NUMAPlacement.IsEmpty() {
-		// NUMA session-open hooks reconstruct placement after the identity snapshot.
-		initial.NUMAPlacement = task.NUMAPlacement.Clone()
-	}
-	return previous
 }
 
 func (s *Statement) applyEviction(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo,
@@ -201,7 +197,8 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 	if err := s.validatePlacement(task, hostname, true); err != nil {
 		return err
 	}
-	if s.ssn.restoresOriginalPlacement(task, hostname) {
+	s.ssn.CapturePlacementBaseline(task)
+	if canUndoEviction && s.ssn.restoresOriginalPlacement(task, hostname) {
 		return s.Unevict(task)
 	}
 	// Only update status in session
@@ -228,7 +225,7 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 
 	// If the task already exist on the node, we assume it was evicted before.
 	// If eviction undo is allowed and there is no special reason we should update on the node, then we need to unevict instead of pipelining it.
-	if foundOnNode && canUndoEviction && !gpuPlacementChanged && !numaPlacementChanged {
+	if foundOnNode && canUndoEviction && s.ssn.isCancellable(task) && !gpuPlacementChanged && !numaPlacementChanged {
 		task.FractionalGpuGroups = cloneFractionalGpuGroups(taskOnNode.FractionalGpuGroups)
 		task.NUMAPlacement = taskOnNode.NUMAPlacement.Clone()
 		log.InfraLogger.V(6).Do(func() {
@@ -329,6 +326,7 @@ func (s *Statement) Allocate(task *pod_info.PodInfo, hostname string) error {
 	if err := s.validatePlacement(task, hostname, false); err != nil {
 		return err
 	}
+	s.ssn.CapturePlacementBaseline(task)
 	node := s.ssn.ClusterInfo.Nodes[hostname]
 	previousStatus, previousNodeName := task.Status, task.NodeName
 
@@ -506,7 +504,7 @@ func (s *Statement) Unevict(taskToUnevict *pod_info.PodInfo) error {
 	if err := s.validatePlacement(taskToUnevict, previous.nodeName, true); err != nil {
 		return err
 	}
-	if initial := s.ssn.actionJournal.initial[taskToUnevict.UID]; initial != nil && initial.Status != pod_status.Pending && !s.ssn.restoresOriginalPlacement(taskToUnevict, previous.nodeName) {
+	if initial := s.ssn.actionJournal.initial[taskToUnevict.UID]; initial != nil && initial.status != pod_status.Pending && !s.ssn.restoresOriginalPlacement(taskToUnevict, previous.nodeName) {
 		return fmt.Errorf("cannot restore changed placement of %s", taskToUnevict.Name)
 	}
 	if err := s.unevict(taskToUnevict, s.ssn.ClusterInfo.Nodes[previous.nodeName], previous); err != nil {
@@ -615,7 +613,7 @@ func (s *Statement) undoOperation(index int) error {
 	case evictOperation:
 		operation := op.(evictOperation)
 		redoOperation = func() error {
-			return s.Evict(taskToUndo, operation.message, operation.evictionMetadata)
+			return s.evict(taskToUndo, operation.message, operation.evictionMetadata, operation.previousState.status == pod_status.Releasing)
 		}
 	case pipelineOperation:
 		operation := op.(pipelineOperation)

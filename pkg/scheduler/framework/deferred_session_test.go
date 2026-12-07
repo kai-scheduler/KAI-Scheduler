@@ -310,7 +310,7 @@ func TestDeferredSessionRestoresRunningPlacementWithoutDelete(t *testing.T) {
 	require.NoError(t, stmt.Evict(task, "reclaim", eviction_info.EvictionMetadata{}))
 	require.NoError(t, stmt.Commit())
 	restore := deferredTestStatement(ssn)
-	require.NoError(t, restore.Pipeline(task, "node0", false))
+	require.NoError(t, restore.Pipeline(task, "node0", true))
 	require.NoError(t, restore.Commit())
 	require.NoError(t, ssn.FlushActions(context.Background()))
 	assert.Empty(t, c.creates)
@@ -324,14 +324,17 @@ func TestDeferredSessionRestoresRunningPlacementWithoutDelete(t *testing.T) {
 
 func TestDeferredSessionRestoresRunningNUMAPlacementSeededAfterJournalOpen(t *testing.T) {
 	ssn, task, _, c := deferredTestSession(pod_status.Running)
-	require.Empty(t, task.NUMAPlacement)
-	seeded := pod_info.NUMAPlacement{{ZoneIndex: 0}}
+	require.True(t, task.NUMAPlacement.IsEmpty())
+	seeded := pod_info.NUMAPlacement{Zones: []pod_info.ZonePlacement{{ZoneIndex: 0}}}
+	ssn.CapturePlacementBaseline(task)
+	seeded.MemoryGroups = []pod_info.MemoryGroupPlacement{{Mask: 1}}
 	task.NUMAPlacement = seeded.Clone()
+	ssn.SetOpeningNUMAPlacement(task)
 	evict := deferredTestStatement(ssn)
 	require.NoError(t, evict.Evict(task, "reclaim", eviction_info.EvictionMetadata{}))
 	require.NoError(t, evict.Commit())
 	restore := deferredTestStatement(ssn)
-	require.NoError(t, restore.Pipeline(task, "node0", false))
+	require.NoError(t, restore.Pipeline(task, "node0", true))
 	require.NoError(t, restore.Commit())
 	require.NoError(t, ssn.FlushActions(context.Background()))
 	assert.Equal(t, pod_status.Running, task.Status)
@@ -689,4 +692,25 @@ func TestDeferredSessionBoundsWorkerConcurrency(t *testing.T) {
 	assert.Len(t, c.creates, 4)
 	assert.Equal(t, 4, c.published)
 	assert.Equal(t, 4, c.finalized)
+}
+
+func TestDeferredBaselineCapturedBeforePrePredicate(t *testing.T) {
+	ssn, task, _, _ := deferredTestSession(pod_status.Pending)
+	require.Empty(t, ssn.actionJournal.initial)
+	ssn.AddPrePredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo) error {
+		task.ExtendedResourceClaim = &pod_info.ExtendedResourceClaim{UID: "new-claim"}
+		return nil
+	})
+	require.NoError(t, ssn.PrePredicateFn(task, ssn.ClusterInfo.PodGroupInfos[task.Job]))
+	require.NotNil(t, task.ExtendedResourceClaim)
+	require.Nil(t, ssn.actionJournal.initial[task.UID].extendedClaim)
+
+	stmt := ssn.Statement()
+	require.NoError(t, stmt.Allocate(task, "node0"))
+	require.NoError(t, stmt.Commit())
+	stmt = ssn.Statement()
+	require.NoError(t, stmt.Evict(task, "reclaim", eviction_info.EvictionMetadata{}))
+	require.NoError(t, stmt.Commit())
+	require.NoError(t, ssn.FlushActions(context.Background()))
+	require.Nil(t, task.ExtendedResourceClaim)
 }

@@ -226,6 +226,7 @@ func (pp *numaPlugin) seedMemoryGroups(ssn *framework.Session) {
 			}
 			if !requestsMemory(task.Pod, resourcesByNode[node.Name]) {
 				applySeededMemoryPlacement(task, seededMemoryPlacement{})
+				ssn.SetOpeningNUMAPlacement(task)
 				continue
 			}
 			placement, found := placements[memoryOwner(task)]
@@ -233,6 +234,7 @@ func (pp *numaPlugin) seedMemoryGroups(ssn *framework.Session) {
 				placement = seedMemoryPlacement(ssn, task, node.NumaTopology)
 			}
 			applySeededMemoryPlacement(task, placement)
+			ssn.SetOpeningNUMAPlacement(task)
 		}
 	}
 }

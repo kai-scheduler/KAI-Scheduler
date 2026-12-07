@@ -12,6 +12,7 @@ import (
 	"math/rand"
 	"net"
 	"reflect"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/metrics"
@@ -31,13 +33,27 @@ import (
 )
 
 type actionJournal struct {
-	initial                map[common_info.PodID]*pod_info.PodInfo
+	opening                map[common_info.PodID]openingPodState
+	initial                map[common_info.PodID]*podBaseline
 	initialStartTimestamps map[common_info.PodGroupID]*time.Time
 	effects                map[common_info.PodID]*sessionAction
 	order                  []common_info.PodID
 	closed                 bool
 	nextSequence           int
 	nextBatch              int
+}
+
+type openingPodState struct {
+	status         pod_status.PodStatus
+	hasBindRequest bool
+}
+
+type podBaseline struct {
+	taskState
+	acceptedGPU       resource_info.GpuResourceRequirement
+	acceptedResources resource_info.ResourceVector
+	receivedType      pod_info.ResourceReceivedType
+	extendedClaim     *pod_info.ExtendedResourceClaim
 }
 
 type sessionAction struct {
@@ -58,24 +74,56 @@ func freezeTask(task *pod_info.PodInfo) *pod_info.PodInfo {
 	clone := task.Clone()
 	clone.Pod = task.Pod.DeepCopy()
 	clone.FractionalGpuGroups = cloneFractionalGpuGroups(task.FractionalGpuGroups)
-	if task.ExtendedResourceClaim != nil {
-		claim := *task.ExtendedResourceClaim
-		if claim.Allocation != nil {
-			claim.Allocation = claim.Allocation.DeepCopy()
-		}
-		clone.ExtendedResourceClaim = &claim
-	}
+	clone.ExtendedResourceClaim = copyExtendedClaim(task.ExtendedResourceClaim)
 	if task.BindRequest != nil {
 		clone.BindRequest = bindrequest_info.NewBindRequestInfo(task.BindRequest.BindRequest.DeepCopy())
 	}
 	return clone
 }
 
+func copyExtendedClaim(claim *pod_info.ExtendedResourceClaim) *pod_info.ExtendedResourceClaim {
+	if claim == nil {
+		return nil
+	}
+	return &pod_info.ExtendedResourceClaim{UID: claim.UID, Allocation: claim.Allocation.DeepCopy()}
+}
+
+// CapturePlacementBaseline saves the original state before planning changes a task.
+func (ssn *Session) CapturePlacementBaseline(task *pod_info.PodInfo) {
+	if ssn.ClusterInfo == nil {
+		return
+	}
+	ssn.initActionJournal()
+	opening, exists := ssn.actionJournal.opening[task.UID]
+	if !exists || task.IsResizeStandIn || ssn.actionJournal.initial[task.UID] != nil {
+		return
+	}
+	state := captureTaskState(task)
+	state.status = opening.status
+	ssn.actionJournal.initial[task.UID] = &podBaseline{
+		taskState:         *state,
+		acceptedGPU:       *task.AcceptedGpuRequirement.Clone(),
+		acceptedResources: slices.Clone(task.AcceptedResourceVector),
+		receivedType:      task.ResourceReceivedType,
+		extendedClaim:     copyExtendedClaim(task.ExtendedResourceClaim),
+	}
+}
+
+// SetOpeningNUMAPlacement updates a baseline captured before the NUMA opening hook.
+func (ssn *Session) SetOpeningNUMAPlacement(task *pod_info.PodInfo) {
+	if ssn.actionJournal == nil {
+		return
+	}
+	if initial := ssn.actionJournal.initial[task.UID]; initial != nil && initial.nodeName == task.NodeName {
+		initial.numaPlacement = task.NUMAPlacement.Clone()
+	}
+}
+
 func (ssn *Session) initActionJournal() {
 	if ssn.actionJournal != nil {
 		return
 	}
-	ssn.actionJournal = &actionJournal{initial: map[common_info.PodID]*pod_info.PodInfo{}, effects: map[common_info.PodID]*sessionAction{}}
+	ssn.actionJournal = &actionJournal{opening: map[common_info.PodID]openingPodState{}, initial: map[common_info.PodID]*podBaseline{}, effects: map[common_info.PodID]*sessionAction{}}
 	ssn.actionJournal.initialStartTimestamps = map[common_info.PodGroupID]*time.Time{}
 	for _, job := range ssn.ClusterInfo.PodGroupInfos {
 		ssn.actionJournal.initialStartTimestamps[job.UID] = nil
@@ -84,15 +132,18 @@ func (ssn *Session) initActionJournal() {
 			ssn.actionJournal.initialStartTimestamps[job.UID] = &stamp
 		}
 		for id, task := range job.GetAllPodsMap() {
-			ssn.actionJournal.initial[id] = freezeTask(task)
+			key := bindrequest_info.NewKey(task.Namespace, task.Name)
+			ssn.actionJournal.opening[id] = openingPodState{
+				status:         task.Status,
+				hasBindRequest: task.BindRequest != nil || ssn.ClusterInfo.BindRequests[key] != nil,
+			}
 		}
 	}
 }
 
 func (ssn *Session) isCancellable(task *pod_info.PodInfo) bool {
-	initial := ssn.actionJournal.initial[task.UID]
-	return initial != nil && initial.Status == pod_status.Pending && initial.BindRequest == nil &&
-		ssn.ClusterInfo.BindRequests[bindrequest_info.NewKeyFromPod(initial.Pod)] == nil
+	opening, exists := ssn.actionJournal.opening[task.UID]
+	return exists && opening.status == pod_status.Pending && !opening.hasBindRequest
 }
 
 func (s *Statement) validatePlacement(task *pod_info.PodInfo, hostname string, pipelined bool) error {
@@ -101,14 +152,16 @@ func (s *Statement) validatePlacement(task *pod_info.PodInfo, hostname string, p
 		return fmt.Errorf("session action journal is closed")
 	}
 	node := s.ssn.ClusterInfo.Nodes[hostname]
+	if task.IsResizeStandIn {
+		return fmt.Errorf("cannot place resize stand-in %s", task.Name)
+	}
 	if node == nil || s.ssn.ClusterInfo.PodGroupInfos[task.Job] == nil {
 		return fmt.Errorf("unknown node or job for %s", task.Name)
 	}
 	if task.Status != pod_status.Pending && task.Status != pod_status.Releasing {
 		return fmt.Errorf("cannot place task %s in status %s", task.Name, task.Status)
 	}
-	initial := s.ssn.actionJournal.initial[task.UID]
-	if initial != nil && initial.Status != pod_status.Pending {
+	if initial, exists := s.ssn.actionJournal.opening[task.UID]; exists && initial.status != pod_status.Pending {
 		if !pipelined {
 			return fmt.Errorf("cannot bind active Pod %s under the same UID", task.Name)
 		}
@@ -150,7 +203,7 @@ func (ssn *Session) acceptAction(op Operation, actionName string, batch int) {
 		action.previous, action.previousState = old, operation.previousState
 	case pipelineOperation:
 		action.message = operation.message
-		if initial := ssn.actionJournal.initial[id]; initial != nil && initial.Status != pod_status.Pending && old != nil && old.kind == evict {
+		if old != nil && old.kind == evict && !ssn.isCancellable(action.task) {
 			// The moved victim models its replacement, not a rebind of this UID.
 			metrics.RecordSessionAction(action.kind, action.actionName, "planned")
 			metrics.RecordSessionAction(action.kind, action.actionName, "canceled")
@@ -175,11 +228,11 @@ func (ssn *Session) acceptAction(op Operation, actionName string, batch int) {
 
 func (ssn *Session) restoresOriginalPlacement(task *pod_info.PodInfo, hostname string) bool {
 	initial := ssn.actionJournal.initial[task.UID]
-	return initial != nil && initial.Status != pod_status.Pending && hostname == initial.NodeName &&
-		reflect.DeepEqual(task.FractionalGpuGroups, initial.FractionalGpuGroups) &&
-		task.NUMAPlacement.Equal(initial.NUMAPlacement) &&
-		reflect.DeepEqual(task.ResourceClaimInfo, initial.ResourceClaimInfo) &&
-		reflect.DeepEqual(task.ExtendedResourceClaim, initial.ExtendedResourceClaim)
+	return initial != nil && initial.status != pod_status.Pending && hostname == initial.nodeName &&
+		reflect.DeepEqual(task.FractionalGpuGroups, initial.fractionalGpuGroups) &&
+		task.NUMAPlacement.Equal(initial.numaPlacement) &&
+		reflect.DeepEqual(task.ResourceClaimInfo, initial.resourceClaimInfo) &&
+		reflect.DeepEqual(task.ExtendedResourceClaim, initial.extendedClaim)
 }
 
 // FlushActions joins every worker before publishing results or releasing session state.
@@ -211,16 +264,16 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 				metrics.RecordSessionAction(action.previous.kind, action.previous.actionName, "canceled")
 			}
 			initial := ssn.actionJournal.initial[id]
-			_ = job.UpdateTaskStatus(task, initial.Status)
-			task.NodeName = initial.NodeName
-			task.FractionalGpuGroups = cloneFractionalGpuGroups(initial.FractionalGpuGroups)
-			task.NUMAPlacement = initial.NUMAPlacement.Clone()
-			task.ResourceClaimInfo = initial.ResourceClaimInfo.Clone()
-			task.AcceptedGpuRequirement = *initial.AcceptedGpuRequirement.Clone()
-			task.AcceptedResourceVector = initial.AcceptedResourceVector.Clone()
-			task.ResourceReceivedType = initial.ResourceReceivedType
-			task.ExtendedResourceClaim = initial.ExtendedResourceClaim
-			task.IsVirtualStatus = initial.IsVirtualStatus
+			_ = job.UpdateTaskStatus(task, initial.status)
+			task.NodeName = initial.nodeName
+			task.FractionalGpuGroups = cloneFractionalGpuGroups(initial.fractionalGpuGroups)
+			task.NUMAPlacement = initial.numaPlacement.Clone()
+			task.ResourceClaimInfo = initial.resourceClaimInfo.Clone()
+			task.AcceptedGpuRequirement = *initial.acceptedGPU.Clone()
+			task.AcceptedResourceVector = slices.Clone(initial.acceptedResources)
+			task.ResourceReceivedType = initial.receivedType
+			task.ExtendedResourceClaim = copyExtendedClaim(initial.extendedClaim)
+			task.IsVirtualStatus = initial.isVirtualStatus
 			continue
 		}
 		if action.kind == pipeline {
