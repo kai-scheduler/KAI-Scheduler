@@ -19,6 +19,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -345,6 +346,9 @@ func (ssn *Session) FlushActions(ctx context.Context) error {
 							metrics.RecordSessionAction(action.kind, action.actionName, "intent_conflict")
 							return fmt.Errorf("BindRequest %s/%s has a different intent", action.request.Namespace, action.request.Name)
 						}
+						if out.request.DeletionTimestamp != nil || bindrequest_info.NewBindRequestInfo(out.request).IsFailed() {
+							return fmt.Errorf("BindRequest %s/%s no longer protects a placement", action.request.Namespace, action.request.Name)
+						}
 						return nil
 					}
 					err := ssn.Cache.DeletePod(ctx, action.task.Pod.DeepCopy())
@@ -453,7 +457,7 @@ func sameBindIntent(want, got *schedulingv1alpha2.BindRequest) bool {
 	if want == nil || got == nil {
 		return false
 	}
-	if !reflect.DeepEqual(want.OwnerReferences, got.OwnerReferences) {
+	if uid := bindRequestPodUID(want); uid == "" || uid != bindRequestPodUID(got) {
 		return false
 	}
 	for key, value := range want.Labels {
@@ -467,6 +471,7 @@ func sameBindIntent(want, got *schedulingv1alpha2.BindRequest) bool {
 		}
 	}
 	w, g := want.DeepCopy(), got.DeepCopy()
+	w.Spec.BackoffLimit, g.Spec.BackoffLimit = nil, nil
 	// ResourceClaimInfo is a map; stable ordering makes ambiguous Creates idempotent.
 	sort.Slice(w.Spec.ResourceClaimAllocations, func(i, j int) bool {
 		return w.Spec.ResourceClaimAllocations[i].Name < w.Spec.ResourceClaimAllocations[j].Name
@@ -480,6 +485,15 @@ func sameBindIntent(want, got *schedulingv1alpha2.BindRequest) bool {
 	}
 	gotSpec, err := json.Marshal(g.Spec)
 	return err == nil && string(wantSpec) == string(gotSpec)
+}
+
+func bindRequestPodUID(request *schedulingv1alpha2.BindRequest) types.UID {
+	for _, owner := range request.OwnerReferences {
+		if owner.Kind == "Pod" {
+			return owner.UID
+		}
+	}
+	return ""
 }
 
 func retryableActionError(err error) bool {

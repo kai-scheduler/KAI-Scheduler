@@ -615,24 +615,45 @@ func TestDeferredSessionCancellationBeforeFlushPreventsWrites(t *testing.T) {
 }
 
 func TestDeferredSessionAlreadyExistsRequiresMatchingIntent(t *testing.T) {
-	for _, matches := range []bool{false, true} {
-		t.Run(map[bool]string{false: "different-placement", true: "same-placement"}[matches], func(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		change   func(*schedulingv1alpha2.BindRequest)
+		reusable bool
+	}{
+		{name: "same placement", reusable: true},
+		{name: "different node", change: func(br *schedulingv1alpha2.BindRequest) { br.Spec.SelectedNode = "node1" }},
+		{name: "different Pod UID", change: func(br *schedulingv1alpha2.BindRequest) { br.OwnerReferences[0].UID = "replacement" }},
+		{name: "different memory groups", change: func(br *schedulingv1alpha2.BindRequest) {
+			br.Spec.PredictedNUMAMemoryGroups = []schedulingv1alpha2.NUMAMemoryGroupPlacement{{MemoryNodes: []string{"node-0"}}}
+		}},
+		{name: "deleting", change: func(br *schedulingv1alpha2.BindRequest) { now := metav1.Now(); br.DeletionTimestamp = &now }},
+		{name: "exhausted", change: func(br *schedulingv1alpha2.BindRequest) { br.Status.Phase = schedulingv1alpha2.BindRequestPhaseFailed }},
+		{name: "retries left", reusable: true, change: func(br *schedulingv1alpha2.BindRequest) {
+			br.Status.Phase = schedulingv1alpha2.BindRequestPhaseFailed
+			br.Status.FailedAttempts = 1
+			limit := int32(2)
+			br.Spec.BackoffLimit = &limit
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			ssn, task, _, c := deferredTestSession(pod_status.Pending)
 			stmt := deferredTestStatement(ssn)
 			require.NoError(t, stmt.Allocate(task, "node0"))
 			require.NoError(t, stmt.Commit())
 			c.existing = c.PrepareBindRequest(task, "node0", nil, cache.NUMAPrediction{})
-			if !matches {
-				c.existing.Spec.SelectedNode = "node1"
+			if test.change != nil {
+				test.change(c.existing)
 			}
 			c.createErr = apierrors.NewAlreadyExists(schema.GroupResource{Resource: "bindrequests"}, c.existing.Name)
-			_ = ssn.FlushActions(context.Background())
+			err := ssn.FlushActions(context.Background())
 			require.Len(t, c.creates, 1)
 			assert.Equal(t, 1, c.gets)
-			if matches {
+			if test.reusable {
+				require.NoError(t, err)
 				assert.Equal(t, 1, c.published)
 				assert.Equal(t, pod_status.Binding, task.Status)
 			} else {
+				require.Error(t, err)
 				assert.Zero(t, c.published)
 				assert.Equal(t, pod_status.Allocated, task.Status)
 			}
