@@ -11,15 +11,61 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/admission/webhook/v1alpha2/gpucompute"
 	"github.com/kai-scheduler/api/constants"
+	"github.com/kai-scheduler/api/scheduling/v1alpha2"
 	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 func (p *NvFractions) Validate(ctx context.Context, oldPod, pod *v1.Pod) error {
+	if err := validateComputeImmutable(oldPod, pod); err != nil {
+		return err
+	}
 	if err := p.validateDeviceAnnotations(ctx, oldPod, pod); err != nil {
 		return err
 	}
 	return resources.ValidateGPUFractionRequest(pod)
+}
+
+// validateComputeImmutable rejects changes to the compute request keys, and to the compute sharing mode of a
+// fractional pod, from creation on. A GPU group runs one mode, derived by the scheduler from its pods' annotations,
+// and the runtime cannot resize a running container. The applied key is not a request key and may change.
+func validateComputeImmutable(oldPod, pod *v1.Pod) error {
+	if oldPod == nil {
+		return nil
+	}
+	for key, oldValue := range oldPod.Annotations {
+		if !gpucompute.IsRequestKey(key) {
+			continue
+		}
+		if value, found := pod.Annotations[key]; !found || value != oldValue {
+			return fmt.Errorf("%s is immutable after pod creation", key)
+		}
+	}
+	for key := range pod.Annotations {
+		if _, found := oldPod.Annotations[key]; !found && gpucompute.IsRequestKey(key) {
+			return fmt.Errorf("%s is immutable after pod creation", key)
+		}
+	}
+
+	if !resources.RequestsGPUFraction(oldPod) {
+		return nil
+	}
+	oldContainer, oldMode := effectiveComputeSharingMode(oldPod)
+	container, mode := effectiveComputeSharingMode(pod)
+	if mode != oldMode {
+		if container == "" {
+			container = oldContainer
+		}
+		return fmt.Errorf("%s is immutable after pod creation",
+			resources.CalcGpuComputeSharingModeAnnotationForContainer(container))
+	}
+	return nil
+}
+
+func effectiveComputeSharingMode(pod *v1.Pod) (string, v1alpha2.GPUComputeSharingMode) {
+	container, rawMode, _ := resources.ExtractGpuComputeSharingModeAnnotation(pod)
+	return container, v1alpha2.DefaultGPUComputeSharingMode(v1alpha2.GPUComputeSharingMode(rawMode))
 }
 
 func (p *NvFractions) validateDeviceAnnotations(ctx context.Context, oldPod, pod *v1.Pod) error {

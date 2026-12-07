@@ -11,6 +11,7 @@ import (
 	admissionv1 "k8s.io/api/admission/v1"
 	authenticationv1 "k8s.io/api/authentication/v1"
 	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -563,5 +564,186 @@ func contextWithUser(username string) context.Context {
 		AdmissionRequest: admissionv1.AdmissionRequest{
 			UserInfo: authenticationv1.UserInfo{Username: username},
 		},
+	})
+}
+
+func computeKey(suffix string) string {
+	return constants.NvFractionsAnnotationPrefix + "container-0" + suffix
+}
+
+func fractionPod(annotations map[string]string) *v1.Pod {
+	all := map[string]string{nvFractionsRequestKey("container-0"): "1Gi"}
+	for key, value := range annotations {
+		all[key] = value
+	}
+	return &v1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Annotations: all},
+		Spec:       v1.PodSpec{Containers: []v1.Container{{Name: "container-0"}, {Name: "container-1"}}},
+	}
+}
+
+func TestValidateComputeOnCreate(t *testing.T) {
+	smSharing := map[string]string{computeKey(constants.GpuComputeSharingModeSuffix): "sm-sharing"}
+	with := func(base map[string]string, extra map[string]string) map[string]string {
+		merged := map[string]string{}
+		for key, value := range base {
+			merged[key] = value
+		}
+		for key, value := range extra {
+			merged[key] = value
+		}
+		return merged
+	}
+	request, limit, shareable := computeKey(constants.GpuComputeRequestSuffix),
+		computeKey(constants.GpuComputeLimitSuffix), computeKey(constants.GpuComputeShareableSuffix)
+
+	tests := []struct {
+		name            string
+		annotations     map[string]string
+		wantErrContains string
+	}{
+		{name: "memory only, default mode"},
+		{name: "memory only, sm-sharing", annotations: smSharing},
+		{name: "time-slicing request", annotations: map[string]string{request: "0.29"}},
+		{name: "time-slicing request with applied", annotations: map[string]string{
+			request: "0.29", computeKey(constants.GpuComputeAppliedSuffix): "0.29"}},
+		{name: "time-slicing shareable is ignored", annotations: map[string]string{request: "0.5", shareable: "false"}},
+		{name: "sm-sharing guaranteed", annotations: with(smSharing, map[string]string{request: "2", limit: "2"})},
+		{name: "sm-sharing burstable", annotations: with(smSharing, map[string]string{request: "2", limit: "4"})},
+		{name: "sm-sharing request only", annotations: with(smSharing, map[string]string{request: "2"})},
+		{name: "sm-sharing shareable false guaranteed",
+			annotations: with(smSharing, map[string]string{request: "2", limit: "2", shareable: "false"})},
+		{name: "time-slicing request of one", annotations: map[string]string{request: "1"},
+			wantErrContains: request},
+		{name: "time-slicing request of 1.0", annotations: map[string]string{request: "1.0"},
+			wantErrContains: request},
+		{name: "time-slicing request above one", annotations: map[string]string{request: "1.5"},
+			wantErrContains: request},
+		{name: "time-slicing too many decimals", annotations: map[string]string{request: "0.1234"},
+			wantErrContains: request},
+		{name: "time-slicing limit", annotations: map[string]string{request: "0.5", limit: "0.5"},
+			wantErrContains: "not supported with time-slicing"},
+		{name: "sm-sharing request not an integer", annotations: with(smSharing, map[string]string{request: "1.5"}),
+			wantErrContains: "positive integer"},
+		{name: "sm-sharing zero request", annotations: with(smSharing, map[string]string{request: "0"}),
+			wantErrContains: "positive integer"},
+		{name: "sm-sharing limit without request", annotations: with(smSharing, map[string]string{limit: "2"}),
+			wantErrContains: "requires gpu-compute.request"},
+		{name: "sm-sharing request above limit",
+			annotations:     with(smSharing, map[string]string{request: "4", limit: "2"}),
+			wantErrContains: "must not exceed"},
+		{name: "sm-sharing shareable false on burstable",
+			annotations:     with(smSharing, map[string]string{request: "2", limit: "4", shareable: "false"}),
+			wantErrContains: "allowed only when request equals limit"},
+		{name: "sm-sharing shareable alone", annotations: with(smSharing, map[string]string{shareable: "true"}),
+			wantErrContains: "requires gpu-compute.request"},
+		{name: "shareable not a boolean",
+			annotations:     with(smSharing, map[string]string{request: "2", shareable: "maybe"}),
+			wantErrContains: "must be true or false"},
+		{name: "compute on a container without the fraction",
+			annotations: map[string]string{
+				constants.NvFractionsAnnotationPrefix + "container-1" + constants.GpuComputeRequestSuffix: "0.5"},
+			wantErrContains: "multiple containers"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := New("").Validate(context.Background(), nil, fractionPod(tt.annotations))
+			if tt.wantErrContains != "" {
+				assert.ErrorContains(t, err, tt.wantErrContains)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+
+	t.Run("compute without a memory fraction", func(t *testing.T) {
+		pod := &v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{request: "0.5"}},
+			Spec:       v1.PodSpec{Containers: []v1.Container{{Name: "container-0"}}},
+		}
+		assert.ErrorContains(t, New("").Validate(context.Background(), nil, pod), "requires a GPU memory fraction")
+	})
+
+	t.Run("compute on a whole GPU pod", func(t *testing.T) {
+		pod := &v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{request: "0.5"}},
+			Spec: v1.PodSpec{Containers: []v1.Container{{
+				Name: "container-0",
+				Resources: v1.ResourceRequirements{
+					Limits: v1.ResourceList{constants.NvidiaGpuResource: resource.MustParse("1")},
+				},
+			}}},
+		}
+		assert.ErrorContains(t, New("").Validate(context.Background(), nil, pod), "requires a GPU memory fraction")
+	})
+}
+
+func TestValidateComputeImmutable(t *testing.T) {
+	request, limit, shareable := computeKey(constants.GpuComputeRequestSuffix),
+		computeKey(constants.GpuComputeLimitSuffix), computeKey(constants.GpuComputeShareableSuffix)
+	mode, applied := computeKey(constants.GpuComputeSharingModeSuffix), computeKey(constants.GpuComputeAppliedSuffix)
+	smSharing := map[string]string{mode: "sm-sharing", request: "2", limit: "4"}
+
+	tests := []struct {
+		name            string
+		oldAnnotations  map[string]string
+		newAnnotations  map[string]string
+		wantErrContains string
+	}{
+		{name: "unchanged", oldAnnotations: smSharing, newAnnotations: smSharing},
+		{name: "applied added", oldAnnotations: map[string]string{request: "0.29"},
+			newAnnotations: map[string]string{request: "0.29", applied: "0.29"}},
+		{name: "applied changed", oldAnnotations: map[string]string{request: "0.29", applied: "0.29"},
+			newAnnotations: map[string]string{request: "0.29", applied: "0.3"}},
+		{name: "applied removed", oldAnnotations: map[string]string{request: "0.29", applied: "0.29"},
+			newAnnotations: map[string]string{request: "0.29"}},
+		{name: "request added", oldAnnotations: map[string]string{},
+			newAnnotations: map[string]string{request: "0.29"}, wantErrContains: request},
+		{name: "request changed", oldAnnotations: map[string]string{request: "0.29"},
+			newAnnotations: map[string]string{request: "0.3"}, wantErrContains: request},
+		{name: "request removed", oldAnnotations: map[string]string{request: "0.29"},
+			newAnnotations: map[string]string{}, wantErrContains: request},
+		{name: "limit added", oldAnnotations: map[string]string{mode: "sm-sharing", request: "2"},
+			newAnnotations: map[string]string{mode: "sm-sharing", request: "2", limit: "4"}, wantErrContains: limit},
+		{name: "limit changed", oldAnnotations: smSharing,
+			newAnnotations: map[string]string{mode: "sm-sharing", request: "2", limit: "8"}, wantErrContains: limit},
+		{name: "limit removed", oldAnnotations: smSharing,
+			newAnnotations: map[string]string{mode: "sm-sharing", request: "2"}, wantErrContains: limit},
+		{name: "shareable added", oldAnnotations: map[string]string{mode: "sm-sharing", request: "2", limit: "2"},
+			newAnnotations:  map[string]string{mode: "sm-sharing", request: "2", limit: "2", shareable: "false"},
+			wantErrContains: shareable},
+		{name: "shareable removed",
+			oldAnnotations:  map[string]string{mode: "sm-sharing", request: "2", limit: "2", shareable: "false"},
+			newAnnotations:  map[string]string{mode: "sm-sharing", request: "2", limit: "2"},
+			wantErrContains: shareable},
+		{name: "mode changed to sm-sharing", oldAnnotations: map[string]string{},
+			newAnnotations: map[string]string{mode: "sm-sharing"}, wantErrContains: mode},
+		{name: "mode changed to time-slicing", oldAnnotations: map[string]string{mode: "sm-sharing"},
+			newAnnotations: map[string]string{mode: "time-slicing"}, wantErrContains: mode},
+		{name: "mode removed from sm-sharing", oldAnnotations: map[string]string{mode: "sm-sharing"},
+			newAnnotations: map[string]string{}, wantErrContains: mode},
+		{name: "explicit time-slicing added to default", oldAnnotations: map[string]string{},
+			newAnnotations: map[string]string{mode: "time-slicing"}},
+		{name: "explicit time-slicing removed", oldAnnotations: map[string]string{mode: "time-slicing"},
+			newAnnotations: map[string]string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			oldPod, pod := fractionPod(tt.oldAnnotations), fractionPod(tt.newAnnotations)
+			err := New("").Validate(context.Background(), oldPod, pod)
+			if tt.wantErrContains != "" {
+				assert.ErrorContains(t, err, tt.wantErrContains)
+				assert.ErrorContains(t, err, "immutable after pod creation")
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+
+	t.Run("mode of a non-fractional pod may change", func(t *testing.T) {
+		oldPod := &v1.Pod{Spec: v1.PodSpec{Containers: []v1.Container{{Name: "container-0"}}}}
+		pod := oldPod.DeepCopy()
+		pod.Annotations = map[string]string{mode: "sm-sharing"}
+		assert.NoError(t, New("").Validate(context.Background(), oldPod, pod))
 	})
 }
