@@ -195,19 +195,17 @@ func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []rec.Vic
 		elasticTasks, coreTasks = splitVictimTasksByPodSet(victim.Tasks, victim.Job.GetAllPodSets())
 	}
 
-	// Process elastic tasks individually
-	for _, task := range elasticTasks {
-		resources := getResources(pp.allowConsolidatingReclaim, victim.PipelinedBeforeSimulation, task)
+	appendBatch := func(tasks ...*pod_info.PodInfo) {
+		resources := getResources(pp.allowConsolidatingReclaim, victim.PipelinedBeforeSimulation, tasks...)
 		if resources.NonPipelined != nil || resources.Pipelined != nil {
 			victimResources = append(victimResources, resources)
 		}
 	}
-
-	// Process core tasks as a group
-	resources := getResources(pp.allowConsolidatingReclaim, victim.PipelinedBeforeSimulation, coreTasks...)
-	if resources.NonPipelined != nil || resources.Pipelined != nil {
-		victimResources = append(victimResources, resources)
+	for _, task := range elasticTasks {
+		appendBatch(task)
 	}
+	// Core tasks must be reclaimed together.
+	appendBatch(coreTasks...)
 
 	return victimResources
 }
