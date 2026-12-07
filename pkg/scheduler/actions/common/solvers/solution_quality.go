@@ -64,6 +64,36 @@ type qualityState struct {
 	batchRanks map[common_info.PodID]int
 }
 
+// firstBatchOnly certifies the minimum nonempty direct vector and no secondary
+// effects. Unknown/collateral direct tasks receive a larger rank and fail this check.
+func (state *qualityState) firstBatchOnly() bool {
+	score := state.Score()
+	return len(score.DirectRanks) == 1 && score.DirectRanks[0] == 0 && score.DisruptedJobs == 0
+}
+
+func (s *JobSolver) captureSolutionQuality(ssn *framework.Session, target *podgroup_info.PodGroupInfo,
+	budget *jobSearchBudget) bool {
+	if s.preserveVictimsQueue != nil {
+		s.preserveVictimsQueue()
+	}
+	batches, complete := s.rankQueue.Clone().DrainVictimBatchesUntil(budget.Exhausted)
+	if !complete {
+		return false
+	}
+	ranks := map[common_info.PodGroupID]int{}
+	for index := 0; !s.rankQueue.IsEmpty(); index++ {
+		if budget.Exhausted() {
+			return false
+		}
+		victim := s.rankQueue.PopNextJob()
+		if _, exists := ranks[victim.UID]; !exists {
+			ranks[victim.UID] = index
+		}
+	}
+	s.quality = captureLayeredQualityState(ssn, target, ranks, batches)
+	return true
+}
+
 // Direct order is frozen before speculation. Root task identities select only
 // this admission batch (or resize stand-in), not previously placed target pods.
 func captureLayeredQualityState(ssn *framework.Session, target *podgroup_info.PodGroupInfo,

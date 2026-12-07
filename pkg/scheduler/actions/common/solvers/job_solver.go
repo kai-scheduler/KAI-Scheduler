@@ -38,6 +38,7 @@ type JobSolver struct {
 	peekVictim                     func() *podgroup_info.PodGroupInfo
 	preserveVictimsQueue           func()
 	firstUnitVictim                common_info.PodID
+	firstUnitElastic               bool
 	searchAttempts, replayAttempts int
 }
 
@@ -115,6 +116,7 @@ func (s *JobSolver) SolveWithResult(
 	generateVictimsQueue := s.generateVictimsQueue
 	s.rankQueue = generateVictimsQueue()
 	s.firstUnitVictim = ""
+	s.firstUnitElastic = false
 	s.peekVictim = nil
 	s.preserveVictimsQueue = nil
 	if s.rankQueue != nil {
@@ -134,9 +136,17 @@ func (s *JobSolver) SolveWithResult(
 			}
 			peekAvailable = false
 			job := s.rankQueue.PeekNextJob()
-			if job != nil && len(job.GetAllPodsMap()) == 1 {
-				for uid := range job.GetAllPodsMap() {
-					s.firstUnitVictim = uid
+			if job != nil {
+				if len(job.GetAllPodsMap()) == 1 {
+					for uid := range job.GetAllPodsMap() {
+						s.firstUnitVictim = uid
+					}
+				} else {
+					tasks, _ := podgroup_info.GetTasksToEvict(job, ssn.SubGroupOrderFn, ssn.TaskOrderFn)
+					if len(tasks) == 1 {
+						s.firstUnitVictim = tasks[0].UID
+						s.firstUnitElastic = true
+					}
 				}
 			}
 			return job
@@ -159,6 +169,7 @@ func (s *JobSolver) SolveWithResult(
 			s.peekVictim = nil
 			s.preserveVictimsQueue = nil
 			s.firstUnitVictim = ""
+			s.firstUnitElastic = false
 		}()
 	}
 	s.quality = nil
@@ -377,29 +388,20 @@ func (s *JobSolver) evaluateScenarios(
 			}
 		}
 
-		if accept != nil && s.quality == nil && s.rankQueue != nil && !s.firstUnitScenario(scenarioToSolve) {
-			// Custom generators may emit plans without requesting their queue.
-			// Preserve that queue before consuming the frozen ranking reference.
-			if s.preserveVictimsQueue != nil {
-				s.preserveVictimsQueue()
-			}
-			batches, complete := s.rankQueue.Clone().DrainVictimBatchesUntil(jobBudget.Exhausted)
-			if !complete {
+		var provisional *qualityState
+		if accept != nil && s.quality == nil && s.rankQueue != nil {
+			if s.firstUnitScenario(scenarioToSolve) {
+				if s.firstUnitElastic {
+					// Snapshot actual effects without enumerating every residual
+					// elastic batch. Only a proven minimum score may bypass capture.
+					provisional = captureLayeredQualityState(ssn, partialPendingJob, nil,
+						[]utils.VictimBatch{{TaskUIDs: []common_info.PodID{s.firstUnitVictim}}})
+				}
+			} else if !s.captureSolutionQuality(ssn, partialPendingJob, jobBudget) {
 				return terminalSearchResult(SearchResultDeadlineExhausted, jobBudget.ReducedBudget())
 			}
-			ranks := map[common_info.PodGroupID]int{}
-			for index := 0; !s.rankQueue.IsEmpty(); index++ {
-				if jobBudget.Exhausted() {
-					return terminalSearchResult(SearchResultDeadlineExhausted, jobBudget.ReducedBudget())
-				}
-				victim := s.rankQueue.PopNextJob()
-				if _, exists := ranks[victim.UID]; !exists {
-					ranks[victim.UID] = index
-				}
-			}
-			s.quality = captureLayeredQualityState(ssn, partialPendingJob, ranks, batches)
 		}
-		if accept != nil && s.quality != nil && !refinementFrozen {
+		if accept != nil && (s.quality != nil || provisional != nil) && !refinementFrozen {
 			// Successful simulation can add victim nodes to its map. Refinement
 			// needs an independent pre-simulation reference; unit success does not.
 			refinementNodes = maps.Clone(feasibleNodeMap)
@@ -433,6 +435,21 @@ func (s *JobSolver) evaluateScenarios(
 		metrics.IncScenarioSearchScenario(s.actionType, generatorName, "simulated")
 
 		result := scenarioSolver.solve(ssn, scenarioToSolve)
+		if result.solved && provisional != nil && !provisional.firstBatchOnly() {
+			// A relocation chain or collateral effect invalidates the cheap
+			// certificate. Freeze complete ranks only after restoring the trial.
+			result.statement.Discard()
+			clear(feasibleNodeMap)
+			maps.Copy(feasibleNodeMap, refinementNodes)
+			if !s.captureSolutionQuality(ssn, partialPendingJob, jobBudget) || jobBudget.Exhausted() {
+				return terminalSearchResult(SearchResultDeadlineExhausted, jobBudget.ReducedBudget())
+			}
+			s.searchAttempts++
+			metrics.IncScenarioSimulatedByAction()
+			metrics.IncScenarioSearchScenario(s.actionType, generatorName, "simulated")
+			result = newByPodSolver(maps.Clone(refinementNodes), validator,
+				ssn.AllowConsolidatingReclaim(), s.actionType).solve(ssn, scenarioToSolve)
+		}
 		attemptResult := scenarioSearchResultUnsolved
 		if validatorRejected {
 			attemptResult = scenarioSearchResultValidatorRejected

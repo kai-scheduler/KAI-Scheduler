@@ -9,8 +9,8 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 )
 
-// Only the default generator's peek of the first single-task batch can use the
-// unit shortcut. A custom or later single victim still needs priority scoring.
+// Only a peek of the initial queue's first atomic singleton batch can use the
+// unit shortcut. Elastic jobs additionally require a final-effect certificate.
 func (s *JobSolver) firstUnitScenario(candidate *scenario.ByNodeScenario) bool {
 	tasks := candidate.PotentialVictimsTasks()
 	return s.firstUnitVictim != "" && len(candidate.PendingTasks()) == 1 &&
@@ -29,11 +29,11 @@ func (g *VictimBundleGenerator) peekUnitVictim() bool {
 		return false
 	}
 	job := g.ctx.PeekVictim()
-	if job == nil || len(job.GetAllPodsMap()) != 1 {
+	if job == nil {
 		return false
 	}
-	tasks, more := podgroup_info.GetTasksToEvict(job, g.ctx.Session.SubGroupOrderFn, g.ctx.Session.TaskOrderFn)
-	if len(tasks) != 1 || more {
+	tasks, _ := podgroup_info.GetTasksToEvict(job, g.ctx.Session.SubGroupOrderFn, g.ctx.Session.TaskOrderFn)
+	if len(tasks) != 1 {
 		return false
 	}
 	g.pending = pending
