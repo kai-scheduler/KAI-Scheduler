@@ -48,6 +48,10 @@ $(SERVICE_NAMES): builder
 .PHONY: push
 push: $(SERVICE_NAMES)
 
+.PHONY: kind-deploy
+kind-deploy: ## Rebuild one component and restart it in a kind cluster. Usage: make kind-deploy SERVICE=scheduler [CLUSTER_NAME=e2e-kai-scheduler]
+	SERVICE="$(SERVICE)" bash hack/kind-deploy.sh
+
 .PHONY: validate
 validate: manifests gen-license generate-mocks lint
 	git diff --exit-code
