@@ -40,7 +40,7 @@ var _ = Describe("Time Aware Fairness", Ordered, func() {
 				"test-queue2": {NumPods: 1, NumJobs: 100, GPUs: 4},
 			},
 			Nodes: []timeaware.TestNodes{
-				{GPUs: 4, Count: 1},
+				{GPUs: 4, Count: ptr.To(1)},
 			},
 		})
 		Expect(err).NotTo(HaveOccurred(), "Failed to run simulation")
@@ -63,7 +63,7 @@ var _ = Describe("Time Aware Fairness", Ordered, func() {
 				"test-queue2": {NumPods: 1, NumJobs: 100, GPUs: 16},
 			},
 			Nodes: []timeaware.TestNodes{
-				{GPUs: 16, Count: 1},
+				{GPUs: 16, Count: ptr.To(1)},
 			},
 			WindowSize:     ptr.To(256),
 			HalfLifePeriod: ptr.To(128),
@@ -91,7 +91,7 @@ var _ = Describe("Time Aware Fairness", Ordered, func() {
 				"test-queue-burst": {NumPods: 1, NumJobs: 1000, GPUs: 12},
 			},
 			Nodes: []timeaware.TestNodes{
-				{GPUs: 16, Count: 1},
+				{GPUs: 16, Count: ptr.To(1)},
 			},
 			Cycles:     ptr.To(1024),
 			WindowSize: ptr.To(256),
@@ -119,7 +119,7 @@ var _ = Describe("Time Aware Fairness", Ordered, func() {
 				"test-queue3": {NumPods: 1, NumJobs: 1000, GPUs: 16},
 			},
 			Nodes: []timeaware.TestNodes{
-				{GPUs: 16, Count: 1},
+				{GPUs: 16, Count: ptr.To(1)},
 			},
 			Cycles:     ptr.To(1024),
 			WindowSize: ptr.To(256),

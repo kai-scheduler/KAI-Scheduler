@@ -71,13 +71,13 @@ type TestJobs struct {
 }
 
 type TestNodes struct {
-	GPUs  int `yaml:"GPUs"`
-	Count int `yaml:"count"` // default is 1
+	GPUs  int  `yaml:"GPUs"`
+	Count *int `yaml:"count"` // default is 1; 0 disables this node configuration
 }
 
 func (n *TestNodes) SetDefaults() {
-	if n.Count == 0 {
-		n.Count = 1
+	if n.Count == nil {
+		n.Count = ptr.To(1)
 	}
 }
 
@@ -298,7 +298,7 @@ func RunSimulation(
 func createNodes(ctx context.Context, ctrlClient client.Client, nodes []TestNodes, simulationName string) error {
 	nodeIndex := 0
 	for _, node := range nodes {
-		for range node.Count {
+		for range *node.Count {
 			nodeConfig := utils.DefaultNodeConfig(fmt.Sprintf("test-node-%d", nodeIndex))
 			nodeIndex++
 			nodeConfig.GPUs = node.GPUs
