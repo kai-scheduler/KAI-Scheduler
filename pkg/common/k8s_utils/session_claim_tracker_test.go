@@ -68,3 +68,32 @@ func TestSessionClaimTrackerKeepsSharedDevices(t *testing.T) {
 	require.NoError(t, tracker.AssumeClaimAfterAPICall(deallocated))
 	assert.False(t, isAllocated(tracker), "no claim holds the device")
 }
+
+func TestSessionClaimTrackerGenerationChangesOnEveryMutation(t *testing.T) {
+	claim := &resourceapi.ResourceClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: "claim", Namespace: "test", UID: "claim", ResourceVersion: "1"},
+	}
+	manager := NewSessionDRAManager([]*resourceapi.ResourceClaim{claim}, nil,
+		informers.NewSharedInformerFactory(fake.NewSimpleClientset(), 0))
+	tracker, ok := manager.ResourceClaims().(*SessionClaimTracker)
+	require.True(t, ok)
+
+	for name, mutate := range map[string]func(){
+		"assume":         func() { require.NoError(t, tracker.AssumeClaimAfterAPICall(claim.DeepCopy())) },
+		"restore":        func() { tracker.AssumedClaimRestore("test", "claim") },
+		"signal pending": func() { require.NoError(t, tracker.SignalClaimPendingAllocation(claim.UID, claim)) },
+		"remove pending": func() { tracker.RemoveClaimPendingAllocation(claim.UID) },
+		"failed assume":  func() { require.Error(t, tracker.AssumeClaimAfterAPICall(&resourceapi.ResourceClaim{})) },
+	} {
+		before := tracker.Generation()
+		mutate()
+		assert.NotEqual(t, before, tracker.Generation(), name)
+	}
+
+	before := tracker.Generation()
+	_, err := tracker.GatherAllocatedState()
+	require.NoError(t, err)
+	_, err = tracker.Get("test", "claim")
+	require.NoError(t, err)
+	assert.Equal(t, before, tracker.Generation(), "reads keep the generation")
+}

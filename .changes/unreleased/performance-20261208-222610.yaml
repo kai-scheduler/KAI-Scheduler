@@ -1,0 +1,6 @@
+kind: Performance
+body: |-
+  The DRA filter reuses one structured allocator across nodes until a claim changes
+custom:
+  Author: "amitaekbote"
+  Issue: "2928"
