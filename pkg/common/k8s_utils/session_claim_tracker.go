@@ -7,8 +7,10 @@ import (
 	resourceapi "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
+	"k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/dynamic-resource-allocation/structured"
 	ksf "k8s.io/kube-scheduler/framework"
+	kubefeatures "k8s.io/kubernetes/pkg/features"
 	"k8s.io/utils/ptr"
 )
 
@@ -36,6 +38,14 @@ type SessionClaimTracker struct {
 	claimDevices map[holderKey][]structured.DeviceID
 	// shared are the devices that had more than one holder: the only ones the upstream set can drop.
 	shared sets.Set[structured.DeviceID]
+
+	// inFlight are the claims signalled as pending allocation, by claim UID.
+	inFlight map[types.UID]*resourceapi.ResourceClaim
+	// consumableCapacity is set when the session allocator has ConsumableCapacity on. The
+	// upstream tracker only splits out consumable capacity shares when the
+	// DRAConsumableCapacity gate is enabled, so without the gate it counts a shared device
+	// as taken by its first share.
+	consumableCapacity bool
 }
 
 type sessionDRAManager struct {
@@ -53,6 +63,7 @@ func newSessionDRAManager(manager ksf.SharedDRAManager) ksf.SharedDRAManager {
 		holders:              map[structured.DeviceID]map[holderKey]*resourceapi.ResourceClaim{},
 		claimDevices:         map[holderKey][]structured.DeviceID{},
 		shared:               sets.New[structured.DeviceID](),
+		inFlight:             map[types.UID]*resourceapi.ResourceClaim{},
 	}
 	if claims, err := tracker.List(); err == nil {
 		for _, claim := range claims {
@@ -62,7 +73,18 @@ func newSessionDRAManager(manager ksf.SharedDRAManager) ksf.SharedDRAManager {
 	return &sessionDRAManager{SharedDRAManager: manager, claims: tracker}
 }
 
+// SetConsumableCapacity tells the manager's claim tracker whether the session allocator has
+// ConsumableCapacity on, so the allocated state it gathers matches what the allocator expects.
+func SetConsumableCapacity(manager ksf.SharedDRAManager, enabled bool) {
+	if m, ok := manager.(*sessionDRAManager); ok {
+		m.claims.consumableCapacity = enabled
+	}
+}
+
 func (t *SessionClaimTracker) GatherAllocatedState() (*structured.AllocatedState, error) {
+	if t.consumableCapacity && !feature.DefaultFeatureGate.Enabled(kubefeatures.DRAConsumableCapacity) {
+		return t.gatherConsumableCapacityState()
+	}
 	state, err := t.ResourceClaimTracker.GatherAllocatedState()
 	if err != nil {
 		return nil, err
@@ -78,6 +100,48 @@ func (t *SessionClaimTracker) ListAllAllocatedDevices() (sets.Set[structured.Dev
 	}
 	t.insertHeldSharedDevices(devices)
 	return devices, nil
+}
+
+// gatherConsumableCapacityState builds the allocated state from the session claims and the
+// in-flight claims the way the upstream tracker does with DRAConsumableCapacity enabled:
+// results with a share ID count as a share and its consumed capacity, the others as a
+// dedicated device. The session cache gets no informer updates, so it needs no revision check.
+func (t *SessionClaimTracker) gatherConsumableCapacityState() (*structured.AllocatedState, error) {
+	claims, err := t.List()
+	if err != nil {
+		return nil, err
+	}
+	state := &structured.AllocatedState{
+		AllocatedDevices:         sets.New[structured.DeviceID](),
+		AllocatedSharedDeviceIDs: sets.New[structured.SharedDeviceID](),
+		AggregatedCapacity:       structured.NewConsumedCapacityCollection(),
+	}
+	add := func(claim *resourceapi.ResourceClaim) {
+		if claim.Status.Allocation == nil {
+			return
+		}
+		for _, result := range claim.Status.Allocation.Devices.Results {
+			if ptr.Deref(result.AdminAccess, false) {
+				continue
+			}
+			device := structured.MakeDeviceID(result.Driver, result.Pool, result.Device)
+			if result.ShareID == nil {
+				state.AllocatedDevices.Insert(device)
+				continue
+			}
+			state.AllocatedSharedDeviceIDs.Insert(structured.MakeSharedDeviceID(device, result.ShareID))
+			if result.ConsumedCapacity != nil {
+				state.AggregatedCapacity.Insert(structured.NewDeviceConsumedCapacity(device, result.ConsumedCapacity))
+			}
+		}
+	}
+	for _, claim := range claims {
+		add(claim)
+	}
+	for _, claim := range t.inFlight {
+		add(claim)
+	}
+	return state, nil
 }
 
 func (t *SessionClaimTracker) insertHeldSharedDevices(devices sets.Set[structured.DeviceID]) {
@@ -111,12 +175,14 @@ func (t *SessionClaimTracker) SignalClaimPendingAllocation(
 	if err := t.ResourceClaimTracker.SignalClaimPendingAllocation(claimUID, allocatedClaim); err != nil {
 		return err
 	}
+	t.inFlight[claimUID] = allocatedClaim
 	t.indexClaim(inFlightKey(claimUID), allocatedClaim)
 	return nil
 }
 
 func (t *SessionClaimTracker) RemoveClaimPendingAllocation(claimUID types.UID) bool {
 	deleted := t.ResourceClaimTracker.RemoveClaimPendingAllocation(claimUID)
+	delete(t.inFlight, claimUID)
 	t.indexClaim(inFlightKey(claimUID), nil)
 	return deleted
 }
