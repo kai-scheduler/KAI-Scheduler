@@ -64,9 +64,12 @@ func (alloc *allocateAction) Execute(ssn *framework.Session) {
 			metrics.IncPodgroupScheduledByAction()
 			err := stmt.Commit()
 			if err == nil && !pipelined && !alreadyAllocated {
+				if job.LastStartTimestamp == nil {
+					observeTimeToFirstAllocation(ssn, job)
+				}
 				setLastStartTimestamp(job)
 			}
-			if err == nil && podgroup_info.HasTasksToAllocate(job, true) {
+			if err == nil && podgroup_info.HasTasksToAllocate(job, podgroup_info.RealTaskAllocation) {
 				jobsOrderByQueues.PushJob(job)
 				continue
 			}
@@ -79,13 +82,14 @@ func (alloc *allocateAction) Execute(ssn *framework.Session) {
 func attemptToAllocateJob(ssn *framework.Session, stmt *framework.Statement, job *podgroup_info.PodGroupInfo) (allocated, pipelined bool) {
 	queue := ssn.ClusterInfo.Queues[job.Queue]
 
-	resReq := podgroup_info.GetTasksToAllocateInitResourceVector(job, ssn.SubGroupOrderFn, ssn.TaskOrderFn, true,
+	resReq := podgroup_info.GetTasksToAllocateInitResourceVector(job, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
+		podgroup_info.RealTaskAllocation,
 		ssn.ClusterInfo.MinNodeGPUMemoryMiB)
 	log.InfraLogger.V(3).Infof("Attempting to allocate job: <%v/%v> of queue <%v>, resources: <%v>",
 		job.Namespace, job.Name, queue.Name, resReq)
 
 	nodes := maps.Values(ssn.ClusterInfo.Nodes)
-	if !common.AllocateJob(ssn, stmt, nodes, job, false) {
+	if !common.AllocateJob(ssn, stmt, nodes, job, podgroup_info.RealTaskAllocation) {
 		log.InfraLogger.V(3).Infof("Could not allocate resources for job: <%v/%v> of queue <%v>",
 			job.Namespace, job.Name, job.Queue)
 		return false, false
@@ -109,6 +113,15 @@ func attemptToAllocateJob(ssn *framework.Session, stmt *framework.Statement, job
 	}
 
 	return true, pipelined
+}
+
+func observeTimeToFirstAllocation(ssn *framework.Session, job *podgroup_info.PodGroupInfo) {
+	queue, found := ssn.ClusterInfo.Queues[job.Queue]
+	if !found || job.CreationTimestamp.IsZero() {
+		return
+	}
+	metrics.ObservePodGroupTimeToFirstAllocation(queue.Name, string(queue.UID), queue.DisplayName,
+		time.Since(job.CreationTimestamp.Time))
 }
 
 func setLastStartTimestamp(job *podgroup_info.PodGroupInfo) {

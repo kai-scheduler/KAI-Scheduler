@@ -15,16 +15,22 @@ import (
 	. "github.com/onsi/gomega"
 	"go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/client-go/util/workqueue"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	kubeaischedulerscheme "github.com/kai-scheduler/KAI-scheduler/pkg/apis/client/clientset/versioned/scheme"
-	schedulingv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
+	kubeaischedulerscheme "github.com/kai-scheduler/api/client/clientset/versioned/scheme"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding"
 	mock_binder "github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding/mock"
@@ -89,13 +95,136 @@ var _ = Describe("BindRequest Controller", func() {
 
 		rrs := resourcereservation.NewService(false, fakeClient, "", 40*time.Second,
 			resourceReservationNameSpace, resourceReservationServiceAccount, resourceReservationAppLabelValue, scalingPodsNamespace, "",
-			nil, nil, nil)
-		binder := binding.NewBinder(fakeClient, rrs, binderPlugins)
+			nil, nil, nil, false)
+		binder := binding.NewBinder(fakeClient, fakeClient, rrs, binderPlugins)
 		reconciler = NewBindRequestReconciler(fakeClient, testScheme, fakeEventRecorder, params,
 			binder, rrs)
 	})
 
 	Describe("Reconcile", func() {
+		DescribeTable("retries status write errors without losing Pod reports",
+			func(writeFailure string, bindingFails, withBackoff bool) {
+				ctx := context.Background()
+				pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "status-pod", Namespace: "default"}}
+				node := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "status-node"}}
+				Expect(fakeClient.Create(ctx, pod)).To(Succeed())
+				Expect(fakeClient.Create(ctx, node)).To(Succeed())
+				bindRequest := baseRequest.DeepCopy()
+				bindRequest.Spec.PodName = pod.Name
+				bindRequest.Spec.SelectedNode = node.Name
+				if withBackoff {
+					bindRequest.Spec.BackoffLimit = ptr.To(int32(3))
+				}
+				Expect(fakeClient.Create(ctx, bindRequest)).To(Succeed())
+
+				statusErr := kerrors.NewServerTimeout(schema.GroupResource{
+					Group: schedulingv1alpha2.GroupVersion.Group, Resource: "bindrequests",
+				}, "patch", 1)
+				statusPatches := 0
+				reconciler.Client = interceptor.NewClient(fakeClient, interceptor.Funcs{
+					SubResourcePatch: func(ctx context.Context, c client.Client, subResource string,
+						obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+						if _, ok := obj.(*schedulingv1alpha2.BindRequest); ok {
+							statusPatches++
+							if statusPatches == 1 && writeFailure != "none" {
+								if writeFailure == "after commit" {
+									Expect(c.SubResource(subResource).Patch(ctx, obj, patch, opts...)).To(Succeed())
+								}
+								return statusErr
+							}
+						}
+						return c.SubResource(subResource).Patch(ctx, obj, patch, opts...)
+					},
+				})
+
+				var bindErr error
+				phase, conditionStatus, eventReason := schedulingv1alpha2.BindRequestPhaseSucceeded, v1.ConditionTrue, "Normal Bound"
+				bindCalls := 1
+				if bindingFails {
+					bindErr = errors.New("temporary binding failure")
+					phase, conditionStatus, eventReason = schedulingv1alpha2.BindRequestPhaseFailed, v1.ConditionFalse, "Warning BindingError"
+					if writeFailure == "before commit" || withBackoff {
+						bindCalls++
+					}
+				}
+				mockBinder := mock_binder.NewMockInterface(gomock.NewController(GinkgoT()))
+				mockBinder.EXPECT().Bind(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(ctx context.Context, pod *v1.Pod, node *v1.Node, _ *schedulingv1alpha2.BindRequest) error {
+						if bindErr == nil {
+							pod.Spec.NodeName = node.Name
+							return fakeClient.Update(ctx, pod)
+						}
+						return bindErr
+					}).Times(bindCalls)
+				if bindingFails {
+					mockBinder.EXPECT().Rollback(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(bindCalls)
+				}
+				reconciler.binder = mockBinder
+				req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(bindRequest)}
+
+				result, err := reconciler.Reconcile(ctx, req)
+				if writeFailure != "none" {
+					Expect(err).To(MatchError(statusErr))
+					Expect(errors.Is(err, reconcile.TerminalError(nil))).To(BeFalse())
+					Expect(result).To(Equal(ctrl.Result{}))
+				} else if bindingFails {
+					Expect(err).To(MatchError(bindErr))
+					Expect(errors.Is(err, reconcile.TerminalError(nil))).To(Equal(!withBackoff))
+				} else {
+					Expect(err).NotTo(HaveOccurred())
+				}
+				stored := &schedulingv1alpha2.BindRequest{}
+				Expect(fakeClient.Get(ctx, req.NamespacedName, stored)).To(Succeed())
+				if writeFailure == "before commit" {
+					Expect(stored.Status).To(Equal(bindRequest.Status))
+				} else {
+					Expect(stored.Status.Phase).To(Equal(phase))
+				}
+				Expect(shouldEnqueueBindRequestUpdate(bindRequest, stored)).To(BeFalse())
+				storedPod := &v1.Pod{}
+				Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(pod), storedPod)).To(Succeed())
+				Expect(storedPod.Status.Conditions).To(ContainElement(And(
+					HaveField("Type", v1.PodConditionType(podBoundCondition)),
+					HaveField("Status", conditionStatus),
+				)))
+				Expect(fakeEventRecorder.Events).To(Receive(ContainSubstring(eventReason)))
+
+				// Once the bound Pod is observed, a status retry must not bind or roll back again.
+				_, err = reconciler.Reconcile(ctx, req)
+				if bindCalls == 2 {
+					Expect(err).To(MatchError(bindErr))
+					Expect(errors.Is(err, reconcile.TerminalError(nil))).To(Equal(!withBackoff))
+				} else {
+					Expect(err).NotTo(HaveOccurred())
+				}
+				Expect(fakeClient.Get(ctx, req.NamespacedName, stored)).To(Succeed())
+				Expect(stored.Status.Phase).To(Equal(phase))
+				if bindingFails && withBackoff {
+					expectedAttempts := int32(2)
+					if writeFailure == "before commit" {
+						expectedAttempts = 1
+					}
+					Expect(stored.Status.FailedAttempts).To(Equal(expectedAttempts))
+				}
+				if writeFailure == "before commit" || bindCalls == 2 {
+					Expect(statusPatches).To(Equal(2))
+					Expect(fakeEventRecorder.Events).To(Receive(ContainSubstring(eventReason)))
+				} else {
+					Expect(statusPatches).To(Equal(1))
+				}
+				Expect(fakeEventRecorder.Events).To(BeEmpty())
+			},
+			Entry("successful binding, write rejected", "before commit", false, false),
+			Entry("failed binding without retry budget, write rejected", "before commit", true, false),
+			Entry("failed binding with retry budget, write rejected", "before commit", true, true),
+			Entry("successful binding, response lost after write", "after commit", false, false),
+			Entry("failed binding without retry budget, response lost after write", "after commit", true, false),
+			Entry("failed binding with retry budget, response lost after write", "after commit", true, true),
+			Entry("successful binding, ordinary write", "none", false, false),
+			Entry("failed binding without retry budget, ordinary write", "none", true, false),
+			Entry("failed binding with retry budget, ordinary write", "none", true, true),
+		)
+
 		var (
 			pod = &v1.Pod{
 				ObjectMeta: metav1.ObjectMeta{
@@ -304,9 +433,277 @@ var _ = Describe("BindRequest Controller", func() {
 				}
 			})
 		})
+
+		Context("repeated bind failure", func() {
+			It("persists consecutive failures and stops binding at the backoff limit", func() {
+				ctx := context.Background()
+				retryPod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "retry-pod", Namespace: "default"}}
+				retryNode := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "retry-node"}}
+				Expect(fakeClient.Create(ctx, retryPod)).To(Succeed())
+				Expect(fakeClient.Create(ctx, retryNode)).To(Succeed())
+
+				bindRequest := baseRequest.DeepCopy()
+				bindRequest.Spec.PodName = retryPod.Name
+				bindRequest.Spec.SelectedNode = retryNode.Name
+				bindRequest.Spec.BackoffLimit = ptr.To(int32(2))
+				Expect(fakeClient.Create(ctx, bindRequest)).To(Succeed())
+
+				bindErr := errors.New("temporary binding failure")
+				mockBinder := mock_binder.NewMockInterface(gomock.NewController(GinkgoT()))
+				mockBinder.EXPECT().Bind(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					Return(bindErr).Times(2)
+				mockBinder.EXPECT().Rollback(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					Return(nil).Times(2)
+				reconciler.binder = mockBinder
+
+				req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(bindRequest)}
+				for attempt := int32(1); attempt <= 2; attempt++ {
+					result, err := reconciler.Reconcile(ctx, req)
+					stored := &schedulingv1alpha2.BindRequest{}
+					Expect(fakeClient.Get(ctx, req.NamespacedName, stored)).To(Succeed())
+					Expect(stored.Status.Phase).To(Equal(schedulingv1alpha2.BindRequestPhaseFailed))
+					Expect(stored.Status.FailedAttempts).To(Equal(attempt))
+					Expect(stored.Status.Reason).To(Equal(bindErr.Error()))
+					Expect(err).To(MatchError(bindErr))
+					Expect(result.RequeueAfter).To(Equal((1 << (attempt - 1)) * time.Second))
+				}
+
+				result, err := reconciler.Reconcile(ctx, req)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(result).To(Equal(ctrl.Result{}))
+				Expect(fakeEventRecorder.Events).To(HaveLen(2))
+				for range 2 {
+					event := <-fakeEventRecorder.Events
+					Expect(event).To(ContainSubstring("BindingError"))
+					Expect(event).NotTo(ContainSubstring("bound successfully"))
+				}
+			})
+
+			It("stops retrying after a successful bind without repeating the Bound event", func() {
+				ctx := context.Background()
+				retryPod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "retry-pod", Namespace: "default"}}
+				retryNode := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "retry-node"}}
+				Expect(fakeClient.Create(ctx, retryPod)).To(Succeed())
+				Expect(fakeClient.Create(ctx, retryNode)).To(Succeed())
+
+				bindRequest := baseRequest.DeepCopy()
+				bindRequest.Spec.PodName = retryPod.Name
+				bindRequest.Spec.SelectedNode = retryNode.Name
+				bindRequest.Spec.BackoffLimit = ptr.To(int32(2))
+				Expect(fakeClient.Create(ctx, bindRequest)).To(Succeed())
+
+				bindErr := errors.New("temporary binding failure")
+				mockBinder := mock_binder.NewMockInterface(gomock.NewController(GinkgoT()))
+				gomock.InOrder(
+					mockBinder.EXPECT().Bind(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(bindErr),
+					mockBinder.EXPECT().Rollback(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil),
+					mockBinder.EXPECT().Bind(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil),
+				)
+				reconciler.binder = mockBinder
+
+				req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(bindRequest)}
+				_, err := reconciler.Reconcile(ctx, req)
+				Expect(err).To(MatchError(bindErr))
+
+				result, err := reconciler.Reconcile(ctx, req)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(result).To(Equal(ctrl.Result{}))
+				stored := &schedulingv1alpha2.BindRequest{}
+				Expect(fakeClient.Get(ctx, req.NamespacedName, stored)).To(Succeed())
+				Expect(stored.Status.Phase).To(Equal(schedulingv1alpha2.BindRequestPhaseSucceeded))
+				Expect(stored.Status.FailedAttempts).To(Equal(int32(1)))
+
+				result, err = reconciler.Reconcile(ctx, req)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(result).To(Equal(ctrl.Result{}))
+				Expect(fakeEventRecorder.Events).To(HaveLen(2))
+				Expect(<-fakeEventRecorder.Events).To(ContainSubstring("BindingError"))
+				Expect(<-fakeEventRecorder.Events).To(ContainSubstring("Normal Bound Pod bound successfully"))
+			})
+
+			It("report BindingError num of FailedAttempts 1 in this case) and stop reconciling the bindingrequest", func() {
+				repeatFailurePod := &v1.Pod{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "repeat-failure-pod",
+						Namespace: "default",
+					},
+				}
+				repeatFailureNode := &v1.Node{
+					ObjectMeta: metav1.ObjectMeta{
+						Name: "repeat-failure-node",
+					},
+				}
+				Expect(fakeClient.Create(context.TODO(), repeatFailureNode)).Should(Succeed())
+				Expect(fakeClient.Create(context.TODO(), repeatFailurePod)).Should(Succeed())
+
+				bindRequest := baseRequest.DeepCopy()
+				bindRequest.Spec.PodName = repeatFailurePod.Name
+				bindRequest.Spec.SelectedNode = repeatFailureNode.Name
+				Expect(fakeClient.Create(context.TODO(), bindRequest)).Should(Succeed())
+
+				mockBinder := mock_binder.NewMockInterface(gomock.NewController(GinkgoT()))
+				mockBinder.EXPECT().Bind(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					Return(errors.New("admission webhook denied the request")).Times(1)
+				mockBinder.EXPECT().Rollback(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(1)
+				reconciler.binder = mockBinder
+
+				req := ctrl.Request{
+					NamespacedName: client.ObjectKey{
+						Namespace: bindRequest.Namespace,
+						Name:      bindRequest.Name,
+					},
+				}
+
+				// first reconcile: Pending -> Failed, a real phase change
+				_, err := reconciler.Reconcile(context.TODO(), req)
+				Expect(err).Should(HaveOccurred())
+
+				// second reconcile on the same, due to the phase being failed and no binding backoffs left, the reconciler returns early without updating the status
+				_, err = reconciler.Reconcile(context.TODO(), req)
+				Expect(err).Should(BeNil())
+
+				close(fakeEventRecorder.Events)
+				var events []string
+				for event := range fakeEventRecorder.Events {
+					events = append(events, event)
+				}
+				Expect(events).To(HaveLen(1))
+				for _, event := range events {
+					Expect(event).NotTo(ContainSubstring("bound successfully"))
+					Expect(event).To(ContainSubstring("BindingError"))
+				}
+			})
+		})
+	})
+
+	Describe("event handlers", func() {
+		var queue workqueue.TypedRateLimitingInterface[reconcile.Request]
+
+		BeforeEach(func() {
+			queue = workqueue.NewTypedRateLimitingQueue(
+				workqueue.DefaultTypedControllerRateLimiter[reconcile.Request]())
+			DeferCleanup(queue.ShutDown)
+		})
+
+		assertCreateQueueLength := func(bindRequest *schedulingv1alpha2.BindRequest, expected int) {
+			createQueue := workqueue.NewTypedRateLimitingQueue(
+				workqueue.DefaultTypedControllerRateLimiter[reconcile.Request]())
+			defer createQueue.ShutDown()
+
+			reconciler.eventHandlers().CreateFunc(context.TODO(),
+				event.CreateEvent{Object: bindRequest}, createQueue)
+			Expect(createQueue.Len()).To(Equal(expected))
+		}
+
+		It("enqueues only actionable BindRequest creates", func() {
+			assertCreateQueueLength(baseRequest.DeepCopy(), 1)
+
+			succeeded := baseRequest.DeepCopy()
+			succeeded.Status.Phase = schedulingv1alpha2.BindRequestPhaseSucceeded
+			assertCreateQueueLength(succeeded, 0)
+
+			failedWithoutBackoff := baseRequest.DeepCopy()
+			failedWithoutBackoff.Status.Phase = schedulingv1alpha2.BindRequestPhaseFailed
+			assertCreateQueueLength(failedWithoutBackoff, 0)
+
+			failedAfterBackoff := baseRequest.DeepCopy()
+			failedAfterBackoff.Status.Phase = schedulingv1alpha2.BindRequestPhaseFailed
+			failedAfterBackoff.Spec.BackoffLimit = ptr.To(int32(1))
+			failedAfterBackoff.Status.FailedAttempts = 1
+			assertCreateQueueLength(failedAfterBackoff, 0)
+
+			deleted := baseRequest.DeepCopy()
+			deleted.DeletionTimestamp = ptr.To(metav1.Now())
+			assertCreateQueueLength(deleted, 0)
+
+			failedWithRetry := baseRequest.DeepCopy()
+			failedWithRetry.Status.Phase = schedulingv1alpha2.BindRequestPhaseFailed
+			failedWithRetry.Spec.BackoffLimit = ptr.To(int32(2))
+			failedWithRetry.Status.FailedAttempts = 1
+			assertCreateQueueLength(failedWithRetry, 1)
+		})
+
+		It("enqueues only actionable BindRequest spec updates", func() {
+			oldBindRequest := baseRequest.DeepCopy()
+			updatedBindRequest := oldBindRequest.DeepCopy()
+			updatedBindRequest.Generation = oldBindRequest.Generation + 1
+			reconciler.eventHandlers().UpdateFunc(context.TODO(), event.UpdateEvent{
+				ObjectOld: oldBindRequest,
+				ObjectNew: updatedBindRequest,
+			}, queue)
+			Expect(queue.Len()).To(Equal(1))
+
+			request, shutdown := queue.Get()
+			Expect(shutdown).To(BeFalse())
+			queue.Done(request)
+
+			terminal := updatedBindRequest.DeepCopy()
+			terminal.Status.Phase = schedulingv1alpha2.BindRequestPhaseSucceeded
+			terminal.Generation++
+			reconciler.eventHandlers().UpdateFunc(context.TODO(), event.UpdateEvent{
+				ObjectOld: updatedBindRequest,
+				ObjectNew: terminal,
+			}, queue)
+			Expect(queue.Len()).To(Equal(0))
+		})
+
+		It("enqueues updates of a BindRequest replaced under the same name", func() {
+			oldBindRequest := baseRequest.DeepCopy()
+			oldBindRequest.UID = "old-uid"
+			replacement := oldBindRequest.DeepCopy()
+			replacement.UID = "new-uid"
+
+			reconciler.eventHandlers().UpdateFunc(context.TODO(), event.UpdateEvent{
+				ObjectOld: oldBindRequest,
+				ObjectNew: replacement,
+			}, queue)
+			Expect(queue.Len()).To(Equal(1))
+		})
+
+		It("does not enqueue status-only retry updates", func() {
+			oldBindRequest := baseRequest.DeepCopy()
+			oldBindRequest.Spec.BackoffLimit = ptr.To(int32(3))
+			oldBindRequest.Status.Phase = schedulingv1alpha2.BindRequestPhaseFailed
+			oldBindRequest.Status.FailedAttempts = 1
+			updatedBindRequest := oldBindRequest.DeepCopy()
+			updatedBindRequest.Status.FailedAttempts = 2
+			updatedBindRequest.Status.Reason = "another temporary binding failure"
+
+			reconciler.eventHandlers().UpdateFunc(context.Background(), event.UpdateEvent{
+				ObjectOld: oldBindRequest,
+				ObjectNew: updatedBindRequest,
+			}, queue)
+			Expect(queue.Len()).To(Equal(0))
+		})
 	})
 
 	Describe("UpdateStatus", func() {
+		DescribeTable("does not patch unchanged status", func(phase string, outcome error) {
+			ctx := context.Background()
+			bindRequest := baseRequest.DeepCopy()
+			bindRequest.Status.Phase = phase
+			if outcome != nil {
+				bindRequest.Status.Reason = outcome.Error()
+			}
+			Expect(fakeClient.Create(ctx, bindRequest)).To(Succeed())
+
+			patchCalls := 0
+			reconciler.Client = interceptor.NewClient(fakeClient, interceptor.Funcs{
+				SubResourcePatch: func(context.Context, client.Client, string, client.Object, client.Patch, ...client.SubResourcePatchOption) error {
+					patchCalls++
+					return nil
+				},
+			})
+
+			result, err := reconciler.UpdateStatus(ctx, bindRequest, ctrl.Result{}, outcome)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result).To(Equal(ctrl.Result{}))
+			Expect(patchCalls).To(Equal(0))
+		},
+			Entry("succeeded", schedulingv1alpha2.BindRequestPhaseSucceeded, nil),
+			Entry("failed without retries", schedulingv1alpha2.BindRequestPhaseFailed, errors.New("binding failure")),
+		)
+
 		Context("no error", func() {
 			It("Leavs FailedAttempts unchanged", func() {
 				bindRequest := baseRequest.DeepCopy()
@@ -336,6 +733,27 @@ var _ = Describe("BindRequest Controller", func() {
 			})
 
 			Context("Backoff Limit set", func() {
+				It("persists the latest retry failure and returns its error when the phase is unchanged", func() {
+					ctx := context.Background()
+					bindRequest := baseRequest.DeepCopy()
+					bindRequest.Spec.BackoffLimit = ptr.To(int32(3))
+					bindRequest.Status.Phase = schedulingv1alpha2.BindRequestPhaseFailed
+					bindRequest.Status.FailedAttempts = 1
+					bindRequest.Status.Reason = "first binding failure"
+					Expect(fakeClient.Create(ctx, bindRequest)).To(Succeed())
+
+					bindErr := errors.New("another temporary binding failure")
+					result, err := reconciler.UpdateStatus(ctx, bindRequest, ctrl.Result{}, bindErr)
+					Expect(err).To(MatchError(bindErr))
+					Expect(errors.Is(err, reconcile.TerminalError(nil))).To(BeFalse())
+					Expect(result.RequeueAfter).To(Equal(2 * time.Second))
+
+					stored := &schedulingv1alpha2.BindRequest{}
+					Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(bindRequest), stored)).To(Succeed())
+					Expect(stored.Status.Phase).To(Equal(schedulingv1alpha2.BindRequestPhaseFailed))
+					Expect(stored.Status.FailedAttempts).To(Equal(int32(2)))
+					Expect(stored.Status.Reason).To(Equal(bindErr.Error()))
+				})
 
 				It("Increments FailedAttempts if less than BackoffLimit", func() {
 					bindRequest := baseRequest.DeepCopy()
@@ -360,6 +778,60 @@ var _ = Describe("BindRequest Controller", func() {
 				})
 			})
 		})
+
+		Context("BindRequest changed during the reconcile", func() {
+			It("discards retry progress when a newer resource version is present", func() {
+				ctx := context.Background()
+				original := baseRequest.DeepCopy()
+				original.Spec.SelectedNode = "stale-node"
+				original.Spec.BackoffLimit = ptr.To(int32(3))
+				original.Status.Phase = schedulingv1alpha2.BindRequestPhaseFailed
+				original.Status.FailedAttempts = 1
+				original.Status.Reason = "first binding failure"
+				Expect(fakeClient.Create(ctx, original)).To(Succeed())
+				stale := original.DeepCopy()
+
+				newer := original.DeepCopy()
+				newer.Spec.SelectedNode = "replacement-node"
+				Expect(fakeClient.Update(ctx, newer)).To(Succeed())
+
+				_, err := reconciler.UpdateStatus(ctx, stale, ctrl.Result{}, errors.New("stale retry failure"))
+				Expect(err).NotTo(HaveOccurred())
+
+				stored := &schedulingv1alpha2.BindRequest{}
+				Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(original), stored)).To(Succeed())
+				Expect(stored.Spec.SelectedNode).To(Equal(newer.Spec.SelectedNode))
+				Expect(stored.Status).To(Equal(newer.Status))
+			})
+
+			// A reconcile holds its own copy for the length of the bind, during which the
+			// scheduler may delete the BindRequest and create a replacement under the same
+			// name. The outcome must not land on an object it does not describe. The fake
+			// client reuses resourceVersion "1" after a delete and create, so the
+			// replacement is staged here as an in-place change, which is the same
+			// precondition failure a real API server reports for a recreated object.
+			It("discards the outcome instead of stamping the newer object", func() {
+				original := baseRequest.DeepCopy()
+				original.Spec.SelectedNode = "stale-node"
+				Expect(fakeClient.Create(context.TODO(), original)).Should(Succeed())
+
+				stale := &schedulingv1alpha2.BindRequest{}
+				Expect(fakeClient.Get(context.TODO(), client.ObjectKeyFromObject(original), stale)).Should(Succeed())
+
+				newer := &schedulingv1alpha2.BindRequest{}
+				Expect(fakeClient.Get(context.TODO(), client.ObjectKeyFromObject(original), newer)).Should(Succeed())
+				newer.Spec.SelectedNode = "replacement-node"
+				Expect(fakeClient.Update(context.TODO(), newer)).Should(Succeed())
+
+				_, err := reconciler.UpdateStatus(context.TODO(), stale, ctrl.Result{}, nil)
+				Expect(err).Should(BeNil())
+
+				live := &schedulingv1alpha2.BindRequest{}
+				Expect(fakeClient.Get(context.TODO(), client.ObjectKeyFromObject(original), live)).Should(Succeed())
+				Expect(live.Spec.SelectedNode).To(Equal("replacement-node"))
+				Expect(live.Status.Phase).NotTo(Equal(schedulingv1alpha2.BindRequestPhaseSucceeded))
+			})
+		})
 	})
 
 	Describe("updatePodCondition", func() {
@@ -381,11 +853,15 @@ var _ = Describe("BindRequest Controller", func() {
 			}
 		})
 		Context("success", func() {
+			BeforeEach(func() {
+				bindRequest.Status.Phase = schedulingv1alpha2.BindRequestPhaseSucceeded
+			})
+
 			It("updates pod condition", func() {
 				Expect(fakeClient.Create(context.TODO(), bindRequest)).Should(Succeed())
 				Expect(fakeClient.Create(context.TODO(), pod)).Should(Succeed())
 
-				reconciler.updatePodCondition(context.TODO(), bindRequest, pod, ctrl.Result{}, nil)
+				reconciler.updatePodCondition(context.TODO(), bindRequest, pod)
 
 				updatedPod := &v1.Pod{}
 				Expect(fakeClient.Get(context.TODO(), client.ObjectKeyFromObject(pod), updatedPod)).Should(Succeed())
@@ -401,7 +877,7 @@ var _ = Describe("BindRequest Controller", func() {
 				Expect(fakeClient.Create(context.TODO(), bindRequest)).Should(Succeed())
 				Expect(fakeClient.Create(context.TODO(), pod)).Should(Succeed())
 
-				reconciler.updatePodCondition(context.TODO(), bindRequest, pod, ctrl.Result{}, nil)
+				reconciler.updatePodCondition(context.TODO(), bindRequest, pod)
 
 				close(fakeEventRecorder.Events)
 
@@ -418,6 +894,8 @@ var _ = Describe("BindRequest Controller", func() {
 				expectedFailMsg string
 			)
 			BeforeEach(func() {
+				bindRequest.Status.Phase = schedulingv1alpha2.BindRequestPhaseFailed
+				bindRequest.Status.Reason = "error"
 				expectedFailMsg = fmt.Sprintf("Failed to bind pod %s/%s to node %s: error", pod.Namespace, pod.Name, bindRequest.Spec.SelectedNode)
 			})
 
@@ -425,7 +903,7 @@ var _ = Describe("BindRequest Controller", func() {
 				Expect(fakeClient.Create(context.TODO(), bindRequest)).Should(Succeed())
 				Expect(fakeClient.Create(context.TODO(), pod)).Should(Succeed())
 
-				reconciler.updatePodCondition(context.TODO(), bindRequest, pod, ctrl.Result{}, errors.New("error"))
+				reconciler.updatePodCondition(context.TODO(), bindRequest, pod)
 
 				updatedPod := &v1.Pod{}
 				Expect(fakeClient.Get(context.TODO(), client.ObjectKeyFromObject(pod), updatedPod)).Should(Succeed())
@@ -441,7 +919,7 @@ var _ = Describe("BindRequest Controller", func() {
 				Expect(fakeClient.Create(context.TODO(), bindRequest)).Should(Succeed())
 				Expect(fakeClient.Create(context.TODO(), pod)).Should(Succeed())
 
-				reconciler.updatePodCondition(context.TODO(), bindRequest, pod, ctrl.Result{}, errors.New("error"))
+				reconciler.updatePodCondition(context.TODO(), bindRequest, pod)
 
 				close(fakeEventRecorder.Events)
 

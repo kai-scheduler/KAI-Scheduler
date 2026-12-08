@@ -4,19 +4,23 @@
 package topology
 
 import (
+	"fmt"
 	"slices"
 	"sort"
 	"testing"
 
-	kaiv1alpha1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1alpha1"
+	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
 	"github.com/stretchr/testify/assert"
 	"golang.org/x/exp/maps"
 	v1 "k8s.io/api/core/v1"
+	resourceapi "k8s.io/api/resource/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
@@ -28,6 +32,228 @@ import (
 )
 
 var testVectorMap = resource_info.NewResourceVectorMap()
+
+func newTaskFromVector(vectorMap *resource_info.ResourceVectorMap, vector resource_info.ResourceVector, useDRA bool) *pod_info.PodInfo {
+	if !useDRA {
+		return &pod_info.PodInfo{
+			VectorMap:      vectorMap,
+			ResReqVector:   vector,
+			GpuRequirement: *resource_info.NewGpuResourceRequirementWithGpus(vector.Get(resource_info.GPUIndex), 0),
+		}
+	}
+	pod := &v1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "dra-task", Namespace: "default"},
+		Spec: v1.PodSpec{
+			Containers: []v1.Container{{
+				Resources: v1.ResourceRequirements{Requests: v1.ResourceList{
+					v1.ResourceCPU:    *resource.NewMilliQuantity(int64(vector.Get(resource_info.CPUIndex)), resource.DecimalSI),
+					v1.ResourceMemory: *resource.NewQuantity(int64(vector.Get(resource_info.MemoryIndex)), resource.BinarySI),
+				}},
+			}},
+		},
+	}
+	var opts []pod_info.TaskInfoOptions
+	if draGPUs := int64(vector.Get(resource_info.GPUIndex)); draGPUs > 0 {
+		pod.Spec.ResourceClaims = []v1.PodResourceClaim{{Name: "gpu", ResourceClaimName: ptr.To("gpu-claim")}}
+		opts = append(opts, pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{{
+			ObjectMeta: metav1.ObjectMeta{Name: "gpu-claim", Namespace: "default"},
+			Spec: resourceapi.ResourceClaimSpec{Devices: resourceapi.DeviceClaim{
+				Requests: []resourceapi.DeviceRequest{{
+					Name: "gpu",
+					Exactly: &resourceapi.ExactDeviceRequest{
+						DeviceClassName: "gpu.nvidia.com",
+						AllocationMode:  resourceapi.DeviceAllocationModeExactCount,
+						Count:           draGPUs,
+					},
+				}},
+			}},
+		}}})
+	}
+	return pod_info.NewTaskInfo(pod, vectorMap, opts...)
+}
+
+func TestUseRepresentorPodsAccounting(t *testing.T) {
+	tests := []struct {
+		name     string
+		vectors  []resource_info.ResourceVector
+		useDRA   bool
+		expected bool
+	}{
+		{name: "empty", expected: true},
+		{name: "single", vectors: []resource_info.ResourceVector{{2000, 32, 1, 1}}, expected: true},
+		{name: "identical", vectors: []resource_info.ResourceVector{{8000, 32, 1, 1, 2}, {8000, 32, 1, 1, 2}}, expected: true},
+		{name: "different CPU", vectors: []resource_info.ResourceVector{{2000, 32, 1, 1}, {8000, 32, 1, 1}}},
+		{name: "different memory", vectors: []resource_info.ResourceVector{{8000, 16, 1, 1}, {8000, 32, 1, 1}}},
+		{name: "different GPU count", vectors: []resource_info.ResourceVector{{8000, 32, 1, 1}, {8000, 32, 2, 1}}},
+		{name: "different GPU fractions", vectors: []resource_info.ResourceVector{{8000, 32, 0.25, 1}, {8000, 32, 0.5, 1}}},
+		{name: "mixed GPU and CPU", vectors: []resource_info.ResourceVector{{8000, 32, 0, 1}, {8000, 32, 1, 1}}},
+		{name: "identical DRA GPUs", vectors: []resource_info.ResourceVector{{8000, 32, 1, 1}, {8000, 32, 1, 1}}, useDRA: true, expected: true},
+		{name: "mixed DRA GPU and CPU", vectors: []resource_info.ResourceVector{{8000, 32, 1, 1}, {8000, 32, 0, 1}}, useDRA: true},
+		{name: "different DRA GPU count", vectors: []resource_info.ResourceVector{{8000, 32, 1, 1}, {8000, 32, 2, 1}}, useDRA: true},
+		{name: "different extended resource count", vectors: []resource_info.ResourceVector{{8000, 32, 0, 1, 1}, {8000, 32, 0, 1, 4}}},
+		{name: "different resource types", vectors: []resource_info.ResourceVector{{8000, 32, 0, 1, 1, 0}, {8000, 32, 0, 1, 0, 1}}},
+		{name: "different pod count", vectors: []resource_info.ResourceVector{{8000, 32, 0, 1}, {8000, 32, 0, 2}}},
+		{name: "implicit zero", vectors: []resource_info.ResourceVector{{8000, 32, 1, 1}, {8000, 32, 1, 1, 0}}, expected: true},
+		{name: "extra nonzero dimension", vectors: []resource_info.ResourceVector{{8000, 32, 1, 1}, {8000, 32, 1, 1, 1}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			vectorMap.AddResource("example.com/device")
+			vectorMap.AddResource("example.com/other-device")
+			var tasks []*pod_info.PodInfo
+			for _, vector := range tt.vectors {
+				tasks = append(tasks, newTaskFromVector(vectorMap, vector, tt.useDRA))
+			}
+			assert.Equal(t, tt.expected, useRepresentorPodsAccounting(tasks))
+		})
+	}
+}
+
+func TestTopologyPlugin_subsetNodesFnResourceSizes(t *testing.T) {
+	fractionalRequests := make([]resource_info.ResourceVector, 20)
+	for i := range fractionalRequests {
+		fractionalRequests[i] = resource_info.ResourceVector{float64(100 + i%2), 16, 0.1, 1}
+	}
+
+	tests := []struct {
+		name            string
+		requests        []resource_info.ResourceVector
+		capacities      []resource_info.ResourceVector
+		sharedFractions bool
+		useDRA          bool
+		expectedFit     bool
+	}{
+		{name: "heterogeneous CPU fits", requests: []resource_info.ResourceVector{{2000, 16, 1, 1}, {8000, 16, 1, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 2, 100}}, expectedFit: true},
+		{name: "heterogeneous CPU insufficient", requests: []resource_info.ResourceVector{{2000, 16, 1, 1}, {8000, 16, 1, 1}}, capacities: []resource_info.ResourceVector{{9000, 64, 2, 100}}},
+		{name: "heterogeneous memory fits", requests: []resource_info.ResourceVector{{2000, 16, 1, 1}, {2000, 48, 1, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 2, 100}}, expectedFit: true},
+		{name: "heterogeneous GPU fits", requests: []resource_info.ResourceVector{{2000, 16, 1, 1}, {2000, 16, 2, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 3, 100}}, expectedFit: true},
+		{name: "mixed DRA GPU and CPU fits", requests: []resource_info.ResourceVector{{2000, 16, 1, 1}, {2000, 16, 0, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 1, 100}}, useDRA: true, expectedFit: true},
+		{name: "homogeneous fragmentation rejected", requests: []resource_info.ResourceVector{{8000, 16, 1, 1}, {8000, 16, 1, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 2, 100}, {6000, 64, 2, 100}}},
+		{name: "heterogeneous CPU-only fits", requests: []resource_info.ResourceVector{{2000, 16, 0, 1}, {8000, 16, 0, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, expectedFit: true},
+		{name: "heterogeneous extended resource fits", requests: []resource_info.ResourceVector{{2000, 16, 0, 1, 1}, {2000, 16, 0, 1, 4}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100, 5}}, expectedFit: true},
+		{name: "heterogeneous extended resource insufficient", requests: []resource_info.ResourceVector{{2000, 16, 0, 1, 1}, {2000, 16, 0, 1, 4}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100, 4}}},
+		{name: "homogeneous fractions fit shared GPUs", requests: []resource_info.ResourceVector{{2000, 16, 0.5, 1}, {2000, 16, 0.5, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, sharedFractions: true, expectedFit: true},
+		{name: "heterogeneous fractions fit shared GPUs", requests: []resource_info.ResourceVector{{2000, 16, 0.25, 1}, {2000, 16, 0.5, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, sharedFractions: true, expectedFit: true},
+		{name: "heterogeneous CPU with fractions fits", requests: []resource_info.ResourceVector{{2000, 16, 0.5, 1}, {8000, 16, 0.5, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, sharedFractions: true, expectedFit: true},
+		{
+			name:        "heterogeneous fractional GPU requests fit despite rounding",
+			requests:    fractionalRequests,
+			capacities:  []resource_info.ResourceVector{{4000, 512, 2, 100}},
+			expectedFit: true,
+		},
+		{name: "insufficient shared fractions rejected", requests: []resource_info.ResourceVector{{2000, 16, 0.5, 1}, {2000, 16, 0.75, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, sharedFractions: true},
+		{name: "whole GPUs cannot use shared fractions", requests: []resource_info.ResourceVector{{2000, 16, 1, 1}, {8000, 16, 1, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 1, 100}}, sharedFractions: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			vectorMap.AddResource("example.com/device")
+			root := &DomainInfo{ID: rootDomainId, Level: rootLevel, Nodes: map[string]*node_info.NodeInfo{}}
+			zone := &DomainInfo{ID: "zone1", Level: "zone", Nodes: map[string]*node_info.NodeInfo{}}
+			root.Children = []*DomainInfo{zone}
+			tree := &Info{
+				Name: "test-topology", VectorMap: vectorMap,
+				TopologyResource: &kaiv1alpha1.Topology{Spec: kaiv1alpha1.TopologySpec{Levels: []kaiv1alpha1.TopologyLevel{{NodeLabel: "zone"}}}},
+				DomainsByLevel:   domainsByLevel{rootLevel: {rootDomainId: root}, "zone": {"zone1": zone}},
+			}
+			var nodes node_info.NodeSet
+			for i, capacity := range tt.capacities {
+				node := newNodeInfo(fmt.Sprintf("node-%d", i), map[string]string{"zone": "zone1"})
+				node.VectorMap = vectorMap
+				node.IdleVector = capacity.Clone()
+				node.ReleasingVector = resource_info.NewResourceVector(vectorMap)
+				if tt.sharedFractions {
+					node.MemoryOfEveryGpuOnNode = 1000
+					node.UsedSharedGPUsMemory = map[string]int64{"GPU-0": 500, "GPU-1": 500}
+					node.AllocatedSharedGPUsMemory = map[string]int64{"GPU-0": 500, "GPU-1": 500}
+				}
+				zone.Nodes[node.Name] = node
+				root.Nodes[node.Name] = node
+				nodes = append(nodes, node)
+			}
+			job := &podgroup_info.PodGroupInfo{Name: "test-job", Namespace: "default",
+				RootSubGroupSet: subgroup_info.NewSubGroupSet(subgroup_info.RootSubGroupSetName,
+					&topology_info.TopologyConstraintInfo{Topology: tree.Name, RequiredLevel: "zone"})}
+			var tasks []*pod_info.PodInfo
+			for _, request := range tt.requests {
+				tasks = append(tasks, newTaskFromVector(vectorMap, request, tt.useDRA))
+			}
+			plugin := &topologyPlugin{TopologyTrees: map[string]*Info{tree.Name: tree}}
+			subsets, err := plugin.subSetNodesFn(job, &job.RootSubGroupSet.SubGroupInfo, nil, tasks, nodes)
+			assert.NoError(t, err)
+			if tt.expectedFit {
+				assert.Len(t, subsets, 1)
+				if len(subsets) == 1 {
+					assert.Len(t, subsets[0], len(nodes))
+				}
+				assert.Empty(t, job.JobFitErrors)
+			} else {
+				assert.Empty(t, subsets)
+				assert.NotEmpty(t, job.JobFitErrors)
+			}
+		})
+	}
+}
+
+func TestTopologyPlugin_subsetNodesFnSharedFractionOrdering(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		gpuRequest    float64
+		expectedFirst string
+		expectedGPUA  float64
+	}{
+		{name: "fractional requests include shared capacity", gpuRequest: 0.5, expectedFirst: "node-b", expectedGPUA: 3},
+		{name: "whole GPU requests exclude shared capacity", gpuRequest: 1, expectedFirst: "node-b", expectedGPUA: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			root := &DomainInfo{ID: rootDomainId, Level: rootLevel, Nodes: map[string]*node_info.NodeInfo{}}
+			levelDomains := LevelDomainInfos{}
+			var nodes node_info.NodeSet
+			for i, name := range []string{"a", "b"} {
+				node := newNodeInfo("node-"+name, map[string]string{"zone": name})
+				node.VectorMap = vectorMap
+				node.IdleVector = resource_info.ResourceVector{100000, 1000, float64(i + 1), 100}
+				node.ReleasingVector = resource_info.NewResourceVector(vectorMap)
+				if name == "a" {
+					node.MemoryOfEveryGpuOnNode = 1000
+					node.UsedSharedGPUsMemory = map[string]int64{"GPU-0": 500, "GPU-1": 500, "GPU-2": 500, "GPU-3": 500}
+					node.AllocatedSharedGPUsMemory = map[string]int64{"GPU-0": 500, "GPU-1": 500, "GPU-2": 500, "GPU-3": 500}
+				}
+				domain := &DomainInfo{ID: DomainID(name), Level: "zone", Nodes: map[string]*node_info.NodeInfo{node.Name: node}}
+				levelDomains[domain.ID] = domain
+				root.Children = append(root.Children, domain)
+				root.Nodes[node.Name] = node
+				nodes = append(nodes, node)
+			}
+			tree := &Info{
+				Name: "test-topology", VectorMap: vectorMap,
+				TopologyResource: &kaiv1alpha1.Topology{Spec: kaiv1alpha1.TopologySpec{Levels: []kaiv1alpha1.TopologyLevel{{NodeLabel: "zone"}}}},
+				DomainsByLevel:   domainsByLevel{rootLevel: {rootDomainId: root}, "zone": levelDomains},
+			}
+			job := &podgroup_info.PodGroupInfo{Name: "test-job", Namespace: "default",
+				RootSubGroupSet: subgroup_info.NewSubGroupSet(subgroup_info.RootSubGroupSetName,
+					&topology_info.TopologyConstraintInfo{Topology: tree.Name, RequiredLevel: "zone"})}
+			task := &pod_info.PodInfo{VectorMap: vectorMap, ResReqVector: resource_info.ResourceVector{2000, 16, tt.gpuRequest, 1},
+				GpuRequirement: *resource_info.NewGpuResourceRequirementWithGpus(tt.gpuRequest, 0)}
+			plugin := &topologyPlugin{TopologyTrees: map[string]*Info{tree.Name: tree}}
+			subsets, err := plugin.subSetNodesFn(job, &job.RootSubGroupSet.SubGroupInfo, nil, []*pod_info.PodInfo{task, task}, nodes)
+			assert.NoError(t, err)
+			assert.Empty(t, job.JobFitErrors)
+			if tt.gpuRequest < 1 {
+				assert.Len(t, subsets, 2)
+			} else {
+				assert.Len(t, subsets, 1)
+			}
+			if len(subsets) > 0 && len(subsets[0]) == 1 {
+				assert.Equal(t, tt.expectedFirst, subsets[0][0].Name)
+			}
+			assert.Equal(t, tt.expectedGPUA, levelDomains["a"].IdleOrReleasingVector.Get(resource_info.GPUIndex))
+			assert.Equal(t, float64(1), nodes[0].IdleVector.Get(resource_info.GPUIndex))
+		})
+	}
+}
 
 func TestTopologyPlugin_subsetNodesFn(t *testing.T) {
 	tests := []struct {
@@ -575,7 +801,7 @@ func TestTopologyPlugin_subsetNodesFn(t *testing.T) {
 			vectorMap := resource_info.NewResourceVectorMap()
 			jobsInfoMap, tasksToNodeMap, _ := jobs_fake.BuildJobsAndTasksMaps(clusterPodGroups, vectorMap)
 			nodesInfoMap := nodes_fake.BuildNodesInfoMap(tt.nodes, tasksToNodeMap, nil, vectorMap)
-			job := jobsInfoMap[common_info.PodGroupID(jobName)]
+			job := jobsInfoMap[common_info.NewPodGroupID(tt.job.Namespace, jobName)]
 
 			// Setup topology tree
 			topologyTree := tt.setupTopologyTree()
@@ -603,7 +829,8 @@ func TestTopologyPlugin_subsetNodesFn(t *testing.T) {
 
 			// Call the function under test
 			subsets, err := plugin.subSetNodesFn(job, &job.RootSubGroupSet.SubGroupInfo,
-				job.RootSubGroupSet.GetDescendantPodSets(), podgroup_info.GetTasksToAllocate(job, nil, nil, true),
+				job.RootSubGroupSet.GetDescendantPodSets(), podgroup_info.GetTasksToAllocate(job, nil, nil,
+					podgroup_info.RealTaskAllocation),
 				maps.Values(nodesInfoMap))
 
 			// Check error
@@ -951,7 +1178,7 @@ func TestTopologyPlugin_calculateRelevantDomainLevels(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			plugin := &topologyPlugin{}
 
-			result, err := plugin.calculateRelevantDomainLevels(&tt.subGroupSet.SubGroupInfo, tt.topologyTree)
+			result, err := plugin.calculateRelevantDomainLevels(&tt.subGroupSet.SubGroupInfo, tt.topologyTree, rootLevel)
 
 			// Check error
 			if tt.expectedError != "" {
@@ -995,7 +1222,7 @@ func TestTopologyPlugin_calculateRelevantDomainLevels(t *testing.T) {
 	}
 }
 
-func TestTopologyPlugin_calcTreeAllocatable(t *testing.T) {
+func TestCalcTreeCapacity(t *testing.T) {
 	twoRacksOneZoneTree := func() *Info {
 		tree := &Info{
 			Name: "test-topology",
@@ -1522,7 +1749,7 @@ func TestTopologyPlugin_calcTreeAllocatable(t *testing.T) {
 			vectorMap := resource_info.NewResourceVectorMap()
 			jobsInfoMap, tasksToNodeMap, _ := jobs_fake.BuildJobsAndTasksMaps(clusterPodGroups, vectorMap)
 			nodesInfoMap := nodes_fake.BuildNodesInfoMap(tt.nodes, tasksToNodeMap, nil, vectorMap)
-			job := jobsInfoMap[common_info.PodGroupID(jobName)]
+			job := jobsInfoMap[common_info.NewPodGroupID(tt.job.Namespace, jobName)]
 
 			topologyTree := tt.setupTopologyTree()
 			for nodeName, domainId := range tt.nodesToDomains {
@@ -1537,13 +1764,8 @@ func TestTopologyPlugin_calcTreeAllocatable(t *testing.T) {
 				}
 			}
 
-			plugin := &topologyPlugin{}
-
-			// Call the function under test
-			err := plugin.calcTreeAllocatable(podgroup_info.GetTasksToAllocate(job, nil, nil, true), topologyTree.DomainsByLevel[rootLevel][rootDomainId])
-			if err != nil {
-				t.Errorf("failed to calc tree allocatable. job: %s, error: %v", job.PodGroup.Name, err)
-			}
+			tasks := podgroup_info.GetTasksToAllocate(job, nil, nil, podgroup_info.RealTaskAllocation)
+			calcTreeCapacity(tasks, topologyTree.DomainsByLevel[rootLevel][rootDomainId])
 			maxAllocatablePods := topologyTree.DomainsByLevel[rootLevel][rootDomainId].AllocatablePods
 
 			// Assert
@@ -2180,18 +2402,21 @@ func TestTopologyPlugin_getJobAllocatableDomains(t *testing.T) {
 
 			jobsInfoMap, _, _ := jobs_fake.BuildJobsAndTasksMaps(
 				[]*jobs_fake.TestJobBasic{tt.job}, testVectorMap)
-			job := jobsInfoMap[common_info.PodGroupID(tt.job.Name)]
+			job := jobsInfoMap[common_info.NewPodGroupID(tt.job.Namespace, tt.job.Name)]
 
-			tasks := podgroup_info.GetTasksToAllocate(job, nil, nil, true)
+			tasks := podgroup_info.GetTasksToAllocate(job, nil, nil, podgroup_info.RealTaskAllocation)
 			tasksResources := resource_info.NewResource(0, 0, 0)
 			for _, task := range tasks {
 				tasksResources.AddVectorAndGpuReq(task.ResReqVector, task.VectorMap, &task.GpuRequirement)
 			}
 			tasksCount := len(tasks)
 
-			result, err := plugin.getJobAllocatableDomains(job, &job.RootSubGroupSet.SubGroupInfo,
-				job.RootSubGroupSet.GetDescendantPodSets(), tasksResources.ToVector(testVectorMap), tasksCount,
-				tt.topologyTree, nil)
+			relevantLevels, err := plugin.calculateRelevantDomainLevels(&job.RootSubGroupSet.SubGroupInfo, tt.topologyTree, rootLevel)
+			var result []*DomainInfo
+			if err == nil {
+				result, err = plugin.getJobAllocatableDomains(job, &job.RootSubGroupSet.SubGroupInfo,
+					tasksResources.ToVector(testVectorMap), tasksCount, tt.topologyTree, relevantLevels, nil)
+			}
 
 			// Check error
 			if tt.expectedError != "" {
@@ -2256,6 +2481,125 @@ func TestTopologyPlugin_getJobAllocatableDomains(t *testing.T) {
 					t.Errorf("domain %d: expected AllocatablePods %d, got %d", i, expectedDomain.AllocatablePods, actualDomain.AllocatablePods)
 				}
 			}
+		})
+	}
+}
+
+func TestTopologyPlugin_subsetNodesFnSearchBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		required   string
+		preferred  string
+		singleNode bool
+		active     bool
+		wantFit    bool
+	}{
+		{name: "root constraints", required: "root", preferred: "root", wantFit: true},
+		{name: "required root permits active pod outside effective required zone", required: "root", preferred: "zone", active: true, wantFit: true},
+		{name: "root permits active pod outside search subtree", required: "root", preferred: "root", active: true, wantFit: true},
+		{name: "zone rejects active pod outside search subtree", required: "zone", preferred: "rack", active: true},
+		{name: "required ancestor without preference", required: "root", wantFit: true},
+		{name: "preferred ancestor", preferred: "root", wantFit: true},
+		{name: "required descendant", required: "rack", preferred: "rack", wantFit: true},
+		{name: "preferred descendant with required ancestor", required: "root", preferred: "rack", wantFit: true},
+		{name: "empty levels reject conflicting active pod", required: "zone", active: true, singleNode: true},
+		{name: "empty levels allow required ancestor", required: "zone", singleNode: true, wantFit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			tasks := []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}
+			if tc.active {
+				tasks = append(tasks, &tasks_fake.TestTaskBasic{State: pod_status.Running, NodeName: "node-west"})
+			}
+			jobSpec := &jobs_fake.TestJobBasic{
+				Name: "test-job", RequiredCPUsPerTask: 100, Tasks: tasks,
+				RootSubGroupSet: subgroup_info.NewSubGroupSet(subgroup_info.RootSubGroupSetName,
+					&topology_info.TopologyConstraintInfo{Topology: "test-topology", RequiredLevel: tc.required, PreferredLevel: tc.preferred}),
+			}
+			jobs, tasksToNodes, _ := jobs_fake.BuildJobsAndTasksMaps([]*jobs_fake.TestJobBasic{jobSpec}, vectorMap)
+			nodes := nodes_fake.BuildNodesInfoMap(map[string]nodes_fake.TestNodeBasic{
+				"node-east-a": {CPUMillis: 1000, MaxTaskNum: ptr.To(100), Labels: map[string]string{"zone": "east", "rack": "a"}},
+				"node-east-b": {CPUMillis: 1000, MaxTaskNum: ptr.To(100), Labels: map[string]string{"zone": "east", "rack": "b"}},
+				"node-west":   {CPUMillis: 1000, MaxTaskNum: ptr.To(100), Labels: map[string]string{"zone": "west", "rack": "c"}},
+			}, tasksToNodes, nil, vectorMap)
+			plugin := &topologyPlugin{TopologyTrees: map[string]*Info{}, subGroupNodeScores: map[subgroupName]map[string]float64{}}
+			plugin.initializeTopologyTree([]*kaiv1alpha1.Topology{{ObjectMeta: metav1.ObjectMeta{Name: "test-topology"},
+				Spec: kaiv1alpha1.TopologySpec{Levels: []kaiv1alpha1.TopologyLevel{{NodeLabel: "zone"}, {NodeLabel: "rack"}}}}}, nodes)
+			job := jobs[common_info.NewPodGroupID(jobSpec.Namespace, jobSpec.Name)]
+			nodeSet := node_info.NodeSet{nodes["node-east-a"], nodes["node-east-b"]}
+			if tc.singleNode {
+				nodeSet = nodeSet[:1]
+			}
+			subsets, err := plugin.subSetNodesFn(job, &job.RootSubGroupSet.SubGroupInfo, nil,
+				podgroup_info.GetTasksToAllocate(job, nil, nil, podgroup_info.RealTaskAllocation),
+				nodeSet)
+			assert.NoError(t, err)
+			if !tc.wantFit {
+				assert.Empty(t, subsets)
+				return
+			}
+			if !assert.NotEmpty(t, subsets) {
+				return
+			}
+			for _, subset := range subsets {
+				assert.NotEmpty(t, subset)
+				for _, node := range subset {
+					assert.NotEqual(t, "node-west", node.Name)
+				}
+			}
+			if tc.preferred == "root" || (tc.required == "root" && tc.preferred == "") {
+				assert.Len(t, subsets, 1)
+				assert.Len(t, subsets[0], 2)
+			}
+			if tc.preferred != "" {
+				nodeScores := plugin.subGroupNodeScores[job.RootSubGroupSet.GetName()]
+				for _, node := range nodeSet {
+					_, exists := nodeScores[node.Name]
+					assert.True(t, exists, "missing topology score for %s", node.Name)
+				}
+				if tc.preferred == "root" {
+					assert.Equal(t, nodeScores[nodeSet[0].Name], nodeScores[nodeSet[len(nodeSet)-1].Name])
+				}
+			}
+			root := plugin.TopologyTrees["test-topology"].DomainsByLevel[rootLevel][rootDomainId]
+			assert.Zero(t, root.IdleOrReleasingVector.Get(resource_info.CPUIndex))
+		})
+	}
+}
+
+func TestCalculateRelevantDomainLevelsSearchBoundary(t *testing.T) {
+	tree := &Info{Name: "test-topology", TopologyResource: &kaiv1alpha1.Topology{
+		Spec: kaiv1alpha1.TopologySpec{Levels: []kaiv1alpha1.TopologyLevel{{NodeLabel: "zone"}, {NodeLabel: "rack"}}},
+	}}
+	for _, tc := range []struct {
+		name      string
+		required  string
+		preferred string
+		want      []DomainLevel
+		wantError bool
+	}{
+		{name: "ancestors only", required: "root", preferred: "root", want: []DomainLevel{"zone"}},
+		{name: "required ancestor only", required: "root", want: []DomainLevel{"zone"}},
+		{name: "preferred ancestor only", preferred: "root", want: []DomainLevel{"zone"}},
+		{name: "preferred descendant only", preferred: "rack", want: []DomainLevel{"rack", "zone"}},
+		{name: "truncate ancestors", required: "root", preferred: "rack", want: []DomainLevel{"rack", "zone"}},
+		{name: "descendants only", required: "rack", preferred: "rack", want: []DomainLevel{"rack"}},
+		{name: "include boundary", required: "zone", preferred: "zone", want: []DomainLevel{"zone"}},
+		{name: "validate required above boundary", required: "invalid", preferred: "rack", wantError: true},
+		{name: "validate preferred above boundary", required: "root", preferred: "invalid", wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			subgroup := subgroup_info.NewSubGroupSet("test-subgroup", &topology_info.TopologyConstraintInfo{
+				Topology: tree.Name, RequiredLevel: tc.required, PreferredLevel: tc.preferred,
+			})
+			plugin := &topologyPlugin{}
+			levels, err := plugin.calculateRelevantDomainLevels(&subgroup.SubGroupInfo, tree, "zone")
+			if tc.wantError {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tc.want, levels)
 		})
 	}
 }

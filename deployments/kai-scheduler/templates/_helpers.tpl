@@ -36,14 +36,28 @@ resolves so the FIPS image variants are used. Usage:
 {{- end -}}
 
 {{/*
+Resolves a component image pull policy: explicit pullPolicy, then
+global.imagePullPolicy, then IfNotPresent. Usage:
+  {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.<svc>.image.pullPolicy) }}
+*/}}
+{{- define "kai-scheduler.imagePullPolicy" -}}
+{{- .pullPolicy | default .root.Values.global.imagePullPolicy | default "IfNotPresent" -}}
+{{- end -}}
+
+{{/*
 Renders the GODEBUG env entry that forces FIPS 140-3 mode at runtime. Only set
 when global.fipsMode is "only" - see docs/fips/README.md for the runtime panic
-risk this carries. Usage: {{- include "kai-scheduler.fipsOnlyEnv" . }}
+risk this carries. tlsmlkem=0 works around a crypto/tls gap where its default,
+FIPS-allowed X25519MLKEM768 curve preference internally calls the plain X25519
+primitive, which unconditionally errors under fips140=only - breaking every
+outbound TLS handshake unless the hybrid curve is disabled. See
+https://github.com/kubernetes/kubernetes/issues/133743.
+Usage: {{- include "kai-scheduler.fipsOnlyEnv" . }}
 */}}
 {{- define "kai-scheduler.fipsOnlyEnv" -}}
 {{- if eq .Values.global.fipsMode "only" }}
 - name: GODEBUG
-  value: fips140=only
+  value: fips140=only,tlsmlkem=0
 {{- end -}}
 {{- end -}}
 
@@ -127,6 +141,18 @@ spec:
     {{- if .Values.podgrouper.queueLabelKey }}
     queueLabelKey: {{ .Values.podgrouper.queueLabelKey | quote }}
     {{- end }}
+    {{- /* GpuSharingMode precedence: nvFractions.set forces NvFractions (validate.yaml has
+           already rejected a conflicting explicit mode, so this only guards against a legacy
+           gpuSharing value downgrading it); then an explicit (non-empty) mode; then a legacy
+           gpuSharing value is passed through (operator derives the mode); when none is set,
+           default to NonMemoryEnforced. */}}
+    {{- if .Values.global.nvFractions.set }}
+    gpuSharingMode: NvFractions
+    {{- else if .Values.global.gpuSharingMode }}
+    gpuSharingMode: {{ .Values.global.gpuSharingMode }}
+    {{- else if not (hasKey .Values.global "gpuSharing") }}
+    gpuSharingMode: NonMemoryEnforced
+    {{- end }}
 
   binder:
     service:
@@ -135,7 +161,7 @@ spec:
         name: {{ .Values.binder.image.name }}
         repository: {{ .Values.global.registry }}
         tag: {{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.binder.image.tag) }}
-        pullPolicy: {{ .Values.binder.image.pullPolicy | default .Values.global.imagePullPolicy }}
+        pullPolicy: {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.binder.image.pullPolicy) }}
       {{- if .Values.binder.resources }}
       resources:
         {{- toYaml .Values.binder.resources | nindent 8 }}
@@ -171,7 +197,7 @@ spec:
         name: {{ .Values.binder.resourceReservationImage.name }}
         repository: {{ .Values.global.registry }}
         tag: {{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.binder.resourceReservationImage.tag) }}
-        pullPolicy: {{ .Values.binder.resourceReservationImage.pullPolicy | default .Values.global.imagePullPolicy }}
+        pullPolicy: {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.binder.resourceReservationImage.pullPolicy) }}
       {{- if .Values.binder.resourceReservationPodResources }}
       podResources:
         {{- toYaml .Values.binder.resourceReservationPodResources | nindent 8 }}
@@ -191,7 +217,7 @@ spec:
         name: {{ .Values.podgrouper.image.name }}
         repository: {{ .Values.global.registry }}
         tag: {{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.podgrouper.image.tag) }}
-        pullPolicy: {{ .Values.podgrouper.image.pullPolicy | default .Values.global.imagePullPolicy }}
+        pullPolicy: {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.podgrouper.image.pullPolicy) }}
       {{- if .Values.podgrouper.resources }}
       resources:
         {{- toYaml .Values.podgrouper.resources | nindent 8 }}
@@ -209,8 +235,17 @@ spec:
         maxUnavailable: {{ .Values.podgrouper.podDisruptionBudget.maxUnavailable }}
         {{- end }}
       {{- end }}
+    {{- $pgArgs := dict }}
+    {{- range $k, $v := (.Values.podgrouper.args | default dict) }}
+    {{- $_ := set $pgArgs $k $v }}
+    {{- end }}
+    {{- if hasKey .Values.podgrouper "genericKartaFallback" }}
+    {{- $_ := set $pgArgs "genericKartaFallback" .Values.podgrouper.genericKartaFallback }}
+    {{- end }}
+    {{- if $pgArgs }}
     args:
-      genericKartaFallback: {{ .Values.podgrouper.genericKartaFallback }}
+      {{- toYaml $pgArgs | nindent 6 }}
+    {{- end }}
 
   podGroupController:
     service:
@@ -219,7 +254,7 @@ spec:
         name: {{ .Values.podgroupcontroller.image.name }}
         repository: {{ .Values.global.registry }}
         tag: {{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.podgroupcontroller.image.tag) }}
-        pullPolicy: {{ .Values.podgroupcontroller.image.pullPolicy | default .Values.global.imagePullPolicy }}
+        pullPolicy: {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.podgroupcontroller.image.pullPolicy) }}
       {{- if .Values.podgroupcontroller.resources }}
       resources:
         {{- toYaml .Values.podgroupcontroller.resources | nindent 8 }}
@@ -236,7 +271,7 @@ spec:
         name: {{ .Values.queuecontroller.image.name }}
         repository: {{ .Values.global.registry }}
         tag: {{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.queuecontroller.image.tag) }}
-        pullPolicy: {{ .Values.queuecontroller.image.pullPolicy | default .Values.global.imagePullPolicy }}
+        pullPolicy: {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.queuecontroller.image.pullPolicy) }}
       {{- if .Values.queuecontroller.resources }}
       resources:
         {{- toYaml .Values.queuecontroller.resources | nindent 8 }}
@@ -244,6 +279,15 @@ spec:
       {{- if .Values.queuecontroller.affinity }}
       affinity:
         {{- toYaml .Values.queuecontroller.affinity | nindent 8 }}
+      {{- end }}
+      {{- if .Values.queuecontroller.podDisruptionBudget }}
+      podDisruptionBudget:
+        {{- if hasKey .Values.queuecontroller.podDisruptionBudget "enabled" }}
+        enabled: {{ .Values.queuecontroller.podDisruptionBudget.enabled }}
+        {{- end }}
+        {{- if hasKey .Values.queuecontroller.podDisruptionBudget "maxUnavailable" }}
+        maxUnavailable: {{ .Values.queuecontroller.podDisruptionBudget.maxUnavailable }}
+        {{- end }}
       {{- end }}
 
   admission:
@@ -253,7 +297,7 @@ spec:
         name: {{ .Values.admission.image.name }}
         repository: {{ .Values.global.registry }}
         tag: {{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.admission.image.tag) }}
-        pullPolicy: {{ .Values.admission.image.pullPolicy | default .Values.global.imagePullPolicy }}
+        pullPolicy: {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.admission.image.pullPolicy) }}
       {{- if .Values.admission.resources }}
       resources:
         {{- toYaml .Values.admission.resources | nindent 8 }}
@@ -271,9 +315,11 @@ spec:
         maxUnavailable: {{ .Values.admission.podDisruptionBudget.maxUnavailable }}
         {{- end }}
       {{- end }}
-    gpuSharing: {{ .Values.global.gpuSharing | default false }}
+    {{- if and (not .Values.global.nvFractions.set) (not .Values.global.gpuSharingMode) (hasKey .Values.global "gpuSharing") }}
+    gpuSharing: {{ .Values.global.gpuSharing }}
+    {{- end }}
     blockNvidiaVisibleDevices: {{ .Values.global.blockNvidiaVisibleDevices | default false }}
-    queueLabelSelector: false
+    queueLabelSelector: {{ .Values.admission.queueLabelSelector | default false }}
     webhook:
       port: 443
       targetPort: {{ .Values.admission.ports.webhookPort | default 9443 }}
@@ -292,7 +338,7 @@ spec:
         name: {{ .Values.nodescaleadjuster.image.name }}
         repository: {{ .Values.global.registry }}
         tag: {{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.nodescaleadjuster.image.tag) }}
-        pullPolicy: {{ .Values.nodescaleadjuster.image.pullPolicy | default .Values.global.imagePullPolicy }}
+        pullPolicy: {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.nodescaleadjuster.image.pullPolicy) }}
       {{- if .Values.nodescaleadjuster.resources }}
       resources:
         {{- toYaml .Values.nodescaleadjuster.resources | nindent 8 }}
@@ -307,7 +353,7 @@ spec:
         name: {{ .Values.nodescaleadjuster.scalingPodImage.name }}
         repository: {{ .Values.global.registry }}
         tag: {{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.nodescaleadjuster.scalingPodImage.tag) }}
-        pullPolicy: {{ .Values.nodescaleadjuster.scalingPodImage.pullPolicy | default .Values.global.imagePullPolicy }}
+        pullPolicy: {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.nodescaleadjuster.scalingPodImage.pullPolicy) }}
 
   scheduler:
     service:
@@ -316,7 +362,7 @@ spec:
         name: {{ .Values.scheduler.image.name }}
         repository: {{ .Values.global.registry }}
         tag: {{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.scheduler.image.tag) }}
-        pullPolicy: {{ .Values.scheduler.image.pullPolicy | default .Values.global.imagePullPolicy }}
+        pullPolicy: {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.scheduler.image.pullPolicy) }}
       {{- if .Values.scheduler.resources }}
       resources:
         {{- toYaml .Values.scheduler.resources | nindent 8 }}
@@ -337,13 +383,18 @@ spec:
     {{- if and .Values.scheduler.ports .Values.scheduler.ports.metricsPort }}
     schedulerService:
       port: {{ .Values.scheduler.ports.metricsPort }}
+      targetPort: {{ .Values.scheduler.ports.metricsPort }}
     {{- end }}
 
-  {{- if .Values.prometheus.enabled }}
+  {{- if or .Values.prometheus.enabled .Values.prometheus.serviceMonitor.enabled }}
   prometheus:
-    enabled: true
+    enabled: {{ .Values.prometheus.enabled }}
     {{- if .Values.prometheus.externalPrometheusUrl }}
     externalPrometheusUrl: {{ .Values.prometheus.externalPrometheusUrl | quote }}
+    {{- end }}
+    {{- if .Values.prometheus.serviceMonitor.enabled }}
+    serviceMonitor:
+      enabled: {{ .Values.prometheus.serviceMonitor.enabled }}
     {{- end }}
   {{- end }}
 
@@ -356,7 +407,7 @@ spec:
         name: {{ .Values.numaPlacementExporter.image.name }}
         repository: {{ .Values.global.registry }}
         tag: {{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.numaPlacementExporter.image.tag) }}
-        pullPolicy: {{ .Values.numaPlacementExporter.image.pullPolicy | default .Values.global.imagePullPolicy }}
+        pullPolicy: {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.numaPlacementExporter.image.pullPolicy) }}
       {{- if .Values.numaPlacementExporter.resources }}
       resources:
         {{- toYaml .Values.numaPlacementExporter.resources | nindent 8 }}

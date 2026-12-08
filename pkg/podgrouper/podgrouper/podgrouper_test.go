@@ -12,16 +12,17 @@ import (
 	argov1alpha1 "github.com/argoproj/argo-workflows/v3/pkg/apis/workflow/v1alpha1"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/multierr"
+	batchv1 "k8s.io/api/batch/v1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	commonconsts "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper"
 	pluginshub "github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/hub"
+	commonconsts "github.com/kai-scheduler/api/constants"
 )
 
 const (
@@ -121,7 +122,7 @@ func TestNewPodgrouper(t *testing.T) {
 	resources := append(nativeK8sTestResources, testResources...)
 	client := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(resources...).Build()
 
-	pluginsHub := pluginshub.NewDefaultPluginsHub(client, false, true, false,
+	pluginsHub := pluginshub.NewDefaultPluginsHub(client, false, true, false, false,
 		queueLabelKey, nodePoolLabelKey, "", "")
 	grouper := podgrouper.NewPodgrouper(client, client, pluginsHub)
 
@@ -319,6 +320,7 @@ kind: Pod
 				tt.podGrouperOptions.searchForLegacyPodGroups,
 				tt.podGrouperOptions.gangScheduleKnative,
 				false,
+				false,
 				queueLabelKey,
 				nodePoolLabelKey,
 				"",
@@ -374,4 +376,67 @@ func compareMetadata(expected, got *podgroup.Metadata) error {
 	}
 
 	return err
+}
+
+func TestGetPodOwners_FetchesTopOwnerWithoutCache(t *testing.T) {
+	scheme := runtime.NewScheme()
+	assert.Nil(t, v1.AddToScheme(scheme))
+	assert.Nil(t, batchv1.AddToScheme(scheme))
+
+	isController := true
+	job := &batchv1.Job{
+		TypeMeta:   metav1.TypeMeta{Kind: "Job", APIVersion: "batch/v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "job", Namespace: "namespace", UID: "job-uid"},
+	}
+	pod := &v1.Pod{
+		TypeMeta: metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "job-pod",
+			Namespace: "namespace",
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: "batch/v1",
+				Kind:       "Job",
+				Name:       "job",
+				UID:        "job-uid",
+				Controller: &isController,
+			}},
+		},
+	}
+
+	cachedClient := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(pod).Build()
+	uncachedClient := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(pod, job).Build()
+	pluginsHub := pluginshub.NewDefaultPluginsHub(uncachedClient, false, true, false, false,
+		queueLabelKey, nodePoolLabelKey, "", "")
+	grouper := podgrouper.NewPodgrouper(cachedClient, uncachedClient, pluginsHub)
+
+	topOwner, owners, err := grouper.GetPodOwners(context.Background(), pod)
+	assert.Nil(t, err)
+	assert.Equal(t, "Job", topOwner.GetKind())
+	assert.Equal(t, "job", topOwner.GetName())
+	assert.Len(t, owners, 1)
+}
+
+func TestGetPodOwners_PodWithoutOwnersIsNotFetched(t *testing.T) {
+	scheme := runtime.NewScheme()
+	assert.Nil(t, v1.AddToScheme(scheme))
+
+	barePod := &v1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "bare-pod", Namespace: "namespace", Labels: map[string]string{"app": "x"}},
+	}
+
+	emptyClient := fake.NewClientBuilder().WithScheme(scheme).Build()
+	pluginsHub := pluginshub.NewDefaultPluginsHub(emptyClient, false, true, false, false,
+		queueLabelKey, nodePoolLabelKey, "", "")
+	grouper := podgrouper.NewPodgrouper(emptyClient, emptyClient, pluginsHub)
+
+	topOwner, owners, err := grouper.GetPodOwners(context.Background(), barePod)
+	assert.Nil(t, err)
+	assert.Equal(t, "Pod", topOwner.GetKind())
+	assert.Equal(t, "v1", topOwner.GetAPIVersion())
+	assert.Equal(t, "bare-pod", topOwner.GetName())
+	assert.Equal(t, "x", topOwner.GetLabels()["app"])
+	assert.Empty(t, owners)
+
+	_, err = grouper.GetPGMetadata(context.Background(), barePod, topOwner, owners)
+	assert.Nil(t, err)
 }
