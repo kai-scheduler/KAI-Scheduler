@@ -307,6 +307,38 @@ extends beyond Phase 1. The experiment did not test scalar-to-scalar behavior,
 preservation of StatefulSet identity, service continuity or improvement over
 default KAI. The prototype also explored helper moves outside Phase 1.
 
+### Scalar GPU replay of the placement in [#1311](https://github.com/kai-scheduler/KAI-Scheduler/issues/1311#issuecomment-4155150284)
+
+We ran KAI's scheduler actions with test sessions and a mock cache on
+[an earlier upstream revision](https://github.com/kai-scheduler/KAI-Scheduler/commit/d5bc503a146317e51037d89775d77172c6d12f71).
+We compared unmodified KAI with the same revision plus a downstream
+prototype, with reporting disabled and enabled. Each case used 20 fresh
+sessions per arm before arrival and another 20 with an eight-GPU Pod.
+No artificial preemption delay was set.
+
+Two eight-GPU nodes each hosted a four-GPU Pod. B was a fixed serving
+Pod. We varied A's policy while keeping the arriving Pod at training
+priority. The controller types and priorities are fixture choices.
+
+| A's policy | Report before arrival when enabled | On arrival in all three arms |
+| --- | --- | --- |
+| Protected serving Pod | No candidate | Pending |
+| Preemptible StatefulSet Pod with opt-in | Move A to B's node | One eviction request, both A and the new Pod pipelined |
+| Same Pod without opt-in | No candidate | Same reactive decision |
+| Opted in but pinned to its node | No candidate | Pending |
+
+Reporting identified the same move in 20/20 eligible idle sessions and
+left four GPUs free on each node. Opt-in controls the advisory pass only.
+Existing reactive consolidation can select that move once demand arrives.
+In a separate replay initialized **as if** the move had completed, KAI
+requested a bind in 20/20 cases, matching the already-packed control.
+These are scheduler decisions. The test did not run Pods, measure startup
+latency or establish service continuity.
+
+The packed control also exposed a gap. After an earlier action requested
+a bind, this prototype still emitted a no-candidate report. The proposed
+snapshot consistency check must skip that scan.
+
 ## Validation before enabling reports
 
 | Test | Expected result |
@@ -321,11 +353,11 @@ default KAI. The prototype also explored helper moves outside Phase 1.
 | Hard anti-affinity on a third node, oversized input, deadline or visit exhaustion | Distinguish skipped scans from interrupted searches. Preserve the session and its caches. |
 | Replay representative idle and busy snapshots with reporting on and off | Compare cycle p50/p99, memory allocations, candidate rate and skip reasons. Verify zero additional API writes and identical scheduling decisions for frozen inputs. |
 
-The first missing experiment is a repeatable scalar-to-scalar report with
-default reactive settings. Publish the input manifests, expected placement
-and exclusion counts with the implementation. Before proposing execution,
-compare against unmodified reactive KAI on matched arrivals and measure
-time to readiness, disruption duration, lost work and failures.
+Repeat the replay on the target revision and a live scalar-GPU cluster.
+Publish the fixtures, manifests and exclusion counts with the implementation.
+Before proposing execution, compare against unmodified reactive KAI on
+matched arrivals and measure time to readiness, disruption duration, lost
+work and failures.
 
 ## Questions for reviewers
 
