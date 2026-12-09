@@ -21,14 +21,17 @@ package plugins
 
 import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/backgroundpods"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/dynamicresources"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/elastic"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/gpujoborder"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/gpupack"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/gpusharingorder"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/gpuspread"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/kubeflow"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/minruntime"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/multinodegang"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/nodeassignment"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/nodeavailability"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/nodelocalgreedy"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/nodeplacement"
@@ -51,6 +54,7 @@ func InitDefaultPlugins() {
 	// Plugins for PodGroupInfos
 	framework.RegisterPluginBuilder("predicates", predicates.New)
 	framework.RegisterPluginBuilder("priority", priority.New)
+	framework.RegisterPluginBuilder("gpujoborder", gpujoborder.New)
 	framework.RegisterPluginBuilder("nodeplacement", nodeplacement.New)
 	framework.RegisterPluginBuilder("nominatednode", nominatednode.New)
 	framework.RegisterPluginBuilder("numa", numa.New)
@@ -67,6 +71,7 @@ func InitDefaultPlugins() {
 	framework.RegisterPluginBuilder("subgrouporder", subgrouporder.New)
 	framework.RegisterPluginBuilder("dynamicresources", dynamicresources.New)
 	framework.RegisterPluginBuilder("topology", topology.New)
+	framework.RegisterPluginBuilder(nodeassignment.Name, nodeassignment.New)
 
 	// Plugins for Queues
 	framework.RegisterPluginBuilder("proportion", proportion.New)
@@ -74,6 +79,7 @@ func InitDefaultPlugins() {
 
 	// Other Plugins
 	framework.RegisterPluginBuilder("snapshot", snapshot.New)
+	framework.RegisterPluginBuilder(backgroundpods.Name, backgroundpods.New)
 	framework.RegisterPluginBuilder(nodelocalgreedy.Name, nodelocalgreedy.New)
 	framework.RegisterPluginBuilder(multinodegang.Name, multinodegang.New)
 

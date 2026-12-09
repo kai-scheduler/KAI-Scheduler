@@ -12,8 +12,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/sets"
 
-	schedulingv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	schedapi "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -23,6 +21,8 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	commonconstants "github.com/kai-scheduler/api/constants"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
 
 // numaZone builds a NUMA zone spec with the given per-resource Available quantities. In tests all
@@ -124,7 +124,7 @@ func makeBurstableTask(requests v1.ResourceList) *pod_info.PodInfo {
 	}
 }
 
-func TestShouldFilter(t *testing.T) {
+func TestShouldScore(t *testing.T) {
 	plugin := &numaPlugin{}
 	gpuCPUZones := []node_info.NumaZoneSpec{numaZone("node-0", map[string]string{gpu: "4", "cpu": "8"})}
 	singleNUMA := numaTopology(node_info.TopologyPolicySingleNUMANode, node_info.TopologyScopePod, gpuCPUZones...)
@@ -147,8 +147,8 @@ func TestShouldFilter(t *testing.T) {
 		"nil node topology passes through": {
 			task: makeTask(v1.PodQOSGuaranteed, pod_info.RequestTypeRegular, 1), topo: nil, expected: false,
 		},
-		"best-effort policy passes through": {
-			task: makeTask(v1.PodQOSGuaranteed, pod_info.RequestTypeRegular, 1), topo: bestEffort, expected: false,
+		"best-effort policy uses the solver": {
+			task: makeTask(v1.PodQOSGuaranteed, pod_info.RequestTypeRegular, 1), topo: bestEffort, expected: true,
 		},
 		"non-guaranteed GPU pod is handled (device alignment is QoS-independent)": {
 			task: makeTask(v1.PodQOSBurstable, pod_info.RequestTypeRegular, 1), topo: singleNUMA, expected: true,
@@ -175,7 +175,7 @@ func TestShouldFilter(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, test.expected, plugin.shouldFilter(test.task, test.topo))
+			assert.Equal(t, test.expected, plugin.shouldScore(test.task, test.topo))
 		})
 	}
 }
@@ -197,11 +197,11 @@ func TestOnSessionOpenRegistersWithoutState(t *testing.T) {
 	plugin.OnSessionOpen(ssn)
 	plugin.OnSessionClose(ssn)
 
-	assert.True(t, plugin.shouldFilter(
+	assert.True(t, plugin.shouldScore(
 		makeTask(v1.PodQOSGuaranteed, pod_info.RequestTypeRegular, 1),
 		nodes["with-single-numa"].NumaTopology,
 	))
-	assert.False(t, plugin.shouldFilter(
+	assert.False(t, plugin.shouldScore(
 		makeTask(v1.PodQOSGuaranteed, pod_info.RequestTypeRegular, 1),
 		nodes["without-nrt"].NumaTopology,
 	), "node without topology is a pass-through")
@@ -237,10 +237,12 @@ func TestNonGuaranteedIgnoresCPU(t *testing.T) {
 
 	t.Run("guaranteed rejects on gpu/cpu width disagreement", func(t *testing.T) {
 		// 6 GPU -> width 2, 4 cpu -> width 1: no common width.
-		assert.False(t, pp.allocatable(makeGuaranteedTask("g", map[string]string{gpu: "6", "cpu": "4"}), node))
+		_, err := pp.evaluate(makeGuaranteedTask("g", map[string]string{gpu: "6", "cpu": "4"}), node)
+		assert.Error(t, err)
 	})
 	t.Run("burstable admits: cpu is not kubelet-aligned, only gpu constrains", func(t *testing.T) {
-		assert.True(t, pp.allocatable(makeBurstableTask(req(gpu, "6", "cpu", "4")), node),
+		_, err := pp.evaluate(makeBurstableTask(req(gpu, "6", "cpu", "4")), node)
+		assert.NoError(t, err,
 			"cpu must be ignored for a non-Guaranteed pod, leaving only the width-2 GPU request")
 	})
 }
@@ -250,36 +252,148 @@ func TestBuildNumaRequests(t *testing.T) {
 	cpu := func(q string) v1.ResourceRequirements {
 		return v1.ResourceRequirements{Requests: v1.ResourceList{"cpu": resource.MustParse(q)}}
 	}
-	pod := &v1.Pod{Spec: v1.PodSpec{
-		InitContainers: []v1.Container{
-			{Resources: cpu("10")},                        // ordinary init: not a steady-state request
-			{Resources: cpu("1"), RestartPolicy: &always}, // native sidecar: a steady-state request
+	pod := &v1.Pod{
+		Status: v1.PodStatus{QOSClass: v1.PodQOSGuaranteed}, // cpu aligns only for a Guaranteed pod
+		Spec: v1.PodSpec{
+			InitContainers: []v1.Container{
+				{Resources: cpu("10")},                        // ordinary init: not a steady-state request
+				{Resources: cpu("1"), RestartPolicy: &always}, // native sidecar: a steady-state request
+			},
+			Containers: []v1.Container{{Resources: cpu("2")}, {Resources: cpu("2")}},
 		},
-		Containers: []v1.Container{{Resources: cpu("2")}, {Resources: cpu("2")}},
-	}}
+	}
 	reqs := buildNumaRequests(pod, resource_info.NewResourceVectorMap())
 	cores := func(v resource_info.ResourceVector) int64 { return int64(v.Get(resource_info.CPUIndex)) / 1000 }
 
 	t.Run("pod scope aggregates into one request", func(t *testing.T) {
-		concurrent, serial := reqs.forScope(node_info.TopologyScopePod)
-		assert.Len(t, concurrent, 1)
-		assert.Empty(t, serial, "pod scope folds init containers into the effective pod request")
 		// PodRequests = max(init peak 10, sidecar+regulars 1+2+2=5) = 10.
-		assert.Equal(t, int64(10), cores(concurrent[0]))
+		assert.Equal(t, int64(10), cores(reqs.podScope))
 	})
 
-	t.Run("container scope splits concurrent and serial requests", func(t *testing.T) {
-		concurrent, serial := reqs.forScope(node_info.TopologyScopeContainer)
-		assert.Len(t, concurrent, 3, "native sidecar + two regular containers")
+	t.Run("admission units preserve init order and lifetime", func(t *testing.T) {
+		assert.Len(t, reqs.units, 4, "ordinary init + native sidecar + two regular containers")
 		var total int64
-		for _, u := range concurrent {
-			total += cores(u)
+		for _, unit := range reqs.units {
+			if !unit.ordinaryInit {
+				total += cores(unit.request)
+			}
 		}
 		assert.Equal(t, int64(5), total, "1 (sidecar) + 2 + 2")
 
-		assert.Len(t, serial, 1, "the ordinary init container is a serial request")
-		assert.Equal(t, int64(10), cores(serial[0]))
+		assert.True(t, reqs.units[0].ordinaryInit)
+		assert.False(t, reqs.units[1].ordinaryInit)
+		assert.Equal(t, int64(10), cores(reqs.units[0].request))
 	})
+}
+
+// TestBuildNumaRequestsNonIntegralCPU verifies the plugin charges NUMA zones only for the CPU the
+// kubelet actually pins. The CPU manager gives exclusive CPUs to whole-number requests in a
+// Guaranteed pod only (staticPolicy.guaranteedCPUs), so a sidecar requesting fractional CPU must
+// not inflate the request -- summing it would reject pods the kubelet admits.
+func TestBuildNumaRequestsNonIntegralCPU(t *testing.T) {
+	always := v1.ContainerRestartPolicyAlways
+	resources := func(cpu, mem string) v1.ResourceRequirements {
+		return v1.ResourceRequirements{Requests: v1.ResourceList{
+			"cpu": resource.MustParse(cpu), "memory": resource.MustParse(mem),
+		}}
+	}
+	podWith := func(qos v1.PodQOSClass, containers ...v1.Container) *v1.Pod {
+		return &v1.Pod{
+			Status: v1.PodStatus{QOSClass: qos},
+			Spec:   v1.PodSpec{Containers: containers},
+		}
+	}
+	milliCores := func(v resource_info.ResourceVector) int64 { return int64(v.Get(resource_info.CPUIndex)) }
+	memory := func(v resource_info.ResourceVector) int64 {
+		return int64(v.Get(resource_info.NewResourceVectorMap().GetIndex("memory")))
+	}
+
+	main := v1.Container{Resources: resources("44", "16Gi")}
+	fractionalMain := v1.Container{Resources: resources("700m", "16Gi")}
+	fractionalSidecar := v1.Container{Resources: resources("4500m", "2Gi")}
+	integralSidecar := v1.Container{Resources: resources("5", "2Gi")}
+
+	t.Run("fractional sidecar does not inflate the pod-scope cpu request", func(t *testing.T) {
+		reqs := buildNumaRequests(podWith(v1.PodQOSGuaranteed, main, fractionalSidecar),
+			resource_info.NewResourceVectorMap())
+		assert.Equal(t, int64(44000), milliCores(reqs.podScope), "only the main container's 44 integral cpus")
+		assert.Equal(t, int64(18)<<30, memory(reqs.podScope),
+			"memory is summed over every container: the memory manager applies no integrality filter")
+	})
+
+	t.Run("integral sidecar is charged in full", func(t *testing.T) {
+		reqs := buildNumaRequests(podWith(v1.PodQOSGuaranteed, main, integralSidecar),
+			resource_info.NewResourceVectorMap())
+		assert.Equal(t, int64(49000), milliCores(reqs.podScope))
+	})
+
+	t.Run("integral sidecar is charged when the main container is fractional", func(t *testing.T) {
+		reqs := buildNumaRequests(podWith(v1.PodQOSGuaranteed, fractionalMain, integralSidecar),
+			resource_info.NewResourceVectorMap())
+		assert.Equal(t, int64(5000), milliCores(reqs.podScope))
+
+		assert.Zero(t, milliCores(reqs.units[0].request), "the main container stays in the shared cpu pool")
+		assert.Equal(t, int64(5000), milliCores(reqs.units[1].request))
+	})
+
+	t.Run("container scope zeroes only the fractional container's cpu", func(t *testing.T) {
+		reqs := buildNumaRequests(podWith(v1.PodQOSGuaranteed, main, fractionalSidecar),
+			resource_info.NewResourceVectorMap())
+		assert.Equal(t, int64(44000), milliCores(reqs.units[0].request))
+		assert.Zero(t, milliCores(reqs.units[1].request), "the sidecar stays in the shared cpu pool")
+		assert.Equal(t, int64(2)<<30, memory(reqs.units[1].request),
+			"the sidecar is still a memory alignment unit of its own")
+	})
+
+	t.Run("non-Guaranteed pod aligns no cpu at all", func(t *testing.T) {
+		reqs := buildNumaRequests(podWith(v1.PodQOSBurstable, main, fractionalSidecar),
+			resource_info.NewResourceVectorMap())
+		assert.Zero(t, milliCores(reqs.podScope))
+	})
+
+	t.Run("fractional init containers are zeroed in both roles", func(t *testing.T) {
+		pod := &v1.Pod{
+			Status: v1.PodStatus{QOSClass: v1.PodQOSGuaranteed},
+			Spec: v1.PodSpec{
+				InitContainers: []v1.Container{
+					{Resources: resources("10500m", "1Gi")},
+					{Resources: resources("1500m", "1Gi"), RestartPolicy: &always},
+				},
+				Containers: []v1.Container{main},
+			},
+		}
+		reqs := buildNumaRequests(pod, resource_info.NewResourceVectorMap())
+		assert.Zero(t, milliCores(reqs.units[0].request), "ordinary init")
+		assert.Zero(t, milliCores(reqs.units[1].request), "native sidecar")
+
+		assert.Equal(t, int64(44000), milliCores(reqs.podScope),
+			"neither init container contributes to the pod-scope peak")
+	})
+}
+
+// TestFractionalSidecarAdmits is the unit-test form of examples/numa/sidecar-cpu-inflation: a 44-cpu
+// main container with a 4500m sidecar must admit (the kubelet asks for 44 exclusive cpus, which fit
+// one zone), while rounding that sidecar to an integral 5 cpus must reject (49 fits no zone).
+func TestFractionalSidecarAdmits(t *testing.T) {
+	pp, _, node := wiredPlugin(numaTopology(node_info.TopologyPolicySingleNUMANode, node_info.TopologyScopePod,
+		numaZone("node-0", map[string]string{gpu: "4", "cpu": "47"}),
+		numaZone("node-1", map[string]string{gpu: "4", "cpu": "48"}),
+	))
+
+	task := func(sidecarCPU string) *pod_info.PodInfo {
+		t := makeGuaranteedTask("task-"+sidecarCPU, map[string]string{gpu: "1", "cpu": "44"})
+		t.Pod.Spec.Containers = append(t.Pod.Spec.Containers, v1.Container{
+			Resources: v1.ResourceRequirements{Requests: v1.ResourceList{"cpu": resource.MustParse(sidecarCPU)}},
+		})
+		return t
+	}
+
+	_, err := pp.evaluate(task("4500m"), node)
+	assert.NoError(t, err,
+		"a fractional sidecar is not pinned, so the pod still needs only 44 cpus in one zone")
+	_, err = pp.evaluate(task("5"), node)
+	assert.Error(t, err,
+		"an integral sidecar is pinned, pushing the pod to 49 cpus, which no zone has")
 }
 
 // TestPredicateOrdinaryInitContainer verifies an ordinary init container is checked for
@@ -311,8 +425,8 @@ func TestPredicateOrdinaryInitContainer(t *testing.T) {
 		))
 		// init wants 4 (fits a 4-CPU zone alone); app wants 2. If init were accumulated with the
 		// app container, the two together (6) would not fit a single zone — admission proves it isn't.
-		_, admit := pp.evaluate(build("4", false), node)
-		assert.True(t, admit)
+		_, err := pp.evaluate(build("4", false), node)
+		assert.NoError(t, err)
 	})
 
 	t.Run("ordinary init larger than any zone is rejected", func(t *testing.T) {
@@ -320,8 +434,8 @@ func TestPredicateOrdinaryInitContainer(t *testing.T) {
 			numaZone("node-0", map[string]string{"cpu": "4"}),
 			numaZone("node-1", map[string]string{"cpu": "4"}),
 		))
-		_, admit := pp.evaluate(build("5", false), node)
-		assert.False(t, admit, "an init container that fits no single zone cannot be NUMA-aligned")
+		_, err := pp.evaluate(build("5", false), node)
+		assert.Error(t, err, "an init container that fits no single zone cannot be NUMA-aligned")
 	})
 }
 
@@ -346,7 +460,9 @@ func TestInCycleReservation(t *testing.T) {
 	avail := func() int64 { return zoneAvail(node.NumaTopology, 0, "cpu") }
 
 	first := makeGuaranteedTask("first", map[string]string{"cpu": "3"})
-	first.NUMAPlacement = pp.placement(first, node) // stamped before the op, as the allocation path does
+	var err error
+	first.NUMAPlacement, err = pp.evaluate(first, node)
+	assert.NoError(t, err)
 	pp.allocate(&framework.Event{Task: first})
 	assert.Equal(t, int64(1), avail(), "zone charged by the first pod")
 	assert.Equal(t, []int{0}, first.NUMAPlacement.ZoneIndices(), "placement recorded on the task (zone 0)")
@@ -369,7 +485,7 @@ func TestAllocateReusesExistingPlacement(t *testing.T) {
 	))
 	task := makeGuaranteedTask("seeded", map[string]string{"cpu": "3"})
 	task.NUMAPlacement = pod_info.NUMAPlacement{
-		{ZoneIndex: 1, Amount: v1.ResourceList{"cpu": resource.MustParse("3")}},
+		Zones: []pod_info.ZonePlacement{{ZoneIndex: 1, Amount: v1.ResourceList{"cpu": resource.MustParse("3")}}},
 	}
 
 	pp.allocate(&framework.Event{Task: task})
@@ -405,7 +521,7 @@ func TestPlacementFromObserved(t *testing.T) {
 
 	t.Run("unknown zone id voids the whole placement", func(t *testing.T) {
 		got := placementFromRecord([]schedulingv1alpha2.NUMAZonePlacement{observedZone("node-0", "1"), observedZone("node-9", "1")}, topo)
-		assert.Nil(t, got, "a missing zone makes the placement unknown")
+		assert.True(t, got.IsEmpty(), "a missing zone makes the placement unknown")
 	})
 }
 
@@ -469,7 +585,7 @@ func TestSeedObservedPlacements(t *testing.T) {
 
 	alreadyPlaced := makeGuaranteedTask("already", map[string]string{"cpu": "2"})
 	alreadyPlaced.Pod.Annotations = map[string]string{commonconstants.NumaPlacementObserved: observedAnnotation(observedZone("node-1", "2"))}
-	alreadyPlaced.NUMAPlacement = pod_info.NUMAPlacement{{ZoneIndex: 0, Amount: v1.ResourceList{"cpu": resource.MustParse("2")}}}
+	alreadyPlaced.NUMAPlacement = pod_info.NUMAPlacement{Zones: []pod_info.ZonePlacement{{ZoneIndex: 0, Amount: v1.ResourceList{"cpu": resource.MustParse("2")}}}}
 
 	noRecord := makeGuaranteedTask("none", map[string]string{"cpu": "2"})
 
@@ -513,10 +629,10 @@ func TestSeedObservedPlacements(t *testing.T) {
 
 	assert.Equal(t, []int{1}, withObserved.NUMAPlacement.ZoneIndices(), "observed annotation translated onto the canonical job task")
 	assert.Equal(t, []int{0}, fromBindRequest.NUMAPlacement.ZoneIndices(), "BindRequest zones seeded when no annotation")
-	assert.Empty(t, nodeCopy.NUMAPlacement, "the node's clone is not the seed target (job task is)")
+	assert.True(t, nodeCopy.NUMAPlacement.IsEmpty(), "the node's clone is not the seed target (job task is)")
 	assert.Equal(t, []int{0}, alreadyPlaced.NUMAPlacement.ZoneIndices(), "existing placement not overwritten")
-	assert.Empty(t, noRecord.NUMAPlacement, "no record ⇒ unaccounted")
-	assert.Empty(t, unknownZone.NUMAPlacement, "record naming an unknown zone ⇒ unaccounted")
-	assert.Empty(t, burstable.NUMAPlacement, "non-Guaranteed pod is not seeded")
-	assert.Empty(t, pending.NUMAPlacement, "pending pod (no node assigned) is not seeded")
+	assert.True(t, noRecord.NUMAPlacement.IsEmpty(), "no record ⇒ unaccounted")
+	assert.True(t, unknownZone.NUMAPlacement.IsEmpty(), "record naming an unknown zone ⇒ unaccounted")
+	assert.True(t, burstable.NUMAPlacement.IsEmpty(), "non-Guaranteed pod is not seeded")
+	assert.True(t, pending.NUMAPlacement.IsEmpty(), "pending pod (no node assigned) is not seeded")
 }

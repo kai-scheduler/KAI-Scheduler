@@ -12,8 +12,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
-	enginev2alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 func (su *defaultStatusUpdater) Run(stopCh <-chan struct{}) {
@@ -74,6 +74,13 @@ func (su *defaultStatusUpdater) updatePod(
 	)
 
 	if err != nil {
+		if isTerminalUpdateError(err) {
+			log.StatusUpdaterLogger.V(5).Do(func() {
+				log.StatusUpdaterLogger.V(5).Infof("Dropping non-retryable pod patch %s/%s: %v", pod.Namespace, pod.Name, err)
+			})
+			su.inFlightPods.Delete(key)
+			return
+		}
 		log.StatusUpdaterLogger.V(1).Errorf("Failed to patch pod %s/%s: %v", pod.Namespace, pod.Name, err)
 		return
 	}
@@ -91,15 +98,21 @@ func (su *defaultStatusUpdater) updatePodGroup(
 
 	var statusErr, patchErr error
 	if updateData.updateStatus {
-		_, statusErr = su.kaiClient.SchedulingV2alpha2().PodGroups(podGroup.Namespace).UpdateStatus(
-			ctx, podGroup, metav1.UpdateOptions{},
-		)
+		var updated *enginev2alpha2.PodGroup
+		updated, statusErr = su.updatePodGroupStatus(ctx, podGroup, updateData.statusPatch)
+		if statusErr == nil {
+			updateData.writtenResourceVersions = append(updateData.writtenResourceVersions, updated.ResourceVersion)
+		}
 	}
 
 	if len(updateData.patchData) > 0 {
-		_, patchErr = su.kaiClient.SchedulingV2alpha2().PodGroups(podGroup.Namespace).Patch(
-			ctx, podGroup.Name, types.JSONPatchType, updateData.patchData, metav1.PatchOptions{}, updateData.subResources...,
+		var patched *enginev2alpha2.PodGroup
+		patched, patchErr = su.kaiClient.SchedulingV2alpha2().PodGroups(podGroup.Namespace).Patch(
+			ctx, podGroup.Name, types.MergePatchType, updateData.patchData, metav1.PatchOptions{}, updateData.subResources...,
 		)
+		if patchErr == nil {
+			updateData.writtenResourceVersions = append(updateData.writtenResourceVersions, patched.ResourceVersion)
+		}
 	}
 
 	if statusErr != nil || patchErr != nil {
@@ -149,9 +162,27 @@ func (su *defaultStatusUpdater) updatePodGroup(
 	}
 }
 
+// updatePodGroupStatus patches the status so a write to unrelated fields since the snapshot doesn't
+// conflict. A failed patch test (422) falls back to updating the snapshot, which still conflicts if the
+// pod group really changed but goes through if the test only failed on a serialization difference.
+func (su *defaultStatusUpdater) updatePodGroupStatus(
+	ctx context.Context, podGroup *enginev2alpha2.PodGroup, statusPatch []byte,
+) (*enginev2alpha2.PodGroup, error) {
+	podGroups := su.kaiClient.SchedulingV2alpha2().PodGroups(podGroup.Namespace)
+	if len(statusPatch) > 0 {
+		patched, err := podGroups.Patch(ctx, podGroup.Name, types.JSONPatchType, statusPatch, metav1.PatchOptions{}, "status")
+		if !apierrors.IsInvalid(err) {
+			return patched, err
+		}
+		log.StatusUpdaterLogger.V(5).Infof("Status patch for pod group %s/%s was rejected, updating instead: %v",
+			podGroup.Namespace, podGroup.Name, err)
+	}
+	return podGroups.UpdateStatus(ctx, podGroup, metav1.UpdateOptions{})
+}
+
 // isTerminalUpdateError reports whether an update error can never succeed on retry.
 func isTerminalUpdateError(err error) bool {
-	return apierrors.IsNotFound(err) || apierrors.IsConflict(err)
+	return apierrors.IsNotFound(err) || apierrors.IsConflict(err) || apierrors.IsForbidden(err)
 }
 
 func (su *defaultStatusUpdater) updateInFlightObject(key updatePayloadKey, objectType string, object *inflightUpdate) {

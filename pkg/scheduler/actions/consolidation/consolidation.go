@@ -71,7 +71,8 @@ func (alloc *consolidationAction) Execute(ssn *framework.Session) {
 				continue
 			}
 		}
-		tasks := podgroup_info.GetTasksToAllocate(job, ssn.SubGroupOrderFn, ssn.TaskOrderFn, false)
+		tasks := podgroup_info.GetTasksToAllocate(job, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
+			podgroup_info.SimulatedTaskAllocation)
 		if task, failure := common.VictimInvariantPrePredicateFailureForTasks(ssn, tasks); failure != nil {
 			common.RecordVictimInvariantPrePredicateFailure(job, task, failure)
 			continue
@@ -96,11 +97,11 @@ func attemptToConsolidateForPreemptor(
 	ssn *framework.Session, job *podgroup_info.PodGroupInfo, actionBudget *solvers.ActionSearchBudget,
 ) (bool, *framework.Statement, *solvers.SearchResult) {
 	resReq := podgroup_info.GetTasksToAllocateInitResourceVector(job, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
-		false, ssn.ClusterInfo.MinNodeGPUMemoryMiB)
+		podgroup_info.SimulatedTaskAllocation, ssn.ClusterInfo.MinNodeGPUMemoryMiB)
 	log.InfraLogger.V(3).Infof(
 		"Attempting to consolidate running jobs in order to make room for job: <%s/%s>, resources: <%v>",
 		job.Namespace, job.Name, resReq)
-	if !utils.IsEnoughGPUsAllocatableForJob(job, ssn, false) {
+	if !utils.IsEnoughGPUsAllocatableForJob(job, ssn, podgroup_info.SimulatedTaskAllocation) {
 		log.InfraLogger.V(3).Infof(
 			"Can't consolidate for job: <%v/%v>, not enough allocatable GPUs in the cluster",
 			job.Namespace, job.Name)
@@ -116,7 +117,9 @@ func attemptToConsolidatePreemptor(
 	feasibleNodes := common.FeasibleNodesForJob(maps.Values(ssn.ClusterInfo.Nodes), preemptor)
 	solver := solvers.NewJobsSolver(
 		feasibleNodes,
-		allPodsReallocated,
+		func(scenario api.ScenarioInfo) bool {
+			return allPodsReallocated(scenario) && ssn.ConsolidationScenarioValidator(scenario)
+		},
 		getOrderedVictimsQueue(ssn, preemptor),
 		framework.Consolidation,
 		actionBudget)
@@ -159,7 +162,7 @@ func allPodsReallocated(scenario api.ScenarioInfo) bool {
 }
 
 func buildConsolidationVictimsQueue(ssn *framework.Session, preemptor *podgroup_info.PodGroupInfo) *utils.JobsOrderByQueues {
-	filter := buildPreemptibleFilterFunc(preemptor, ssn.GetMaxNumberConsolidationPreemptees())
+	filter := buildPreemptibleFilterFunc(ssn, preemptor, ssn.GetMaxNumberConsolidationPreemptees())
 	return utils.GetVictimsQueue(ssn, filter)
 }
 
@@ -174,7 +177,7 @@ func getOrderedVictimsQueue(ssn *framework.Session, preemptor *podgroup_info.Pod
 	return utils.NewCachedVictimsQueueGenerator(
 		ssn,
 		func() map[common_info.PodGroupID]*podgroup_info.PodGroupInfo {
-			filter := buildPreemptibleFilterFunc(preemptor, maxPreempteesToTest)
+			filter := buildPreemptibleFilterFunc(ssn, preemptor, maxPreempteesToTest)
 			return utils.GetVictimCandidates(ssn, filter)
 		},
 		utils.JobsOrderInitOptions{
@@ -184,11 +187,15 @@ func getOrderedVictimsQueue(ssn *framework.Session, preemptor *podgroup_info.Pod
 	)
 }
 
-func buildPreemptibleFilterFunc(preemptor *podgroup_info.PodGroupInfo, maxPreempteesToTest int) func(*podgroup_info.PodGroupInfo) bool {
+func buildPreemptibleFilterFunc(ssn *framework.Session, preemptor *podgroup_info.PodGroupInfo, maxPreempteesToTest int) func(*podgroup_info.PodGroupInfo) bool {
 	preempteeJobsCounter := 0
 
 	return func(job *podgroup_info.PodGroupInfo) bool {
 		if !job.IsPreemptibleJob() {
+			return false
+		}
+
+		if !job.IsSafeToDisrupt() {
 			return false
 		}
 
@@ -201,6 +208,10 @@ func buildPreemptibleFilterFunc(preemptor *podgroup_info.PodGroupInfo, maxPreemp
 		}
 
 		if job.GetActiveAllocatedTasksCount() == 0 {
+			return false
+		}
+
+		if !ssn.ConsolidationVictimFilter(preemptor, job) {
 			return false
 		}
 

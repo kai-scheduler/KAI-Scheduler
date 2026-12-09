@@ -1,5 +1,6 @@
 bin/
-.claude/
+.claude/*
+!.claude/skills
 .gocache/
 .gotmp/
 .idea/
@@ -14,9 +15,12 @@ coverage.out
 vendor/
 /generate-dep.go
 .codex/
+.cursor/
 
 cmd/fairshare-simulator/fairshare-simulator
 cmd/snapshot-tool/snapshot-tool
 cmd/time-aware-simulator/time-aware-simulator
 cmd/time-aware-simulator/simulation_results.csv
 cmd/time-aware-simulator/venv
+test/e2e/scale/kwok_scale_test.json
+/subcharts.yaml

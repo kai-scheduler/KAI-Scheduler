@@ -24,7 +24,6 @@ import (
 	"maps"
 	"net/http"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
@@ -34,6 +33,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	"github.com/kai-scheduler/api/constants"
 )
 
 func (ssn *Session) AddGPUOrderFn(gof api.GpuOrderFn) {
@@ -68,6 +68,22 @@ func (ssn *Session) AddJobOrderFn(jof common_info.CompareFn) {
 	ssn.JobOrderFns = append(ssn.JobOrderFns, jof)
 }
 
+// AddVictimOrderFn registers a comparator used only to rank candidate
+// eviction victims, without affecting pending-job allocation order.
+//
+// The registered JobOrderFns chain is always checked first (inverted,
+// matching existing allocation-order semantics); comparators registered
+// here apply only as a tiebreak, when every JobOrderFn treats l and r as
+// equal. This ensures job-level protections (e.g. elastic at-min/above-min
+// status) take precedence over any victim-specific comparator.
+//
+// Sign convention: vof(l, r) < 0 means l should be evicted before r. This
+// is the direct, non-inverted sense -- unlike the JobOrderFn chain, which
+// VictimOrderFn inverts internally when using it for the eviction path.
+func (ssn *Session) AddVictimOrderFn(vof common_info.CompareFn) {
+	ssn.VictimOrderFns = append(ssn.VictimOrderFns, vof)
+}
+
 func (ssn *Session) AddTaskOrderFn(tof common_info.CompareFn) {
 	ssn.TaskOrderFns = append(ssn.TaskOrderFns, tof)
 }
@@ -92,6 +108,10 @@ func (ssn *Session) AddPreemptVictimFilterFn(pf api.VictimFilterFn) {
 	ssn.PreemptVictimFilterFns = append(ssn.PreemptVictimFilterFns, pf)
 }
 
+func (ssn *Session) AddConsolidationVictimFilterFn(cf api.VictimFilterFn) {
+	ssn.ConsolidationVictimFilterFns = append(ssn.ConsolidationVictimFilterFns, cf)
+}
+
 func (ssn *Session) AddCanReclaimResourcesFn(crf api.CanReclaimResourcesFn) {
 	ssn.CanReclaimResourcesFns = append(ssn.CanReclaimResourcesFns, crf)
 }
@@ -102,6 +122,10 @@ func (ssn *Session) AddReclaimScenarioValidatorFn(rf api.ScenarioValidatorFn) {
 
 func (ssn *Session) AddPreemptScenarioValidatorFn(rf api.ScenarioValidatorFn) {
 	ssn.PreemptScenarioValidatorFns = append(ssn.PreemptScenarioValidatorFns, rf)
+}
+
+func (ssn *Session) AddConsolidationScenarioValidatorFn(rf api.ScenarioValidatorFn) {
+	ssn.ConsolidationScenarioValidatorFns = append(ssn.ConsolidationScenarioValidatorFns, rf)
 }
 
 func (ssn *Session) AddReclaimVictimFilterFn(rf api.VictimFilterFn) {
@@ -120,9 +144,9 @@ func (ssn *Session) AddNumaPlacementFn(fn api.NumaPlacementFn) {
 	ssn.NumaPlacementFn = fn
 }
 
-func (ssn *Session) GetNumaPlacement(task *pod_info.PodInfo, node *node_info.NodeInfo) pod_info.NUMAPlacement {
+func (ssn *Session) GetNumaPlacement(task *pod_info.PodInfo, node *node_info.NodeInfo) (pod_info.NUMAPlacement, error) {
 	if ssn.NumaPlacementFn == nil {
-		return nil
+		return pod_info.NUMAPlacement{}, nil
 	}
 	return ssn.NumaPlacementFn(task, node)
 }
@@ -196,11 +220,33 @@ func (ssn *Session) PreemptVictimFilter(preemptor *podgroup_info.PodGroupInfo, v
 	return true
 }
 
+func (ssn *Session) ConsolidationVictimFilter(preemptor *podgroup_info.PodGroupInfo, victim *podgroup_info.PodGroupInfo) bool {
+	for _, cf := range ssn.ConsolidationVictimFilterFns {
+		if !cf(preemptor, victim) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func (ssn *Session) PreemptScenarioValidator(
 	scenario api.ScenarioInfo,
 ) bool {
 	for _, pf := range ssn.PreemptScenarioValidatorFns {
 		if !pf(scenario) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func (ssn *Session) ConsolidationScenarioValidator(
+	scenario api.ScenarioInfo,
+) bool {
+	for _, cf := range ssn.ConsolidationScenarioValidatorFns {
+		if !cf(scenario) {
 			return false
 		}
 	}
@@ -268,21 +314,42 @@ func (ssn *Session) QueueAllocatedResources(queue *queue_info.QueueInfo) *resour
 	return nil
 }
 
+func jobOrderCreationFallback(l, r interface{}) bool {
+	lv := l.(*podgroup_info.PodGroupInfo)
+	rv := r.(*podgroup_info.PodGroupInfo)
+	if lv.CreationTimestamp.Equal(&rv.CreationTimestamp) {
+		return lv.UID < rv.UID
+	}
+	return lv.CreationTimestamp.Before(&rv.CreationTimestamp)
+}
+
 func (ssn *Session) JobOrderFn(l, r interface{}) bool {
 	for _, jof := range ssn.JobOrderFns {
 		if j := jof(l, r); j != 0 {
 			return j < 0
 		}
 	}
+	return jobOrderCreationFallback(l, r)
+}
 
-	// If no job order funcs, order job by CreationTimestamp first, then by UID.
-	lv := l.(*podgroup_info.PodGroupInfo)
-	rv := r.(*podgroup_info.PodGroupInfo)
-	if lv.CreationTimestamp.Equal(&rv.CreationTimestamp) {
-		return lv.UID < rv.UID
-	} else {
-		return lv.CreationTimestamp.Before(&rv.CreationTimestamp)
+// VictimOrderFn reports whether l should be evicted before r.
+//
+// The JobOrderFns chain is consulted first, inverted; VictimOrderFns
+// registered via AddVictimOrderFn apply only when every JobOrderFn treats
+// l and r as equal. With no VictimOrderFns registered, this reduces to
+// the original !JobOrderFn(l, r) behavior.
+func (ssn *Session) VictimOrderFn(l, r interface{}) bool {
+	for _, jof := range ssn.JobOrderFns {
+		if j := jof(l, r); j != 0 {
+			return j > 0
+		}
 	}
+	for _, vof := range ssn.VictimOrderFns {
+		if v := vof(l, r); v != 0 {
+			return v < 0
+		}
+	}
+	return !jobOrderCreationFallback(l, r)
 }
 
 func (ssn *Session) TaskOrderFn(l, r interface{}) bool {
@@ -381,8 +448,10 @@ func (ssn *Session) SubsetNodesFn(
 ) ([]node_info.NodeSet, error) {
 	nodeSets := []node_info.NodeSet{initNodeSet}
 	for _, subsetNodesFn := range ssn.SubsetNodesFns {
-		log.InfraLogger.V(7).Infof(
-			"Running plugin func <%v> on podGroup <%s/%s>", subsetNodesFn, podGroup.Namespace, podGroup.Namespace)
+		log.InfraLogger.V(7).Do(func() {
+			log.InfraLogger.Infof(
+				"Running plugin func <%v> on podGroup <%s/%s>", subsetNodesFn, podGroup.Namespace, podGroup.Namespace)
+		})
 		var newNodeSets []node_info.NodeSet
 		for _, nodeSet := range nodeSets {
 			nodeSubsets, err := subsetNodesFn(podGroup, subGroupInfo, podSets, tasks, nodeSet)
@@ -408,18 +477,21 @@ func logNodeSetsPluginResult(subsetNodesFn api.SubsetNodesFn, podGroup *podgroup
 			}
 			nodeSetNames = append(nodeSetNames, names)
 		}
-		log.InfraLogger.V(7).Infof(
+		log.InfraLogger.Infof(
 			"Result of plugin func <%v> on podGroup <%s/%s> is %v", subsetNodesFn, podGroup.Namespace, podGroup.Namespace,
 			nodeSetNames)
 	})
 }
 
 func (ssn *Session) PrePredicateFn(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo) error {
+	ssn.dropAffinityState(task.Pod.UID)
 	for _, prePredicate := range ssn.PrePredicateFns {
 		err := prePredicate(task, job)
 		if err != nil {
-			log.InfraLogger.V(6).Infof(
-				"Failed to run Pre-Predicate on task %s", task.Name)
+			log.InfraLogger.V(6).Do(func() {
+				log.InfraLogger.Infof(
+					"Failed to run Pre-Predicate on task %s", task.Name)
+			})
 			return err
 		}
 	}
@@ -442,8 +514,10 @@ func (ssn *Session) PredicateFn(task *pod_info.PodInfo, job *podgroup_info.PodGr
 	for _, pfn := range ssn.PredicateFns {
 		err := pfn(task, job, node)
 		if err != nil {
-			log.InfraLogger.V(6).Infof(
-				"Failed to run Predicate on task %s", task.Name)
+			log.InfraLogger.V(6).Do(func() {
+				log.InfraLogger.Infof(
+					"Failed to run Predicate on task %s", task.Name)
+			})
 			return err
 		}
 	}

@@ -26,7 +26,6 @@ func NewByNodeScenario(
 	session *framework.Session, originalJob *podgroup_info.PodGroupInfo, pendingTasks []*pod_info.PodInfo,
 	potentialVictimsTasks []*pod_info.PodInfo, recordedVictimsJobs []*podgroup_info.PodGroupInfo,
 ) *ByNodeScenario {
-
 	simpleScenario := NewBaseScenario(session, originalJob, pendingTasks, potentialVictimsTasks, recordedVictimsJobs)
 
 	bns := &ByNodeScenario{
@@ -39,6 +38,15 @@ func NewByNodeScenario(
 	}
 
 	return bns
+}
+
+// NewSubScenario starts an empty scenario that reuses the recorded victim representatives.
+func (bns *ByNodeScenario) NewSubScenario() *ByNodeScenario {
+	return &ByNodeScenario{
+		BaseScenario: newBaseScenario(bns.session, bns.preemptor, bns.pendingTasks, nil,
+			bns.recordedVictimsJobs, bns.recordedVictimsRepresentatives),
+		potentialVictimsJobsByNode: map[string][]common_info.PodGroupID{},
+	}
 }
 
 func (bns *ByNodeScenario) addPotentialVictimTask(task *pod_info.PodInfo) {
@@ -55,17 +63,38 @@ func (bns *ByNodeScenario) AddPotentialVictimsTasks(tasks []*pod_info.PodInfo) {
 	}
 }
 
+func (bns *ByNodeScenario) AddPotentialVictimsTasksWithRepresentative(
+	tasks []*pod_info.PodInfo, representative *podgroup_info.PodGroupInfo,
+) {
+	bns.BaseScenario.AddPotentialVictimsTasksWithRepresentative(tasks, representative)
+
+	for _, task := range tasks {
+		bns.addPotentialVictimTask(task)
+	}
+}
+
 func (bns *ByNodeScenario) VictimsTasksFromNodes(nodeNames []string) []*pod_info.PodInfo {
 	var tasks []*pod_info.PodInfo
-	victimsJobs := bns.potentialVictimsJobsFromNodes(nodeNames)
-
-	for _, jobID := range victimsJobs {
-		for _, jobTaskGroup := range bns.victimsJobsTaskGroups[jobID] {
-			tasks = append(tasks, maps.Values(jobTaskGroup.GetAllPodsMap())...)
+	for _, jobID := range bns.potentialVictimsJobsFromNodes(nodeNames) {
+		for _, batch := range bns.victimsJobsTaskGroups[jobID] {
+			if !hasTaskOnNodes(batch, nodeNames) || slices.Contains(bns.recordedVictimsRepresentatives, batch) {
+				continue
+			}
+			for _, task := range batch.GetAllPodsMap() {
+				tasks = append(tasks, task)
+			}
 		}
 	}
-
 	return tasks
+}
+
+func hasTaskOnNodes(batch *podgroup_info.PodGroupInfo, nodeNames []string) bool {
+	for _, task := range batch.GetAllPodsMap() {
+		if slices.Contains(nodeNames, task.NodeName) {
+			return true
+		}
+	}
+	return false
 }
 
 func (bns *ByNodeScenario) potentialVictimsJobsFromNodes(nodeNames []string) []common_info.PodGroupID {

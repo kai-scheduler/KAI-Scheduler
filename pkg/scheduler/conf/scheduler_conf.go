@@ -20,31 +20,35 @@ limitations under the License.
 package conf
 
 import (
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
 
-	kaiv1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1"
 	usagedbapi "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
 )
 
 type SchedulerParams struct {
-	SchedulerName                     string                    `json:"schedulerName,omitempty"`
-	RestrictSchedulingNodes           bool                      `json:"restrictSchedulingNodes,omitempty"`
-	PartitionParams                   *SchedulingNodePoolParams `json:"partitionParams,omitempty"`
-	MaxNumberConsolidationPreemptees  int                       `json:"maxNumberConsolidationPreemptees,omitempty"`
-	ScheduleCSIStorage                bool                      `json:"scheduleCSIStorage,omitempty"`
-	UseSchedulingSignatures           bool                      `json:"useSchedulingSignatures,omitempty"`
-	FullHierarchyFairness             bool                      `json:"fullHierarchyFairness,omitempty"`
-	AllowConsolidatingReclaim         bool                      `json:"allowConsolidatingReclaim,omitempty"`
-	NumOfStatusRecordingWorkers       int                       `json:"numOfStatusRecordingWorkers,omitempty"`
-	GlobalDefaultStalenessGracePeriod time.Duration             `json:"globalDefaultStalenessGracePeriod,omitempty"`
-	SchedulePeriod                    time.Duration             `json:"schedulePeriod,omitempty"`
-	StuckInReleasingThreshold         time.Duration             `json:"stuckInReleasingThreshold,omitempty"`
-	DetailedFitErrors                 bool                      `json:"detailedFitErrors,omitempty"`
-	UpdatePodEvictionCondition        bool                      `json:"updatePodEvictionCondition,omitempty"`
-	QueueLabelKey                     string                    `json:"queueLabelKey,omitempty"`
+	SchedulerName                     string                      `json:"schedulerName,omitempty"`
+	RestrictSchedulingNodes           bool                        `json:"restrictSchedulingNodes,omitempty"`
+	PartitionParams                   *SchedulingNodePoolParams   `json:"partitionParams,omitempty"`
+	GpuSharingMode                    *kaiv1common.GpuSharingMode `json:"gpuSharingMode,omitempty"`
+	MaxNumberConsolidationPreemptees  int                         `json:"maxNumberConsolidationPreemptees,omitempty"`
+	ScheduleCSIStorage                bool                        `json:"scheduleCSIStorage,omitempty"`
+	UseSchedulingSignatures           bool                        `json:"useSchedulingSignatures,omitempty"`
+	DeferredResizePreemption          bool                        `json:"deferredResizePreemption,omitempty"`
+	FullHierarchyFairness             bool                        `json:"fullHierarchyFairness,omitempty"`
+	AllowConsolidatingReclaim         bool                        `json:"allowConsolidatingReclaim,omitempty"`
+	NumOfStatusRecordingWorkers       int                         `json:"numOfStatusRecordingWorkers,omitempty"`
+	GlobalDefaultStalenessGracePeriod time.Duration               `json:"globalDefaultStalenessGracePeriod,omitempty"`
+	SchedulePeriod                    time.Duration               `json:"schedulePeriod,omitempty"`
+	StuckInReleasingThreshold         time.Duration               `json:"stuckInReleasingThreshold,omitempty"`
+	DetailedFitErrors                 bool                        `json:"detailedFitErrors,omitempty"`
+	UpdatePodEvictionCondition        bool                        `json:"updatePodEvictionCondition,omitempty"`
+	QueueLabelKey                     string                      `json:"queueLabelKey,omitempty"`
 }
 
 // SchedulerConfiguration defines the configuration of scheduler.
@@ -94,6 +98,25 @@ type PluginOption struct {
 type SchedulingNodePoolParams struct {
 	NodePoolLabelKey   string
 	NodePoolLabelValue string
+}
+
+func (c *SchedulerConfiguration) ActionNames() []string {
+	if c == nil || strings.TrimSpace(c.Actions) == "" {
+		return nil
+	}
+	var names []string
+	for _, actionName := range strings.Split(c.Actions, ",") {
+		name := strings.TrimSpace(actionName)
+		if name == "" {
+			continue
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+func (c *SchedulerConfiguration) NoActions() bool {
+	return c != nil && len(c.ActionNames()) == 0
 }
 
 func (s *SchedulingNodePoolParams) GetLabelSelector() (labels.Selector, error) {

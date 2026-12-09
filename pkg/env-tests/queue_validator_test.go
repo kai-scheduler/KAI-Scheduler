@@ -12,8 +12,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/admission/webhook/queuehooks"
-	schedulingv2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/utils"
+	schedulingv2 "github.com/kai-scheduler/api/scheduling/v2"
 )
 
 var _ = Describe("QueueValidator", func() {

@@ -14,8 +14,6 @@ import (
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	kaiv1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
@@ -26,6 +24,8 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 )
 
 func TestNewJobsSolverDefaultsNilBudgetToUnlimited(t *testing.T) {
@@ -206,7 +206,8 @@ func TestSolveWithResultRecordsUnsolvedScenarioDurationAfterSimulation(t *testin
 	ssn.ClusterInfo.Nodes = map[string]*node_info.NodeInfo{"node-1": {}}
 	scenarioToSolve := scenario.NewByNodeScenario(
 		ssn, pendingJob,
-		podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn, false),
+		podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
+			podgroup_info.SimulatedTaskAllocation),
 		nil, nil,
 	)
 	ssn.AddScenarioGenerator(generatorName, portfolioTestFactory(&portfolioTestGenerator{
@@ -249,7 +250,8 @@ func TestSolveWithResultRunsCompletePartialSearchForOneGeneratorBeforeNext(t *te
 		solveCtx := ctx.(*SolveContext)
 		factoryCalls = append(factoryCalls, fmt.Sprintf("second:%d", solveCtx.ProbeK))
 		pendingTasks := podgroup_info.GetTasksToAllocate(
-			solveCtx.PartialPendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn, false,
+			solveCtx.PartialPendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
+			podgroup_info.SimulatedTaskAllocation,
 		)
 		sn := scenario.NewByNodeScenario(
 			ssn, solveCtx.PartialPendingJob, pendingTasks,
@@ -273,7 +275,84 @@ func TestSolveWithResultRunsCompletePartialSearchForOneGeneratorBeforeNext(t *te
 
 	require.True(t, solved)
 	require.Equal(t, SearchResultSolved, result.Reason())
-	require.Equal(t, []string{"first:1", "second:1", "second:2", "second:3", "second:3"}, factoryCalls)
+	require.Equal(t, []string{"first:1", "second:1", "second:2", "second:3"}, factoryCalls)
+}
+
+func TestSolveWithResultUsesJobGeneratorOrderAcrossProbesAndFallback(t *testing.T) {
+	tests := []struct {
+		name             string
+		pods             int
+		reversed         bool
+		solvingGenerator string
+		wantFactoryCalls []string
+	}{
+		{
+			name: "single-pod job", pods: 1,
+			solvingGenerator: constants.GeneratorNodeLocalGreedy,
+			wantFactoryCalls: []string{"NodeLocalGreedy:1"},
+		},
+		{
+			name: "multi-pod job", pods: 2,
+			solvingGenerator: constants.GeneratorMultiNodeGang,
+			wantFactoryCalls: []string{"MultiNodeGang:1", "MultiNodeGang:2"},
+		},
+		{
+			name: "multi-pod fallback", pods: 2,
+			solvingGenerator: constants.GeneratorNodeLocalGreedy,
+			wantFactoryCalls: []string{"MultiNodeGang:1", "NodeLocalGreedy:1", "NodeLocalGreedy:2"},
+		},
+		{
+			name: "explicit reversed order for single-pod job", pods: 1, reversed: true,
+			solvingGenerator: constants.GeneratorMultiNodeGang,
+			wantFactoryCalls: []string{"MultiNodeGang:1"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ssn := newGeneratorTestSession(t, map[string]int{"node-1": 1, "node-2": 1})
+			require.NoError(t, ssn.InitNodeScoringPool())
+			pendingJob := addGeneratorTestPendingJob(t, ssn, test.pods, 10, "team-pending")
+			setGeneratorTestMinAvailable(pendingJob, test.pods)
+			victimJob, victimTasks := addGeneratorTestJob(t, ssn, 2, 20, "team-victim", "node-1", "node-2")
+			factoryCalls := []string{}
+			order := []string{constants.GeneratorNodeLocalGreedy, constants.GeneratorMultiNodeGang}
+			if test.reversed {
+				order[0], order[1] = order[1], order[0]
+			}
+			for _, name := range order {
+				ssn.AddScenarioGenerator(name, func(ctx framework.ScenarioGeneratorContext) framework.ScenarioGenerator {
+					solveCtx := ctx.(*SolveContext)
+					factoryCalls = append(factoryCalls, fmt.Sprintf("%s:%d", name, solveCtx.ProbeK))
+					if name != test.solvingGenerator {
+						return &portfolioTestGenerator{name: name}
+					}
+					pendingTasks := podgroup_info.GetTasksToAllocate(
+						solveCtx.PartialPendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
+						podgroup_info.SimulatedTaskAllocation,
+					)
+					sn := scenario.NewByNodeScenario(
+						ssn, solveCtx.PartialPendingJob, pendingTasks,
+						unrecordedVictimsForProbe(victimTasks, solveCtx.RecordedVictimsTasks, solveCtx.ProbeK),
+						solveCtx.RecordedVictimsJobs,
+					)
+					return &portfolioTestGenerator{name: name, scenarios: []api.ScenarioInfo{sn}}
+				})
+			}
+			solver := NewJobsSolver(
+				jobSolverResultTestFeasibleNodes(ssn), nil, generatorTestVictimsQueueFactory(ssn, victimJob), framework.Reclaim, nil,
+			)
+
+			solved, statement, _, result := solver.SolveWithResult(ssn, pendingJob)
+			if statement != nil {
+				defer statement.Discard()
+			}
+
+			require.True(t, solved)
+			require.Equal(t, SearchResultSolved, result.Reason())
+			require.Equal(t, test.wantFactoryCalls, factoryCalls)
+			require.Equal(t, order, generatorNames(ssn.ScenarioGeneratorRegistrations))
+		})
+	}
 }
 
 func TestSolveWithResultStillSolvesWhenGeneratorRepeatsScenarios(t *testing.T) {
@@ -291,7 +370,8 @@ func TestSolveWithResultStillSolvesWhenGeneratorRepeatsScenarios(t *testing.T) {
 	ssn.AddScenarioGenerator(generatorName, func(ctx framework.ScenarioGeneratorContext) framework.ScenarioGenerator {
 		solveCtx := ctx.(*SolveContext)
 		pendingTasks := podgroup_info.GetTasksToAllocate(
-			solveCtx.PartialPendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn, false,
+			solveCtx.PartialPendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
+			podgroup_info.SimulatedTaskAllocation,
 		)
 		failing := scenario.NewByNodeScenario(
 			ssn, solveCtx.PartialPendingJob, pendingTasks, nil, solveCtx.RecordedVictimsJobs,

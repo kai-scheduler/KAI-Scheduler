@@ -13,13 +13,17 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	v2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
+	"github.com/kai-scheduler/api/constants"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
 )
 
 var queueValidatorLog = logf.Log.WithName("queue-validator")
 
-const missingResourcesError = "resources must be specified"
+const (
+	missingResourcesError = "resources must be specified"
+	// quotaTolerance absorbs floating point drift when summing fractional GPU quotas.
+	quotaTolerance = 1e-6
+)
 
 // OverSubscriptionMode controls how the validator reacts when a descendent
 // queue's quota exceeds its parent's quota (or siblings oversubscribe it).
@@ -169,22 +173,22 @@ func (v *queueValidator) validateParentChildQuota(ctx context.Context, childQueu
 
 	if quotaExceeds(childCPU, parentCPU) {
 		warnings = append(warnings, fmt.Sprintf("child queue CPU quota (%s) exceeds parent queue %s CPU quota (%s)",
-			formatQuota(childCPU), parentQueue.Name, formatQuota(parentCPU)))
+			formatQuota(childCPU, 0), parentQueue.Name, formatQuota(parentCPU, 0)))
 	}
 
 	if quotaExceeds(childGPU, parentGPU) {
 		warnings = append(warnings, fmt.Sprintf("child queue GPU quota (%s) exceeds parent queue %s GPU quota (%s)",
-			formatQuota(childGPU), parentQueue.Name, formatQuota(parentGPU)))
+			formatQuota(childGPU, 2), parentQueue.Name, formatQuota(parentGPU, 2)))
 	}
 
 	if quotaExceeds(childMemory, parentMemory) {
 		warnings = append(warnings, fmt.Sprintf("child queue Memory quota (%s) exceeds parent queue %s Memory quota (%s)",
-			formatQuota(childMemory), parentQueue.Name, formatQuota(parentMemory)))
+			formatQuota(childMemory, 0), parentQueue.Name, formatQuota(parentMemory, 0)))
 	}
 
-	totalChildrenCPU := childCPU
-	totalChildrenGPU := childGPU
-	totalChildrenMemory := childMemory
+	totalChildrenCPU := addQuota(0, childCPU)
+	totalChildrenGPU := addQuota(0, childGPU)
+	totalChildrenMemory := addQuota(0, childMemory)
 	for _, childName := range parentQueue.Status.ChildQueues {
 		if childName == childQueue.Name {
 			continue
@@ -205,17 +209,17 @@ func (v *queueValidator) validateParentChildQuota(ctx context.Context, childQueu
 
 	if quotaExceeds(totalChildrenCPU, parentCPU) {
 		warnings = append(warnings, fmt.Sprintf("total children CPU quota (%s) exceeds parent queue %s CPU quota (%s)",
-			formatQuota(totalChildrenCPU), parentQueue.Name, formatQuota(parentCPU)))
+			formatQuota(totalChildrenCPU, 0), parentQueue.Name, formatQuota(parentCPU, 0)))
 	}
 
 	if quotaExceeds(totalChildrenGPU, parentGPU) {
 		warnings = append(warnings, fmt.Sprintf("total children GPU quota (%s) exceeds parent queue %s GPU quota (%s)",
-			formatQuota(totalChildrenGPU), parentQueue.Name, formatQuota(parentGPU)))
+			formatQuota(totalChildrenGPU, 2), parentQueue.Name, formatQuota(parentGPU, 2)))
 	}
 
 	if quotaExceeds(totalChildrenMemory, parentMemory) {
 		warnings = append(warnings, fmt.Sprintf("total children Memory quota (%s) exceeds parent queue %s Memory quota (%s)",
-			formatQuota(totalChildrenMemory), parentQueue.Name, formatQuota(parentMemory)))
+			formatQuota(totalChildrenMemory, 0), parentQueue.Name, formatQuota(parentMemory, 0)))
 	}
 
 	return warnings, nil
@@ -228,6 +232,10 @@ func (v *queueValidator) validateChildrenQuotaSum(ctx context.Context, parentQue
 
 	var warnings []string
 	var totalChildrenCPU, totalChildrenGPU, totalChildrenMemory float64
+
+	parentCPU := parentQueue.Spec.Resources.CPU.Quota
+	parentGPU := parentQueue.Spec.Resources.GPU.Quota
+	parentMemory := parentQueue.Spec.Resources.Memory.Quota
 
 	for _, childName := range parentQueue.Status.ChildQueues {
 		child := &v2.Queue{}
@@ -244,57 +252,63 @@ func (v *queueValidator) validateChildrenQuotaSum(ctx context.Context, parentQue
 		totalChildrenGPU = addQuota(totalChildrenGPU, child.Spec.Resources.GPU.Quota)
 		totalChildrenMemory = addQuota(totalChildrenMemory, child.Spec.Resources.Memory.Quota)
 
-		if quotaExceeds(child.Spec.Resources.CPU.Quota, parentQueue.Spec.Resources.CPU.Quota) {
+		if quotaExceeds(child.Spec.Resources.CPU.Quota, parentCPU) {
 			warnings = append(warnings, fmt.Sprintf("child queue %s CPU quota (%s) exceeds parent CPU quota (%s)",
-				childName, formatQuota(child.Spec.Resources.CPU.Quota), formatQuota(parentQueue.Spec.Resources.CPU.Quota)))
+				childName, formatQuota(child.Spec.Resources.CPU.Quota, 0), formatQuota(parentCPU, 0)))
+		}
+
+		if quotaExceeds(child.Spec.Resources.GPU.Quota, parentGPU) {
+			warnings = append(warnings, fmt.Sprintf("child queue %s GPU quota (%s) exceeds parent GPU quota (%s)",
+				childName, formatQuota(child.Spec.Resources.GPU.Quota, 2), formatQuota(parentGPU, 2)))
+		}
+
+		if quotaExceeds(child.Spec.Resources.Memory.Quota, parentMemory) {
+			warnings = append(warnings, fmt.Sprintf("child queue %s Memory quota (%s) exceeds parent Memory quota (%s)",
+				childName, formatQuota(child.Spec.Resources.Memory.Quota, 0), formatQuota(parentMemory, 0)))
 		}
 	}
 
-	if quotaExceeds(totalChildrenCPU, parentQueue.Spec.Resources.CPU.Quota) {
+	if quotaExceeds(totalChildrenCPU, parentCPU) {
 		warnings = append(warnings, fmt.Sprintf("total children CPU quota (%s) exceeds parent CPU quota (%s)",
-			formatQuota(totalChildrenCPU), formatQuota(parentQueue.Spec.Resources.CPU.Quota)))
+			formatQuota(totalChildrenCPU, 0), formatQuota(parentCPU, 0)))
 	}
 
-	if quotaExceeds(totalChildrenGPU, parentQueue.Spec.Resources.GPU.Quota) {
+	if quotaExceeds(totalChildrenGPU, parentGPU) {
 		warnings = append(warnings, fmt.Sprintf("total children GPU quota (%s) exceeds parent GPU quota (%s)",
-			formatQuota(totalChildrenGPU), formatQuota(parentQueue.Spec.Resources.GPU.Quota)))
+			formatQuota(totalChildrenGPU, 2), formatQuota(parentGPU, 2)))
 	}
 
-	if quotaExceeds(totalChildrenMemory, parentQueue.Spec.Resources.Memory.Quota) {
+	if quotaExceeds(totalChildrenMemory, parentMemory) {
 		warnings = append(warnings, fmt.Sprintf("total children Memory quota (%s) exceeds parent Memory quota (%s)",
-			formatQuota(totalChildrenMemory), formatQuota(parentQueue.Spec.Resources.Memory.Quota)))
+			formatQuota(totalChildrenMemory, 0), formatQuota(parentMemory, 0)))
 	}
 
 	return warnings, nil
 }
 
-// quotaExceeds reports whether value exceeds limit, treating
-// constants.UnlimitedResourceQuantity (-1) as unbounded: an unlimited value
-// exceeds any finite limit, and nothing exceeds an unlimited limit.
-func quotaExceeds(value, limit float64) bool {
-	if limit == constants.UnlimitedResourceQuantity {
+// quotaExceeds treats -1 as unlimited: nothing exceeds an unlimited parent,
+// and an unlimited quota always exceeds a finite parent.
+func quotaExceeds(quota, parentQuota float64) bool {
+	if parentQuota == constants.UnlimitedResourceQuantity {
 		return false
 	}
-	if value == constants.UnlimitedResourceQuantity {
+	if quota == constants.UnlimitedResourceQuantity {
 		return true
 	}
-	return value > limit
+	return quota-parentQuota > quotaTolerance
 }
 
-// addQuota sums two quota values, treating constants.UnlimitedResourceQuantity
-// (-1) as absorbing: any unlimited operand makes the total unlimited.
-func addQuota(a, b float64) float64 {
-	if a == constants.UnlimitedResourceQuantity || b == constants.UnlimitedResourceQuantity {
+// addQuota is absorbing for -1: any unlimited term makes the total unlimited.
+func addQuota(total, quota float64) float64 {
+	if total == constants.UnlimitedResourceQuantity || quota == constants.UnlimitedResourceQuantity {
 		return constants.UnlimitedResourceQuantity
 	}
-	return a + b
+	return total + quota
 }
 
-// formatQuota renders a quota value for warning messages, printing the
-// unlimited sentinel as "unlimited" rather than a meaningless -1.
-func formatQuota(value float64) string {
-	if value == constants.UnlimitedResourceQuantity {
+func formatQuota(quota float64, precision int) string {
+	if quota == constants.UnlimitedResourceQuantity {
 		return "unlimited"
 	}
-	return strconv.FormatFloat(value, 'f', -1, 64)
+	return strconv.FormatFloat(quota, 'f', precision, 64)
 }
