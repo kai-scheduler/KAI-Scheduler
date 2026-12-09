@@ -11,6 +11,7 @@ const test = require('node:test');
 const { loadRun } = require('./results.js');
 const {
   CHART_CONFIGS,
+  buildPercentileSeries,
   buildSeriesKey,
   buildTooltipLines,
   extractChartObservations,
@@ -361,4 +362,35 @@ test('graphs legacy reports that only contain Ginkgo output metrics', () => {
   assert.equal(observations.length, 8);
   assert.ok(observations.every(point => point.details.time));
   assert.ok(observations.some(point => point.source === 'ginkgo-report' && point.details.nodes === 500));
+});
+
+test('builds p95 and p50 lines from PodGroup and sample latency, skipping runs without the fields', () => {
+  const runFor = (testName, details, timestamp) => loadRun({
+    metadata: { kai_scheduler_ref: 'main' },
+    results: { status: 'success', tests: [{ test_name: testName, status: 'success', details }] },
+  }, { ...meta, timestamp });
+  const series = (testName, base, runs) => buildPercentileSeries(extractChartObservations(
+    runs.map(([timestamp, extra]) => runFor(testName, { ...base, ...extra }, timestamp)),
+  ));
+
+  const fill = series('Fill Cluster with single GPU Jobs', { nodes: 500, jobs: 4000, time: '6m37s' }, [
+    ['2026-07-01T00:00:00Z', {}],
+    ['2026-07-02T00:00:00Z', { podgroup_latency_p50_seconds: 100, podgroup_latency_p95_seconds: 300 }],
+  ]);
+  assert.deepEqual(fill.map(line => [line.kind, line.name, line.points.map(point => point.y)]), [
+    ['p95', 'PodGroup p95', [300]],
+    ['p50', 'PodGroup p50', [100]],
+  ]);
+
+  const sampled = series('Measuring reclaim time for single GPU', {
+    'running jobs': 4000, 'average time to reclaim single GPU (seconds)': 3,
+  }, [['2026-07-02T00:00:00Z', { sample_latency_p50_seconds: 2, sample_latency_p95_seconds: 5 }]]);
+  assert.deepEqual(sampled.map(line => line.name), ['sample p95', 'sample p50']);
+
+  assert.deepEqual(series('Fill Cluster with single GPU Jobs', { nodes: 500, jobs: 4000, time: '6m37s' }, [
+    ['2026-07-01T00:00:00Z', {}],
+  ]), []);
+  assert.deepEqual(series('Allocate with preferred topology', { nodes: 500, time: '10s', podgroup_latency_p95_seconds: 3 }, [
+    ['2026-07-01T00:00:00Z', {}],
+  ]), []);
 });
