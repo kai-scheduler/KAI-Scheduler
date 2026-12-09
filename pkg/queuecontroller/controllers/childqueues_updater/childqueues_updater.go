@@ -6,6 +6,7 @@ package childqueues_updater
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -32,6 +33,8 @@ func (ru *ChildQueuesUpdater) UpdateQueue(ctx context.Context, queue *v2.Queue) 
 
 		childrenQueueNames = append(childrenQueueNames, childQueue.Name)
 	}
+	// The cache lists index matches in map order; an unsorted list would rewrite the status on every reconcile.
+	slices.Sort(childrenQueueNames)
 	queue.Status.ChildQueues = childrenQueueNames
 
 	return nil
