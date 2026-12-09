@@ -31,3 +31,19 @@ type EventHandler struct {
 	AllocateFunc   func(event *Event)
 	DeallocateFunc func(event *Event)
 }
+
+func (s *Statement) notifyAllocated(task *pod_info.PodInfo) {
+	for _, handler := range s.ssn.eventHandlers {
+		if handler.AllocateFunc != nil {
+			handler.AllocateFunc(&Event{Task: task})
+		}
+	}
+}
+
+func (s *Statement) notifyDeallocated(task *pod_info.PodInfo) {
+	for _, handler := range s.ssn.eventHandlers {
+		if handler.DeallocateFunc != nil {
+			handler.DeallocateFunc(&Event{Task: task})
+		}
+	}
+}

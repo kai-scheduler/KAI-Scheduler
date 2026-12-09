@@ -21,6 +21,7 @@ package framework
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"net/http"
 	"runtime"
@@ -70,8 +71,11 @@ type ScenarioGeneratorRegistration struct {
 }
 
 type Session struct {
-	ID    string
-	Cache cache.Cache
+	ID                string
+	Cache             cache.Cache
+	Context           context.Context
+	ActionWorkerCount int
+	actionJournal     *actionJournal
 
 	ClusterInfo *api.ClusterInfo
 
@@ -121,7 +125,8 @@ type Session struct {
 }
 
 func (ssn *Session) Statement() *Statement {
-	return &Statement{ssn: ssn, sessionID: ssn.ID}
+	ssn.initActionJournal()
+	return &Statement{ssn: ssn, sessionID: ssn.ID, actionName: metrics.CurrentAction()}
 }
 
 func (ssn *Session) GetSessionStateForResource(uid types.UID) k8s_internal.SessionState {
@@ -139,49 +144,12 @@ func (ssn *Session) GetNodes() []ksf.NodeInfo {
 	return nodes
 }
 
-func (ssn *Session) BindPod(pod *pod_info.PodInfo) error {
-	bindRequestAnnotations := ssn.MutateBindRequestAnnotations(pod, pod.NodeName)
-	numa := cache.NUMAPrediction{
-		Zones:        numaPlacementToZones(pod, ssn.ClusterInfo.Nodes[pod.NodeName]),
-		MemoryGroups: numaPlacementToMemoryGroups(pod, ssn.ClusterInfo.Nodes[pod.NodeName]),
-	}
-	if err := ssn.Cache.Bind(pod, pod.NodeName, bindRequestAnnotations, numa); err != nil {
-		return err
-	}
-
-	if err := ssn.updatePodOnSession(pod, pod_status.Binding); err != nil {
-		log.InfraLogger.Errorf("Failed to update pod <%s/%s> status from %s to %s in session: %v",
-			pod.Namespace, pod.Name, pod.Status, pod_status.Binding, err)
-		return err
-	}
-
-	metrics.UpdateTaskScheduleDuration(metrics.Duration(pod.Pod.CreationTimestamp.Time))
-	return nil
-}
-
 func (ssn *Session) Evict(pod *pod_info.PodInfo, message string, evictionMetadata eviction_info.EvictionMetadata) error {
-	podGroup, found := ssn.ClusterInfo.PodGroupInfos[pod.Job]
-	if !found {
-		return fmt.Errorf("could not evict pod <%v/%v> without podGroup. podGroupId: <%v>",
-			pod.Namespace, pod.Name, pod.Job)
-	}
-	if err := ssn.Cache.Evict(pod.Pod, podGroup, evictionMetadata, message); err != nil {
+	stmt := ssn.Statement()
+	if err := stmt.Evict(pod, message, evictionMetadata); err != nil {
 		return err
 	}
-	if err := ssn.updatePodOnSession(pod, pod_status.Releasing); err != nil {
-		return err
-	}
-	if err := ssn.updatePodOnNode(pod); err != nil {
-		return err
-	}
-	for _, eh := range ssn.eventHandlers {
-		if eh.DeallocateFunc != nil {
-			eh.DeallocateFunc(&Event{
-				Task: pod,
-			})
-		}
-	}
-	return nil
+	return stmt.Commit()
 }
 
 func (ssn *Session) AddEventHandler(eh *EventHandler) {
@@ -430,20 +398,6 @@ func (ssn *Session) String() string {
 
 }
 
-func (ssn *Session) updatePodOnNode(pod *pod_info.PodInfo) error {
-	node, found := ssn.ClusterInfo.Nodes[pod.NodeName]
-	if !found {
-		log.InfraLogger.Errorf("Failed to find node: %v", pod.NodeName)
-		return fmt.Errorf("node doesnt exist on cluster")
-	}
-	err := node.UpdateTask(pod)
-	if err != nil {
-		log.InfraLogger.Errorf("Failed to update task <%v/%v> in Session <%v>: %v",
-			pod.Namespace, pod.Name, ssn.ID, err)
-	}
-	return err
-}
-
 func (ssn *Session) updatePodOnSession(pod *pod_info.PodInfo, status pod_status.PodStatus) error {
 	job, found := ssn.ClusterInfo.PodGroupInfos[pod.Job]
 	if !found {
@@ -496,6 +450,8 @@ func (ssn *Session) clear() {
 	ssn.PreJobAllocationFns = nil
 	ssn.Config = nil
 	ssn.k8sResourceStateCache = sync.Map{}
+	ssn.actionJournal = nil
+	ssn.Context = nil
 }
 
 func (ssn *Session) releaseNodeScoringPool() {
@@ -543,6 +499,7 @@ func openSession(cache cache.Cache, sessionId string, schedulerParams conf.Sched
 	}
 
 	ssn.ClusterInfo = snapshot
+	ssn.initActionJournal()
 
 	log.InfraLogger.V(2).Infof("Session %v with <%d> Jobs, <%d> Queues and <%d> Nodes",
 		ssn.ID, len(ssn.ClusterInfo.PodGroupInfos), len(ssn.ClusterInfo.Queues), len(ssn.ClusterInfo.Nodes))
@@ -570,8 +527,6 @@ func closeSession(ssn *Session) {
 
 	ssn.releaseNodeScoringPool()
 	ssn.clear()
-	stopCh := make(chan struct{})
-	ssn.Cache.WaitForWorkers(stopCh)
 
 	log.InfraLogger.V(6).Do(func() {
 		log.InfraLogger.Infof("Done updating job statuses for session: %v", ssn.ID)

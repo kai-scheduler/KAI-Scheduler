@@ -125,7 +125,7 @@ func (ssn *Session) WithoutTerminatingPods(task *pod_info.PodInfo, node *node_in
 		if !isTerminating(pod) {
 			continue
 		}
-		if err := stmt.Evict(pod, "", eviction_info.EvictionMetadata{}); err != nil {
+		if err := stmt.evict(pod, "", eviction_info.EvictionMetadata{}, true); err != nil {
 			log.InfraLogger.V(6).Do(func() {
 				log.InfraLogger.Infof("Failed to set aside terminating pod <%s/%s>: %v",
 					pod.Namespace, pod.Name, err)

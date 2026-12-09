@@ -5,6 +5,8 @@ package status_updater
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -69,12 +71,18 @@ func (su *defaultStatusUpdater) updatePod(
 	ctx context.Context, key updatePayloadKey, patchData []byte, subResources []string, object runtime.Object,
 ) {
 	pod := object.(*v1.Pod)
-	_, err := su.kubeClient.CoreV1().Pods(pod.Namespace).Patch(
+	patchData, err := podPatchWithUID(patchData, pod.UID)
+	if err != nil {
+		log.StatusUpdaterLogger.Errorf("Invalid pod patch %s/%s: %v", pod.Namespace, pod.Name, err)
+		su.inFlightPods.Delete(key)
+		return
+	}
+	_, err = su.kubeClient.CoreV1().Pods(pod.Namespace).Patch(
 		ctx, pod.Name, types.StrategicMergePatchType, patchData, metav1.PatchOptions{}, subResources...,
 	)
 
 	if err != nil {
-		if isTerminalUpdateError(err) {
+		if isTerminalUpdateError(err) || apierrors.IsInvalid(err) {
 			log.StatusUpdaterLogger.V(5).Do(func() {
 				log.StatusUpdaterLogger.V(5).Infof("Dropping non-retryable pod patch %s/%s: %v", pod.Namespace, pod.Name, err)
 			})
@@ -86,6 +94,26 @@ func (su *defaultStatusUpdater) updatePod(
 	}
 
 	su.inFlightPods.Delete(key)
+}
+
+func podPatchWithUID(patchData []byte, uid types.UID) ([]byte, error) {
+	if uid == "" {
+		return nil, fmt.Errorf("pod UID is required")
+	}
+	var patch map[string]any
+	if err := json.Unmarshal(patchData, &patch); err != nil {
+		return nil, err
+	}
+	if patch == nil {
+		return nil, fmt.Errorf("pod patch must be a JSON object")
+	}
+	metadata, ok := patch["metadata"].(map[string]any)
+	if !ok {
+		metadata = map[string]any{}
+		patch["metadata"] = metadata
+	}
+	metadata["uid"] = uid
+	return json.Marshal(patch)
 }
 
 // +kubebuilder:rbac:groups="scheduling.run.ai",resources=podgroups,verbs=update;patch

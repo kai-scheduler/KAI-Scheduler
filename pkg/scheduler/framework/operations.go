@@ -22,7 +22,6 @@ package framework
 import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -47,15 +46,32 @@ type Operation interface {
 
 type ReverseOperation func() error
 
+type taskState struct {
+	status              pod_status.PodStatus
+	nodeName            string
+	fractionalGpuGroups []schedulingv1alpha2.FractionalGpuGroup
+	numaPlacement       pod_info.NUMAPlacement
+	resourceClaimInfo   bindrequest_info.ResourceClaimInfo
+	isVirtualStatus     bool
+}
+
+func captureTaskState(task *pod_info.PodInfo) *taskState {
+	return &taskState{
+		status:              task.Status,
+		nodeName:            task.NodeName,
+		fractionalGpuGroups: cloneFractionalGpuGroups(task.FractionalGpuGroups),
+		numaPlacement:       task.NUMAPlacement.Clone(),
+		resourceClaimInfo:   task.ResourceClaimInfo.Clone(),
+		isVirtualStatus:     task.IsVirtualStatus,
+	}
+}
+
 type evictOperation struct {
-	taskInfo                    *pod_info.PodInfo
-	previousStatus              pod_status.PodStatus
-	previousNode                *node_info.NodeInfo
-	previousFractionalGpuGroups []schedulingv1alpha2.FractionalGpuGroup
-	previousNumaPlacement       pod_info.NUMAPlacement
-	message                     string
-	evictionMetadata            eviction_info.EvictionMetadata
-	reverseOperation            ReverseOperation
+	previousState    *taskState
+	taskInfo         *pod_info.PodInfo
+	message          string
+	evictionMetadata eviction_info.EvictionMetadata
+	reverseOperation ReverseOperation
 }
 
 func (op evictOperation) Name() string {

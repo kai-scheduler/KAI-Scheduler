@@ -181,10 +181,11 @@ func createLifecycleObjects(t *testing.T, c client.Client, name string, backoff 
 	ctx := context.Background()
 	ns := &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "lifecycle-" + name}}
 	node := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: ns.Name}}
-	pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: ns.Name},
+	pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: ns.Name, UID: "worker-uid"},
 		Spec: v1.PodSpec{Containers: []v1.Container{{Name: "worker", Image: "test-image"}}}, Status: v1.PodStatus{Phase: v1.PodPending}}
 	group := "group-" + name
-	request := &schedulingv1alpha2.BindRequest{ObjectMeta: metav1.ObjectMeta{Name: "bind", Namespace: ns.Name}, Spec: schedulingv1alpha2.BindRequestSpec{
+	request := &schedulingv1alpha2.BindRequest{ObjectMeta: metav1.ObjectMeta{Name: "bind", Namespace: ns.Name,
+		OwnerReferences: []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: pod.Name, UID: pod.UID}}}, Spec: schedulingv1alpha2.BindRequestSpec{
 		PodName: pod.Name, SelectedNode: node.Name, SelectedGPUGroups: []string{group}, BackoffLimit: backoff,
 		ReceivedResourceType: common.ReceivedTypeFraction, ReceivedGPU: &schedulingv1alpha2.ReceivedGPU{Count: 1, Portion: "0.5"},
 	}}

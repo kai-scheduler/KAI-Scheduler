@@ -176,9 +176,10 @@ func TestStaleGangEviction(t *testing.T) {
 				},
 				Mocks: &test_utils.TestMock{
 					CacheRequirements: &test_utils.CacheMocking{
-						NumberOfCacheBinds:      0,
-						NumberOfCacheEvictions:  1,
-						NumberOfPipelineActions: 0,
+						NumberOfCacheBinds:             0,
+						NumberOfCacheEvictions:         1,
+						NumberOfPodGroupEvictionEvents: 1,
+						NumberOfPipelineActions:        0,
 					},
 				},
 			},

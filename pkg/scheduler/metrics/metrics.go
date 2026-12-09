@@ -80,6 +80,7 @@ func init() {
 }
 
 func InitMetrics(namespace string) {
+	initDeferredMetrics(namespace)
 	e2eSchedulingLatency = promauto.NewGauge(
 		prometheus.GaugeOpts{
 			Namespace: namespace,

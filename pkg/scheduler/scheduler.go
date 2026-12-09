@@ -20,7 +20,9 @@ limitations under the License.
 package scheduler
 
 import (
+	"context"
 	"fmt"
+	"math"
 	"math/rand"
 	"net/http"
 	"time"
@@ -44,11 +46,12 @@ import (
 )
 
 type Scheduler struct {
-	cache           schedcache.Cache
-	config          *conf.SchedulerConfiguration
-	schedulerParams *conf.SchedulerParams
-	schedulePeriod  time.Duration
-	mux             *http.ServeMux
+	cache             schedcache.Cache
+	config            *conf.SchedulerConfiguration
+	schedulerParams   *conf.SchedulerParams
+	schedulePeriod    time.Duration
+	mux               *http.ServeMux
+	actionWorkerCount int
 }
 
 func NewScheduler(
@@ -111,11 +114,12 @@ func NewScheduler(
 	}
 
 	scheduler := &Scheduler{
-		config:          schedulerConf,
-		schedulerParams: schedulerParams,
-		cache:           schedulerCache,
-		schedulePeriod:  schedulerParams.SchedulePeriod,
-		mux:             mux,
+		config:            schedulerConf,
+		schedulerParams:   schedulerParams,
+		cache:             schedulerCache,
+		schedulePeriod:    schedulerParams.SchedulePeriod,
+		mux:               mux,
+		actionWorkerCount: max(1, int(math.Ceil(float64(config.QPS)))),
 	}
 
 	return scheduler, nil
@@ -136,11 +140,20 @@ func (s *Scheduler) Run(stopCh <-chan struct{}) {
 	s.cache.WaitForCacheSync(stopCh)
 
 	go func() {
-		wait.Until(s.runOnce, s.schedulePeriod, stopCh)
+		wait.Until(func() { s.runOnce(stopCh) }, s.schedulePeriod, stopCh)
 	}()
 }
 
-func (s *Scheduler) runOnce() {
+func (s *Scheduler) runOnce(stopCh <-chan struct{}) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-stopCh:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	sessionId := generateSessionID(6)
 	log.InfraLogger.SetSessionID(string(sessionId))
 
@@ -156,6 +169,8 @@ func (s *Scheduler) runOnce() {
 		return
 	}
 	defer framework.CloseSession(ssn)
+	ssn.Context = ctx
+	ssn.ActionWorkerCount = s.actionWorkerCount
 
 	actions, _ := conf_util.GetActionsFromConfig(s.config)
 	for _, action := range actions {

@@ -131,6 +131,24 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		},
 	}
 	if err = r.Client.Get(ctx, client.ObjectKeyFromObject(pod), pod); err != nil {
+		pod = nil
+		if kerrors.IsNotFound(err) {
+			err = &podIdentityError{message: "BindRequest Pod no longer exists"}
+		}
+		return result, err
+	}
+	var podUID types.UID
+	for _, owner := range bindRequest.OwnerReferences {
+		if owner.Kind == "Pod" {
+			podUID = owner.UID
+			break
+		}
+	}
+	if podUID == "" || podUID != pod.UID {
+		err = &podIdentityError{message: "BindRequest Pod UID does not match current Pod"}
+	}
+	if err != nil {
+		pod = nil
 		return result, err
 	}
 	if pod.Spec.NodeName != "" {
@@ -240,7 +258,14 @@ func (r *BindRequestReconciler) UpdateStatus(
 	bindRequest.DeepCopyInto(originalBindRequest)
 
 	if err != nil {
-		if bindRequest.Spec.BackoffLimit != nil && *bindRequest.Spec.BackoffLimit > bindRequest.Status.FailedAttempts {
+		var identityErr *podIdentityError
+		if errors.As(err, &identityErr) {
+			bindRequest.Status.FailedAttempts = 1
+			if bindRequest.Spec.BackoffLimit != nil {
+				bindRequest.Status.FailedAttempts = max(1, *bindRequest.Spec.BackoffLimit)
+			}
+			result.RequeueAfter = 0
+		} else if bindRequest.Spec.BackoffLimit != nil && *bindRequest.Spec.BackoffLimit > bindRequest.Status.FailedAttempts {
 			result.RequeueAfter = (1 << bindRequest.Status.FailedAttempts) * time.Second
 			bindRequest.Status.FailedAttempts++
 		}
@@ -275,6 +300,10 @@ func (r *BindRequestReconciler) UpdateStatus(
 		logger.Error(patchErr, "Failed to patch status for BindRequest",
 			"Namespace", bindRequest.Namespace, "Name", bindRequest.Name)
 		return ctrl.Result{}, patchErr
+	}
+	var identityErr *podIdentityError
+	if errors.As(err, &identityErr) {
+		return result, nil
 	}
 
 	if err != nil && result.RequeueAfter == 0 {
@@ -330,7 +359,7 @@ func (r *BindRequestReconciler) updatePodCondition(
 			return
 		}
 
-		patchData := []byte(fmt.Sprintf(`{"status":%s}`, string(podStatusPatchBytes)))
+		patchData := []byte(fmt.Sprintf(`{"metadata":{"uid":%q},"status":%s}`, pod.UID, string(podStatusPatchBytes)))
 		err = r.Client.Status().Patch(ctx, pod, client.RawPatch(types.StrategicMergePatchType, patchData))
 		if err != nil {
 			logger.Error(err, "Failed to patch pod status", "pod", pod.Name,
@@ -372,3 +401,7 @@ func isActionableBindRequest(bindRequest *schedulingv1alpha2.BindRequest) bool {
 		return true
 	}
 }
+
+type podIdentityError struct{ message string }
+
+func (e *podIdentityError) Error() string { return e.message }

@@ -82,7 +82,6 @@ func TestSessionClearDropsRetainedReferences(t *testing.T) {
 func TestCloseSessionReleasesSnapshotReferencesWhileSessionIsLive(t *testing.T) {
 	finalized := make(chan struct{})
 	cacheMock := scheduler_cache.NewMockCache(gomock.NewController(t))
-	cacheMock.EXPECT().WaitForWorkers(gomock.Any()).Times(1)
 	ssn := newSessionWithFinalizedBindRequest(t, cacheMock, finalized)
 
 	closeSession(ssn)
@@ -93,7 +92,6 @@ func TestCloseSessionReleasesSnapshotReferencesWhileSessionIsLive(t *testing.T) 
 func TestCloseSessionSkipsStatusWritesWhenActionsAreEmpty(t *testing.T) {
 	for _, actions := range []string{"", " , ", "   "} {
 		cacheMock := scheduler_cache.NewMockCache(gomock.NewController(t))
-		cacheMock.EXPECT().WaitForWorkers(gomock.Any()).Times(1)
 		closeSession(sessionWithOneJob(cacheMock, &conf.SchedulerConfiguration{Actions: actions}))
 	}
 }
@@ -102,13 +100,11 @@ func TestCloseSessionRecordsStatusWhenActionsAreConfigured(t *testing.T) {
 	for _, actions := range []string{"allocate", "allocate, , reclaim"} {
 		cacheMock := scheduler_cache.NewMockCache(gomock.NewController(t))
 		cacheMock.EXPECT().RecordJobStatusEvent(gomock.Any(), gomock.Any()).Return(nil).Times(1)
-		cacheMock.EXPECT().WaitForWorkers(gomock.Any()).Times(1)
 		closeSession(sessionWithOneJob(cacheMock, &conf.SchedulerConfiguration{Actions: actions}))
 	}
 
 	cacheMock := scheduler_cache.NewMockCache(gomock.NewController(t))
 	cacheMock.EXPECT().RecordJobStatusEvent(gomock.Any(), gomock.Any()).Return(nil).Times(1)
-	cacheMock.EXPECT().WaitForWorkers(gomock.Any()).Times(1)
 	closeSession(sessionWithOneJob(cacheMock, nil))
 }
 
@@ -129,7 +125,6 @@ func BenchmarkOpenCloseSessionWithLargeSnapshot(b *testing.B) {
 	cacheMock.EXPECT().Snapshot().AnyTimes().DoAndReturn(func() (*api.ClusterInfo, error) {
 		return newClusterInfoWithBindRequests(benchmarkBindRequestCount), nil
 	})
-	cacheMock.EXPECT().WaitForWorkers(gomock.Any()).AnyTimes()
 
 	runtime.GC()
 	before := heapAlloc()

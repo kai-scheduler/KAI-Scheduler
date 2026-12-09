@@ -105,12 +105,13 @@ var _ = Describe("BindRequest Controller", func() {
 		DescribeTable("retries status write errors without losing Pod reports",
 			func(writeFailure string, bindingFails, withBackoff bool) {
 				ctx := context.Background()
-				pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "status-pod", Namespace: "default"}}
+				pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "status-pod", Namespace: "default", UID: "worker-uid"}}
 				node := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "status-node"}}
 				Expect(fakeClient.Create(ctx, pod)).To(Succeed())
 				Expect(fakeClient.Create(ctx, node)).To(Succeed())
 				bindRequest := baseRequest.DeepCopy()
 				bindRequest.Spec.PodName = pod.Name
+				bindRequest.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: pod.Name, UID: pod.UID}}
 				bindRequest.Spec.SelectedNode = node.Name
 				if withBackoff {
 					bindRequest.Spec.BackoffLimit = ptr.To(int32(3))
@@ -230,6 +231,7 @@ var _ = Describe("BindRequest Controller", func() {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "pod",
 					Namespace: "default",
+					UID:       "test-pod-uid",
 				},
 			}
 			node = &v1.Node{
@@ -242,6 +244,7 @@ var _ = Describe("BindRequest Controller", func() {
 		DescribeTable(
 			"reconcile single pod",
 			func(objects []client.Object, bindRequest *schedulingv1alpha2.BindRequest, expectedError, expectedRequeue, expectBinding bool) {
+				bindRequest.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: pod.Name, UID: pod.UID}}
 				for _, object := range objects {
 					Expect(fakeClient.Create(context.TODO(), object)).Should(Succeed())
 				}
@@ -299,7 +302,7 @@ var _ = Describe("BindRequest Controller", func() {
 					bindRequest.Spec.SelectedNode = node.Name
 					return bindRequest
 				}(),
-				true, false, false,
+				false, false, false,
 			),
 			Entry(
 				"pod already bound to node",
@@ -385,6 +388,7 @@ var _ = Describe("BindRequest Controller", func() {
 
 					bindRequest := baseRequest.DeepCopy()
 					bindRequest.Name = fmt.Sprintf("bind-request-%d", i)
+					bindRequest.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: pod.Name, UID: pod.UID}}
 					bindRequest.Spec.PodName = pod.Name
 					bindRequest.Spec.SelectedNode = node.Name
 					Expect(fakeClient.Create(context.TODO(), bindRequest)).Should(Succeed())
@@ -437,13 +441,14 @@ var _ = Describe("BindRequest Controller", func() {
 		Context("repeated bind failure", func() {
 			It("persists consecutive failures and stops binding at the backoff limit", func() {
 				ctx := context.Background()
-				retryPod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "retry-pod", Namespace: "default"}}
+				retryPod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "retry-pod", Namespace: "default", UID: "worker-uid"}}
 				retryNode := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "retry-node"}}
 				Expect(fakeClient.Create(ctx, retryPod)).To(Succeed())
 				Expect(fakeClient.Create(ctx, retryNode)).To(Succeed())
 
 				bindRequest := baseRequest.DeepCopy()
 				bindRequest.Spec.PodName = retryPod.Name
+				bindRequest.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: retryPod.Name, UID: retryPod.UID}}
 				bindRequest.Spec.SelectedNode = retryNode.Name
 				bindRequest.Spec.BackoffLimit = ptr.To(int32(2))
 				Expect(fakeClient.Create(ctx, bindRequest)).To(Succeed())
@@ -481,13 +486,14 @@ var _ = Describe("BindRequest Controller", func() {
 
 			It("stops retrying after a successful bind without repeating the Bound event", func() {
 				ctx := context.Background()
-				retryPod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "retry-pod", Namespace: "default"}}
+				retryPod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "retry-pod", Namespace: "default", UID: "worker-uid"}}
 				retryNode := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "retry-node"}}
 				Expect(fakeClient.Create(ctx, retryPod)).To(Succeed())
 				Expect(fakeClient.Create(ctx, retryNode)).To(Succeed())
 
 				bindRequest := baseRequest.DeepCopy()
 				bindRequest.Spec.PodName = retryPod.Name
+				bindRequest.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: retryPod.Name, UID: retryPod.UID}}
 				bindRequest.Spec.SelectedNode = retryNode.Name
 				bindRequest.Spec.BackoffLimit = ptr.To(int32(2))
 				Expect(fakeClient.Create(ctx, bindRequest)).To(Succeed())
@@ -526,6 +532,7 @@ var _ = Describe("BindRequest Controller", func() {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "repeat-failure-pod",
 						Namespace: "default",
+						UID:       "repeat-failure-uid",
 					},
 				}
 				repeatFailureNode := &v1.Node{
@@ -538,6 +545,7 @@ var _ = Describe("BindRequest Controller", func() {
 
 				bindRequest := baseRequest.DeepCopy()
 				bindRequest.Spec.PodName = repeatFailurePod.Name
+				bindRequest.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: repeatFailurePod.Name, UID: repeatFailurePod.UID}}
 				bindRequest.Spec.SelectedNode = repeatFailureNode.Name
 				Expect(fakeClient.Create(context.TODO(), bindRequest)).Should(Succeed())
 

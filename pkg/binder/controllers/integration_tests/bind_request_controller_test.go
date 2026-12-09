@@ -75,8 +75,11 @@ var _ = Describe("BindRequestReconciler", Ordered, func() {
 		})
 
 		It("Binds a cpu only pod with bind request", func() {
-			Expect(k8sClient.Create(context.Background(), pod.DeepCopy())).To(Succeed())
-			Expect(k8sClient.Create(context.Background(), bindRequest.DeepCopy())).To(Succeed())
+			createdPod := pod.DeepCopy()
+			Expect(k8sClient.Create(context.Background(), createdPod)).To(Succeed())
+			request := bindRequest.DeepCopy()
+			request.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: createdPod.Name, UID: createdPod.UID}}
+			Expect(k8sClient.Create(context.Background(), request)).To(Succeed())
 
 			Eventually(func(g Gomega) {
 				updatedBindRequest := &scheudlingv1alpha2.BindRequest{}
@@ -104,6 +107,7 @@ var _ = Describe("BindRequestReconciler", Ordered, func() {
 				newBindRequest := bindRequest.DeepCopy()
 				newBindRequest.Name = fmt.Sprintf("%s-%d", bindRequest.Name, i)
 				newBindRequest.Spec.PodName = newPod.Name
+				newBindRequest.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: newPod.Name, UID: newPod.UID}}
 				bindRequests[i] = newBindRequest
 			}
 

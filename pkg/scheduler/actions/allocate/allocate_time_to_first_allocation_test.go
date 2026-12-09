@@ -4,6 +4,7 @@
 package allocate_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -97,6 +98,13 @@ func TestTimeToFirstAllocationIsObservedOnlyForTheFirstAllocation(t *testing.T) 
 			countBefore, sumBefore := timeToFirstAllocationSamples(t, labels)
 
 			allocate.New().Execute(ssn)
+			countDuringPlanning, _ := timeToFirstAllocationSamples(t, labels)
+			require.Equal(t, countBefore, countDuringPlanning)
+			if err := ssn.FlushActions(context.Background()); tt.failingBinds {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
 
 			countAfter, sumAfter := timeToFirstAllocationSamples(t, labels)
 			if !tt.wantObserved {

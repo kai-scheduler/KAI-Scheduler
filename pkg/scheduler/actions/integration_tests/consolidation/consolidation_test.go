@@ -4,21 +4,85 @@
 package consolidation_test
 
 import (
+	"context"
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/allocate"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/consolidation"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/integration_tests_utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/topology_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+func TestConsolidationRelocatesSameSessionAllocation(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	topology := getConsolidateTestsMetadata()[0].TestTopologyBasic
+	topology.Jobs[1].Tasks[0].State = pod_status.Pending
+	topology.Jobs[1].Tasks[0].NodeName = ""
+	topology.Mocks.CacheRequirements = &test_utils.CacheMocking{}
+
+	ssn := test_utils.BuildSession(topology, gomock.NewController(t))
+	small := ssn.ClusterInfo.PodGroupInfos["running_job1"].GetAllPodsMap()["running_job1-0"]
+	uid := small.Pod.UID
+	ssn.AddNodeOrderFn(func(_ *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {
+		if node.Name == "node1" {
+			return 100, nil
+		}
+		return 0, nil
+	})
+	ssn.AddConsolidationVictimFilterFn(func(_, victim *podgroup_info.PodGroupInfo) bool {
+		return victim.UID == small.Job
+	})
+
+	consolidating := false
+	ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
+		if consolidating && task.Job == small.Job && node.Name == "node1" {
+			return fmt.Errorf("small Pod must relocate during consolidation")
+		}
+		if task.Job == "pending_job0" && node.Name != "node1" {
+			return fmt.Errorf("large Pod requires node1")
+		}
+		return nil
+	})
+	allocate.New().Execute(ssn)
+	small = ssn.ClusterInfo.PodGroupInfos["running_job1"].GetAllPodsMap()["running_job1-0"]
+	require.Contains(t, []pod_status.PodStatus{pod_status.Allocated, pod_status.Binding}, small.Status)
+	require.Equal(t, "node1", small.NodeName)
+
+	consolidating = true
+	consolidation.New().Execute(ssn)
+	small = ssn.ClusterInfo.PodGroupInfos["running_job1"].GetAllPodsMap()["running_job1-0"]
+	require.Equal(t, pod_status.Pipelined, small.Status)
+	require.Equal(t, "node0", small.NodeName)
+	require.Equal(t, uid, small.Pod.UID)
+
+	// Finalization must only report the two pipeline placements.
+	cacheMock := ssn.Cache.(*cache.MockCache)
+	cacheMock.EXPECT().TaskPipelined(gomock.Cond(func(task *pod_info.PodInfo) bool {
+		return task.Pod.UID == uid && task.NodeName == "node0"
+	}), gomock.Any()).Times(1)
+	cacheMock.EXPECT().TaskPipelined(gomock.Cond(func(task *pod_info.PodInfo) bool {
+		return task.Job == "pending_job0" && task.NodeName == "node1"
+	}), gomock.Any()).Times(1)
+	require.NoError(t, ssn.FlushActions(context.Background()))
+}
 
 func TestConsolidateIntegrationTest(t *testing.T) {
 	integration_tests_utils.RunTests(t, getConsolidateTestsMetadata())

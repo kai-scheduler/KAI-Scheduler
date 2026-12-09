@@ -28,6 +28,7 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
@@ -40,6 +41,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/dra_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
 
 var SchedulerVerbosity = flag.String("vv", "", "Scheduler's verbosity")
@@ -139,6 +141,9 @@ type TestExpectedNodesResources struct {
 }
 
 func MatchExpectedAndRealTasks(t *testing.T, testNumber int, testMetadata TestTopologyBasic, ssn *framework.Session) {
+	if err := ssn.FlushActions(context.Background()); err != nil {
+		t.Fatalf("session finalization failed: %v", err)
+	}
 
 	groupMatcher := newGPUGroupMatcher()
 	jobIDsByName := map[string][]common_info.PodGroupID{}
@@ -420,7 +425,15 @@ func GetTestCacheMock(
 	}
 
 	if cacheRequirements.NumberOfCacheBinds != 0 {
-		cacheMock.EXPECT().Bind(Any(), Any(), Any(), Any()).Return(nil).MaxTimes(cacheRequirements.NumberOfCacheBinds)
+		cacheMock.EXPECT().PreBind(Any()).MaxTimes(cacheRequirements.NumberOfCacheBinds)
+		cacheMock.EXPECT().PrepareBindRequest(Any(), Any(), Any(), Any()).DoAndReturn(func(task *pod_info.PodInfo, node string, annotations map[string]string, numa cache.NUMAPrediction) *schedulingv1alpha2.BindRequest {
+			return &schedulingv1alpha2.BindRequest{ObjectMeta: metav1.ObjectMeta{Name: task.Name, Namespace: task.Namespace}, Spec: schedulingv1alpha2.BindRequestSpec{PodName: task.Name, SelectedNode: node}}
+		}).MaxTimes(cacheRequirements.NumberOfCacheBinds)
+		cacheMock.EXPECT().CreateBindRequest(Any(), Any()).DoAndReturn(func(_ context.Context, request *schedulingv1alpha2.BindRequest) (*schedulingv1alpha2.BindRequest, error) {
+			return request.DeepCopy(), nil
+		}).MaxTimes(cacheRequirements.NumberOfCacheBinds)
+		cacheMock.EXPECT().PublishBindRequest(Any()).Return(nil).MaxTimes(cacheRequirements.NumberOfCacheBinds)
+		cacheMock.EXPECT().FinalizeBindRequest(Any(), Any(), Any()).Return(nil).MaxTimes(cacheRequirements.NumberOfCacheBinds)
 	}
 
 	fakeClient := fake.NewSimpleClientset(additionalObjects...)
@@ -445,7 +458,8 @@ func GetTestCacheMock(
 	cacheMock.EXPECT().InternalK8sPlugins().AnyTimes().Return(k8sPlugins)
 
 	if cacheRequirements.NumberOfCacheEvictions != 0 {
-		cacheMock.EXPECT().Evict(Any(), Any(), Any(), Any()).
+		cacheMock.EXPECT().DeletePod(Any(), Any()).Return(nil).MaxTimes(cacheRequirements.NumberOfCacheEvictions)
+		cacheMock.EXPECT().FinalizeEviction(Any(), Any(), Any(), Any()).
 			Return(nil).MaxTimes(cacheRequirements.NumberOfCacheEvictions)
 	}
 

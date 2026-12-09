@@ -20,6 +20,7 @@ limitations under the License.
 package cache
 
 import (
+	"context"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
@@ -45,9 +46,15 @@ type Cache interface {
 	Run(stopCh <-chan struct{})
 	Snapshot() (*api.ClusterInfo, error)
 	WaitForCacheSync(stopCh <-chan struct{})
-	Bind(podInfo *pod_info.PodInfo, hostname string, bindRequestAnnotations map[string]string, numa NUMAPrediction) error
-	Evict(ssnPod *v1.Pod, job *podgroup_info.PodGroupInfo, evictionMetadata eviction_info.EvictionMetadata, message string) error
 	RecordPodGroupEvictionEvent(job *podgroup_info.PodGroupInfo, action string)
+	PrepareBindRequest(podInfo *pod_info.PodInfo, hostname string, annotations map[string]string, numa NUMAPrediction) *schedulingv1alpha2.BindRequest
+	CreateBindRequest(context.Context, *schedulingv1alpha2.BindRequest) (*schedulingv1alpha2.BindRequest, error)
+	GetBindRequest(context.Context, string, string) (*schedulingv1alpha2.BindRequest, error)
+	PublishBindRequest(*schedulingv1alpha2.BindRequest) error
+	PreBind(*v1.Pod)
+	FinalizeBindRequest(*pod_info.PodInfo, string, error) error
+	DeletePod(context.Context, *v1.Pod) error
+	FinalizeEviction(*v1.Pod, *podgroup_info.PodGroupInfo, eviction_info.EvictionMetadata, string) error
 	RecordJobStatusEvent(
 		job *podgroup_info.PodGroupInfo,
 		resolveDetailedFitErrors func(
@@ -60,6 +67,5 @@ type Cache interface {
 	KubeInformerFactory() informers.SharedInformerFactory
 	SnapshotSharedLister() ksf.NodeInfoLister
 	InternalK8sPlugins() *k8splugins.K8sPlugins
-	WaitForWorkers(stopCh <-chan struct{})
 	GetDataLister() data_lister.DataLister
 }

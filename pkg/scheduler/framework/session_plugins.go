@@ -145,6 +145,7 @@ func (ssn *Session) AddNumaPlacementFn(fn api.NumaPlacementFn) {
 }
 
 func (ssn *Session) GetNumaPlacement(task *pod_info.PodInfo, node *node_info.NodeInfo) (pod_info.NUMAPlacement, error) {
+	ssn.CapturePlacementBaseline(task)
 	if ssn.NumaPlacementFn == nil {
 		return pod_info.NUMAPlacement{}, nil
 	}
@@ -484,6 +485,7 @@ func logNodeSetsPluginResult(subsetNodesFn api.SubsetNodesFn, podGroup *podgroup
 }
 
 func (ssn *Session) PrePredicateFn(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo) error {
+	ssn.CapturePlacementBaseline(task)
 	ssn.dropAffinityState(task.Pod.UID)
 	for _, prePredicate := range ssn.PrePredicateFns {
 		err := prePredicate(task, job)
@@ -511,6 +513,7 @@ func (ssn *Session) VictimInvariantPrePredicateFailure(
 }
 
 func (ssn *Session) PredicateFn(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
+	ssn.CapturePlacementBaseline(task)
 	for _, pfn := range ssn.PredicateFns {
 		err := pfn(task, job, node)
 		if err != nil {

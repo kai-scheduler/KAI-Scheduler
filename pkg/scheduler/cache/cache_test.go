@@ -332,8 +332,10 @@ var _ = Describe("Cache", func() {
 			groups := []schedulingv1alpha2.NUMAMemoryGroupPlacement{{MemoryNodes: []string{"node-0", "node-1"}, Amount: v1.ResourceList{v1.ResourceMemory: resource.MustParse("120Gi")}}}
 			zones := []schedulingv1alpha2.NUMAZonePlacement{{Zone: "node-0", Amount: v1.ResourceList{v1.ResourceCPU: resource.MustParse("2")}}}
 			schedulerCache := cache.(*SchedulerCache)
-			Expect(schedulerCache.createBindRequest(task, "node-1", nil, NUMAPrediction{Zones: zones, MemoryGroups: groups})).To(Succeed())
-			request, err := schedulerCache.kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests("ns").Get(context.Background(), "group-owner", metav1.GetOptions{})
+			planned := schedulerCache.PrepareBindRequest(task, "node-1", nil, NUMAPrediction{Zones: zones, MemoryGroups: groups})
+			request, err := schedulerCache.CreateBindRequest(context.Background(), planned)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(schedulerCache.PublishBindRequest(request)).To(Succeed())
 			Expect(err).NotTo(HaveOccurred())
 			Expect(request.Spec.PredictedNUMAMemoryGroups).To(Equal(groups))
 			Expect(request.Spec.PredictedNUMAZones).To(Equal(zones))
@@ -389,7 +391,8 @@ var _ = Describe("Cache", func() {
 
 				taskInfo := pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap())
 
-				err := cache.Bind(taskInfo, "node-1", map[string]string{}, NUMAPrediction{})
+				request := cache.PrepareBindRequest(taskInfo, "node-1", map[string]string{}, NUMAPrediction{})
+				_, err := cache.CreateBindRequest(context.Background(), request)
 				Expect(err).To(HaveOccurred())
 			})
 		})

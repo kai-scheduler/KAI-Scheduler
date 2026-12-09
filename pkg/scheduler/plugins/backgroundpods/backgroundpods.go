@@ -92,6 +92,11 @@ func (p *backgroundPodsPlugin) OnSessionOpen(ssn *framework.Session) {
 //
 //	is committed.
 func (p *backgroundPodsPlugin) OnSessionClose(ssn *framework.Session) {
+	p.statement = nil
+	p.evictedByNode = nil
+}
+
+func (p *backgroundPodsPlugin) OnSessionPrepareClose(ssn *framework.Session) {
 	statement := p.statement
 	evictedByNode := p.evictedByNode
 	p.statement = nil

@@ -75,7 +75,8 @@ func TestReconcileBindingResponse(t *testing.T) {
 				delete(node.Labels, constants.NvidiaGpuMemory)
 			}
 			br := &schedulingv1alpha2.BindRequest{
-				ObjectMeta: metav1.ObjectMeta{Namespace: pod.Namespace, Name: "bind-request", UID: "request-uid"},
+				ObjectMeta: metav1.ObjectMeta{Namespace: pod.Namespace, Name: "bind-request", UID: "request-uid",
+					OwnerReferences: []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: pod.Name, UID: pod.UID}}},
 				Spec: schedulingv1alpha2.BindRequestSpec{
 					PodName: pod.Name, SelectedNode: node.Name,
 					ReceivedResourceType: common.ReceivedTypeFraction,
