@@ -33,7 +33,7 @@ metadata:
 
 A workload with `kai.scheduler/safe-to-disrupt: "false"`:
 - Is never moved by the consolidation action.
-- Can still be evicted by reclaim and preempt, which follow fairness and priority. It is not eviction protection; use [preemptibility](../priority/README.md) for that.
+- Can still be evicted by reclaim and preempt, which follow fairness and priority. It is not eviction protection; use [preemptibility](../overview/concepts/priority-and-preemption.md#priority-and-preemptibility) for that.
 - Keeps its preemptibility, quota accounting and fair share.
 - Is scheduled normally, and while pending can still trigger consolidation of other workloads.
 

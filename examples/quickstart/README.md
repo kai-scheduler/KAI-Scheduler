@@ -26,7 +26,7 @@ To add custom queues, apply your queue configuration:
 kubectl apply -f queues.yaml
 ```
 
-For detailed configuration options, refer to the [Scheduling Queues documentation](../../docs/queues/README.md).
+For detailed configuration options, refer to the [Scheduling Queues documentation](../../docs/overview/concepts/queues-and-hierarchy.md).
 
 ## Assigning Pods to Queues
 

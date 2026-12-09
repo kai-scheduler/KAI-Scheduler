@@ -102,7 +102,7 @@ The annotation carries the full GVK, but `version` is intentionally not exposed 
 
 #### Why `subgroup` only on the pods counter
 
-KAI PodGroups can contain a tree of SubGroups (see [`docs/topology/multilevel.md`](../../../topology/multilevel.md)). Pods belong only to **leaf** SubGroups, via the `kai.scheduler/subgroup-name` label.
+KAI PodGroups can contain a tree of SubGroups (see [Multi-Level SubGroups](../../../overview/concepts/workloads-podgroups-and-subgroups.md#multi-level-subgroups)). Pods belong only to **leaf** SubGroups, via the `kai.scheduler/subgroup-name` label.
 
 - The **pods counter** has `subgroup` because each pod belongs to exactly one leaf SubGroup, so per-subgroup counts are exact and `sum by (subgroup)` answers "which role lost the most pods?".
 - The **events counter** does **not** have `subgroup` because one scheduling decision can take down a subtree spanning multiple leaf SubGroups (e.g., evicting the gang of a non-leaf SubGroup). If `subgroup` were on the events counter, that single decision would increment multiple series, and `sum by (podgroup)` would report 2 disruption events when the operator-meaningful answer is 1.
