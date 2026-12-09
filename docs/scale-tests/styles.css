@@ -506,6 +506,8 @@ main { padding: 16px 24px; max-width: 1280px; margin: 0 auto; }
   margin: 0;
 }
 
+.chart-legend-note { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+
 .chart-wrapper {
   position: relative;
   height: 300px;
