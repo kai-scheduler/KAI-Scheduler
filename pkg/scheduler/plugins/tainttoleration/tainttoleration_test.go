@@ -4,6 +4,10 @@
 package tainttoleration
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strconv"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -54,9 +58,15 @@ func newTask(tolerations ...v1.Toleration) *pod_info.PodInfo {
 var _ = Describe("PreferNoSchedule taint scoring", func() {
 	It("outweighs GpuSharing and stays below NodeAssignment with every lower tier added", func() {
 		Expect(taintPenalty(1)).To(BeNumerically(">", scores.GpuSharing))
-		lowerTiers := float64(scores.GpuSharing + scores.Availability + scores.Numa + scores.ResourceType +
-			scores.MaxHighDensity)
-		Expect(taintPenalty(100) + lowerTiers).To(BeNumerically("<", scores.NodeAssignment))
+
+		// The capped penalty replaces the tier value, which is only the single-taint penalty.
+		worstCase := taintPenalty(100)
+		for _, tier := range scoreTiers() {
+			if tier < scores.NodeAssignment && tier != scores.PreferNoSchedule {
+				worstCase += float64(tier)
+			}
+		}
+		Expect(worstCase).To(BeNumerically("<", scores.NodeAssignment))
 	})
 
 	DescribeTable("scores each node by the PreferNoSchedule taints the pod does not tolerate",
@@ -118,6 +128,31 @@ var _ = Describe("PreferNoSchedule taint scoring", func() {
 		),
 	)
 })
+
+// scoreTiers reads every constant in the scores package, so new tiers are covered without editing this test.
+func scoreTiers() []int64 {
+	file, err := parser.ParseFile(token.NewFileSet(), "../scores/scores.go", nil, 0)
+	Expect(err).To(Succeed())
+
+	var tiers []int64
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			for _, value := range spec.(*ast.ValueSpec).Values {
+				lit, ok := value.(*ast.BasicLit)
+				Expect(ok).To(BeTrue(), "score tiers must be integer literals")
+				tier, err := strconv.ParseInt(lit.Value, 10, 64)
+				Expect(err).To(Succeed())
+				tiers = append(tiers, tier)
+			}
+		}
+	}
+	Expect(tiers).To(ContainElements(int64(scores.PreferNoSchedule), int64(scores.NodeAssignment)))
+	return tiers
+}
 
 func scoreNodes(nodes []*v1.Node, task *pod_info.PodInfo) map[string]float64 {
 	controller := gomock.NewController(GinkgoT())
