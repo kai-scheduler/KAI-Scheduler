@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics/metricstest"
 	"github.com/kai-scheduler/api/constants"
 )
 
@@ -38,11 +39,11 @@ func TestBinderMetricsAreServedOnTheControllerRuntimeRegistry(t *testing.T) {
 }
 
 func TestBinderMetricsRecordValues(t *testing.T) {
-	requestsBefore := BindRequestsCount(ResultSucceeded, ReasonAlreadyBound)
-	retriesBefore := BindRetriesCount()
-	toBoundBefore := BindRequestToBoundSampleCount()
-	allocatedBefore := ReservationPodAllocationSampleCount(ReservationAllocated)
-	errorBefore := ReservationPodAllocationSampleCount(ReservationError)
+	requestsBefore := metricstest.BindRequestsCount(ResultSucceeded, ReasonAlreadyBound)
+	retriesBefore := metricstest.BindRetriesCount()
+	toBoundBefore := metricstest.BindRequestToBoundSampleCount()
+	allocatedBefore := metricstest.ReservationPodAllocationSampleCount(ReservationAllocated)
+	errorBefore := metricstest.ReservationPodAllocationSampleCount(ReservationError)
 
 	RecordBindRequest(ResultSucceeded, ReasonAlreadyBound)
 	RecordBindRequest(ResultSucceeded, ReasonAlreadyBound)
@@ -50,11 +51,11 @@ func TestBinderMetricsRecordValues(t *testing.T) {
 	ObserveBindRequestToBound(30 * time.Millisecond)
 	ObserveReservationPodAllocation(ReservationAllocated, 2*time.Second)
 
-	assert.Equal(t, requestsBefore+2, BindRequestsCount(ResultSucceeded, ReasonAlreadyBound))
-	assert.Equal(t, retriesBefore+1, BindRetriesCount())
-	assert.Equal(t, toBoundBefore+1, BindRequestToBoundSampleCount())
-	assert.Equal(t, allocatedBefore+1, ReservationPodAllocationSampleCount(ReservationAllocated))
-	assert.Equal(t, errorBefore, ReservationPodAllocationSampleCount(ReservationError))
+	assert.Equal(t, requestsBefore+2, metricstest.BindRequestsCount(ResultSucceeded, ReasonAlreadyBound))
+	assert.Equal(t, retriesBefore+1, metricstest.BindRetriesCount())
+	assert.Equal(t, toBoundBefore+1, metricstest.BindRequestToBoundSampleCount())
+	assert.Equal(t, allocatedBefore+1, metricstest.ReservationPodAllocationSampleCount(ReservationAllocated))
+	assert.Equal(t, errorBefore, metricstest.ReservationPodAllocationSampleCount(ReservationError))
 }
 
 func TestInitMetricsUsesTheGivenNamespace(t *testing.T) {

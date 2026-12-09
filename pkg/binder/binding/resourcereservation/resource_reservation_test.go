@@ -26,6 +26,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics/metricstest"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/fips"
 	"github.com/kai-scheduler/api/constants"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -348,7 +349,7 @@ var _ = Describe("ResourceReservationService", func() {
 
 				var waitSamplesBefore uint64
 				if testData.expectedWaitResult != "" {
-					waitSamplesBefore = metrics.ReservationPodAllocationSampleCount(testData.expectedWaitResult)
+					waitSamplesBefore = metricstest.ReservationPodAllocationSampleCount(testData.expectedWaitResult)
 				}
 
 				gpuIndex, err := rsc.ReserveGpuDevice(
@@ -359,7 +360,7 @@ var _ = Describe("ResourceReservationService", func() {
 					})
 				Expect(gpuIndex).To(Equal(testData.expectedGPUIndex))
 				if testData.expectedWaitResult != "" {
-					Expect(metrics.ReservationPodAllocationSampleCount(testData.expectedWaitResult)).
+					Expect(metricstest.ReservationPodAllocationSampleCount(testData.expectedWaitResult)).
 						To(Equal(waitSamplesBefore + 1))
 				}
 				if testData.expectedErrorContains == "" {

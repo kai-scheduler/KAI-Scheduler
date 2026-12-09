@@ -28,6 +28,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding"
 	mock_binder "github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding/mock"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics/metricstest"
 )
 
 func TestReconcileRecordsBindRequestMetrics(t *testing.T) {
@@ -148,17 +149,17 @@ func TestReconcileRecordsBindRequestMetrics(t *testing.T) {
 			reconciler := NewBindRequestReconciler(fakeClient, testScheme, record.NewFakeRecorder(10),
 				&ReconcilerParams{MaxConcurrentReconciles: 1}, mockBinder, nil)
 
-			requestsBefore := metrics.BindRequestsCount(tc.expectedResult, tc.expectedReason)
-			retriesBefore := metrics.BindRetriesCount()
-			toBoundBefore := metrics.BindRequestToBoundSampleCount()
+			requestsBefore := metricstest.BindRequestsCount(tc.expectedResult, tc.expectedReason)
+			retriesBefore := metricstest.BindRetriesCount()
+			toBoundBefore := metricstest.BindRequestToBoundSampleCount()
 
 			_, _ = reconciler.Reconcile(context.TODO(), ctrl.Request{
 				NamespacedName: client.ObjectKeyFromObject(bindRequest),
 			})
 
-			assert.Equal(t, requestsBefore+1, metrics.BindRequestsCount(tc.expectedResult, tc.expectedReason))
-			assert.Equal(t, retriesBefore+tc.expectedRetries, metrics.BindRetriesCount())
-			assert.Equal(t, toBoundBefore+tc.expectedToBound, metrics.BindRequestToBoundSampleCount())
+			assert.Equal(t, requestsBefore+1, metricstest.BindRequestsCount(tc.expectedResult, tc.expectedReason))
+			assert.Equal(t, retriesBefore+tc.expectedRetries, metricstest.BindRetriesCount())
+			assert.Equal(t, toBoundBefore+tc.expectedToBound, metricstest.BindRequestToBoundSampleCount())
 		})
 	}
 }
@@ -182,12 +183,12 @@ func TestReconcileSkipsMetricsForNonActionableBindRequest(t *testing.T) {
 	reconciler := NewBindRequestReconciler(fakeClient, testScheme, record.NewFakeRecorder(10),
 		&ReconcilerParams{MaxConcurrentReconciles: 1}, mock_binder.NewMockInterface(gomock.NewController(t)), nil)
 
-	succeededBefore := metrics.BindRequestsCount(metrics.ResultSucceeded, metrics.ReasonBound)
-	alreadyBoundBefore := metrics.BindRequestsCount(metrics.ResultSucceeded, metrics.ReasonAlreadyBound)
+	succeededBefore := metricstest.BindRequestsCount(metrics.ResultSucceeded, metrics.ReasonBound)
+	alreadyBoundBefore := metricstest.BindRequestsCount(metrics.ResultSucceeded, metrics.ReasonAlreadyBound)
 
 	_, err := reconciler.Reconcile(context.TODO(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(bindRequest)})
 	require.NoError(t, err)
 
-	assert.Equal(t, succeededBefore, metrics.BindRequestsCount(metrics.ResultSucceeded, metrics.ReasonBound))
-	assert.Equal(t, alreadyBoundBefore, metrics.BindRequestsCount(metrics.ResultSucceeded, metrics.ReasonAlreadyBound))
+	assert.Equal(t, succeededBefore, metricstest.BindRequestsCount(metrics.ResultSucceeded, metrics.ReasonBound))
+	assert.Equal(t, alreadyBoundBefore, metricstest.BindRequestsCount(metrics.ResultSucceeded, metrics.ReasonAlreadyBound))
 }
