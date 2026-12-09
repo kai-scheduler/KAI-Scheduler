@@ -859,6 +859,52 @@ func TestWithoutTerminatingPods_ExtendedResourceClaimHeldAfterPipelineRollback(t
 	assert.True(t, deviceAllocated(), "The terminating pod still holds its device")
 }
 
+// A second eviction after an evicted-and-pipelined victim is rolled back must release the device again.
+func TestStatementEvictPipelineRollbackThenEvictAgain_WithExtendedResourceClaim(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	controller := NewController(t)
+	defer controller.Finish()
+	defer gock.Off()
+
+	probe := newExtendedClaimProbe(t, controller, true)
+	stmt := probe.ssn.Statement()
+	cp := stmt.Checkpoint()
+
+	evictForReclaim(t, stmt, probe.task)
+	probe.task.ExtendedResourceClaim = &pod_info.ExtendedResourceClaim{}
+	assert.NoError(t, stmt.Pipeline(probe.task, "node1", false))
+	assert.NoError(t, stmt.Rollback(cp))
+	assert.True(t, probe.deviceAllocated(), "Rolling back the pipeline restores the original device")
+
+	evictForReclaim(t, stmt, probe.task)
+	assert.False(t, probe.deviceAllocated(), "A second eviction releases the device")
+}
+
+// A shared claim keeps its allocation while another pod still reserves it.
+func TestStatementEvictSharedExtendedResourceClaimKeepsAllocation(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	controller := NewController(t)
+	defer controller.Finish()
+	defer gock.Off()
+
+	probe := newExtendedClaimProbe(t, controller, true)
+	claim := probe.getClaim()
+	claim.Status.ReservedFor = append(claim.Status.ReservedFor, resourceapi.ResourceClaimConsumerReference{
+		Resource: "pods",
+		Name:     "other-pod",
+		UID:      "other-pod",
+	})
+	assert.NoError(t, probe.ssn.InternalK8sPlugins().SessionDRAManager.ResourceClaims().AssumeClaimAfterAPICall(claim))
+
+	stmt := probe.ssn.Statement()
+	evictForReclaim(t, stmt, probe.task)
+
+	updated := probe.getClaim()
+	assert.True(t, probe.deviceAllocated(), "The other consumer still holds the shared device")
+	assert.NotNil(t, updated.Status.Allocation, "A shared claim keeps its allocation")
+	assert.Len(t, updated.Status.ReservedFor, 1)
+}
+
 // A pod whose extended-resource claim no longer exists is evicted and restored without errors.
 func TestStatementEvictUnevict_ExtendedResourceClaimMissing(t *testing.T) {
 	test_utils.InitTestingInfrastructure()

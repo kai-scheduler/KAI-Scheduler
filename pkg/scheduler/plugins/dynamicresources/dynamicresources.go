@@ -37,7 +37,7 @@ const (
 	maxCelCacheEntriesKey     = "maxCelCacheEntries"
 )
 
-// releasedExtendedClaim is the allocation an evicted pod held through its extended-resource claim, and where it held it.
+// releasedExtendedClaim records an evicted pod's allocation and original node.
 type releasedExtendedClaim struct {
 	allocation *resourceapi.AllocationResult
 	nodeName   string
@@ -50,7 +50,7 @@ type draPlugin struct {
 	queueLabelKey         string
 	deviceClassByResource *extendedresourcecache.ExtendedResourceCache
 
-	// releasedExtendedClaims remembers each evicted pod's extended-resource claim allocation and node, to restore on unevict.
+	// releasedExtendedClaims stores allocations that can be restored when an eviction is rolled back.
 	releasedExtendedClaims map[types.UID]*releasedExtendedClaim
 }
 
@@ -468,7 +468,7 @@ func (drap *draPlugin) deallocateHandlerFn(_ *framework.Session) func(event *fra
 	}
 }
 
-// extendedResourceClaimName returns the pod's extended-resource claim, which only the pod status lists.
+// extendedResourceClaimName returns the extended-resource claim recorded in pod status.
 func extendedResourceClaimName(pod *v1.Pod) string {
 	if pod.Status.ExtendedResourceClaimStatus == nil {
 		return ""
@@ -476,42 +476,68 @@ func extendedResourceClaimName(pod *v1.Pod) string {
 	return pod.Status.ExtendedResourceClaimStatus.ResourceClaimName
 }
 
-// logExtendedResourceClaimLookupFailure is quiet for a claim that no longer exists, which is expected for a terminating pod.
 func logExtendedResourceClaimLookupFailure(task *pod_info.PodInfo, claimName string, err error) {
 	if errors.Is(err, assumecache.ErrNotFound) {
-		log.InfraLogger.V(4).Infof("Extended resource claim %s/%s of pod %s does not exist", task.Namespace, claimName, task.Name)
+		log.InfraLogger.V(4).Do(func() {
+			log.InfraLogger.Infof("Extended resource claim %s/%s of pod %s does not exist", task.Namespace, claimName, task.Name)
+		})
 		return
 	}
 	log.InfraLogger.Errorf("Failed to get extended resource claim %s/%s of pod %s: %v", task.Namespace, claimName, task.Name, err)
 }
 
-// releaseExtendedResourceClaim frees the devices of the pod's extended-resource claim, as deallocateResourceClaim does for spec claims.
+func (drap *draPlugin) updateResourceClaim(namespace, claimName string, mutate func(*resourceapi.ResourceClaim) bool) (*resourceapi.ResourceClaim, *resourceapi.ResourceClaim, error) {
+	originalClaim, err := drap.manager.ResourceClaims().Get(namespace, claimName)
+	if err != nil {
+		return nil, nil, err
+	}
+	originalSnapshot := originalClaim.DeepCopy()
+	claim := originalSnapshot.DeepCopy()
+	if !mutate(claim) {
+		return originalSnapshot, originalSnapshot, nil
+	}
+	if err := drap.manager.ResourceClaims().AssumeClaimAfterAPICall(claim); err != nil {
+		return originalSnapshot, nil, err
+	}
+	return originalSnapshot, claim, nil
+}
+
 func (drap *draPlugin) releaseExtendedResourceClaim(task *pod_info.PodInfo) {
 	claimName := extendedResourceClaimName(task.Pod)
 	if claimName == "" || drap.manager == nil {
 		return
 	}
-	if _, released := drap.releasedExtendedClaims[task.Pod.UID]; released {
-		return
+	trackRelease := task.Pod.UID != ""
+	if !trackRelease {
+		log.InfraLogger.Warningf("Cannot track released extended resource claim for pod %s/%s with empty UID", task.Namespace, task.Name)
 	}
 
-	originalClaim, err := drap.manager.ResourceClaims().Get(task.Namespace, claimName)
+	originalClaim, claim, err := drap.updateResourceClaim(task.Namespace, claimName, func(claim *resourceapi.ResourceClaim) bool {
+		if claim.Status.Allocation == nil {
+			return false
+		}
+		resources.RemoveReservedFor(claim, task.Pod)
+		if len(claim.Status.ReservedFor) == 0 {
+			claim.Status.Allocation = nil
+		}
+		return true
+	})
 	if err != nil {
-		logExtendedResourceClaimLookupFailure(task, claimName, err)
+		if originalClaim == nil {
+			logExtendedResourceClaimLookupFailure(task, claimName, err)
+		} else {
+			log.InfraLogger.Errorf("Failed to release extended resource claim %s/%s of pod %s: %v",
+				task.Namespace, claimName, task.Name, err)
+		}
 		return
 	}
 	if originalClaim.Status.Allocation == nil {
 		return
 	}
-
-	claim := originalClaim.DeepCopy() // Modifying the original object will cause the manager to think there were no updates
-	resources.RemoveReservedFor(claim, task.Pod)
-	if len(claim.Status.ReservedFor) == 0 {
-		claim.Status.Allocation = nil
+	if len(claim.Status.ReservedFor) != 0 {
+		return
 	}
-	if err := drap.manager.ResourceClaims().AssumeClaimAfterAPICall(claim); err != nil {
-		log.InfraLogger.Errorf("Failed to release extended resource claim %s/%s of pod %s: %v",
-			task.Namespace, claimName, task.Name, err)
+	if !trackRelease {
 		return
 	}
 	drap.releasedExtendedClaims[task.Pod.UID] = &releasedExtendedClaim{
@@ -525,33 +551,30 @@ func (drap *draPlugin) releaseExtendedResourceClaim(task *pod_info.PodInfo) {
 	})
 }
 
-// restoreExtendedResourceClaim gives back the devices released on eviction when the pod returns to the node it was
-// evicted from, and reports whether it did. A pod placed on another node is placed anew and gets a new allocation.
-// The pre-filter marks every task it sees, victims included, so the marker cannot tell the two cases apart.
-// Another claim may hold a restored device in the meantime: the session claim tracker counts holders per device,
-// as it does for spec claims.
+// restoreExtendedResourceClaim restores an evicted pod's allocation when it returns to its original node.
 func (drap *draPlugin) restoreExtendedResourceClaim(task *pod_info.PodInfo) bool {
+	if task.Pod.UID == "" {
+		return false
+	}
 	released, found := drap.releasedExtendedClaims[task.Pod.UID]
 	if !found || task.NodeName != released.nodeName {
 		return false
 	}
 
 	claimName := extendedResourceClaimName(task.Pod)
-	originalClaim, err := drap.manager.ResourceClaims().Get(task.Namespace, claimName)
+	originalClaim, claim, err := drap.updateResourceClaim(task.Namespace, claimName, func(claim *resourceapi.ResourceClaim) bool {
+		claim.Status.Allocation = released.allocation.DeepCopy()
+		resources.UpsertReservedFor(claim, task.Pod)
+		return true
+	})
 	if err != nil {
-		if errors.Is(err, assumecache.ErrNotFound) {
-			delete(drap.releasedExtendedClaims, task.Pod.UID)
+		delete(drap.releasedExtendedClaims, task.Pod.UID)
+		if originalClaim == nil {
+			logExtendedResourceClaimLookupFailure(task, claimName, err)
+		} else {
+			log.InfraLogger.Errorf("Failed to restore extended resource claim %s/%s of pod %s: %v",
+				task.Namespace, claimName, task.Name, err)
 		}
-		logExtendedResourceClaimLookupFailure(task, claimName, err)
-		return false
-	}
-
-	claim := originalClaim.DeepCopy()
-	claim.Status.Allocation = released.allocation.DeepCopy()
-	resources.UpsertReservedFor(claim, task.Pod)
-	if err := drap.manager.ResourceClaims().AssumeClaimAfterAPICall(claim); err != nil {
-		log.InfraLogger.Errorf("Failed to restore extended resource claim %s/%s of pod %s: %v",
-			task.Namespace, claimName, task.Name, err)
 		return false
 	}
 	delete(drap.releasedExtendedClaims, task.Pod.UID)
@@ -645,20 +668,17 @@ func (drap *draPlugin) deallocateResourceClaim(task *pod_info.PodInfo, podClaim 
 		return err
 	}
 
-	originalClaim, err := drap.manager.ResourceClaims().Get(task.Namespace, claimName)
+	originalClaim, claim, err := drap.updateResourceClaim(task.Namespace, claimName, func(claim *resourceapi.ResourceClaim) bool {
+		resources.RemoveReservedFor(claim, task.Pod)
+		if len(claim.Status.ReservedFor) == 0 {
+			claim.Status.Allocation = nil
+		}
+		return true
+	})
 	if err != nil {
-		return fmt.Errorf("failed to get resource claim %s/%s: %v", task.Namespace, claimName, err)
-	}
-
-	claim := originalClaim.DeepCopy() // Modifying the original object will cause the manager to think there were no updates
-
-	resources.RemoveReservedFor(claim, task.Pod)
-	if len(claim.Status.ReservedFor) == 0 {
-		claim.Status.Allocation = nil
-	}
-
-	err = drap.manager.ResourceClaims().AssumeClaimAfterAPICall(claim)
-	if err != nil {
+		if originalClaim == nil {
+			return fmt.Errorf("failed to get resource claim %s/%s: %v", task.Namespace, claimName, err)
+		}
 		return fmt.Errorf("failed to update resource claim %s/%s: %v", task.Namespace, claimName, err)
 	}
 
