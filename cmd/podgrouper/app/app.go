@@ -36,6 +36,7 @@ import (
 const (
 	port               = 9443
 	schedulerNameField = "spec.schedulerName"
+	podPhaseField      = "status.phase"
 )
 
 var (
@@ -183,7 +184,10 @@ func getClientConfigOrDie(opts Options) *rest.Config {
 
 func getCacheOptions(configs controllers.Configs) cache.Options {
 	podByObject := cache.ByObject{
-		Field: fields.Set{schedulerNameField: configs.SchedulerName}.AsSelector(),
+		Field: fields.AndSelectors(
+			fields.OneTermEqualSelector(schedulerNameField, configs.SchedulerName),
+			fields.OneTermNotEqualSelector(podPhaseField, string(corev1.PodFailed)),
+		),
 	}
 	if len(configs.PodLabelSelector) > 0 {
 		podByObject.Label = labels.Set(configs.PodLabelSelector).AsSelector()
