@@ -52,6 +52,13 @@ func newTask(tolerations ...v1.Toleration) *pod_info.PodInfo {
 }
 
 var _ = Describe("PreferNoSchedule taint scoring", func() {
+	It("outweighs GpuSharing and stays below NodeAssignment with every lower tier added", func() {
+		Expect(taintPenalty(1)).To(BeNumerically(">", scores.GpuSharing))
+		lowerTiers := float64(scores.GpuSharing + scores.Availability + scores.Numa + scores.ResourceType +
+			scores.MaxHighDensity)
+		Expect(taintPenalty(100) + lowerTiers).To(BeNumerically("<", scores.NodeAssignment))
+	})
+
 	DescribeTable("scores each node by the PreferNoSchedule taints the pod does not tolerate",
 		func(nodes []*v1.Node, task *pod_info.PodInfo, expectedScores map[string]float64) {
 			Expect(scoreNodes(nodes, task)).To(Equal(expectedScores))
@@ -64,7 +71,7 @@ var _ = Describe("PreferNoSchedule taint scoring", func() {
 		Entry("intolerable taint is penalized",
 			[]*v1.Node{newNode("clean"), newNode("tainted", preferNoScheduleTaint("evacuated"))},
 			newTask(),
-			map[string]float64{"clean": 0, "tainted": -scores.K8sPlugins},
+			map[string]float64{"clean": 0, "tainted": -scores.PreferNoSchedule},
 		),
 		Entry("penalty grows with each intolerable taint",
 			[]*v1.Node{
@@ -72,7 +79,23 @@ var _ = Describe("PreferNoSchedule taint scoring", func() {
 				newNode("two-taints", preferNoScheduleTaint("a"), preferNoScheduleTaint("b")),
 			},
 			newTask(),
-			map[string]float64{"one-taint": -scores.K8sPlugins, "two-taints": -2 * scores.K8sPlugins},
+			map[string]float64{
+				"one-taint":  -scores.PreferNoSchedule,
+				"two-taints": -(scores.PreferNoSchedule + extraTaintPenalty),
+			},
+		),
+		Entry("penalty stops growing after the counted taints",
+			[]*v1.Node{
+				newNode("four-taints", preferNoScheduleTaint("a"), preferNoScheduleTaint("b"),
+					preferNoScheduleTaint("c"), preferNoScheduleTaint("d")),
+				newNode("five-taints", preferNoScheduleTaint("a"), preferNoScheduleTaint("b"),
+					preferNoScheduleTaint("c"), preferNoScheduleTaint("d"), preferNoScheduleTaint("e")),
+			},
+			newTask(),
+			map[string]float64{
+				"four-taints": -(scores.PreferNoSchedule + 3*extraTaintPenalty),
+				"five-taints": -(scores.PreferNoSchedule + 3*extraTaintPenalty),
+			},
 		),
 		Entry("tolerated taint is not penalized",
 			[]*v1.Node{newNode("tainted", preferNoScheduleTaint("evacuated"))},
