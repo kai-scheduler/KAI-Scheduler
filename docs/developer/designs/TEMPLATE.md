@@ -19,6 +19,32 @@ Comments like this one are guidance and can be deleted as each section is writte
 
 Related issues: [#NNNN](https://github.com/kai-scheduler/KAI-Scheduler/issues/NNNN)
 
+## Table of Contents
+
+<!-- Keep this list in sync with the sections the document actually has. -->
+
+- [Summary](#summary)
+- [Motivation](#motivation)
+- [Goals](#goals)
+- [Non-Goals](#non-goals)
+- [Glossary](#glossary)
+- [User Stories](#user-stories)
+- [Background](#background)
+- [Design](#design)
+  - [API](#api)
+  - [Semantics](#semantics)
+  - [Component Changes](#component-changes)
+  - [Observability](#observability)
+- [Examples](#examples)
+- [Backward Compatibility and Migration](#backward-compatibility-and-migration)
+- [Alternatives Considered](#alternatives-considered)
+- [Risks and Known Limitations](#risks-and-known-limitations)
+- [Test Plan](#test-plan)
+- [Implementation Plan](#implementation-plan)
+- [Open Questions](#open-questions)
+- [Future Work](#future-work)
+- [References](#references)
+
 ## Summary
 
 <!--
@@ -45,6 +71,17 @@ A concrete driving case (a real workload, a cluster shape, a failure seen in pra
 <!-- What is deliberately out of scope, so reviewers don't ask for it and implementers don't drift into it. -->
 
 -
+
+## Glossary
+
+<!--
+Optional.
+Terms the design introduces or uses in a specific sense (e.g. "squatter"), one short definition each.
+-->
+
+| Term | Definition |
+|---|---|
+| | |
 
 ## User Stories
 
