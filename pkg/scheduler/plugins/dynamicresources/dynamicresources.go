@@ -10,6 +10,7 @@ import (
 
 	v1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
+	"k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
 	"k8s.io/dynamic-resource-allocation/cel"
 	"k8s.io/dynamic-resource-allocation/deviceclass/extendedresourcecache"
@@ -40,6 +41,8 @@ type draPlugin struct {
 	allocatorFeatures     structured.Features
 	queueLabelKey         string
 	deviceClassByResource *extendedresourcecache.ExtendedResourceCache
+
+	maxCelCacheEntries int
 }
 
 // +kubebuilder:rbac:groups="resource.k8s.io",resources=deviceclasses;resourceslices;resourceclaims,verbs=get;list;watch
@@ -65,11 +68,7 @@ func New(pluginArgs framework.PluginArguments) framework.Plugin {
 			maxCelCacheEntriesKey, err, defaultMaxCelCacheEntries)
 	}
 
-	features := k8s_utils.GetK8sFeatures()
-	return &draPlugin{
-		celCache:          cel.NewCache(maxCelCacheEntries, cel.Features{EnableConsumableCapacity: features.EnableDRAConsumableCapacity}),
-		allocatorFeatures: allocatorFeatures(features),
-	}
+	return &draPlugin{maxCelCacheEntries: maxCelCacheEntries}
 }
 
 func (drap *draPlugin) Name() string {
@@ -89,6 +88,23 @@ func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 		)
 		k8sPlugins.SessionDRAManager = drap.manager
 	}
+
+	// The plugin is created per session, so the allocator features and the CEL cache that
+	// matches them are computed once here.
+	features := allocatorFeatures(k8s_utils.GetK8sFeatures())
+	if drap.manager != nil {
+		if resourceSlices, err := drap.manager.ResourceSlices().ListWithDeviceTaintRules(); err != nil {
+			log.InfraLogger.Errorf("Failed to list resource slices for DRA allocator features: %v", err)
+		} else {
+			features = sliceAllocatorFeatures(feature.DefaultMutableFeatureGate, features, resourceSlices)
+		}
+	}
+	drap.allocatorFeatures = features
+	if drap.manager != nil {
+		k8s_utils.SetConsumableCapacity(drap.manager, features.ConsumableCapacity)
+	}
+	drap.celCache = cel.NewCache(drap.maxCelCacheEntries,
+		cel.Features{EnableConsumableCapacity: features.ConsumableCapacity})
 
 	ssn.AddEventHandler(&framework.EventHandler{
 		AllocateFunc:   drap.allocateHandlerFn(ssn),
