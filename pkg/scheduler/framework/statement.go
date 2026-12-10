@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"golang.org/x/exp/slices"
+	"k8s.io/apimachinery/pkg/api/equality"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -374,6 +375,10 @@ func (s *Statement) Allocate(task *pod_info.PodInfo, hostname string) error {
 	// Snapshot the placement before AllocateFunc sets it, so unallocate can restore
 	// it (the plugin's AllocateFunc fills NUMAPlacement for a fresh task).
 	previousNumaPlacement := task.NUMAPlacement.Clone()
+	var previousResourceClaimInfo bindrequest_info.ResourceClaimInfo
+	if task.ResourceClaimInfo != nil {
+		previousResourceClaimInfo = task.ResourceClaimInfo.Clone()
+	}
 
 	// Callbacks
 	for _, eh := range s.ssn.eventHandlers {
@@ -391,7 +396,12 @@ func (s *Statement) Allocate(task *pod_info.PodInfo, hostname string) error {
 			taskInfo: task.Clone(),
 			nextNode: node.Name,
 			reverseOperation: func() error {
-				return s.unallocate(task, node.Name, previousNumaPlacement, previousIsVirtualStatus)
+				if err := s.unallocate(task, node.Name, previousNumaPlacement, previousIsVirtualStatus); err != nil {
+					return err
+				}
+				// Drop live allocations that differ from the pre-allocation snapshot.
+				clearChangedClaimAllocations(task, previousResourceClaimInfo)
+				return nil
 			},
 		},
 	)
@@ -531,10 +541,24 @@ func (s *Statement) unpipeline(
 		}
 	}
 
+	// Drop live allocations that differ from the pre-pipeline snapshot.
+	clearChangedClaimAllocations(task, previousResourceClaimInfo)
+
 	task.NodeName = previousNode
 	task.NUMAPlacement = previousNumaPlacement.Clone()
 
 	return nil
+}
+
+// clearChangedClaimAllocations keeps a live allocation left by DeallocateFunc only
+// if the task already remembered that allocation before placement. Clearing changed
+// entries lets the next placement use the live allocation or find a free device.
+func clearChangedClaimAllocations(task *pod_info.PodInfo, previous bindrequest_info.ResourceClaimInfo) {
+	for name, claimInfo := range task.ResourceClaimInfo {
+		if !equality.Semantic.DeepEqual(previous[name], claimInfo) {
+			claimInfo.Allocation = nil
+		}
+	}
 }
 
 func (s *Statement) Unevict(taskToUnevict *pod_info.PodInfo) error {
