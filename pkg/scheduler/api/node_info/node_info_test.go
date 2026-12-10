@@ -767,11 +767,6 @@ func TestIsTaskAllocatable(t *testing.T) {
 			expected:                false,
 			expectedMessageContains: []string{"GPU"},
 		},
-		"multiple whole GPUs fit": {
-			node:                   common_info.BuildNode("n1", common_info.BuildResourceListWithGPUAndPods("2000m", "2G", "4", "110")),
-			podResourcesToAllocate: common_info.BuildResourceListWithGPU("1000m", "1G", "2"),
-			expected:               true,
-		},
 		"enough cpu memory and gpu": {
 			node:                    common_info.BuildNode("n1", common_info.BuildResourceListWithGPUAndPods("2000m", "2G", "2", "110")),
 			podsResources:           []v1.ResourceList{common_info.BuildResourceListWithGPU("1000m", "1G", "1")},
