@@ -21,7 +21,6 @@ package node_info
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
@@ -360,20 +359,7 @@ func (ni *NodeInfo) isTaskAllocatableOnNonAllocatedResources(
 		return ni.lessEqualTaskToNodeResources(task, nodeNonAllocatedVector)
 	}
 
-	if !ni.lessEqualVectorsExcludingGPU(task.ResReqVector, nodeNonAllocatedVector) {
-		return false
-	}
-
-	if !ni.isValidGpuPortion(&task.GpuRequirement) {
-		return false
-	}
-	nodeIdleOrReleasingWholeGpus := int64(math.Floor(nodeNonAllocatedVector.Get(resource_info.GPUIndex)))
-	nodeNonAllocatedResourcesMatchingSharedGpus := ni.fractionTaskGpusAllocatableDeviceCount(task)
-	if nodeIdleOrReleasingWholeGpus+nodeNonAllocatedResourcesMatchingSharedGpus >= task.GpuRequirement.GetNumOfGpuDevices() {
-		return true
-	}
-
-	return false
+	return ni.isSharedGPUTaskAllocatable(task, nodeNonAllocatedVector)
 }
 
 func (ni *NodeInfo) lessEqualVectorsExcludingGPU(a, b resource_info.ResourceVector) bool {

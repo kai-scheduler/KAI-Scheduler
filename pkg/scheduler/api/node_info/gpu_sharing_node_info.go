@@ -429,18 +429,28 @@ func (ni *NodeInfo) getGpuMemoryFractionalOnNode(memory int64) float64 {
 	return math.Ceil(exactFraction*100) / 100
 }
 
-func (ni *NodeInfo) fractionTaskGpusAllocatableDeviceCount(pod *pod_info.PodInfo) int64 {
-	matchingGpuGroupsCount := int64(0)
+func (ni *NodeInfo) isSharedGPUTaskAllocatable(
+	task *pod_info.PodInfo, availableResources resource_info.ResourceVector,
+) bool {
+	if !ni.lessEqualVectorsExcludingGPU(task.ResReqVector, availableResources) {
+		return false
+	}
+
+	if !ni.isValidGpuPortion(&task.GpuRequirement) {
+		return false
+	}
+	availableDevices := int64(math.Floor(availableResources.Get(resource_info.GPUIndex)))
+	requiredDevices := task.GpuRequirement.GetNumOfGpuDevices()
 	for gpuGroup := range ni.UsedSharedGPUsMemory {
-		if ni.IsTaskFitOnGpuGroup(pod, gpuGroup) {
-			matchingGpuGroupsCount += 1
-			if matchingGpuGroupsCount >= pod.GpuRequirement.GetNumOfGpuDevices() {
-				return matchingGpuGroupsCount
-			}
+		if availableDevices >= requiredDevices {
+			break
+		}
+		if ni.IsTaskFitOnGpuGroup(task, gpuGroup) {
+			availableDevices++
 		}
 	}
 
-	return matchingGpuGroupsCount
+	return availableDevices >= requiredDevices
 }
 
 func (ni *NodeInfo) IsTaskFitOnGpuGroup(task *pod_info.PodInfo, gpuGroup string) bool {

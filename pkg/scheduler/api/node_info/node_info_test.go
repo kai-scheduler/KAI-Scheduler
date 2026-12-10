@@ -1094,6 +1094,36 @@ func TestNodeInfo_isTaskAllocatableOnNonAllocatedResources(t *testing.T) {
 				"isTaskAllocatableOnNonAllocatedResources(%v, %v)", tt.args.task, tt.args.nodeNonAllocatedResources)
 		})
 	}
+	for _, tc := range []struct {
+		name          string
+		wholeGPUs     float64
+		requestedGPUs int64
+		want          bool
+	}{
+		{"whole and shared GPUs suffice", 1, 3, true},
+		{"whole and shared GPUs are insufficient", 1, 4, false},
+		{"shared GPUs cover negative whole capacity", -1, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			ni := &NodeInfo{
+				VectorMap:              vectorMap,
+				MemoryOfEveryGpuOnNode: 100,
+				GpuSharingNodeInfo: GpuSharingNodeInfo{
+					UsedSharedGPUsMemory:      map[string]int64{"gpu-0": 25, "gpu-1": 25},
+					AllocatedSharedGPUsMemory: map[string]int64{"gpu-0": 25, "gpu-1": 25},
+				},
+			}
+			task := &pod_info.PodInfo{
+				ResourceRequestType: pod_info.RequestTypeFraction,
+				GpuRequirement:      *resource_info.NewGpuResourceRequirementWithMultiFraction(tc.requestedGPUs, 0.5, 0),
+				ResReqVector:        resource_info.NewResourceVector(vectorMap),
+			}
+			available := resource_info.NewResourceVector(vectorMap)
+			available.Set(resource_info.GPUIndex, tc.wholeGPUs)
+			assert.Equal(t, tc.want, ni.isTaskAllocatableOnNonAllocatedResources(task, available))
+		})
+	}
 }
 
 func TestNodeInfo_PortionFractionFitsRuntimeMemoryExactHalf(t *testing.T) {
