@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.19.2] - 2026-12-10
+
+### Changed
+- Bump bundled gpu-fractioning; exact version in the subcharts.yaml release asset
+
+### Fixed
+- Admission webhook upgrades no longer reject pod creation: the operator rolls the admission deployment with a new pod serving before the old one stops, instead of recreating it [amitaekbote](https://github.com/amitaekbote)
+- Scheduler patches a pending pod's PodScheduled condition only when it changes, not every cycle [#2544](https://github.com/kai-scheduler/KAI-Scheduler/issues/2544) [sam-huang1223](https://github.com/sam-huang1223)
+- Topology required level is satisfied when all of a job's nodes share a domain below it [#2593](https://github.com/kai-scheduler/KAI-Scheduler/issues/2593) [manmohanbrahma](https://github.com/manmohanbrahma)
+- Allow regular pods to pass node-fit checks for DRA-backed extended resources [#2762](https://github.com/kai-scheduler/KAI-Scheduler/issues/2762) [gaoyk19](https://github.com/gaoyk19)
+- Operator liveness and readiness probes now use the port from operator.probeBindAddress instead of always 8081 [#2822](https://github.com/kai-scheduler/KAI-Scheduler/issues/2822) [Re1lya](https://github.com/Re1lya)
+- Ray pod grouper now skips worker groups with suspend set (it read a non-existent suspended field), so a RayJob that deletes its workers no longer keeps them in the PodGroup minMember [#2669](https://github.com/kai-scheduler/KAI-Scheduler/issues/2669) [dundysm](https://github.com/dundysm)
+
 ## [v0.19.1] - 2026-12-01
 
 ### Fixed
