@@ -399,7 +399,7 @@ func (ni *NodeInfo) isTaskAllocatableOnNonAllocatedResources(
 		return ni.lessEqualTaskToNodeResources(task, nodeNonAllocatedVector)
 	}
 
-	return ni.isSharedGPUTaskAllocatable(task, nodeNonAllocatedVector)
+	return ni.lessEqualSharedGPUTaskToNodeResources(task, nodeNonAllocatedVector)
 }
 
 func (ni *NodeInfo) lessEqualVectorsExcludingGPU(a, b resource_info.ResourceVector) bool {

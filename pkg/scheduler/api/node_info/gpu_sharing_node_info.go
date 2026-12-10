@@ -429,7 +429,7 @@ func (ni *NodeInfo) getGpuMemoryFractionalOnNode(memory int64) float64 {
 	return math.Ceil(exactFraction*100) / 100
 }
 
-func (ni *NodeInfo) isSharedGPUTaskAllocatable(
+func (ni *NodeInfo) lessEqualSharedGPUTaskToNodeResources(
 	task *pod_info.PodInfo, availableResources resource_info.ResourceVector,
 ) bool {
 	if !ni.lessEqualVectorsExcludingGPU(task.ResReqVector, availableResources) {
