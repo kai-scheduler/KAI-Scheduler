@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.12.30] - 2026-12-10
+
+### Fixed
+- podgrouper strips managedFields from the objects it caches [tiffany-yu-ai](https://github.com/tiffany-yu-ai)
+- Do not grant the GPU-sharing node score to pods that request no GPU [#2154](https://github.com/kai-scheduler/KAI-Scheduler/issues/2154) [universome](https://github.com/universome)
+- Do not count DRA admin access GPU claims as GPU usage [#2236](https://github.com/kai-scheduler/KAI-Scheduler/issues/2236) [brokenlander](https://github.com/brokenlander)
+- Persist consecutive BindRequest failure counts and reasons and retry failed status writes [#2418](https://github.com/kai-scheduler/KAI-Scheduler/issues/2418) [NVGreg](https://github.com/NVGreg)
+- Topology required level is satisfied when all of a job's nodes share a domain below it [#2593](https://github.com/kai-scheduler/KAI-Scheduler/issues/2593) [manmohanbrahma](https://github.com/manmohanbrahma)
+
 ## [v0.12.29] - 2026-11-15
 
 ## [v0.12.28] - 2026-11-10
