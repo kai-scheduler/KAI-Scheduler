@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.14.15] - 2026-12-10
+
+### Fixed
+- podgrouper strips managedFields from the objects it caches [tiffany-yu-ai](https://github.com/tiffany-yu-ai)
+- Do not count DRA admin access GPU claims as GPU usage [#2236](https://github.com/kai-scheduler/KAI-Scheduler/issues/2236) [brokenlander](https://github.com/brokenlander)
+- Persist consecutive BindRequest failure counts and reasons and retry failed status writes [#2418](https://github.com/kai-scheduler/KAI-Scheduler/issues/2418) [NVGreg](https://github.com/NVGreg)
+- Add delete-protection finalizer to standalone DRA ResourceClaims so preempted devices are released [#2582](https://github.com/kai-scheduler/KAI-Scheduler/issues/2582) [gaoyk19](https://github.com/gaoyk19)
+- Topology required level is satisfied when all of a job's nodes share a domain below it [#2593](https://github.com/kai-scheduler/KAI-Scheduler/issues/2593) [manmohanbrahma](https://github.com/manmohanbrahma)
+- Pod-grouper logs pod and owner references instead of full objects, keeping env values out of its logs [#2715](https://github.com/kai-scheduler/KAI-Scheduler/issues/2715) [vrv3814](https://github.com/vrv3814)
+- Binder no longer modifies the configured resource-reservation pod resources (`podResources`) each time it creates a GPU reservation pod [#2554](https://github.com/kai-scheduler/KAI-Scheduler/issues/2554) [manmohanbrahma](https://github.com/manmohanbrahma)
+
 ## [v0.14.14] - 2026-11-15
 
 ## [v0.14.13] - 2026-11-10
