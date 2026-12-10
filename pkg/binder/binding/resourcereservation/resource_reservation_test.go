@@ -25,6 +25,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics/metricstest"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/fips"
 	"github.com/kai-scheduler/api/constants"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -112,6 +114,7 @@ var _ = Describe("ResourceReservationService", func() {
 			numReservationPods    int
 			expectedGPUIndex      string
 			expectedErrorContains string
+			expectedWaitResult    string
 		}{
 			"reservation pod exists": {
 				groupName: existingGroup,
@@ -183,6 +186,7 @@ var _ = Describe("ResourceReservationService", func() {
 				},
 				expectedGPUIndex:   "5",
 				numReservationPods: 1,
+				expectedWaitResult: metrics.ReservationAllocated,
 			},
 			"no reservation pod - create new reservation pod - delay with pod": {
 				clientInterceptFuncs: interceptor.Funcs{
@@ -275,6 +279,7 @@ var _ = Describe("ResourceReservationService", func() {
 				numReservationPods:    0,
 				expectedGPUIndex:      unknownGpuIndicator,
 				expectedErrorContains: "failed waiting for GPU",
+				expectedWaitResult:    metrics.ReservationTimeout,
 			},
 			"failed to watch reservation pod": {
 				clientInterceptFuncs: interceptor.Funcs{
@@ -284,6 +289,7 @@ var _ = Describe("ResourceReservationService", func() {
 				},
 				expectedGPUIndex:      unknownGpuIndicator,
 				expectedErrorContains: "failed waiting for GPU reservation pod to allocate",
+				expectedWaitResult:    metrics.ReservationError,
 			},
 			"watch channel closed": {
 				clientInterceptFuncs: interceptor.Funcs{
@@ -293,6 +299,7 @@ var _ = Describe("ResourceReservationService", func() {
 				},
 				expectedGPUIndex:      unknownGpuIndicator,
 				expectedErrorContains: "failed waiting for GPU reservation pod to allocate",
+				expectedWaitResult:    metrics.ReservationError,
 			},
 			"failed to update gpu group": {
 				clientInterceptFuncs: interceptor.Funcs{
@@ -340,6 +347,11 @@ var _ = Describe("ResourceReservationService", func() {
 				fakeClient := interceptor.NewClient(clientWithObjs, testData.clientInterceptFuncs)
 				rsc := initializeTestService(fakeClient)
 
+				var waitSamplesBefore uint64
+				if testData.expectedWaitResult != "" {
+					waitSamplesBefore = metricstest.ReservationPodAllocationSampleCount(testData.expectedWaitResult)
+				}
+
 				gpuIndex, err := rsc.ReserveGpuDevice(
 					context.TODO(), fractionPod, nodeName,
 					schedulingv1alpha2.FractionalGpuGroup{
@@ -347,6 +359,10 @@ var _ = Describe("ResourceReservationService", func() {
 						ComputeSharingMode: schedulingv1alpha2.GPUComputeSharingModeTimeSlicing,
 					})
 				Expect(gpuIndex).To(Equal(testData.expectedGPUIndex))
+				if testData.expectedWaitResult != "" {
+					Expect(metricstest.ReservationPodAllocationSampleCount(testData.expectedWaitResult)).
+						To(Equal(waitSamplesBefore + 1))
+				}
 				if testData.expectedErrorContains == "" {
 					Expect(err).To(BeNil())
 					Expect(fractionPod.Labels[constants.GPUGroup], testData.groupName)
@@ -1287,13 +1303,9 @@ var _ = Describe("ResourceReservationService", func() {
 		It("should not allow GPU resources to be overridden by podResources", func() {
 			// This test ensures that even if podResources contains GPU configuration,
 			// it won't override the GPU resource value set by the service
-			rsc := &service{
-				namespace:           "kai-resource-reservation",
-				appLabelValue:       "kai-reservation",
-				serviceAccountName:  "kai-sa",
-				reservationPodImage: "test-image:latest",
-				kubeClient:          fake.NewClientBuilder().WithScheme(testScheme).Build(),
-				podResources: &v1.ResourceRequirements{
+			rsc := NewService(false, fake.NewClientBuilder().WithScheme(testScheme).Build(), "test-image:latest",
+				time.Minute, "kai-resource-reservation", "kai-sa", "kai-reservation", scalingPodsNamespace, "",
+				&v1.ResourceRequirements{
 					Requests: v1.ResourceList{
 						v1.ResourceCPU:              resource.MustParse("10m"),
 						constants.NvidiaGpuResource: resource.MustParse("999"), // This should be ignored
@@ -1302,9 +1314,7 @@ var _ = Describe("ResourceReservationService", func() {
 						v1.ResourceCPU:              resource.MustParse("100m"),
 						constants.NvidiaGpuResource: resource.MustParse("999"), // This should be ignored
 					},
-				},
-				scalingPodNamespace: scalingPodsNamespace,
-			}
+				}, nil, nil, false)
 
 			pod, err := rsc.createGPUReservationPod(context.TODO(), nil, "test-node", schedulingv1alpha2.FractionalGpuGroup{
 				ID:                 "test-gpu-group",
@@ -1324,6 +1334,39 @@ var _ = Describe("ResourceReservationService", func() {
 			gpuLimit := container.Resources.Limits[constants.NvidiaGpuResource]
 			Expect(gpuRequest.Value()).To(Equal(int64(1)), "GPU request should be 1, not overridden by podResources")
 			Expect(gpuLimit.Value()).To(Equal(int64(1)), "GPU limit should be 1, not overridden by podResources")
+		})
+
+		It("should not modify the configured podResources", func() {
+			// NewService removes the GPU resource from its own copy, once: the caller's configuration
+			// is left as passed, and creating reservation pods writes to neither.
+			configured := &v1.ResourceRequirements{
+				Requests: v1.ResourceList{
+					v1.ResourceCPU:              resource.MustParse("10m"),
+					constants.NvidiaGpuResource: resource.MustParse("999"),
+				},
+				Limits: v1.ResourceList{
+					v1.ResourceCPU:              resource.MustParse("100m"),
+					constants.NvidiaGpuResource: resource.MustParse("999"),
+				},
+			}
+			passed := configured.DeepCopy()
+			rsc := NewService(false, fake.NewClientBuilder().WithScheme(testScheme).Build(), "test-image:latest",
+				time.Minute, "kai-resource-reservation", "kai-sa", "kai-reservation", scalingPodsNamespace, "",
+				configured, nil, nil, false)
+			stripped := rsc.podResources.DeepCopy()
+
+			for _, id := range []string{"gpu-group-1", "gpu-group-2"} {
+				_, err := rsc.createGPUReservationPod(context.TODO(), nil, "test-node", schedulingv1alpha2.FractionalGpuGroup{
+					ID:                 id,
+					ComputeSharingMode: schedulingv1alpha2.GPUComputeSharingModeTimeSlicing,
+				})
+				Expect(err).To(BeNil())
+			}
+
+			Expect(configured).To(Equal(passed))
+			Expect(rsc.podResources).To(Equal(stripped))
+			Expect(rsc.podResources.Limits).NotTo(HaveKey(constants.NvidiaGpuResource))
+			Expect(rsc.podResources.Requests).NotTo(HaveKey(constants.NvidiaGpuResource))
 		})
 	})
 })
@@ -1851,6 +1894,24 @@ var _ = Describe("Reservation pod duplicate gpu-group race", func() {
 			runtimeClient.MatchingLabels{constants.GPUGroup: raceGroup})).To(Succeed())
 		Expect(reservationPods.Items).To(HaveLen(1),
 			"a single gpu-group must map to exactly one reservation pod / physical GPU")
+	})
+})
+
+var _ = Describe("IsReservationPod", func() {
+	svc := &service{namespace: "reservation-ns"}
+	pod := func(namespace string, labels map[string]string) *v1.Pod {
+		return &v1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Labels: labels}}
+	}
+	gpuGroup := map[string]string{constants.GPUGroup: "group"}
+
+	It("matches a pod with a gpu-group label in the reservation namespace", func() {
+		Expect(svc.IsReservationPod(pod("reservation-ns", gpuGroup))).To(BeTrue())
+	})
+	It("rejects a pod in another namespace", func() {
+		Expect(svc.IsReservationPod(pod("default", gpuGroup))).To(BeFalse())
+	})
+	It("rejects a pod without a gpu-group label", func() {
+		Expect(svc.IsReservationPod(pod("reservation-ns", nil))).To(BeFalse())
 	})
 })
 

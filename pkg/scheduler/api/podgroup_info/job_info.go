@@ -30,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/safe_to_disrupt"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
@@ -204,6 +205,12 @@ func resolveSubGroupSetTopologyAliases(
 
 func (pgi *PodGroupInfo) IsPreemptibleJob() bool {
 	return pgi.Preemptibility == enginev2alpha2.Preemptible
+}
+
+// IsSafeToDisrupt reports whether the podgroup's pods may be evicted for reasons other than fairness or
+// priority, such as consolidation.
+func (pgi *PodGroupInfo) IsSafeToDisrupt() bool {
+	return pgi.PodGroup == nil || safe_to_disrupt.FromAnnotations(pgi.PodGroup.Annotations)
 }
 
 // PreemptionDelayEnd returns the earliest time this podgroup may trigger eviction
@@ -475,6 +482,16 @@ func (pgi *PodGroupInfo) GetPendingTasks() []*pod_info.PodInfo {
 
 func (pgi *PodGroupInfo) GetNumPendingTasks() int {
 	return len(pgi.PodStatusIndex[pod_status.Pending])
+}
+
+func (pgi *PodGroupInfo) IsResizeStandIn() bool {
+	pending := pgi.PodStatusIndex[pod_status.Pending]
+	for _, task := range pending {
+		if !task.IsResizeStandIn {
+			return false
+		}
+	}
+	return len(pending) > 0
 }
 
 func (pgi *PodGroupInfo) GetNumGatedTasks() int {

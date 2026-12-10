@@ -69,6 +69,14 @@ if [ "$LOCAL_IMAGES_BUILD" = "true" ]; then
 fi
 ${REPO_ROOT}/hack/setup-e2e-cluster.sh $SETUP_ARGS
 
+# The local kind setup uses Fake GPU Operator. Give its status updater access
+# before Argo CD installs KAI and adopts the reservation namespace.
+kubectl create namespace kai-resource-reservation --dry-run=client -o yaml | kubectl apply -f -
+kubectl create clusterrole pods-patcher --verb=patch --resource=pods --dry-run=client -o yaml | kubectl apply -f -
+kubectl create rolebinding fake-status-updater --clusterrole=pods-patcher \
+  --serviceaccount=gpu-operator:status-updater -n kai-resource-reservation \
+  --dry-run=client -o yaml | kubectl apply -f -
+
 # Locate or fetch the chart tgz to serve in-cluster
 CHART_TGZ=${REPO_ROOT}/charts/kai-scheduler-$PACKAGE_VERSION.tgz
 if [ ! -f "$CHART_TGZ" ]; then

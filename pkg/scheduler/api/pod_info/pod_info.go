@@ -21,6 +21,7 @@ package pod_info
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -104,6 +105,10 @@ type PodInfo struct {
 	Status          pod_status.PodStatus
 	IsVirtualStatus bool
 	IsLegacyMIGtask bool
+	// IsResizeStandIn marks a pending copy of a running pod with a deferred resize; it is never placed.
+	IsResizeStandIn bool
+	// HasDRAGPUClaim marks a pod that references a GPU ResourceClaim, admin access claims included.
+	HasDRAGPUClaim bool
 
 	BindRequest *bindrequest_info.BindRequestInfo
 
@@ -257,6 +262,11 @@ func resourceClaimInfoFromPodClaims(draPodClaims []*resourceapi.ResourceClaim, p
 			if podClaim.ResourceClaimTemplateName != nil {
 				continue // The dra controller might not have created the claim yet - this is a valid state. The will fail on the dra plugin.
 			}
+			if pod.DeletionTimestamp != nil {
+				// A terminating pod can outlive its claim, e.g. one garbage-collected with another pod.
+				log.InfraLogger.Warningf("Claim %s of terminating pod %s/%s not found", podClaim.Name, pod.Namespace, pod.Name)
+				continue
+			}
 			return resourceClaimInfo, fmt.Errorf("PodInfo ctor failure - failed to get claim from draPodClaimsMap for pod %s/%s, claim %s", pod.Namespace, pod.Name, podClaim.Name)
 		}
 		resourceClaimInfo[podClaim.Name] = &schedulingv1alpha2.ResourceClaimAllocation{
@@ -307,6 +317,8 @@ func (pi *PodInfo) Clone() *PodInfo {
 		ResourceReceivedType:   pi.ResourceReceivedType,
 		IsVirtualStatus:        pi.IsVirtualStatus,
 		IsLegacyMIGtask:        pi.IsLegacyMIGtask,
+		IsResizeStandIn:        pi.IsResizeStandIn,
+		HasDRAGPUClaim:         pi.HasDRAGPUClaim,
 		storageClaims:          pi.storageClaims,
 		ownedStorageClaims:     pi.ownedStorageClaims,
 	}
@@ -404,10 +416,16 @@ func (pi *PodInfo) IsSharedGPUAllocation() bool {
 }
 
 func (pi *PodInfo) IsCPUOnlyRequest() bool {
-	return !pi.IsRequireAnyKindOfGPU()
+	return !pi.requiresGPUCapacity()
 }
 
-func (pi *PodInfo) IsRequireAnyKindOfGPU() bool {
+// RequiresGPUNode is true for GPU requests and for pods holding a GPU claim that requests no GPU,
+// such as an admin access claim, whose device can still only be on a GPU node.
+func (pi *PodInfo) RequiresGPUNode() bool {
+	return pi.requiresGPUCapacity() || pi.HasDRAGPUClaim
+}
+
+func (pi *PodInfo) requiresGPUCapacity() bool {
 	return pi.GpuRequirement.GPUs() > 0 || pi.GpuRequirement.GetDraGpusCount() > 0 ||
 		pi.IsGpuMemoryRequest() || pi.IsMigProfileRequest()
 }
@@ -444,8 +462,9 @@ func getPodGroupID(pod *v1.Pod) common_info.PodGroupID {
 }
 
 func getPodResourceRequest(pod *v1.Pod) *resource_info.ResourceRequirements {
-	reqs := resourcehelpers.AggregateContainerRequests(pod, resourcehelpers.PodResourcesOptions{
+	reqs := resourcehelpers.PodRequests(pod, resourcehelpers.PodResourcesOptions{
 		UseStatusResources: true,
+		ExcludeOverhead:    true,
 	})
 	result := resource_info.RequirementsFromResourceList(reqs)
 
@@ -541,6 +560,7 @@ func (pi *PodInfo) updatePodAdditionalFields(bindRequest *bindrequest_info.BindR
 		}
 	}
 
+	pi.HasDRAGPUClaim = slices.ContainsFunc(draPodClaims, resources.IsGpuResourceClaim)
 	if len(draPodClaims) > 0 {
 		draGpus := resources.ExtractDRAGPUResourcesFromClaims(draPodClaims)
 		pi.GpuRequirement.SetDraGpus(draGpus)
