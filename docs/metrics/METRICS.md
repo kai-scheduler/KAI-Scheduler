@@ -118,6 +118,19 @@ Metrics related to BindRequest processing and GPU-sharing reservation pods. They
 
 ---
 
+## Pod Grouper Metrics
+
+Metrics exposed by the pod-grouper, which creates a PodGroup for each workload. Like the other metrics, they carry the metrics namespace prefix (`kai_` by default).
+
+The pod-grouper serves these metrics on its metrics endpoint (`--metrics-bind-address`, `:8080` by default), but KAI does not deploy a Service or ServiceMonitor for it yet. They are not scraped out of the box and do not carry the Prometheus scrape labels listed under [Common Label Definitions](#common-label-definitions).
+
+| Metric Name | Type | Labels | Description |
+|---|---|---|---|
+| `podgrouper_podgroups_created_total` | Counter | `plugin`, `owner_gvk` | Total number of PodGroups created by the pod-grouper, by the grouper plugin that computed the PodGroup and the top owner's kind. When the top owner is a wrapper that the pod-grouper skips (for example a TrainJob), `plugin` is the plugin of the wrapped workload. PodGroup updates are not counted. |
+| `podgrouper_errors_total` | Counter | `plugin` | Total number of errors returned by a grouper plugin while computing PodGroup metadata, by the plugin that failed. A pod whose workload keeps failing is retried, so a persistent failure keeps incrementing the counter. |
+
+---
+
 ## Common Label Definitions
 
 All metrics include these standard Prometheus scrape labels:
@@ -139,6 +152,7 @@ Business/Resource Labels:
 - **`reduced_budget`**: Whether the scenario search ran after the action budget was reduced (`true` or `false`)
 - **`state`**: Scenario lifecycle state (`emitted`, `simulated`, or `validator_rejected`)
 - **`plugin`**: Plugin name
+- **`owner_gvk`**: API version and kind of the top-level workload object, formatted as `<apiVersion>/<kind>` (e.g., `apps/v1/Deployment`)
 - **`OnSession`**: Session lifecycle phase (`OnSessionOpen` or `OnSessionClose`)
 - **`podgroup`**: PodGroup resource identifier
 - **`nodepool`**: Node pool identifier for resource allocation

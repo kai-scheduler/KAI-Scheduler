@@ -18,8 +18,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/metrics"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
 	pluginshub "github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/hub"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/grouper"
 )
 
 type Interface interface {
@@ -83,7 +85,11 @@ func (pg *podGrouper) GetPGMetadata(ctx context.Context, pod *v1.Pod, topOwner *
 		"pod", fmt.Sprintf("%s/%s", pod.Namespace, pod.Name),
 		"topOwner", fmt.Sprintf("%s/%s", topOwner.GetNamespace(), topOwner.GetName()),
 		"topOwnerKind", topOwner.GroupVersionKind().GroupKind().String())
-	return plugin.GetPodGroupMetadata(topOwner, pod, allOwners...)
+	metadata, err := grouper.GetPodGroupMetadata(plugin, topOwner, pod, allOwners...)
+	if err != nil {
+		metrics.IncErrors(grouper.FailedPluginName(err))
+	}
+	return metadata, err
 }
 
 func (pg *podGrouper) getResourceOwners(ctx context.Context, pod *v1.Pod) (
