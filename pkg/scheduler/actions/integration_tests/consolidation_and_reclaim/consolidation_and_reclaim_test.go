@@ -6,7 +6,13 @@ package consolidation_and_reclaim_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/allocate"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/consolidation"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/integration_tests_utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
@@ -19,9 +25,30 @@ func TestConsolidateAndReclaimIntegrationTest(t *testing.T) {
 	integration_tests_utils.RunTests(t, getConsolidateAndReclaimTestsMetadata())
 }
 
+func TestReclaimProtectsRunningPodWhileConsolidationReplacementIsPipelined(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	topology := getConsolidateAndReclaimTestsMetadata()[0].TestTopologyBasic
+	ssn := test_utils.BuildSession(topology, gomock.NewController(t))
+
+	allocate.New().Execute(ssn)
+	consolidation.New().Execute(ssn)
+	replacement := ssn.ClusterInfo.PodGroupInfos["running_job1"].GetAllPodsMap()["running_job1-0"]
+	require.Equal(t, pod_status.Pipelined, replacement.Status)
+	require.Equal(t, "node0", replacement.NodeName)
+
+	reclaim.New().Execute(ssn)
+	protected := ssn.ClusterInfo.PodGroupInfos["running_job2"].GetAllPodsMap()["running_job2-0"]
+	incoming := ssn.ClusterInfo.PodGroupInfos["pending_job1"].GetAllPodsMap()["pending_job1-0"]
+	require.Equal(t, pod_status.Running, protected.Status)
+	require.Equal(t, "node1", protected.NodeName)
+	require.Equal(t, pod_status.Pipelined, replacement.Status)
+	require.Equal(t, pod_status.Pending, incoming.Status)
+}
+
 func getConsolidateAndReclaimTestsMetadata() []integration_tests_utils.TestTopologyMetadata {
 	return []integration_tests_utils.TestTopologyMetadata{
 		{
+			RoundsUntilMatch: 3,
 			TestTopologyBasic: test_utils.TestTopologyBasic{
 				Name: "4 jobs of queue0 - 3 running 1 pending will consolidate, 1 pending job from queue1 - reclaim",
 				Jobs: []*jobs_fake.TestJobBasic{
