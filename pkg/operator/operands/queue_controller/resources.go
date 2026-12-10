@@ -11,6 +11,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common"
 	"github.com/kai-scheduler/api/constants"
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	queuecontrollerconfig "github.com/kai-scheduler/api/kai/v1/queue_controller"
 
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	v1 "k8s.io/api/core/v1"
@@ -294,6 +295,11 @@ func buildArgsList(kaiConfig *kaiv1.Config) []string {
 
 	if config.QueueLabelToDefaultMetricValue != nil {
 		args = append(args, "--queue-label-to-default-metric-value", *config.QueueLabelToDefaultMetricValue)
+	}
+
+	if config.LimitDescendentsOverSubscription != nil &&
+		*config.LimitDescendentsOverSubscription != queuecontrollerconfig.LimitDescendentsOverSubscriptionNone {
+		args = append(args, "--limit-descendents-over-subscription", *config.LimitDescendentsOverSubscription)
 	}
 
 	args = common.AddK8sClientConfigToArgs(config.Service.K8sClientConfig, args)

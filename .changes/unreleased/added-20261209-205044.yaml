@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Expose queue-controller limitDescendentsOverSubscription (none/warning/block) via Helm and Config CR; handle unlimited quotas
+custom:
+  Author: "kshitizlohia1994"
+  Issue: "1883"
