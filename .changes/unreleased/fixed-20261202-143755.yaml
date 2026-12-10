@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Accept equivalent GPU memory quantities in NvFractions mutation
+custom:
+  Author: "gaoyk19"
+  Issue: "2868"
