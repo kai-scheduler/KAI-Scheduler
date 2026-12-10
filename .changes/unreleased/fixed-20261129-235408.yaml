@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Reclaim, preempt and consolidation ignore idle GPUs on cordoned and NotReady nodes when filtering scenarios
+custom:
+  Author: "sam-huang1223"
+  Issue: "2827"
