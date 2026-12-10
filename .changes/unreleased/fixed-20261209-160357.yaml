@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Queue controller sorts childQueues so a parent queue status is not rewritten on every reconcile
+custom:
+  Author: "dundysm"
+  Issue: "2937"
