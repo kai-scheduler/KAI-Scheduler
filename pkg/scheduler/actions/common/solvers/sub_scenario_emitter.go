@@ -219,7 +219,7 @@ func sortViableCandidates(
 ) []string {
 	out := make([]string, 0, len(nodeBatches))
 	for nodeName := range nodeBatches {
-		if minPendingTask > 0 && nodeCap[nodeName] < minPendingTask {
+		if !canHostSmallestPendingTask(nodeCap[nodeName], minPendingTask) {
 			continue
 		}
 		out = append(out, nodeName)
@@ -232,6 +232,64 @@ func sortViableCandidates(
 		return nodeFirstSeenAt[out[i]] < nodeFirstSeenAt[out[j]]
 	})
 	return out
+}
+
+// canHostSmallestPendingTask reports whether a node with nodeCap post-eviction GPUs can host
+// the smallest pending task. Pending tasks that request no GPUs fit any node.
+func canHostSmallestPendingTask(nodeCap, minPendingTask float64) bool {
+	return minPendingTask <= 0 || nodeCap >= minPendingTask
+}
+
+// NodeLocalCapacity applies the emitter's candidate rule to one node at a time, for
+// generators that build a scenario per node: a node whose post-eviction capacity is below
+// the smallest pending task cannot host any pending task, so a scenario that frees only that
+// node cannot succeed. The capacity is the one nodeCapacities computes: the node's idle and
+// releasing GPUs, plus the GPUs of the recorded and potential victims on it.
+type NodeLocalCapacity struct {
+	session        *framework.Session
+	minPendingTask float64
+	recordedFreed  map[string]float64
+	// victimGpus sums the GPUs of the first countedVictims potential victims by node.
+	victimGpus     map[string]float64
+	countedVictims int
+}
+
+// NewNodeLocalCapacity returns the node capacities of an accumulated scenario, whose potential
+// victims only grow, by appending, as the scenario accumulates.
+func NewNodeLocalCapacity(session *framework.Session, base *scenario.ByNodeScenario) *NodeLocalCapacity {
+	_, minPendingTask := pendingTaskGpuStats(base)
+	capacity := &NodeLocalCapacity{
+		session:        session,
+		minPendingTask: minPendingTask,
+		victimGpus:     map[string]float64{},
+	}
+	if len(base.RecordedVictimsTasks()) > 0 {
+		capacity.recordedFreed = recordedFreedByNode(base)
+	}
+	return capacity
+}
+
+// CanHostPendingTask reports whether evicting base's victims on nodeName can free room for at
+// least one pending task.
+func (c *NodeLocalCapacity) CanHostPendingTask(base *scenario.ByNodeScenario, nodeName string) bool {
+	if c.minPendingTask <= 0 {
+		return true
+	}
+	victims := base.PotentialVictimsTasks()
+	if len(victims) < c.countedVictims {
+		clear(c.victimGpus)
+		c.countedVictims = 0
+	}
+	for _, victim := range victims[c.countedVictims:] {
+		c.victimGpus[victim.NodeName] += victim.AcceptedGpuRequirement.GetGpusQuota()
+	}
+	c.countedVictims = len(victims)
+
+	nodeCap := c.recordedFreed[nodeName] + c.victimGpus[nodeName]
+	if node := c.session.ClusterInfo.Nodes[nodeName]; node != nil {
+		nodeCap += nodeIdleOrReleasingGpus(node)
+	}
+	return canHostSmallestPendingTask(nodeCap, c.minPendingTask)
 }
 
 // baselineCapacity sums capacity from feasibleNodes that aren't potential-bearing.
