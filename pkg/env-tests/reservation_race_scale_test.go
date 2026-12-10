@@ -256,8 +256,9 @@ var _ = Describe("Reservation pod race at scale", Ordered, func() {
 			g := &groups[i]
 			g.bindRequest = &kaiv1alpha2.BindRequest{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:      fmt.Sprintf("scale-bind-%d", i),
-					Namespace: testNamespace.Name,
+					Name:            fmt.Sprintf("scale-bind-%d", i),
+					Namespace:       testNamespace.Name,
+					OwnerReferences: []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: g.fractionPod.Name, UID: g.fractionPod.UID}},
 				},
 				Spec: kaiv1alpha2.BindRequestSpec{
 					PodName:              g.fractionPod.Name,

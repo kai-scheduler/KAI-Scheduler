@@ -107,8 +107,9 @@ var _ = Describe("Binder", Ordered, func() {
 
 			bindRequest := &kaiv1alpha2.BindRequest{
 				ObjectMeta: metav1.ObjectMeta{
-					Namespace: testNamespace.Name,
-					Name:      "test-bind-request",
+					Namespace:       testNamespace.Name,
+					Name:            "test-bind-request",
+					OwnerReferences: []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: testPod.Name, UID: testPod.UID}},
 				},
 				Spec: kaiv1alpha2.BindRequestSpec{
 					PodName:              testPod.Name,
