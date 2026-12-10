@@ -18,6 +18,7 @@ PRs that change behavior (feature, fix, API change, notable perf) need exactly o
 make changelog KIND=<Added|Changed|Fixed|Removed> BODY="under 20 words" AUTHOR="<github-user>" ISSUE="<pr-or-issue-number>"
 ```
 
+- Available kinds are `Added`, `Changed`, `Performance`, `Fixed`, and `Removed`.
 - `AUTHOR` and `ISSUE` are required. If the PR number is not known yet, use the issue number and update the fragment once the PR is open.
 - One fragment per PR; amend it instead of adding another.
 - Refactor, docs, test and CI PRs get the `skip-changelog` label instead (`dependencies` for dependency bumps).

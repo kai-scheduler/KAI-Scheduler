@@ -262,6 +262,11 @@ func resourceClaimInfoFromPodClaims(draPodClaims []*resourceapi.ResourceClaim, p
 			if podClaim.ResourceClaimTemplateName != nil {
 				continue // The dra controller might not have created the claim yet - this is a valid state. The will fail on the dra plugin.
 			}
+			if pod.DeletionTimestamp != nil {
+				// A terminating pod can outlive its claim, e.g. one garbage-collected with another pod.
+				log.InfraLogger.Warningf("Claim %s of terminating pod %s/%s not found", podClaim.Name, pod.Namespace, pod.Name)
+				continue
+			}
 			return resourceClaimInfo, fmt.Errorf("PodInfo ctor failure - failed to get claim from draPodClaimsMap for pod %s/%s, claim %s", pod.Namespace, pod.Name, podClaim.Name)
 		}
 		resourceClaimInfo[podClaim.Name] = &schedulingv1alpha2.ResourceClaimAllocation{

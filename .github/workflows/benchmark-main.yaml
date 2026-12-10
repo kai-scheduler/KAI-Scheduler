@@ -1,7 +1,7 @@
 # Copyright 2026 NVIDIA CORPORATION
 # SPDX-License-Identifier: Apache-2.0
 
-# Runs benchmarks on every push to main and publishes a per-commit history
+# Runs benchmarks on matching pushes to main and publishes a per-commit history
 # chart to GitHub Pages at /dev/bench/.
 #
 # Use workflow_dispatch with `gh-pages-branch: gh-pages-test` to dry-run
@@ -14,6 +14,8 @@ on:
     branches:
       - main
     paths:
+      - '.github/workflows/benchmark-main.yaml'
+      - 'Makefile'
       - 'pkg/scheduler/**'
       - 'go.mod'
       - 'go.sum'
@@ -55,6 +57,15 @@ jobs:
 
       - name: Run benchmarks
         run: make benchmark BENCH_OUTPUT=bench.txt
+
+      - name: Upload raw baseline samples
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v6
+        with:
+          name: benchmark-baseline-${{ github.sha }}
+          path: bench.txt
+          if-no-files-found: error
+          overwrite: true
 
       - name: Publish benchmark history
         uses: benchmark-action/github-action-benchmark@v1
