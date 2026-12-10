@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.18.10] - 2026-12-10
+
+### Changed
+- Bump bundled gpu-fractioning; exact version in the subcharts.yaml release asset
+
+### Fixed
+- podgrouper strips managedFields from the objects it caches [tiffany-yu-ai](https://github.com/tiffany-yu-ai)
+- Admission webhook upgrades no longer reject pod creation: the operator rolls the admission deployment with a new pod serving before the old one stops, instead of recreating it [amitaekbote](https://github.com/amitaekbote)
+- Do not count DRA admin access GPU claims as GPU usage [#2236](https://github.com/kai-scheduler/KAI-Scheduler/issues/2236) [brokenlander](https://github.com/brokenlander)
+- Fix Topology CRD installation on Kubernetes 1.28 and 1.29 while preserving node label immutability [#2293](https://github.com/kai-scheduler/KAI-Scheduler/issues/2293) [enoodle](https://github.com/enoodle)
+- Operator adopts objects left from a recreated Config instead of letting them be deleted, avoiding 401 crashloops [#2371](https://github.com/kai-scheduler/KAI-Scheduler/issues/2371) [theminjunchoi](https://github.com/theminjunchoi)
+- Persist consecutive BindRequest failure counts and reasons and retry failed status writes [#2418](https://github.com/kai-scheduler/KAI-Scheduler/issues/2418) [NVGreg](https://github.com/NVGreg)
+- Topology required level is satisfied when all of a job's nodes share a domain below it [#2593](https://github.com/kai-scheduler/KAI-Scheduler/issues/2593) [manmohanbrahma](https://github.com/manmohanbrahma)
+- Allow regular pods to pass node-fit checks for DRA-backed extended resources [#2762](https://github.com/kai-scheduler/KAI-Scheduler/issues/2762) [gaoyk19](https://github.com/gaoyk19)
+- Operator liveness and readiness probes now use the port from operator.probeBindAddress instead of always 8081 [#2822](https://github.com/kai-scheduler/KAI-Scheduler/issues/2822) [Re1lya](https://github.com/Re1lya)
+
 ## [v0.18.9] - 2026-11-23
 
 ### Fixed
