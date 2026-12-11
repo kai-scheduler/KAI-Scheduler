@@ -142,6 +142,7 @@ func solveDeferredResize(ssn *framework.Session, actionBudget *solvers.ActionSea
 			getOrderedVictimsQueueOnNode(ssn, job, node.Name),
 			framework.Preempt,
 			actionBudget,
+			false,
 		).SolveWithResult(ssn, job)
 		return statement, result
 	}
@@ -171,6 +172,7 @@ func attemptToPreemptForPreemptor(
 		getOrderedVictimsQueue(ssn, preemptor),
 		framework.Preempt,
 		actionBudget,
+		false,
 	)
 	return solver.SolveWithResult(ssn, preemptor)
 }

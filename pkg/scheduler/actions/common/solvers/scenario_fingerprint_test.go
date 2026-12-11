@@ -148,7 +148,7 @@ func TestSolveWithResultDedupsAcrossGenerators(t *testing.T) {
 	})
 	solver := NewJobsSolver(
 		jobSolverResultTestFeasibleNodes(ssn), nil, generatorTestVictimsQueueFactory(ssn, victimJob),
-		framework.Reclaim, nil,
+		framework.Reclaim, nil, false,
 	)
 	labels := map[string]string{"action": "reclaim", "generator": "cross-second", "state": scenarioStateDuplicate}
 	before := scenarioSearchCounterValue(t, "scenario_search_scenarios_total", labels)
@@ -171,7 +171,7 @@ func newSolverDedupTestSetup(t *testing.T) (*framework.Session, *JobSolver, *pod
 	_, victimTasks := addGeneratorTestJob(t, ssn, 1, 20, "team-victim", "node-1")
 	pendingJob := addGeneratorTestPendingJob(t, ssn, 1, 10, "team-pending")
 	solver := NewJobsSolver(
-		jobSolverResultTestFeasibleNodes(ssn), nil, generatorTestVictimsQueueFactory(ssn), framework.Reclaim, nil,
+		jobSolverResultTestFeasibleNodes(ssn), nil, generatorTestVictimsQueueFactory(ssn), framework.Reclaim, nil, false,
 	)
 	solver.failedScenarios = sets.New[scenarioFingerprint]()
 	return ssn, solver, pendingJob, victimTasks
@@ -190,7 +190,7 @@ func solvePartialJobForDedupTest(
 	return solver.solvePartialJob(
 		ssn, &solvingState{}, pendingJob,
 		newUnlimitedActionSearchBudget(framework.Reclaim).BeginJob(),
-		registration, nil, 1,
+		registration, nil, 1, true,
 	)
 }
 

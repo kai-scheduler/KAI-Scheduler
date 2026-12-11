@@ -44,6 +44,8 @@ type byPodSolver struct {
 	solutionValidator        SolutionValidator
 	allowVictimConsolidation bool
 	actionType               framework.ActionType
+	// victimMinimization, when set, shrinks the victim set of a solved scenario.
+	victimMinimization *victimMinimization
 }
 
 func newByPodSolver(
@@ -77,13 +79,23 @@ func (s *byPodSolver) solve(session *framework.Session, scenario *scenario.ByNod
 		return &solutionResult{false, nil, nil, nil}
 	}
 
+	// Grouped before the simulation, which rewrites the node of every victim it moves.
+	var victimGroups []victimGroup
+	if s.victimMinimization != nil {
+		victimGroups = groupVictimsByJob(allVictims)
+	}
+
 	checkpoint := statement.Checkpoint()
 	if err := common.EvictAllPreemptees(session, allVictims, pendingJob, statement, s.actionType); err != nil {
 		return handleSolveError(pendingJob, nextTaskToFindAllocation, err, statement)
 	}
 	newFeasibleNodes := s.updateFeasibleNodes(session, allVictims)
+	nodes := maps.Values(s.feasibleNodes)
 
-	result := s.runSimulation(session, scenario, statement, allVictims, maps.Values(s.feasibleNodes))
+	result := s.runSimulation(session, scenario, statement, allVictims, nodes)
+	if result != nil && result.solved && s.victimMinimization != nil {
+		result = s.minimizeVictims(session, scenario, statement, checkpoint, victimGroups, nodes, result)
+	}
 	if result != nil {
 		// Roll back on validator-rejected and error results too: the map is
 		// shared across the probe's scenarios and must stay derived from the
