@@ -118,6 +118,9 @@ func TestNodeLocalGreedyKeepsVictimRepresentativesPerJob(t *testing.T) {
 		require.ElementsMatch(t, podNames(secondTasks), podNamesFromMap(representative.GetAllPodsMap()))
 	}
 
+	// The independent first-job alternative precedes the two-job bundle.
+	sn = requireByNodeScenario(t, generator.Next())
+	require.ElementsMatch(t, podNames(firstTasks), podNames(sn.PotentialVictimsTasks()))
 	sn = requireByNodeScenario(t, generator.Next())
 	require.ElementsMatch(t, append(podNames(firstTasks), podNames(secondTasks)...), podNames(sn.PotentialVictimsTasks()))
 	for _, task := range firstTasks {
@@ -244,7 +247,7 @@ func TestNodeLocalGreedyDoesNotBuildScenariosUntilNext(t *testing.T) {
 	require.ElementsMatch(t, podNames(victimTasks), podNames(sn.PotentialVictimsTasks()))
 
 	require.Nil(t, generator.Next())
-	require.Equal(t, 1, queueBuilds)
+	require.Equal(t, 2, queueBuilds)
 }
 
 func TestNodeLocalGreedyUsesIndependentVictimsQueue(t *testing.T) {

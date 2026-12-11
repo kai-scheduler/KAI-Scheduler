@@ -1,0 +1,3 @@
+kind: Fixed
+body: |-
+  Remove the solver simulation-count cap and reduce victim-search allocation and queue construction overhead while preserving solution quality.

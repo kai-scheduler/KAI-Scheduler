@@ -21,15 +21,20 @@ const scenarioSearchResultValidatorRejected = "validator_rejected"
 const scenarioStateDuplicate = "duplicate"
 
 type SolveContext struct {
+	// SearchStopped cooperatively interrupts candidate generation when its search budget expires.
+	HintProbe            bool
+	SearchStopped        func() bool
 	Session              *framework.Session
 	ActionType           framework.ActionType
 	PartialPendingJob    *podgroup_info.PodGroupInfo
 	RecordedVictimsJobs  []*podgroup_info.PodGroupInfo
 	RecordedVictimsTasks []*pod_info.PodInfo
 	GenerateVictimsQueue GenerateVictimsQueue
-	VictimsQueue         *utils.JobsOrderByQueues
-	FeasibleNodes        map[string]*node_info.NodeInfo
-	ProbeK               int
+	// PeekVictim offers the first frozen victim once, before a mutable queue is requested.
+	PeekVictim    func() *podgroup_info.PodGroupInfo
+	VictimsQueue  *utils.JobsOrderByQueues
+	FeasibleNodes map[string]*node_info.NodeInfo
+	ProbeK        int
 }
 
 func (ctx *SolveContext) Action() framework.ActionType {

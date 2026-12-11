@@ -1,0 +1,3 @@
+kind: Fixed
+body: |-
+  Preserve node-local elastic victim selection and deduplicate stale-gang completion when searching reclaim and preemption solutions.

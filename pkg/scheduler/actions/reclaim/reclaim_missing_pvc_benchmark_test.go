@@ -19,6 +19,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/solver_comparison"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 )
 
@@ -49,6 +50,8 @@ func TestMissingPVCReclaimTopologyHasVolumeBindingFailure(t *testing.T) {
 		NodeCPUCores:          8,
 		OccupiedQueueCPUQuota: 1000,
 	})
+	solver_comparison.CompareFixture(t, topology, solver_comparison.Options{})
+
 	ssn := test_utils.BuildSession(topology, controller)
 	onJobSolutionStartCalls := 0
 	ssn.AddOnJobSolutionStartFn(func() {

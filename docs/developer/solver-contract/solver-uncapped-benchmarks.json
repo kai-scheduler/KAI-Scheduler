@@ -1,0 +1,1424 @@
+{
+  "copyright": "Copyright 2026 NVIDIA CORPORATION",
+  "license": "Apache-2.0",
+  "revisions": {
+    "baseline": "8041527035668cfe7ed3f620b0829edd8c16baec",
+    "candidate": "531f362cf34194e37dd38378e67e66f93e92ebdf"
+  },
+  "host": "macOS-26.7.1-arm64-arm-64bit-Mach-O",
+  "configuration": "Existing benchmark defaults; session construction included; packages serial (-p 1); alternating side order by round.",
+  "budget": "Existing default benchmark budgets; no overrides",
+  "command": [
+    "go",
+    "test",
+    "-p",
+    "1",
+    "./pkg/scheduler/actions/reclaim",
+    "./pkg/scheduler/actions/integration_tests/reclaim",
+    "-run",
+    "^$",
+    "-bench",
+    "^(BenchmarkReclaimUnschedulableDistributedJob_(10|100)Node|BenchmarkReclaimLargeJobs_(10|100)Node|BenchmarkReclaimManySingleGPUJobsFullCycle_(10|100)Node)$",
+    "-benchtime=3x",
+    "-benchmem",
+    "-count=1"
+  ],
+  "rounds": 7,
+  "series": {
+    "BenchmarkReclaimUnschedulableDistributedJob_10Node": {
+      "baseline": [
+        {
+          "Nanoseconds": 123579722,
+          "AllocatedBytes": 14065850,
+          "Allocations": 158125,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 123579722.0,
+            "duplicate/op": 0.0,
+            "simulated/op": 16.0,
+            "B/op": 14065850.0,
+            "allocs/op": 158125.0
+          },
+          "Round": 1
+        },
+        {
+          "Nanoseconds": 124399750,
+          "AllocatedBytes": 14012509,
+          "Allocations": 158107,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 124399750.0,
+            "duplicate/op": 0.0,
+            "simulated/op": 16.0,
+            "B/op": 14012509.0,
+            "allocs/op": 158107.0
+          },
+          "Round": 2
+        },
+        {
+          "Nanoseconds": 125035347,
+          "AllocatedBytes": 14050712,
+          "Allocations": 158112,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 125035347.0,
+            "duplicate/op": 0.0,
+            "simulated/op": 16.0,
+            "B/op": 14050712.0,
+            "allocs/op": 158112.0
+          },
+          "Round": 3
+        },
+        {
+          "Nanoseconds": 124367514,
+          "AllocatedBytes": 14052050,
+          "Allocations": 158133,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 124367514.0,
+            "duplicate/op": 0.0,
+            "simulated/op": 16.0,
+            "B/op": 14052050.0,
+            "allocs/op": 158133.0
+          },
+          "Round": 4
+        },
+        {
+          "Nanoseconds": 124006653,
+          "AllocatedBytes": 14105069,
+          "Allocations": 158130,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 124006653.0,
+            "duplicate/op": 0.0,
+            "simulated/op": 16.0,
+            "B/op": 14105069.0,
+            "allocs/op": 158130.0
+          },
+          "Round": 5
+        },
+        {
+          "Nanoseconds": 122719667,
+          "AllocatedBytes": 13998640,
+          "Allocations": 158096,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 122719667.0,
+            "duplicate/op": 0.0,
+            "simulated/op": 16.0,
+            "B/op": 13998640.0,
+            "allocs/op": 158096.0
+          },
+          "Round": 6
+        },
+        {
+          "Nanoseconds": 125685014,
+          "AllocatedBytes": 14036282,
+          "Allocations": 158110,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 125685014.0,
+            "duplicate/op": 0.0,
+            "simulated/op": 16.0,
+            "B/op": 14036282.0,
+            "allocs/op": 158110.0
+          },
+          "Round": 7
+        }
+      ],
+      "candidate": [
+        {
+          "Nanoseconds": 125543236,
+          "AllocatedBytes": 14702488,
+          "Allocations": 165632,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 125543236.0,
+            "duplicate/op": 1.0,
+            "simulated/op": 15.0,
+            "B/op": 14702488.0,
+            "allocs/op": 165632.0
+          },
+          "Round": 1
+        },
+        {
+          "Nanoseconds": 122183458,
+          "AllocatedBytes": 14802354,
+          "Allocations": 165637,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 122183458.0,
+            "duplicate/op": 1.0,
+            "simulated/op": 15.0,
+            "B/op": 14802354.0,
+            "allocs/op": 165637.0
+          },
+          "Round": 2
+        },
+        {
+          "Nanoseconds": 126740375,
+          "AllocatedBytes": 14789917,
+          "Allocations": 165636,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 126740375.0,
+            "duplicate/op": 1.0,
+            "simulated/op": 15.0,
+            "B/op": 14789917.0,
+            "allocs/op": 165636.0
+          },
+          "Round": 3
+        },
+        {
+          "Nanoseconds": 125537375,
+          "AllocatedBytes": 14791818,
+          "Allocations": 165641,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 125537375.0,
+            "duplicate/op": 1.0,
+            "simulated/op": 15.0,
+            "B/op": 14791818.0,
+            "allocs/op": 165641.0
+          },
+          "Round": 4
+        },
+        {
+          "Nanoseconds": 127750625,
+          "AllocatedBytes": 14726981,
+          "Allocations": 165626,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 127750625.0,
+            "duplicate/op": 1.0,
+            "simulated/op": 15.0,
+            "B/op": 14726981.0,
+            "allocs/op": 165626.0
+          },
+          "Round": 5
+        },
+        {
+          "Nanoseconds": 127724694,
+          "AllocatedBytes": 14802909,
+          "Allocations": 165647,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 127724694.0,
+            "duplicate/op": 1.0,
+            "simulated/op": 15.0,
+            "B/op": 14802909.0,
+            "allocs/op": 165647.0
+          },
+          "Round": 6
+        },
+        {
+          "Nanoseconds": 127809028,
+          "AllocatedBytes": 14811565,
+          "Allocations": 165625,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 127809028.0,
+            "duplicate/op": 1.0,
+            "simulated/op": 15.0,
+            "B/op": 14811565.0,
+            "allocs/op": 165625.0
+          },
+          "Round": 7
+        }
+      ],
+      "medians": {
+        "baseline": {
+          "Nanoseconds": 124367514,
+          "AllocatedBytes": 14050712,
+          "Allocations": 158112
+        },
+        "candidate": {
+          "Nanoseconds": 126740375,
+          "AllocatedBytes": 14791818,
+          "Allocations": 165636
+        }
+      }
+    },
+    "BenchmarkReclaimUnschedulableDistributedJob_100Node": {
+      "baseline": [
+        {
+          "Nanoseconds": 2586369083,
+          "AllocatedBytes": 1378964165,
+          "Allocations": 15027277,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2586369083.0,
+            "duplicate/op": 510.0,
+            "simulated/op": 286.0,
+            "B/op": 1378964165.0,
+            "allocs/op": 15027277.0
+          },
+          "Round": 1
+        },
+        {
+          "Nanoseconds": 2546749861,
+          "AllocatedBytes": 1378936173,
+          "Allocations": 15027381,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2546749861.0,
+            "duplicate/op": 510.0,
+            "simulated/op": 286.0,
+            "B/op": 1378936173.0,
+            "allocs/op": 15027381.0
+          },
+          "Round": 2
+        },
+        {
+          "Nanoseconds": 2537158375,
+          "AllocatedBytes": 1379863856,
+          "Allocations": 15027466,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2537158375.0,
+            "duplicate/op": 510.0,
+            "simulated/op": 286.0,
+            "B/op": 1379863856.0,
+            "allocs/op": 15027466.0
+          },
+          "Round": 3
+        },
+        {
+          "Nanoseconds": 2588918611,
+          "AllocatedBytes": 1378884712,
+          "Allocations": 15027345,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2588918611.0,
+            "duplicate/op": 510.0,
+            "simulated/op": 286.0,
+            "B/op": 1378884712.0,
+            "allocs/op": 15027345.0
+          },
+          "Round": 4
+        },
+        {
+          "Nanoseconds": 2609413236,
+          "AllocatedBytes": 1379131106,
+          "Allocations": 15027380,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2609413236.0,
+            "duplicate/op": 510.0,
+            "simulated/op": 286.0,
+            "B/op": 1379131106.0,
+            "allocs/op": 15027380.0
+          },
+          "Round": 5
+        },
+        {
+          "Nanoseconds": 2541703583,
+          "AllocatedBytes": 1378355261,
+          "Allocations": 15027198,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2541703583.0,
+            "duplicate/op": 510.0,
+            "simulated/op": 286.0,
+            "B/op": 1378355261.0,
+            "allocs/op": 15027198.0
+          },
+          "Round": 6
+        },
+        {
+          "Nanoseconds": 2489162694,
+          "AllocatedBytes": 1379086378,
+          "Allocations": 15027391,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2489162694.0,
+            "duplicate/op": 510.0,
+            "simulated/op": 286.0,
+            "B/op": 1379086378.0,
+            "allocs/op": 15027391.0
+          },
+          "Round": 7
+        }
+      ],
+      "candidate": [
+        {
+          "Nanoseconds": 2647215917,
+          "AllocatedBytes": 1458991760,
+          "Allocations": 15676545,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2647215917.0,
+            "duplicate/op": 91.0,
+            "simulated/op": 195.0,
+            "B/op": 1458991760.0,
+            "allocs/op": 15676545.0
+          },
+          "Round": 1
+        },
+        {
+          "Nanoseconds": 2714728014,
+          "AllocatedBytes": 1458974304,
+          "Allocations": 15676588,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2714728014.0,
+            "duplicate/op": 91.0,
+            "simulated/op": 195.0,
+            "B/op": 1458974304.0,
+            "allocs/op": 15676588.0
+          },
+          "Round": 2
+        },
+        {
+          "Nanoseconds": 2677926403,
+          "AllocatedBytes": 1458653322,
+          "Allocations": 15676568,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2677926403.0,
+            "duplicate/op": 91.0,
+            "simulated/op": 195.0,
+            "B/op": 1458653322.0,
+            "allocs/op": 15676568.0
+          },
+          "Round": 3
+        },
+        {
+          "Nanoseconds": 2673751542,
+          "AllocatedBytes": 1458707941,
+          "Allocations": 15676518,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2673751542.0,
+            "duplicate/op": 91.0,
+            "simulated/op": 195.0,
+            "B/op": 1458707941.0,
+            "allocs/op": 15676518.0
+          },
+          "Round": 4
+        },
+        {
+          "Nanoseconds": 2592037764,
+          "AllocatedBytes": 1458430178,
+          "Allocations": 15676457,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2592037764.0,
+            "duplicate/op": 91.0,
+            "simulated/op": 195.0,
+            "B/op": 1458430178.0,
+            "allocs/op": 15676457.0
+          },
+          "Round": 5
+        },
+        {
+          "Nanoseconds": 2629220861,
+          "AllocatedBytes": 1458576437,
+          "Allocations": 15676425,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2629220861.0,
+            "duplicate/op": 91.0,
+            "simulated/op": 195.0,
+            "B/op": 1458576437.0,
+            "allocs/op": 15676425.0
+          },
+          "Round": 6
+        },
+        {
+          "Nanoseconds": 2666808014,
+          "AllocatedBytes": 1458991056,
+          "Allocations": 15676525,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 2666808014.0,
+            "duplicate/op": 91.0,
+            "simulated/op": 195.0,
+            "B/op": 1458991056.0,
+            "allocs/op": 15676525.0
+          },
+          "Round": 7
+        }
+      ],
+      "medians": {
+        "baseline": {
+          "Nanoseconds": 2546749861,
+          "AllocatedBytes": 1378964165,
+          "Allocations": 15027380
+        },
+        "candidate": {
+          "Nanoseconds": 2666808014,
+          "AllocatedBytes": 1458707941,
+          "Allocations": 15676525
+        }
+      }
+    },
+    "BenchmarkReclaimLargeJobs_10Node": {
+      "baseline": [
+        {
+          "Nanoseconds": 116874917,
+          "AllocatedBytes": 5046042,
+          "Allocations": 55135,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 116874917.0,
+            "B/op": 5046042.0,
+            "allocs/op": 55135.0
+          },
+          "Round": 1
+        },
+        {
+          "Nanoseconds": 115078236,
+          "AllocatedBytes": 5036528,
+          "Allocations": 55157,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 115078236.0,
+            "B/op": 5036528.0,
+            "allocs/op": 55157.0
+          },
+          "Round": 2
+        },
+        {
+          "Nanoseconds": 116211653,
+          "AllocatedBytes": 4972674,
+          "Allocations": 55135,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 116211653.0,
+            "B/op": 4972674.0,
+            "allocs/op": 55135.0
+          },
+          "Round": 3
+        },
+        {
+          "Nanoseconds": 114702930,
+          "AllocatedBytes": 5033053,
+          "Allocations": 55138,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 114702930.0,
+            "B/op": 5033053.0,
+            "allocs/op": 55138.0
+          },
+          "Round": 4
+        },
+        {
+          "Nanoseconds": 114925361,
+          "AllocatedBytes": 5045312,
+          "Allocations": 55141,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 114925361.0,
+            "B/op": 5045312.0,
+            "allocs/op": 55141.0
+          },
+          "Round": 5
+        },
+        {
+          "Nanoseconds": 118814750,
+          "AllocatedBytes": 5059712,
+          "Allocations": 55148,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 118814750.0,
+            "B/op": 5059712.0,
+            "allocs/op": 55148.0
+          },
+          "Round": 6
+        },
+        {
+          "Nanoseconds": 117969806,
+          "AllocatedBytes": 4996696,
+          "Allocations": 55131,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 117969806.0,
+            "B/op": 4996696.0,
+            "allocs/op": 55131.0
+          },
+          "Round": 7
+        }
+      ],
+      "candidate": [
+        {
+          "Nanoseconds": 112091028,
+          "AllocatedBytes": 2953226,
+          "Allocations": 29051,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 112091028.0,
+            "B/op": 2953226.0,
+            "allocs/op": 29051.0
+          },
+          "Round": 1
+        },
+        {
+          "Nanoseconds": 110562611,
+          "AllocatedBytes": 2916901,
+          "Allocations": 29051,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 110562611.0,
+            "B/op": 2916901.0,
+            "allocs/op": 29051.0
+          },
+          "Round": 2
+        },
+        {
+          "Nanoseconds": 109206764,
+          "AllocatedBytes": 2905554,
+          "Allocations": 29050,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 109206764.0,
+            "B/op": 2905554.0,
+            "allocs/op": 29050.0
+          },
+          "Round": 3
+        },
+        {
+          "Nanoseconds": 110769208,
+          "AllocatedBytes": 2917890,
+          "Allocations": 29047,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 110769208.0,
+            "B/op": 2917890.0,
+            "allocs/op": 29047.0
+          },
+          "Round": 4
+        },
+        {
+          "Nanoseconds": 110439125,
+          "AllocatedBytes": 2904037,
+          "Allocations": 29044,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 110439125.0,
+            "B/op": 2904037.0,
+            "allocs/op": 29044.0
+          },
+          "Round": 5
+        },
+        {
+          "Nanoseconds": 110915222,
+          "AllocatedBytes": 2904704,
+          "Allocations": 29047,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 110915222.0,
+            "B/op": 2904704.0,
+            "allocs/op": 29047.0
+          },
+          "Round": 6
+        },
+        {
+          "Nanoseconds": 108500555,
+          "AllocatedBytes": 2893154,
+          "Allocations": 29047,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 108500555.0,
+            "B/op": 2893154.0,
+            "allocs/op": 29047.0
+          },
+          "Round": 7
+        }
+      ],
+      "medians": {
+        "baseline": {
+          "Nanoseconds": 116211653,
+          "AllocatedBytes": 5036528,
+          "Allocations": 55138
+        },
+        "candidate": {
+          "Nanoseconds": 110562611,
+          "AllocatedBytes": 2905554,
+          "Allocations": 29047
+        }
+      }
+    },
+    "BenchmarkReclaimLargeJobs_100Node": {
+      "baseline": [
+        {
+          "Nanoseconds": 191670264,
+          "AllocatedBytes": 58108136,
+          "Allocations": 612327,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 191670264.0,
+            "B/op": 58108136.0,
+            "allocs/op": 612327.0
+          },
+          "Round": 1
+        },
+        {
+          "Nanoseconds": 201043958,
+          "AllocatedBytes": 58108253,
+          "Allocations": 612319,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 201043958.0,
+            "B/op": 58108253.0,
+            "allocs/op": 612319.0
+          },
+          "Round": 2
+        },
+        {
+          "Nanoseconds": 189474764,
+          "AllocatedBytes": 57999824,
+          "Allocations": 612309,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 189474764.0,
+            "B/op": 57999824.0,
+            "allocs/op": 612309.0
+          },
+          "Round": 3
+        },
+        {
+          "Nanoseconds": 191951375,
+          "AllocatedBytes": 57970757,
+          "Allocations": 612295,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 191951375.0,
+            "B/op": 57970757.0,
+            "allocs/op": 612295.0
+          },
+          "Round": 4
+        },
+        {
+          "Nanoseconds": 197402070,
+          "AllocatedBytes": 58112842,
+          "Allocations": 612334,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 197402070.0,
+            "B/op": 58112842.0,
+            "allocs/op": 612334.0
+          },
+          "Round": 5
+        },
+        {
+          "Nanoseconds": 190158736,
+          "AllocatedBytes": 58048728,
+          "Allocations": 612317,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 190158736.0,
+            "B/op": 58048728.0,
+            "allocs/op": 612317.0
+          },
+          "Round": 6
+        },
+        {
+          "Nanoseconds": 187909222,
+          "AllocatedBytes": 58070037,
+          "Allocations": 612314,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 187909222.0,
+            "B/op": 58070037.0,
+            "allocs/op": 612314.0
+          },
+          "Round": 7
+        }
+      ],
+      "candidate": [
+        {
+          "Nanoseconds": 148124222,
+          "AllocatedBytes": 27072464,
+          "Allocations": 247368,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 148124222.0,
+            "B/op": 27072464.0,
+            "allocs/op": 247368.0
+          },
+          "Round": 1
+        },
+        {
+          "Nanoseconds": 149395014,
+          "AllocatedBytes": 26952938,
+          "Allocations": 247360,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 149395014.0,
+            "B/op": 26952938.0,
+            "allocs/op": 247360.0
+          },
+          "Round": 2
+        },
+        {
+          "Nanoseconds": 149439458,
+          "AllocatedBytes": 27034618,
+          "Allocations": 247364,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 149439458.0,
+            "B/op": 27034618.0,
+            "allocs/op": 247364.0
+          },
+          "Round": 3
+        },
+        {
+          "Nanoseconds": 146463361,
+          "AllocatedBytes": 27050629,
+          "Allocations": 247376,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 146463361.0,
+            "B/op": 27050629.0,
+            "allocs/op": 247376.0
+          },
+          "Round": 4
+        },
+        {
+          "Nanoseconds": 149611805,
+          "AllocatedBytes": 26973194,
+          "Allocations": 247352,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 149611805.0,
+            "B/op": 26973194.0,
+            "allocs/op": 247352.0
+          },
+          "Round": 5
+        },
+        {
+          "Nanoseconds": 148545444,
+          "AllocatedBytes": 26976464,
+          "Allocations": 247360,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 148545444.0,
+            "B/op": 26976464.0,
+            "allocs/op": 247360.0
+          },
+          "Round": 6
+        },
+        {
+          "Nanoseconds": 149110111,
+          "AllocatedBytes": 27035608,
+          "Allocations": 247359,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 149110111.0,
+            "B/op": 27035608.0,
+            "allocs/op": 247359.0
+          },
+          "Round": 7
+        }
+      ],
+      "medians": {
+        "baseline": {
+          "Nanoseconds": 191670264,
+          "AllocatedBytes": 58070037,
+          "Allocations": 612317
+        },
+        "candidate": {
+          "Nanoseconds": 149110111,
+          "AllocatedBytes": 27034618,
+          "Allocations": 247360
+        }
+      }
+    },
+    "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node": {
+      "baseline": [
+        {
+          "Nanoseconds": 118882111,
+          "AllocatedBytes": 9235538,
+          "Allocations": 98023,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 118882111.0,
+            "full_cycles/op": 1.0,
+            "B/op": 9235538.0,
+            "allocs/op": 98023.0
+          },
+          "Round": 1
+        },
+        {
+          "Nanoseconds": 117047292,
+          "AllocatedBytes": 9121464,
+          "Allocations": 97996,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 117047292.0,
+            "full_cycles/op": 1.0,
+            "B/op": 9121464.0,
+            "allocs/op": 97996.0
+          },
+          "Round": 2
+        },
+        {
+          "Nanoseconds": 119999944,
+          "AllocatedBytes": 9083370,
+          "Allocations": 97996,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 119999944.0,
+            "full_cycles/op": 1.0,
+            "B/op": 9083370.0,
+            "allocs/op": 97996.0
+          },
+          "Round": 3
+        },
+        {
+          "Nanoseconds": 121100986,
+          "AllocatedBytes": 9110397,
+          "Allocations": 98006,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 121100986.0,
+            "full_cycles/op": 1.0,
+            "B/op": 9110397.0,
+            "allocs/op": 98006.0
+          },
+          "Round": 4
+        },
+        {
+          "Nanoseconds": 117129847,
+          "AllocatedBytes": 9170802,
+          "Allocations": 98007,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 117129847.0,
+            "full_cycles/op": 1.0,
+            "B/op": 9170802.0,
+            "allocs/op": 98007.0
+          },
+          "Round": 5
+        },
+        {
+          "Nanoseconds": 120060083,
+          "AllocatedBytes": 9085392,
+          "Allocations": 98002,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 120060083.0,
+            "full_cycles/op": 1.0,
+            "B/op": 9085392.0,
+            "allocs/op": 98002.0
+          },
+          "Round": 6
+        },
+        {
+          "Nanoseconds": 120276486,
+          "AllocatedBytes": 9132218,
+          "Allocations": 98001,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 120276486.0,
+            "full_cycles/op": 1.0,
+            "B/op": 9132218.0,
+            "allocs/op": 98001.0
+          },
+          "Round": 7
+        }
+      ],
+      "candidate": [
+        {
+          "Nanoseconds": 119838750,
+          "AllocatedBytes": 9020074,
+          "Allocations": 96640,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 119838750.0,
+            "full_cycles/op": 1.0,
+            "B/op": 9020074.0,
+            "allocs/op": 96640.0
+          },
+          "Round": 1
+        },
+        {
+          "Nanoseconds": 123961111,
+          "AllocatedBytes": 9033280,
+          "Allocations": 96643,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 123961111.0,
+            "full_cycles/op": 1.0,
+            "B/op": 9033280.0,
+            "allocs/op": 96643.0
+          },
+          "Round": 2
+        },
+        {
+          "Nanoseconds": 124662375,
+          "AllocatedBytes": 8995506,
+          "Allocations": 96628,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 124662375.0,
+            "full_cycles/op": 1.0,
+            "B/op": 8995506.0,
+            "allocs/op": 96628.0
+          },
+          "Round": 3
+        },
+        {
+          "Nanoseconds": 122565208,
+          "AllocatedBytes": 8991957,
+          "Allocations": 96622,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 122565208.0,
+            "full_cycles/op": 1.0,
+            "B/op": 8991957.0,
+            "allocs/op": 96622.0
+          },
+          "Round": 4
+        },
+        {
+          "Nanoseconds": 125330583,
+          "AllocatedBytes": 9031120,
+          "Allocations": 96628,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 125330583.0,
+            "full_cycles/op": 1.0,
+            "B/op": 9031120.0,
+            "allocs/op": 96628.0
+          },
+          "Round": 5
+        },
+        {
+          "Nanoseconds": 126596333,
+          "AllocatedBytes": 9045541,
+          "Allocations": 96647,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 126596333.0,
+            "full_cycles/op": 1.0,
+            "B/op": 9045541.0,
+            "allocs/op": 96647.0
+          },
+          "Round": 6
+        },
+        {
+          "Nanoseconds": 121406444,
+          "AllocatedBytes": 9020352,
+          "Allocations": 96637,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 121406444.0,
+            "full_cycles/op": 1.0,
+            "B/op": 9020352.0,
+            "allocs/op": 96637.0
+          },
+          "Round": 7
+        }
+      ],
+      "medians": {
+        "baseline": {
+          "Nanoseconds": 119999944,
+          "AllocatedBytes": 9121464,
+          "Allocations": 98002
+        },
+        "candidate": {
+          "Nanoseconds": 123961111,
+          "AllocatedBytes": 9020352,
+          "Allocations": 96637
+        }
+      }
+    },
+    "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node": {
+      "baseline": [
+        {
+          "Nanoseconds": 684190722,
+          "AllocatedBytes": 234716458,
+          "Allocations": 1975093,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 684190722.0,
+            "full_cycles/op": 1.0,
+            "B/op": 234716458.0,
+            "allocs/op": 1975093.0
+          },
+          "Round": 1
+        },
+        {
+          "Nanoseconds": 701505305,
+          "AllocatedBytes": 234745448,
+          "Allocations": 1975105,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 701505305.0,
+            "full_cycles/op": 1.0,
+            "B/op": 234745448.0,
+            "allocs/op": 1975105.0
+          },
+          "Round": 2
+        },
+        {
+          "Nanoseconds": 687345208,
+          "AllocatedBytes": 234732834,
+          "Allocations": 1975116,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 687345208.0,
+            "full_cycles/op": 1.0,
+            "B/op": 234732834.0,
+            "allocs/op": 1975116.0
+          },
+          "Round": 3
+        },
+        {
+          "Nanoseconds": 700257944,
+          "AllocatedBytes": 234790546,
+          "Allocations": 1975091,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 700257944.0,
+            "full_cycles/op": 1.0,
+            "B/op": 234790546.0,
+            "allocs/op": 1975091.0
+          },
+          "Round": 4
+        },
+        {
+          "Nanoseconds": 692361125,
+          "AllocatedBytes": 234743592,
+          "Allocations": 1975102,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 692361125.0,
+            "full_cycles/op": 1.0,
+            "B/op": 234743592.0,
+            "allocs/op": 1975102.0
+          },
+          "Round": 5
+        },
+        {
+          "Nanoseconds": 694409889,
+          "AllocatedBytes": 234727986,
+          "Allocations": 1975091,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 694409889.0,
+            "full_cycles/op": 1.0,
+            "B/op": 234727986.0,
+            "allocs/op": 1975091.0
+          },
+          "Round": 6
+        },
+        {
+          "Nanoseconds": 682279444,
+          "AllocatedBytes": 234705330,
+          "Allocations": 1975098,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 682279444.0,
+            "full_cycles/op": 1.0,
+            "B/op": 234705330.0,
+            "allocs/op": 1975098.0
+          },
+          "Round": 7
+        }
+      ],
+      "candidate": [
+        {
+          "Nanoseconds": 705345708,
+          "AllocatedBytes": 238627856,
+          "Allocations": 1961514,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 705345708.0,
+            "full_cycles/op": 1.0,
+            "B/op": 238627856.0,
+            "allocs/op": 1961514.0
+          },
+          "Round": 1
+        },
+        {
+          "Nanoseconds": 696820417,
+          "AllocatedBytes": 238626794,
+          "Allocations": 1961528,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 696820417.0,
+            "full_cycles/op": 1.0,
+            "B/op": 238626794.0,
+            "allocs/op": 1961528.0
+          },
+          "Round": 2
+        },
+        {
+          "Nanoseconds": 699408056,
+          "AllocatedBytes": 238670730,
+          "Allocations": 1961502,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 699408056.0,
+            "full_cycles/op": 1.0,
+            "B/op": 238670730.0,
+            "allocs/op": 1961502.0
+          },
+          "Round": 3
+        },
+        {
+          "Nanoseconds": 703983931,
+          "AllocatedBytes": 238606290,
+          "Allocations": 1961476,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 703983931.0,
+            "full_cycles/op": 1.0,
+            "B/op": 238606290.0,
+            "allocs/op": 1961476.0
+          },
+          "Round": 4
+        },
+        {
+          "Nanoseconds": 691793153,
+          "AllocatedBytes": 238662872,
+          "Allocations": 1961504,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 691793153.0,
+            "full_cycles/op": 1.0,
+            "B/op": 238662872.0,
+            "allocs/op": 1961504.0
+          },
+          "Round": 5
+        },
+        {
+          "Nanoseconds": 692110389,
+          "AllocatedBytes": 238614584,
+          "Allocations": 1961508,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 692110389.0,
+            "full_cycles/op": 1.0,
+            "B/op": 238614584.0,
+            "allocs/op": 1961508.0
+          },
+          "Round": 6
+        },
+        {
+          "Nanoseconds": 686701292,
+          "AllocatedBytes": 238683546,
+          "Allocations": 1961496,
+          "Iterations": 3,
+          "Metrics": {
+            "ns/op": 686701292.0,
+            "full_cycles/op": 1.0,
+            "B/op": 238683546.0,
+            "allocs/op": 1961496.0
+          },
+          "Round": 7
+        }
+      ],
+      "medians": {
+        "baseline": {
+          "Nanoseconds": 692361125,
+          "AllocatedBytes": 234732834,
+          "Allocations": 1975098
+        },
+        "candidate": {
+          "Nanoseconds": 696820417,
+          "AllocatedBytes": 238627856,
+          "Allocations": 1961504
+        }
+      }
+    }
+  },
+  "logs": [
+    {
+      "round": 1,
+      "side": "baseline",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-1-baseline.log",
+      "sha256": "b68870b695ff476df2b0f5cd09cf01831d891c3cf7a0375d7a418c5333f9d3ee"
+    },
+    {
+      "round": 1,
+      "side": "candidate",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-1-candidate.log",
+      "sha256": "8bc52b509d2cd50b4983e3acf1b8f99de23e961a5b96628dee79e532b07c98e3"
+    },
+    {
+      "round": 2,
+      "side": "candidate",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-2-candidate.log",
+      "sha256": "83bd9bc945474b8b2f5dcd6ce62711357d88a010c043a7bdad4311138197a0f0"
+    },
+    {
+      "round": 2,
+      "side": "baseline",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-2-baseline.log",
+      "sha256": "bd0cbcb11e1aa5c1e6179cb130be238c45e886a4520b0e6787f246f4a5ec94a8"
+    },
+    {
+      "round": 3,
+      "side": "baseline",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-3-baseline.log",
+      "sha256": "0199051984aec42119666f618ea15ced379017f346766b4bdc9ad565efcc3c1d"
+    },
+    {
+      "round": 3,
+      "side": "candidate",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-3-candidate.log",
+      "sha256": "3c5bf6793a46b6b3b156edd2f7f32ffa32e081c95c3bef71358fdf3f576dbdc6"
+    },
+    {
+      "round": 4,
+      "side": "candidate",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-4-candidate.log",
+      "sha256": "5ded47b364202e4ba78144dd94281b304dc108cc976203fa6bb3a2c7b36a3087"
+    },
+    {
+      "round": 4,
+      "side": "baseline",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-4-baseline.log",
+      "sha256": "2aabc6caeb071713adc188938dbed065e5b938be4e260d00c751f339851f510f"
+    },
+    {
+      "round": 5,
+      "side": "baseline",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-5-baseline.log",
+      "sha256": "15a9ee0ff0b3896c81ef46fff134d93c77c45ae2a9e489bb5bf2d003228f9423"
+    },
+    {
+      "round": 5,
+      "side": "candidate",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-5-candidate.log",
+      "sha256": "45086df6b24100398628e97eab02a1e2a9a82d79a38cb440c5c03bfc7863b603"
+    },
+    {
+      "round": 6,
+      "side": "candidate",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-6-candidate.log",
+      "sha256": "6bda1fa89da7b649a4e54bee4b5f4c500b3d4491187c232c6a512f645bdabdd6"
+    },
+    {
+      "round": 6,
+      "side": "baseline",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-6-baseline.log",
+      "sha256": "2ef5884bd0b3811cbd48d0448ba505bbc6b9a2734d241488325c7e8336047c46"
+    },
+    {
+      "round": 7,
+      "side": "baseline",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-7-baseline.log",
+      "sha256": "32d5ebbf60fb373c0f6286bd289b64bdad9c83a5f56990125f12255c7b67398f"
+    },
+    {
+      "round": 7,
+      "side": "candidate",
+      "path": "/private/tmp/kai-uncapped-benchmarks/round-7-candidate.log",
+      "sha256": "7de0563d2b07597329a20e7dcfb0336457e7c407bd95f5622d9f6dea48a6e1c9"
+    }
+  ],
+  "source_hashes": {
+    "pkg/scheduler/actions/common/solvers/job_solver.go": "8a9a7eeb6ce4ef7fccd4af27a178c9178d0e50be40673a972a4eb00a4d93681d",
+    "pkg/scheduler/plugins/nodelocalgreedy/generator.go": "aa26b13ac059fb5936f63f106c3b2974db9cfd3a2d6e1b591cfba0bc2f533a59",
+    "pkg/scheduler/plugins/multinodegang/generator.go": "ff2d091eb5b00e8f38a4aaae885a2c324dcbc4946f0ba6f1eba5f1458cadb88a",
+    "pkg/scheduler/actions/common/solvers/victim_search.go": "43e82c24884a1e0c888814ced05621f08ca301f2ddb9b12d40d84967d28b3097",
+    "pkg/scheduler/actions/common/solvers/solution_quality.go": "b37b10016697faaac112075f26d8f8e1655dfc318a56cfd2f2af94e4148d1fed",
+    "pkg/scheduler/actions/common/solvers/solution_refinement.go": "063db0538ae488f3483e9e1a2f999d1ba82bf39828b324af98b9d425582de7fc",
+    "pkg/scheduler/actions/common/solvers/search_fingerprint.go": "3b1d8b9c28c25bd3bed7069d3d0945e063ddfafea4d2623f214c0db52cb7b8ed",
+    "pkg/scheduler/actions/common/solvers/scenario_generator.go": "ee51a5e68984fe433f84fed0a4cdf44e8514ebaef8edd4a9687262ef919ccaac",
+    "pkg/scheduler/actions/common/solvers/search_result.go": "73e2e8078890435aca7f1450da9f2477891a696cdbe59034bc2cf6273e6bd4c7",
+    "pkg/scheduler/actions/common/solvers/victim_capacity.go": "b05d1b53ea84b1923e49522606bc1ca25a4561279df163ec9144119dc3580d3d",
+    "pkg/scheduler/actions/utils/job_order_by_queue_clone.go": "6e73a1207cccb4fd1da1eacf6dae19720e7b70195ebfaa57fb508138b297bfb9",
+    "pkg/scheduler/scheduler_util/priority_queue_clone.go": "208e264c0e53e20bb5581127c4026641e14f3ac3f0e681bd52beff2259f5f4c1"
+  },
+  "performance_reviews": {
+    "BenchmarkReclaimLargeJobs_100Node": {
+      "Baseline": {
+        "Nanoseconds": 191670264,
+        "AllocatedBytes": 58070037,
+        "Allocations": 612317
+      },
+      "Replacement": {
+        "Nanoseconds": 149110111,
+        "AllocatedBytes": 27034618,
+        "Allocations": 247360
+      },
+      "RuntimeRegression": false,
+      "BytesRegression": false
+    },
+    "BenchmarkReclaimLargeJobs_10Node": {
+      "Baseline": {
+        "Nanoseconds": 116211653,
+        "AllocatedBytes": 5036528,
+        "Allocations": 55138
+      },
+      "Replacement": {
+        "Nanoseconds": 110562611,
+        "AllocatedBytes": 2905554,
+        "Allocations": 29047
+      },
+      "RuntimeRegression": false,
+      "BytesRegression": false
+    },
+    "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node": {
+      "Baseline": {
+        "Nanoseconds": 692361125,
+        "AllocatedBytes": 234732834,
+        "Allocations": 1975098
+      },
+      "Replacement": {
+        "Nanoseconds": 696820417,
+        "AllocatedBytes": 238627856,
+        "Allocations": 1961504
+      },
+      "RuntimeRegression": false,
+      "BytesRegression": false
+    },
+    "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node": {
+      "Baseline": {
+        "Nanoseconds": 119999944,
+        "AllocatedBytes": 9121464,
+        "Allocations": 98002
+      },
+      "Replacement": {
+        "Nanoseconds": 123961111,
+        "AllocatedBytes": 9020352,
+        "Allocations": 96637
+      },
+      "RuntimeRegression": false,
+      "BytesRegression": false
+    },
+    "BenchmarkReclaimUnschedulableDistributedJob_100Node": {
+      "Baseline": {
+        "Nanoseconds": 2546749861,
+        "AllocatedBytes": 1378964165,
+        "Allocations": 15027380
+      },
+      "Replacement": {
+        "Nanoseconds": 2666808014,
+        "AllocatedBytes": 1458707941,
+        "Allocations": 15676525
+      },
+      "RuntimeRegression": false,
+      "BytesRegression": false
+    },
+    "BenchmarkReclaimUnschedulableDistributedJob_10Node": {
+      "Baseline": {
+        "Nanoseconds": 124367514,
+        "AllocatedBytes": 14050712,
+        "Allocations": 158112
+      },
+      "Replacement": {
+        "Nanoseconds": 126740375,
+        "AllocatedBytes": 14791818,
+        "Allocations": 165636
+      },
+      "RuntimeRegression": false,
+      "BytesRegression": false
+    }
+  },
+  "search_limits": {
+    "global_simulation_count_cap": null,
+    "original_time_budgets_unchanged": true,
+    "improvement_queue_pops": 16,
+    "improvement_expanded_states": 24,
+    "improvement_frontier_entries": 128,
+    "quality_lookahead_alternatives": 4,
+    "finalization_replays": 4
+  }
+}
