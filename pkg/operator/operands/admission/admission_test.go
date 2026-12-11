@@ -114,6 +114,17 @@ var _ = Describe("Admission", func() {
 				service := getService(objects)
 				Expect(service.Spec.Selector).To(HaveKeyWithValue("app", defaultResourceName))
 			})
+
+			It("should name webhook configurations from Config fields", func() {
+				kaiConfig.Spec.Admission.MutatingWebhookConfigurationName = ptr.To("mutating-custom-admission")
+				kaiConfig.Spec.Admission.ValidatingWebhookConfigurationName = ptr.To("validating-custom-admission")
+
+				namedObjects, err := a.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				Expect(getMutatingWebhook(namedObjects).Name).To(Equal("mutating-custom-admission"))
+				Expect(getValidatingWebhook(namedObjects).Name).To(Equal("validating-custom-admission"))
+			})
 		})
 	})
 })
