@@ -1364,6 +1364,74 @@ var _ = Describe("FilterVictim", func() {
 	})
 })
 
+var _ = Describe("Reclaimable - Victims in sibling queues under a shared parent", func() {
+	gpus := func(n float64) resource_info.ResourceVector {
+		return resource_info.NewResourceVectorWithValues(0, 0, n, testVectorMap)
+	}
+	// Go randomizes map iteration order, so repeating a call covers every order of the victim queues.
+	const attempts = 200
+
+	var (
+		queues      map[common_info.QueueID]*rs.QueueAttributes
+		reclaimer   *ReclaimerInfo
+		reclaimable *Reclaimable
+	)
+	BeforeEach(func() {
+		queues = buildQueues(map[common_info.QueueID]queuesTestData{
+			"dept-a":  {deserved: 8, fairShare: 16, allocated: 16},
+			"child-a": {parentQueue: "dept-a", allocated: 4},
+			"child-b": {parentQueue: "dept-a", allocated: 12},
+			"dept-b":  {deserved: 8, fairShare: 8},
+		})
+		reclaimer = &ReclaimerInfo{
+			Name:              "reclaimer",
+			Namespace:         "n1",
+			Queue:             "dept-b",
+			IsPreemptable:     true,
+			RequiredResources: gpus(8),
+			VectorMap:         testVectorMap,
+		}
+		reclaimable = New(1.0, false)
+	})
+
+	It("rejects batches that would take the parent to deserved in some order, every time", func() {
+		victims := map[common_info.QueueID][]resource_info.ResourceVector{
+			"child-a": {gpus(4)},
+			"child-b": {gpus(8)},
+		}
+		for range attempts {
+			Expect(reclaimable.Reclaimable(queues, reclaimer, victims)).To(BeFalse())
+		}
+	})
+
+	It("accepts batches that keep the parent above deserved in every order", func() {
+		victims := map[common_info.QueueID][]resource_info.ResourceVector{
+			"child-a": {gpus(2)},
+			"child-b": {gpus(6)},
+		}
+		for range attempts {
+			Expect(reclaimable.Reclaimable(queues, reclaimer, victims)).To(BeTrue())
+		}
+	})
+
+	It("checks a single batch against the parent before it is taken", func() {
+		victims := map[common_info.QueueID][]resource_info.ResourceVector{
+			"child-b": {gpus(12)},
+		}
+		Expect(reclaimable.Reclaimable(queues, reclaimer, victims)).To(BeTrue())
+	})
+
+	It("does not depend on the order of batches from one queue", func() {
+		for _, batches := range [][]resource_info.ResourceVector{
+			{gpus(4), gpus(8)},
+			{gpus(8), gpus(4)},
+		} {
+			victims := map[common_info.QueueID][]resource_info.ResourceVector{"child-b": batches}
+			Expect(reclaimable.Reclaimable(queues, reclaimer, victims)).To(BeFalse())
+		}
+	})
+})
+
 func buildQueues(queuesData map[common_info.QueueID]queuesTestData) map[common_info.QueueID]*rs.QueueAttributes {
 	queues := map[common_info.QueueID]*rs.QueueAttributes{}
 	for name, queueData := range queuesData {
