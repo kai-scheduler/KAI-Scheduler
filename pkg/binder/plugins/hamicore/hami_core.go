@@ -9,32 +9,30 @@ import (
 	"strconv"
 
 	v1 "k8s.io/api/core/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins/state"
 	"github.com/kai-scheduler/api/constants"
 	"github.com/kai-scheduler/api/scheduling/v1alpha2"
-	"github.com/kai-scheduler/api/utilities/resources"
 )
 
-type Plugin struct {
-	kubeClient client.Client
-}
+type Plugin struct{}
 
-func New(kubeClient client.Client) *Plugin {
-	return &Plugin{kubeClient: kubeClient}
-}
+func New() *Plugin { return &Plugin{} }
 
 func (p *Plugin) Name() string {
 	return "hamicore"
 }
 
 func (p *Plugin) PreBind(
-	ctx context.Context, pod *v1.Pod, node *v1.Node, bindRequest *v1alpha2.BindRequest, _ *state.BindingState,
+	_ context.Context, pod *v1.Pod, node *v1.Node, bindRequest *v1alpha2.BindRequest, bindingState *state.BindingState,
 ) error {
 	if !common.IsSharedGPUAllocation(bindRequest) {
 		return nil
+	}
+	// The hami plugin depends on the gpu-sharing plugin, which should run first.
+	if bindingState == nil || bindingState.FractionalBindingData == nil {
+		return fmt.Errorf("fractional binding data was not prepared before hamicore for pod %s/%s", pod.Namespace, pod.Name)
 	}
 
 	cudaDeviceMemoryLimit, err := calculateCudaDeviceMemoryLimit(node, bindRequest)
@@ -43,12 +41,12 @@ func (p *Plugin) PreBind(
 			pod.Namespace, pod.Name, err)
 	}
 
-	containerRef, err := resources.GetFractionContainerRef(pod)
-	if err != nil {
-		return fmt.Errorf("failed to get fraction container ref: %w", err)
+	fractionalData := bindingState.FractionalBindingData
+	if fractionalData.EnvVars == nil {
+		fractionalData.EnvVars = map[string]string{}
 	}
-
-	return common.SetCudaDeviceMemoryLimit(ctx, p.kubeClient, pod, containerRef, cudaDeviceMemoryLimit)
+	fractionalData.EnvVars[common.CudaDeviceMemoryLimit] = cudaDeviceMemoryLimit
+	return nil
 }
 
 func calculateCudaDeviceMemoryLimit(node *v1.Node, bindRequest *v1alpha2.BindRequest) (string, error) {
