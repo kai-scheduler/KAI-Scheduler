@@ -138,6 +138,26 @@ var _ = Describe("QueueController", func() {
 				}
 			})
 
+			It("should name validating webhooks from WebhookConfigurationNamePrefix", func(ctx context.Context) {
+				kaiConfig.Spec.QueueController.Webhooks.WebhookConfigurationNamePrefix = ptr.To("custom-queue-validation-")
+
+				objects, err := qc.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				validatingWebhookConfigurations := test_utils.FindTypesInObjects[*v1.ValidatingWebhookConfiguration](objects)
+				Expect(validatingWebhookConfigurations).To(HaveLen(len(constants.QueueValidatedVersions())))
+
+				var names []string
+				for _, webhookConfig := range validatingWebhookConfigurations {
+					names = append(names, webhookConfig.Name)
+				}
+				var expected []string
+				for _, version := range constants.QueueValidatedVersions() {
+					expected = append(expected, "custom-queue-validation-"+version)
+				}
+				Expect(names).To(ConsistOf(expected))
+			})
+
 			It("should not return validating webhooks when flag is off", func(ctx context.Context) {
 				noValidationKAIConfig := kaiConfig.DeepCopy()
 				noValidationKAIConfig.Spec.QueueController.Webhooks.EnableValidation = ptr.To(false)

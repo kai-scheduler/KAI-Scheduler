@@ -125,6 +125,26 @@ var _ = Describe("PodGrouper", func() {
 				}
 			})
 
+			It("should name validating webhooks from WebhookConfigurationNamePrefix", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.Webhooks.WebhookConfigurationNamePrefix = ptr.To("custom-podgroup-validation-")
+
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				validatingWebhookConfigurations := test_utils.FindTypesInObjects[*v1.ValidatingWebhookConfiguration](objects)
+				Expect(validatingWebhookConfigurations).To(HaveLen(len(constants.PodGroupValidatedVersions())))
+
+				var names []string
+				for _, webhookConfig := range validatingWebhookConfigurations {
+					names = append(names, webhookConfig.Name)
+				}
+				var expected []string
+				for _, version := range constants.PodGroupValidatedVersions() {
+					expected = append(expected, "custom-podgroup-validation-"+version)
+				}
+				Expect(names).To(ConsistOf(expected))
+			})
+
 			It("should not return validating webhooks when flag is off", func(ctx context.Context) {
 				noValidationKAIConfig := kaiConfig.DeepCopy()
 				noValidationKAIConfig.Spec.PodGroupController.Webhooks.EnableValidation = ptr.To(false)
