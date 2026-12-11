@@ -17,7 +17,6 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common/gpusharingconfigmap"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins/state"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/resources"
@@ -435,7 +434,7 @@ func TestGPUSharingPreBindUsesCDIAnnotationWhenNRIPluginEnabled(t *testing.T) {
 			ReceivedGPU:          &v1alpha2.ReceivedGPU{Portion: "0.5"},
 		},
 	}
-	bindingState := &state.BindingState{ReservedGPUIds: []string{"0", "1"}}
+	bindingState := &state.BindingState{FractionalBindingData: &state.FractionalBindingData{ReservedGPUIds: []string{"0", "1"}}}
 
 	scheme := runtime.NewScheme()
 	_ = v1.AddToScheme(scheme)
@@ -445,16 +444,8 @@ func TestGPUSharingPreBindUsesCDIAnnotationWhenNRIPluginEnabled(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "0,1", bindingState.BindingPodAnnotations["nvidia.cdi.k8s.io/container.gpu-container"])
 
-	capabilitiesConfigMapName, err := gpusharingconfigmap.ExtractCapabilitiesConfigMapName(
-		pod,
-		&resources.PodContainerRef{Container: &pod.Spec.Containers[0]},
-	)
-	assert.NoError(t, err)
-	configMap := &v1.ConfigMap{}
-	err = kubeClient.Get(context.Background(), types.NamespacedName{
-		Namespace: pod.Namespace,
-		Name:      capabilitiesConfigMapName,
-	}, configMap)
-	assert.NoError(t, err)
-	assert.NotContains(t, configMap.Data, constants.NvidiaVisibleDevices)
+	assert.NotNil(t, bindingState.FractionalBindingData)
+	assert.NotContains(t, bindingState.FractionalBindingData.EnvVars, constants.NvidiaVisibleDevices)
+	assert.NotContains(t, bindingState.FractionalBindingData.DirectEnvVars, constants.NvidiaVisibleDevices)
+	assert.Equal(t, "0.5", bindingState.FractionalBindingData.EnvVars[common.GPUPortion])
 }

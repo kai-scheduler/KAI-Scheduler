@@ -33,7 +33,7 @@ type upsertConfigMapTest struct {
 	expectedConfigMap    *v1.ConfigMap
 }
 
-func TestUpsertConfigMap(t *testing.T) {
+func TestApplyJobConfigMap(t *testing.T) {
 	tests := []upsertConfigMapTest{
 		{
 			name: "pod with no config map",
@@ -119,7 +119,7 @@ func TestUpsertConfigMap(t *testing.T) {
 				"bla":   "blu",
 				"empty": "",
 			},
-			expectedError: false,
+			expectedError: true,
 			expectedPod: &v1.Pod{
 				TypeMeta: metav1.TypeMeta{
 					Kind:       "Pod",
@@ -137,16 +137,16 @@ func TestUpsertConfigMap(t *testing.T) {
 					Namespace: "test-namespace",
 					OwnerReferences: []metav1.OwnerReference{
 						{
-							APIVersion: "v1",
-							Kind:       "Pod",
-							Name:       "test-pod",
-							UID:        "test-pod-uid",
+							APIVersion: "v100",
+							Kind:       "ReplicaSet",
+							Name:       "inference",
+							UID:        "bla-uid",
 						},
 					},
 				},
 				Data: map[string]string{
 					"bla":   "blu",
-					"empty": "",
+					"stale": "old value",
 				},
 			},
 		},
@@ -156,7 +156,7 @@ func TestUpsertConfigMap(t *testing.T) {
 		kubeClient := initTest(test)
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		err := UpsertJobConfigMap(ctx, kubeClient, test.existingPod, test.desiredConfigMapName, test.desiredConfigMapData)
+		err := ApplyJobConfigMap(ctx, kubeClient, kubeClient, NewFractionalConfigMap(test.existingPod, test.desiredConfigMapName, test.desiredConfigMapData))
 
 		if test.expectedError {
 			assert.Error(t, err)
@@ -179,7 +179,7 @@ func TestUpsertConfigMap(t *testing.T) {
 	}
 }
 
-func TestUpsertConfigMapSameOwner(t *testing.T) {
+func TestApplyJobConfigMapSameOwner(t *testing.T) {
 	tests := []struct {
 		name         string
 		existingData map[string]string
@@ -256,7 +256,7 @@ func TestUpsertConfigMapSameOwner(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			defer cancel()
 
-			require.NoError(t, UpsertJobConfigMap(ctx, kubeClient, pod, existingConfigMap.Name, test.desiredData))
+			require.NoError(t, ApplyJobConfigMap(ctx, kubeClient, kubeClient, NewFractionalConfigMap(pod, existingConfigMap.Name, test.desiredData)))
 
 			result := &v1.ConfigMap{}
 			require.NoError(t, kubeClient.Get(ctx, client.ObjectKeyFromObject(existingConfigMap), result))
