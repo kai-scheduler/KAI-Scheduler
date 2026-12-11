@@ -645,6 +645,14 @@ func (s *Statement) Commit() error {
 			err = s.commitAllocate(taskInfo)
 			if err != nil {
 				log.InfraLogger.Errorf("Failed to allocate task. error: %s", err.Error())
+				for j := len(s.operations) - 1; j > i; j-- {
+					if s.operations[j].Name() == undo {
+						continue
+					}
+					if rollbackErr := s.undoOperation(j); rollbackErr != nil {
+						log.InfraLogger.Errorf("Failed to rollback uncommitted operation %d: %v", j, rollbackErr)
+					}
+				}
 				s.clearOperations()
 				return err
 			}
