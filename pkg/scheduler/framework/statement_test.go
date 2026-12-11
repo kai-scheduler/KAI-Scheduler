@@ -74,6 +74,89 @@ func TestStatementCommitRecordsOneEvictionEventPerPodGroup(t *testing.T) {
 	require.NoError(t, statement.Commit())
 }
 
+func TestStatementCommitAllocationFailure(t *testing.T) {
+	vectorMap := resource_info.NewResourceVectorMap()
+	jobs, tasksToNodes, _ := jobs_fake.BuildJobsAndTasksMaps([]*jobs_fake.TestJobBasic{
+		{
+			Name: "gang", QueueName: "queue0", RequiredGPUsPerTask: 1,
+			Tasks: []*tasks_fake.TestTaskBasic{
+				{State: pod_status.Pending},
+				{State: pod_status.Pending},
+				{State: pod_status.Pending},
+				{State: pod_status.Pending},
+				{State: pod_status.Pending},
+			},
+		},
+		{
+			Name: "victims", QueueName: "queue0", RequiredGPUsPerTask: 1,
+			Tasks: []*tasks_fake.TestTaskBasic{
+				{State: pod_status.Running, NodeName: "node0"},
+				{State: pod_status.Running, NodeName: "node0"},
+			},
+		},
+	}, vectorMap)
+	nodes := nodes_fake.BuildNodesInfoMap(map[string]nodes_fake.TestNodeBasic{
+		"node0": {GPUs: 7},
+	}, tasksToNodes, nil, vectorMap)
+	node := nodes["node0"]
+	cache := schedulercache.NewMockCache(gomock.NewController(t))
+	session := &Session{ClusterInfo: &api.ClusterInfo{PodGroupInfos: jobs, Nodes: nodes}, Cache: cache}
+	reservations := map[common_info.PodID]bool{"victims-0": true, "victims-1": true}
+	deallocated := map[common_info.PodID]int{}
+	session.AddEventHandler(&EventHandler{
+		AllocateFunc: func(event *Event) { reservations[event.Task.UID] = true },
+		DeallocateFunc: func(event *Event) {
+			delete(reservations, event.Task.UID)
+			deallocated[event.Task.UID]++
+		},
+	})
+	statement := session.Statement()
+	victims := jobs["victims"].GetAllPodsMap()
+	committedVictim := victims["victims-0"]
+	uncommittedVictim := victims["victims-1"]
+	gangTasks := jobs["gang"].GetAllPodsMap()
+	require.NoError(t, statement.Evict(committedVictim, "preempted", eviction_info.EvictionMetadata{Action: "preempt"}))
+	require.NoError(t, statement.Allocate(gangTasks["gang-0"], "node0"))
+	wantUsed := node.UsedVector.Clone()
+	wantIdle := node.IdleVector.Clone()
+	wantReleasing := node.ReleasingVector.Clone()
+	require.NoError(t, statement.Allocate(gangTasks["gang-1"], "node0"))
+	require.NoError(t, statement.Allocate(gangTasks["gang-2"], "node0"))
+	require.NoError(t, statement.Pipeline(gangTasks["gang-3"], "node0", false))
+	require.NoError(t, statement.Evict(uncommittedVictim, "preempted", eviction_info.EvictionMetadata{Action: "preempt"}))
+	require.NoError(t, statement.Allocate(gangTasks["gang-4"], "node0"))
+	require.NoError(t, statement.undoEarliestValidOperation(gangTasks["gang-4"], allocate))
+	bindErr := fmt.Errorf("failed to create BindRequest")
+	gomock.InOrder(
+		cache.EXPECT().Evict(committedVictim.Pod, jobs["victims"], gomock.Any(), "preempted").Return(nil),
+		cache.EXPECT().Bind(gomock.Any(), "node0", gomock.Any(), gomock.Any()).Return(nil),
+		cache.EXPECT().Bind(gomock.Any(), "node0", gomock.Any(), gomock.Any()).Return(bindErr),
+	)
+	cache.EXPECT().RecordPodGroupEvictionEvent(jobs["victims"], "preempt").Times(1)
+
+	require.ErrorIs(t, statement.Commit(), bindErr)
+	victims = jobs["victims"].GetAllPodsMap()
+	gangTasks = jobs["gang"].GetAllPodsMap()
+	assert.Equal(t, pod_status.Releasing, victims["victims-0"].Status)
+	assert.Equal(t, pod_status.Running, victims["victims-1"].Status)
+	assert.Equal(t, pod_status.Binding, gangTasks["gang-0"].Status)
+	for _, taskID := range []common_info.PodID{"gang-1", "gang-2", "gang-3", "gang-4"} {
+		task := gangTasks[taskID]
+		assert.Equal(t, pod_status.Pending, task.Status)
+		assert.Empty(t, task.NodeName)
+		assert.False(t, task.IsVirtualStatus)
+		assert.NotContains(t, node.PodInfos, pod_info.PodKey(task.Pod))
+		assert.Equal(t, 1, deallocated[taskID])
+	}
+	assert.Equal(t, map[common_info.PodID]bool{"gang-0": true, "victims-1": true}, reservations)
+	assert.Equal(t, float64(1), jobs["gang"].AllocatedVector.Get(resource_info.GPUIndex))
+	assert.Equal(t, float64(1), jobs["victims"].AllocatedVector.Get(resource_info.GPUIndex))
+	assert.Equal(t, wantUsed, node.UsedVector)
+	assert.Equal(t, wantIdle, node.IdleVector)
+	assert.Equal(t, wantReleasing, node.ReleasingVector)
+	assert.Empty(t, statement.operations)
+}
+
 func TestStatement_Evict_Unevict(t *testing.T) {
 	type args struct {
 		jobName common_info.PodGroupID

@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Release unsubmitted pod reservations when gang allocation commit fails
+custom:
+  Author: "gaoyk19"
+  Issue: "2957"
