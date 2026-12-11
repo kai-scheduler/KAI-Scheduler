@@ -28,11 +28,7 @@ func (p *HamiCore) Validate(context.Context, *v1.Pod, *v1.Pod) error {
 	return nil
 }
 
-// Mutate injects the CUDA_DEVICE_MEMORY_LIMIT env var into the fractional GPU
-// container. The env var references the capabilities ConfigMap key that the
-// hamicore binder plugin populates at bind time. The ConfigMap itself and its
-// annotation are set up by the gpusharing admission plugin, so this plugin must
-// run after gpusharing.
+// Mutate injects optional ConfigMap references for the memory-limit env vars.
 func (p *HamiCore) Mutate(pod *v1.Pod) error {
 	if len(pod.Spec.Containers) == 0 {
 		return nil
@@ -52,18 +48,29 @@ func (p *HamiCore) Mutate(pod *v1.Pod) error {
 		return err
 	}
 
-	common.AddEnvVarToContainer(containerRef.Container, v1.EnvVar{
-		Name: common.CudaDeviceMemoryLimit,
+	for _, name := range []string{
+		common.CudaDeviceMemoryLimit,
+		common.NvidiaGPUMemoryRequest,
+		common.NvidiaGPUMemoryLimit,
+		common.LDPreload,
+	} {
+		common.AddEnvVarToContainer(containerRef.Container, optionalConfigMapEnv(name, capabilitiesConfigMapName))
+	}
+
+	return nil
+}
+
+func optionalConfigMapEnv(name, configMapName string) v1.EnvVar {
+	return v1.EnvVar{
+		Name: name,
 		ValueFrom: &v1.EnvVarSource{
 			ConfigMapKeyRef: &v1.ConfigMapKeySelector{
-				Key: common.CudaDeviceMemoryLimit,
+				Key: name,
 				LocalObjectReference: v1.LocalObjectReference{
-					Name: capabilitiesConfigMapName,
+					Name: configMapName,
 				},
 				Optional: ptr.To(true),
 			},
 		},
-	})
-
-	return nil
+	}
 }
