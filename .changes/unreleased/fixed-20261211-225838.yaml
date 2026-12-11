@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Allow operator to update and delete user-named webhook configurations
+custom:
+  Author: "dttung2905"
+  Issue: "2960"
