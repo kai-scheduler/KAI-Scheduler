@@ -31,6 +31,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/kubeflow"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/minruntime"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/multinodegang"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/nodeaffinity"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/nodeassignment"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/nodeavailability"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/nodelocalgreedy"
@@ -64,6 +65,7 @@ func InitDefaultPlugins() {
 	framework.RegisterPluginBuilder("gpuspread", gpuspread.New)
 	framework.RegisterPluginBuilder("resourcetype", resourcetype.New)
 	framework.RegisterPluginBuilder("podaffinity", podaffinity.New)
+	framework.RegisterPluginBuilder("nodeaffinity", nodeaffinity.New)
 	framework.RegisterPluginBuilder("elastic", elastic.New)
 	framework.RegisterPluginBuilder("kubeflow", kubeflow.New)
 	framework.RegisterPluginBuilder("ray", ray.New)
