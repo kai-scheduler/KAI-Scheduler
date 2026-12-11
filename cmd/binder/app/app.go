@@ -5,7 +5,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
@@ -13,7 +12,6 @@ import (
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 	"k8s.io/client-go/rest"
 
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/informers"
@@ -33,7 +31,6 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/controllers"
 	bindermetrics "github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins"
-	"github.com/kai-scheduler/api/constants"
 )
 
 var (
@@ -90,7 +87,7 @@ func New(options *Options, config *rest.Config) (*App, error) {
 		return nil, err
 	}
 
-	if err := createIndexesForResourceReservation(mgr); err != nil {
+	if err := resourcereservation.RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return nil, err
 	}
 
@@ -189,41 +186,5 @@ func (app *App) Run(ctx context.Context) error {
 		setupLog.Error(err, "problem running manager")
 		return err
 	}
-	return nil
-}
-
-func createIndexesForResourceReservation(mgr manager.Manager) error {
-	if err := mgr.GetFieldIndexer().IndexField(
-		context.Background(), &corev1.Pod{}, "spec.nodeName",
-		func(obj client.Object) []string {
-			nodeName := obj.(*corev1.Pod).Spec.NodeName
-			if nodeName == "" {
-				return nil
-			}
-			return []string{nodeName}
-		},
-	); err != nil {
-		setupLog.Error(err, "failed to create index for spec.nodeName")
-		return err
-	}
-
-	if err := mgr.GetFieldIndexer().IndexField(
-		context.Background(), &corev1.Pod{}, fmt.Sprintf("metadata.labels.%s", constants.GPUGroup),
-		func(obj client.Object) []string {
-			labels := obj.(*corev1.Pod).Labels
-			if labels == nil {
-				return nil
-			}
-			gpuGroup, found := labels[constants.GPUGroup]
-			if !found {
-				return nil
-			}
-			return []string{gpuGroup}
-		},
-	); err != nil {
-		setupLog.Error(err, "failed to create index for spec.nodeName")
-		return err
-	}
-
 	return nil
 }
