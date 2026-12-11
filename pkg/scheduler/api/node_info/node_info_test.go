@@ -506,6 +506,7 @@ func TestAddRemovePods(t *testing.T) {
 					sharingMaps.UsedSharedGPUsMemory["1"] = 50
 					sharingMaps.UsedSharedGPUsMemory["2"] = 50
 					sharingMaps.AllocatedSharedGPUsMemory["1"] = 50
+					sharingMaps.pipelinedSharedGPUs["2"] = true
 
 					return sharingMaps
 				}(),
@@ -1360,6 +1361,112 @@ func TestNodeInfo_GetSumOfReleasingGPUs(t *testing.T) {
 				"test: %s, expected GPU %f, got %f", tt.name, tt.expectedGPUs, idleGPUs)
 			assert.Equalf(t, tt.expectedMemory, idleMemory,
 				"test: %s, expected GPU memory %d, got %d", tt.name, tt.expectedMemory, idleMemory)
+		})
+	}
+}
+
+func TestNodeInfo_IdleGPUsAroundTerminatingSharedPod(t *testing.T) {
+	pipelined := func(task *pod_info.PodInfo) *pod_info.PodInfo {
+		task.Status = pod_status.Pipelined
+		return task
+	}
+	tests := []struct {
+		name                               string
+		gpus                               string
+		tasks                              []*pod_info.PodInfo
+		convertedToPipelined               []string
+		removed                            []string
+		expectedIdleGPUs                   float64
+		expectedIdleGPUsWithoutTerminating float64
+	}{
+		{
+			name: "two whole GPU pipelined tasks",
+			gpus: "3",
+			tasks: []*pod_info.PodInfo{
+				createPod("team-a", "victim1", podCreationOptions{GPUs: 1, releasing: true}),
+				createPod("team-a", "victim2", podCreationOptions{GPUs: 1, releasing: true}),
+				pipelined(createPod("team-a", "pipelined1", podCreationOptions{GPUs: 1})),
+				pipelined(createPod("team-a", "pipelined2", podCreationOptions{GPUs: 1})),
+			},
+			expectedIdleGPUs:                   0,
+			expectedIdleGPUsWithoutTerminating: 1,
+		},
+		{
+			name: "two shared GPUs opened by pipelined tasks",
+			gpus: "3",
+			tasks: []*pod_info.PodInfo{
+				createPod("team-a", "victim1", podCreationOptions{GPUs: 1, releasing: true}),
+				createPod("team-a", "victim2", podCreationOptions{GPUs: 1, releasing: true}),
+				pipelined(createPod("team-a", "pipelined1", podCreationOptions{GPUs: 0.5, gpuGroup: "g1"})),
+				pipelined(createPod("team-a", "pipelined2", podCreationOptions{GPUs: 0.5, gpuGroup: "g2"})),
+			},
+			expectedIdleGPUs:                   0,
+			expectedIdleGPUsWithoutTerminating: 1,
+		},
+		{
+			name: "shared GPU taken from idle whose tasks are converted to pipelined",
+			gpus: "2",
+			tasks: []*pod_info.PodInfo{
+				createPod("team-a", "allocated", podCreationOptions{GPUs: 0.5, gpuGroup: "g1"}),
+				pipelined(createPod("team-a", "pipelined", podCreationOptions{GPUs: 0.5, gpuGroup: "g1"})),
+			},
+			convertedToPipelined:               []string{"allocated"},
+			expectedIdleGPUs:                   0,
+			expectedIdleGPUsWithoutTerminating: 1,
+		},
+		{
+			name: "shared GPU opened by a pipelined task that is removed",
+			gpus: "2",
+			tasks: []*pod_info.PodInfo{
+				createPod("team-a", "victim", podCreationOptions{GPUs: 1, releasing: true}),
+				pipelined(createPod("team-a", "pipelined", podCreationOptions{GPUs: 0.5, gpuGroup: "g1"})),
+			},
+			removed:                            []string{"pipelined"},
+			expectedIdleGPUs:                   0,
+			expectedIdleGPUsWithoutTerminating: 1,
+		},
+		{
+			name: "pipelined task on the terminating pod's GPU",
+			gpus: "2",
+			tasks: []*pod_info.PodInfo{
+				pipelined(createPod("team-a", "pipelined", podCreationOptions{GPUs: 0.5, gpuGroup: "terminating"})),
+				createPod("team-a", "allocated", podCreationOptions{GPUs: 0.5, gpuGroup: "g1"}),
+			},
+			expectedIdleGPUs:                   0,
+			expectedIdleGPUsWithoutTerminating: 0,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			node := common_info.BuildNode("node1", common_info.BuildResourceListWithGPU("8000m", "10G", tt.gpus))
+			controller := NewController(t)
+			nodePodAffinity := pod_affinity.NewMockNodePodAffinityInfo(controller)
+			nodePodAffinity.EXPECT().AddPod(Any()).AnyTimes()
+			nodePodAffinity.EXPECT().RemovePod(Any()).AnyTimes()
+			ni := NewNodeInfo(node, nodePodAffinity, testVectorMapFromNode(node))
+
+			terminating := createPod("team-a", "terminating",
+				podCreationOptions{GPUs: 0.5, releasing: true, gpuGroup: "terminating"})
+			assert.Nil(t, ni.AddTask(terminating))
+			tasksByName := map[string]*pod_info.PodInfo{}
+			for _, task := range tt.tasks {
+				assert.Nil(t, ni.AddTask(task))
+				tasksByName[task.Name] = task
+			}
+			for _, name := range tt.convertedToPipelined {
+				assert.Nil(t, ni.RemoveTask(tasksByName[name]))
+				assert.Nil(t, ni.AddTask(pipelined(tasksByName[name])))
+			}
+			for _, name := range tt.removed {
+				assert.Nil(t, ni.RemoveTask(tasksByName[name]))
+			}
+			assert.Equal(t, tt.expectedIdleGPUs, ni.IdleVector.Get(resource_info.GPUIndex))
+
+			assert.Nil(t, ni.RemoveTask(terminating))
+			assert.Equal(t, tt.expectedIdleGPUsWithoutTerminating, ni.IdleVector.Get(resource_info.GPUIndex))
+
+			assert.Nil(t, ni.AddTask(terminating))
+			assert.Equal(t, tt.expectedIdleGPUs, ni.IdleVector.Get(resource_info.GPUIndex))
 		})
 	}
 }

@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Preempt and reclaim no longer evict an extra job, or leave the preemptor pending, on a node where a fractional GPU pod is terminating
+custom:
+  Author: "ZeXi0308"
+  Issue: "2896"

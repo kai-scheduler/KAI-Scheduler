@@ -25,6 +25,7 @@ type GpuSharingNodeInfo struct {
 	UsedSharedGPUsMemory      map[string]int64
 	ReleasingSharedGPUsMemory map[string]int64
 	AllocatedSharedGPUsMemory map[string]int64
+	pipelinedSharedGPUs       map[string]bool
 
 	// DRASharedDeviceRefCount counts how many pods on the node reference each
 	// physical DRA GPU device (keyed by driver/pool/device). A device shared
@@ -40,6 +41,7 @@ func newGpuSharingNodeInfo() *GpuSharingNodeInfo {
 		UsedSharedGPUsMemory:      make(map[string]int64),
 		ReleasingSharedGPUsMemory: make(map[string]int64),
 		AllocatedSharedGPUsMemory: make(map[string]int64),
+		pipelinedSharedGPUs:       make(map[string]bool),
 
 		DRASharedDeviceRefCount: make(map[string]int),
 	}
@@ -59,6 +61,9 @@ func (g *GpuSharingNodeInfo) Clone() *GpuSharingNodeInfo {
 	}
 	for k, v := range g.AllocatedSharedGPUsMemory {
 		gpuSharingNodeInfo.AllocatedSharedGPUsMemory[k] = v
+	}
+	for k, v := range g.pipelinedSharedGPUs {
+		gpuSharingNodeInfo.pipelinedSharedGPUs[k] = v
 	}
 	for k, v := range g.DRASharedDeviceRefCount {
 		gpuSharingNodeInfo.DRASharedDeviceRefCount[k] = v
@@ -177,6 +182,9 @@ func (ni *NodeInfo) addSharedGPUTaskResourcesPerPodGroup(task *pod_info.PodInfo,
 		if ni.UsedSharedGPUsMemory[gpuGroup]-ni.GetResourceGpuMemory(&task.GpuRequirement) ==
 			ni.ReleasingSharedGPUsMemory[gpuGroup]+ni.GetResourceGpuMemory(&task.GpuRequirement) {
 			ni.ReleasingVector.Sub(singleGpu)
+			if ni.UsedSharedGPUsMemory[gpuGroup] == ni.GetResourceGpuMemory(&task.GpuRequirement) {
+				ni.pipelinedSharedGPUs[gpuGroup] = true
+			}
 		}
 	default:
 		ni.AllocatedSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(&task.GpuRequirement)
@@ -237,6 +245,9 @@ func (ni *NodeInfo) removeSharedTaskResourcesPerPodGroup(task *pod_info.PodInfo,
 	})
 
 	ni.UsedSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(&task.GpuRequirement)
+	if ni.UsedSharedGPUsMemory[gpuGroup] <= 0 {
+		delete(ni.pipelinedSharedGPUs, gpuGroup)
+	}
 	singleGpu := resource_info.NewSingleGpuVector(ni.VectorMap)
 
 	switch task.Status {
@@ -349,7 +360,8 @@ func (ni *NodeInfo) getNumberOfUsedSharedGPUs() int {
 }
 
 func (ni *NodeInfo) getNumberOfUsedGPUs() int {
-	return int(ni.UsedVector.Get(resource_info.GPUIndex)) + ni.getNumberOfUsedSharedGPUs()
+	return int(ni.UsedVector.Get(resource_info.GPUIndex)-ni.pipelinedWholeGPUs) +
+		ni.getNumberOfUsedSharedGPUs() - len(ni.pipelinedSharedGPUs)
 }
 
 func (ni *NodeInfo) GetNumberOfAllocatedSharedGPUs() int {
