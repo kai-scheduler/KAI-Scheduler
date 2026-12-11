@@ -22,6 +22,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper"
 	pluginshub "github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/hub"
+	pluginconstants "github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/constants"
 	commonconsts "github.com/kai-scheduler/api/constants"
 )
 
@@ -439,4 +440,163 @@ func TestGetPodOwners_PodWithoutOwnersIsNotFetched(t *testing.T) {
 
 	_, err = grouper.GetPGMetadata(context.Background(), barePod, topOwner, owners)
 	assert.Nil(t, err)
+}
+
+func TestGetPodOwners_StopsAtPodGroupRootAnnotation(t *testing.T) {
+	scheme := runtime.NewScheme()
+	assert.Nil(t, v1.AddToScheme(scheme))
+	assert.Nil(t, batchv1.AddToScheme(scheme))
+
+	parentJob := &batchv1.Job{
+		TypeMeta: metav1.TypeMeta{Kind: "Job", APIVersion: "batch/v1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "parent-run",
+			Namespace: "namespace",
+			UID:       "parent-job-uid",
+			Labels:    map[string]string{queueLabelKey: "parent-queue"},
+		},
+	}
+	parentPod := &v1.Pod{
+		TypeMeta: metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "parent-run-pod",
+			Namespace: "namespace",
+			UID:       "parent-pod-uid",
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: "batch/v1",
+				Kind:       "Job",
+				Name:       parentJob.Name,
+				UID:        parentJob.UID,
+			}},
+		},
+	}
+	childJob := &batchv1.Job{
+		TypeMeta: metav1.TypeMeta{Kind: "Job", APIVersion: "batch/v1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "child-step",
+			Namespace:   "namespace",
+			UID:         "child-job-uid",
+			Labels:      map[string]string{queueLabelKey: "child-queue"},
+			Annotations: map[string]string{pluginconstants.PodGroupRootAnnotationKey: "true"},
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: "v1",
+				Kind:       "Pod",
+				Name:       parentPod.Name,
+				UID:        parentPod.UID,
+			}},
+		},
+	}
+	childPod := &v1.Pod{
+		TypeMeta: metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "child-step-pod",
+			Namespace: "namespace",
+			UID:       "child-pod-uid",
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: "batch/v1",
+				Kind:       "Job",
+				Name:       childJob.Name,
+				UID:        childJob.UID,
+			}},
+		},
+	}
+
+	c := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(parentJob, parentPod, childJob, childPod).Build()
+	pluginsHub := pluginshub.NewDefaultPluginsHub(c, false, true, false, false,
+		queueLabelKey, nodePoolLabelKey, "", "")
+	grouper := podgrouper.NewPodgrouper(c, c, pluginsHub)
+
+	topOwner, owners, err := grouper.GetPodOwners(context.Background(), childPod)
+	assert.Nil(t, err)
+	assert.Equal(t, "Job", topOwner.GetKind())
+	assert.Equal(t, childJob.Name, topOwner.GetName())
+	assert.Len(t, owners, 1)
+
+	metadata, err := grouper.GetPGMetadata(context.Background(), childPod, topOwner, owners)
+	assert.Nil(t, err)
+	assert.Equal(t, "pg-child-step-child-job-uid", metadata.Name)
+	assert.Equal(t, "child-queue", metadata.Queue)
+	assert.Equal(t, childJob.Name, metadata.Owner.Name)
+	assert.Equal(t, childJob.UID, metadata.Owner.UID)
+}
+
+func TestGetPodOwners_PodGroupRootOnPod(t *testing.T) {
+	scheme := runtime.NewScheme()
+	assert.Nil(t, v1.AddToScheme(scheme))
+
+	ownedPod := &v1.Pod{
+		TypeMeta: metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "standalone-child-pod",
+			Namespace:   "namespace",
+			UID:         "pod-uid",
+			Annotations: map[string]string{pluginconstants.PodGroupRootAnnotationKey: "true"},
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: "v1",
+				Kind:       "Pod",
+				Name:       "parent-pod",
+				UID:        "parent-uid",
+			}},
+		},
+	}
+
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	pluginsHub := pluginshub.NewDefaultPluginsHub(c, false, true, false, false,
+		queueLabelKey, nodePoolLabelKey, "", "")
+	grouper := podgrouper.NewPodgrouper(c, c, pluginsHub)
+
+	topOwner, owners, err := grouper.GetPodOwners(context.Background(), ownedPod)
+	assert.Nil(t, err)
+	assert.Equal(t, "Pod", topOwner.GetKind())
+	assert.Equal(t, ownedPod.Name, topOwner.GetName())
+	assert.Empty(t, owners)
+}
+
+func TestGetPodOwners_PodGroupRootFalseContinuesTraversal(t *testing.T) {
+	scheme := runtime.NewScheme()
+	assert.Nil(t, v1.AddToScheme(scheme))
+	assert.Nil(t, batchv1.AddToScheme(scheme))
+
+	parentJob := &batchv1.Job{
+		TypeMeta:   metav1.TypeMeta{Kind: "Job", APIVersion: "batch/v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "parent-run", Namespace: "namespace", UID: "parent-job-uid"},
+	}
+	childJob := &batchv1.Job{
+		TypeMeta: metav1.TypeMeta{Kind: "Job", APIVersion: "batch/v1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "child-step",
+			Namespace:   "namespace",
+			UID:         "child-job-uid",
+			Annotations: map[string]string{pluginconstants.PodGroupRootAnnotationKey: "false"},
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: "batch/v1",
+				Kind:       "Job",
+				Name:       parentJob.Name,
+				UID:        parentJob.UID,
+			}},
+		},
+	}
+	childPod := &v1.Pod{
+		TypeMeta: metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "child-step-pod",
+			Namespace: "namespace",
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: "batch/v1",
+				Kind:       "Job",
+				Name:       childJob.Name,
+				UID:        childJob.UID,
+			}},
+		},
+	}
+
+	c := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(parentJob, childJob, childPod).Build()
+	pluginsHub := pluginshub.NewDefaultPluginsHub(c, false, true, false, false,
+		queueLabelKey, nodePoolLabelKey, "", "")
+	grouper := podgrouper.NewPodgrouper(c, c, pluginsHub)
+
+	topOwner, owners, err := grouper.GetPodOwners(context.Background(), childPod)
+	assert.Nil(t, err)
+	assert.Equal(t, parentJob.Name, topOwner.GetName())
+	assert.Len(t, owners, 2)
 }

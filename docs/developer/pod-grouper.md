@@ -85,6 +85,13 @@ In some cases, the top owner might not be the appropriate level for grouping. Th
 For example, with Argo Workflows, the pod-grouper does not use the topmost Argo Workflow as the grouping key. If an Argo Workflow creates a PyTorch job, the pod-grouper will group the pods according to the PyTorch job specifications rather than the Argo Workflow. This ensures that specialized workloads maintain their appropriate gang-scheduling characteristics even when launched through workflow orchestration systems.
 This ability to "look through" orchestration layers allows the pod-grouper to maintain consistent grouping logic across deployment methods, whether a job is created directly or through automation tools.
 
+#### Stopping Owner Traversal (`kai.scheduler/pod-group-root`)
+Workflow orchestrators that nest standard Kubernetes objects (for example a `batch/v1 Job` whose `Pod` launches child `batch/v1 Job`s via `ownerReferences` for cascading garbage collection) cannot be distinguished by GVK alone. Adding `kai.scheduler/pod-group-root: "true"` to a `Pod` or any object in its owner chain tells `pod-grouper` to stop walking `ownerReferences` at that object and treat it as the top owner for `PodGroup` creation.
+
+- Kubernetes `ownerReferences` and cascading deletion stay intact.
+- `pod-grouper` still creates and manages the `PodGroup` natively using the plugin for that object's GVK (unlike `kai.scheduler/skip-podgrouper: "true"`, which delegates `PodGroup` creation to an external controller).
+- Any value other than `"true"` has no effect and normal owner traversal continues.
+
 
 ## Grouping Logic Examples
 
