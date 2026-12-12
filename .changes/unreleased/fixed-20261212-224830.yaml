@@ -3,4 +3,4 @@ body: |-
   Refresh shared DRA claims before placing a pending pod after preemption
 custom:
   Author: "spicysharkco"
-  Issue: "2962"
+  Issue: "2963"
