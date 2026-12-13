@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Pods that share a DRA GPU through one ResourceClaim can be preempted and reclaimed
+custom:
+  Author: "ZeXi0308"
+  Issue: "2897"

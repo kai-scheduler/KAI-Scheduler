@@ -8,6 +8,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/api/utilities/resources"
 )
@@ -64,15 +65,32 @@ func (ni *NodeInfo) dedupSharedDRAGpus(task *pod_info.PodInfo, resourcesToTrack 
 		return
 	}
 
-	alreadyCounted := 0.0
+	releasing := 0
+	if task.Status == pod_status.Releasing {
+		releasing = 1
+	}
+
+	alreadyCounted, leftReleasing := 0.0, 0.0
+	var firstCounted []string
 	for _, key := range ni.allocatedGPUDeviceKeys(task) {
+		wasReleasing := ni.isSharedDRADeviceReleasing(key)
 		if ni.DRASharedDeviceRefCount[key] > 0 {
 			// Another pod on this node already contributed this physical
 			// device to the used vector: do not count it again.
 			alreadyCounted++
+		} else {
+			firstCounted = append(firstCounted, key)
 		}
 		ni.DRASharedDeviceRefCount[key]++
+		if _, tracked := ni.DRASharedDeviceReleasingRefCount[key]; tracked {
+			ni.DRASharedDeviceReleasingRefCount[key] += releasing
+		}
+		if wasReleasing && !ni.isSharedDRADeviceReleasing(key) {
+			// A pod that keeps the device joined pods that were all releasing it.
+			leftReleasing++
+		}
 	}
+	ni.addReleasingSharedDRAGpus(-leftReleasing)
 
 	if alreadyCounted > current {
 		// Never deduct more than the task's own GPU contribution.
@@ -80,6 +98,13 @@ func (ni *NodeInfo) dedupSharedDRAGpus(task *pod_info.PodInfo, resourcesToTrack 
 	}
 	if alreadyCounted > 0 {
 		resourcesToTrack.Set(resource_info.GPUIndex, current-alreadyCounted)
+	}
+	if current-alreadyCounted == float64(len(firstCounted)) {
+		// The devices this task is the first to reference enter the vectors as
+		// one GPU each, so each can move between used and releasing on its own.
+		for _, key := range firstCounted {
+			ni.DRASharedDeviceReleasingRefCount[key] = releasing
+		}
 	}
 }
 
@@ -95,8 +120,9 @@ func (ni *NodeInfo) releaseSharedDRAGpus(task *pod_info.PodInfo, resourcesToTrac
 		return
 	}
 
-	stillShared := 0.0
+	stillShared, becameReleasing := 0.0, 0.0
 	for _, key := range ni.allocatedGPUDeviceKeys(task) {
+		wasReleasing := ni.isSharedDRADeviceReleasing(key)
 		if ni.DRASharedDeviceRefCount[key] > 1 {
 			// The device stays referenced by another pod after this removal:
 			// it must remain in the used vector, so this task's removal must
@@ -108,8 +134,16 @@ func (ni *NodeInfo) releaseSharedDRAGpus(task *pod_info.PodInfo, resourcesToTrac
 		}
 		if ni.DRASharedDeviceRefCount[key] == 0 {
 			delete(ni.DRASharedDeviceRefCount, key)
+			delete(ni.DRASharedDeviceReleasingRefCount, key)
+		} else if _, tracked := ni.DRASharedDeviceReleasingRefCount[key]; tracked && task.Status == pod_status.Releasing {
+			ni.DRASharedDeviceReleasingRefCount[key]--
+		}
+		if !wasReleasing && ni.isSharedDRADeviceReleasing(key) {
+			// The last pod that kept the device left; the remaining ones all release it.
+			becameReleasing++
 		}
 	}
+	ni.addReleasingSharedDRAGpus(becameReleasing)
 
 	if stillShared > current {
 		// Never add back more than the task's own GPU contribution.
@@ -118,4 +152,21 @@ func (ni *NodeInfo) releaseSharedDRAGpus(task *pod_info.PodInfo, resourcesToTrac
 	if stillShared > 0 {
 		resourcesToTrack.Set(resource_info.GPUIndex, current-stillShared)
 	}
+}
+
+// isSharedDRADeviceReleasing reports whether every pod that references the device is Releasing.
+// It is false for a device that DRASharedDeviceReleasingRefCount does not track.
+func (ni *NodeInfo) isSharedDRADeviceReleasing(key string) bool {
+	releasing, tracked := ni.DRASharedDeviceReleasingRefCount[key]
+	return tracked && releasing == ni.DRASharedDeviceRefCount[key]
+}
+
+// addReleasingSharedDRAGpus moves shared DRA devices into or out of the releasing vector when the
+// pods that reference them change between all Releasing and not. A node without allocatable GPUs
+// tracks none in its vectors, as in addTaskResources.
+func (ni *NodeInfo) addReleasingSharedDRAGpus(gpus float64) {
+	if gpus == 0 || ni.AllocatableVector.Get(resource_info.GPUIndex) == 0 {
+		return
+	}
+	ni.ReleasingVector.Set(resource_info.GPUIndex, ni.ReleasingVector.Get(resource_info.GPUIndex)+gpus)
 }
