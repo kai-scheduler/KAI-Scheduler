@@ -532,9 +532,9 @@ func (ni *NodeInfo) addTaskResources(task *pod_info.PodInfo) {
 		resourcesToTrackVector.Set(resource_info.GPUIndex, 0)
 	}
 
-	// A physical DRA device shared by several pods (one ResourceClaim with
-	// multiple reservedFor entries) must be counted once, not once per pod.
-	ni.dedupSharedDRAGpus(task, resourcesToTrackVector)
+	// A DRA device shared by several pods (one ResourceClaim with multiple
+	// reservedFor entries) is counted once, by the state of all its pods.
+	draGpus := ni.trackSharedDRAGpus(task, resourcesToTrackVector, 1)
 
 	// DRA-backed extended resources are absent from node.Status.Allocatable and must
 	// not be charged against the node's vector — the DRA allocator handles them.
@@ -555,6 +555,7 @@ func (ni *NodeInfo) addTaskResources(task *pod_info.PodInfo) {
 	default:
 		ni.IdleVector.Sub(resourcesToTrackVector)
 	}
+	ni.applySharedDRAGpus(draGpus)
 
 	ni.addSharedGPUTaskResources(task)
 
@@ -614,9 +615,9 @@ func (ni *NodeInfo) removeTaskResources(task *pod_info.PodInfo) {
 		resourcesToTrackVector.Set(resource_info.GPUIndex, 0)
 	}
 
-	// Mirror of dedupSharedDRAGpus: keep a shared physical DRA device in the
-	// used vector as long as another pod on the node still references it.
-	ni.releaseSharedDRAGpus(task, resourcesToTrackVector)
+	// Mirror of addTaskResources: a shared DRA device stays booked as long as
+	// another pod on the node still references it.
+	draGpus := ni.trackSharedDRAGpus(task, resourcesToTrackVector, -1)
 
 	// Mirror the zeroing done in addTaskResources so vectors stay consistent.
 	for i := range len(resourcesToTrackVector) {
@@ -636,6 +637,7 @@ func (ni *NodeInfo) removeTaskResources(task *pod_info.PodInfo) {
 	default:
 		ni.IdleVector.Add(resourcesToTrackVector)
 	}
+	ni.applySharedDRAGpus(draGpus)
 
 	ni.removeSharedTaskResources(task)
 
