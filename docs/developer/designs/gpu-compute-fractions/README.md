@@ -5,14 +5,14 @@ SPDX-License-Identifier: Apache-2.0
 
 # GPU Compute Fractions
 
-*Status: Draft*
+*Status: Proposed*
 
 Related: [#2191](https://github.com/kai-scheduler/KAI-Scheduler/issues/2191) (parent), [#2192](https://github.com/kai-scheduler/KAI-Scheduler/issues/2192) (this design), [gpu-fractioning#157](https://github.com/kai-scheduler/gpu-fractioning/issues/157), [gpu-fractioning#163](https://github.com/kai-scheduler/gpu-fractioning/issues/163).
 Prior art: [#2341](https://github.com/kai-scheduler/KAI-Scheduler/issues/2341), [#2368](https://github.com/kai-scheduler/KAI-Scheduler/pull/2368), [gpu-fractioning#147](https://github.com/kai-scheduler/gpu-fractioning/pull/147).
 
 ## Motivation
 
-GPU fractions in KAI are expressed in GPU memory. The compute a fractional workload receives is whatever its sharing mode happens to give it: an equal turn under `time-slicing`, or an unbounded share of the SMs under `sm-sharing`. Customers of both NVIDIA Run:ai and KAI have repeatedly reported poor performance on memory-only fractions because their workloads were compute-starved, and a latency-sensitive workload has no way to protect itself from a noisy neighbour on the same GPU.
+Today, before this feature, a fractional workload in KAI asks for part of a GPU as a generic `gpu-fraction` or as a `gpu-memory` amount, and the only thing enforced is GPU memory. The compute it receives is whatever its sharing mode happens to give it: an equal turn under `time-slicing`, or an unbounded share of the SMs under `sm-sharing`. Customers of both NVIDIA Run:ai and KAI have repeatedly reported unpredictable performance on memory-only fractions, because the compute they receive depends on what else runs on the GPU, and a latency-sensitive workload has no way to protect itself from a noisy neighbour on the same GPU.
 
 This design lets a fractional workload state how much *compute* it needs, on top of its GPU memory fraction, in the vocabulary of Kubernetes extended resources: a `request` and a `limit`, with the same QoS classes (Guaranteed, Burstable, BestEffort). It ships as **Alpha** in 0.20.
 
@@ -165,7 +165,7 @@ flowchart TD
 `sm-sharing` follows the Kubernetes extended-resource rules, in chunks:
 
 - `request` alone is respected and is Burstable.
-- `request` with `limit` is respected when `shareable` is `true`. `request == limit` is Guaranteed, as in Kubernetes. `request < limit` is Burstable.
+- `request` with `limit`: `request == limit` is Guaranteed, as in Kubernetes. `request < limit` is Burstable.
 - `limit` alone is not respected: a container without a request has no floor, so it is rejected (Kubernetes would default the request to the limit; here the request is always explicit).
 - `request > limit` is not valid.
 - A Burstable container (`request` alone, or `request < limit`) requires `shareable: "true"`: capacity a container borrows can be taken back only if the partitions involved are shareable. `shareable: "false"` is allowed only on a Guaranteed container, where it keeps the partition's idle SMs reserved.
