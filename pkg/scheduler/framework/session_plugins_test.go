@@ -9,15 +9,60 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 )
+
+type testScenarioGeneratorContext struct {
+	action ActionType
+}
+
+func (ctx testScenarioGeneratorContext) Action() ActionType {
+	return ctx.action
+}
+
+type testScenarioGenerator struct {
+	name string
+}
+
+func (generator *testScenarioGenerator) Name() string {
+	return generator.name
+}
+
+func (generator *testScenarioGenerator) Next() api.ScenarioInfo {
+	return nil
+}
+
+func newTestScenarioGenerator(name string) ScenarioGeneratorFactory {
+	return func(_ ScenarioGeneratorContext) ScenarioGenerator {
+		return &testScenarioGenerator{name: name}
+	}
+}
+
+func TestLogNodeSetsPluginResultDoesNotAllocateWhenVerboseLoggingIsDisabled(t *testing.T) {
+	podGroup := podgroup_info.NewPodGroupInfo("pod-group")
+	nodeSets := []node_info.NodeSet{{{Name: "node-a"}}}
+
+	allocations := testing.AllocsPerRun(100, func() {
+		logNodeSetsPluginResult(nil, podGroup, nodeSets)
+	})
+
+	assert.Zero(t, allocations)
+}
 
 func TestMutateBindRequestAnnotations(t *testing.T) {
 	tests := []struct {
@@ -198,4 +243,107 @@ func TestVictimInvariantPrePredicateFailure(t *testing.T) {
 		}
 		assert.False(t, secondCalled)
 	})
+}
+
+func TestAddScenarioGeneratorPreservesOrder(t *testing.T) {
+	ssn := &Session{}
+
+	ssn.AddScenarioGenerator("first", newTestScenarioGenerator("first"))
+	ssn.AddScenarioGenerator("second", newTestScenarioGenerator("second"))
+	ssn.AddScenarioGenerator("third", newTestScenarioGenerator("third"))
+
+	require.Len(t, ssn.ScenarioGeneratorRegistrations, 3)
+	require.Equal(t, "first", ssn.ScenarioGeneratorRegistrations[0].Name)
+	require.Equal(t, "second", ssn.ScenarioGeneratorRegistrations[1].Name)
+	require.Equal(t, "third", ssn.ScenarioGeneratorRegistrations[2].Name)
+
+	generator := ssn.ScenarioGeneratorRegistrations[0].Factory(testScenarioGeneratorContext{action: Reclaim})
+	require.Equal(t, "first", generator.Name())
+}
+
+func TestValidateScenarioGeneratorBudgetKeys(t *testing.T) {
+	ssn := &Session{
+		Config: &conf.SchedulerConfiguration{
+			ScenarioSearchBudgets: &kaiv1.ScenarioSearchBudgets{
+				MaxGeneratorSearchDuration: map[string]metav1.Duration{
+					constants.ActionDefault: scenarioSearchDurationForTest("1s"),
+					"first":                 scenarioSearchDurationForTest("2s"),
+				},
+			},
+		},
+	}
+	ssn.AddScenarioGenerator("first", newTestScenarioGenerator("first"))
+
+	require.NoError(t, ssn.ValidateScenarioGeneratorBudgetKeys())
+
+	ssn.Config.ScenarioSearchBudgets.MaxGeneratorSearchDuration["missing"] = scenarioSearchDurationForTest("3s")
+	require.EqualError(t, ssn.ValidateScenarioGeneratorBudgetKeys(),
+		`unknown scenario generator budget key "missing"`)
+}
+
+func TestValidateScenarioGeneratorBudgetKeysAcceptsBuiltInGeneratorsWithoutPlugins(t *testing.T) {
+	ssn := &Session{
+		Config: &conf.SchedulerConfiguration{
+			ScenarioSearchBudgets: &kaiv1.ScenarioSearchBudgets{
+				MaxGeneratorSearchDuration: map[string]metav1.Duration{
+					constants.GeneratorNodeLocalGreedy: scenarioSearchDurationForTest("30s"),
+					constants.GeneratorMultiNodeGang:   scenarioSearchDurationForTest("2m"),
+				},
+			},
+		},
+	}
+
+	require.NoError(t, ssn.ValidateScenarioGeneratorBudgetKeys())
+
+	ssn.Config.ScenarioSearchBudgets.MaxGeneratorSearchDuration["missing"] = scenarioSearchDurationForTest("3s")
+	require.EqualError(t, ssn.ValidateScenarioGeneratorBudgetKeys(),
+		`unknown scenario generator budget key "missing"`)
+}
+
+func scenarioSearchDurationForTest(value string) metav1.Duration {
+	duration, err := time.ParseDuration(value)
+	if err != nil {
+		panic(err)
+	}
+	return metav1.Duration{Duration: duration}
+}
+
+func TestVictimOrderFn_PreservesExistingJobOrderFnBehavior(t *testing.T) {
+	priorityLikeJobOrderFn := func(l, r interface{}) int {
+		lv := l.(*podgroup_info.PodGroupInfo)
+		rv := r.(*podgroup_info.PodGroupInfo)
+		if lv.Priority > rv.Priority {
+			return -1
+		}
+		if lv.Priority < rv.Priority {
+			return 1
+		}
+		return 0
+	}
+
+	vm := resource_info.NewResourceVectorMap()
+	priorities := []int32{1, 1, 5, 5, 10, 20, 20, 100}
+
+	for i, lp := range priorities {
+		for j, rp := range priorities {
+			if i == j {
+				continue
+			}
+			ssn := &Session{JobOrderFns: []common_info.CompareFn{priorityLikeJobOrderFn}}
+			lJob := podgroup_info.NewPodGroupInfoWithVectorMap(
+				common_info.PodGroupID("l"), vm)
+			lJob.Priority = lp
+			rJob := podgroup_info.NewPodGroupInfoWithVectorMap(
+				common_info.PodGroupID("r"), vm)
+			rJob.Priority = rp
+
+			oldBehavior := !ssn.JobOrderFn(lJob, rJob)
+			newBehavior := ssn.VictimOrderFn(lJob, rJob)
+
+			if oldBehavior != newBehavior {
+				t.Errorf("mismatch for priorities l=%d r=%d: old !JobOrderFn=%v, new VictimOrderFn=%v",
+					lp, rp, oldBehavior, newBehavior)
+			}
+		}
+	}
 }

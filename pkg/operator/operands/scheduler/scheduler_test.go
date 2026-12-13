@@ -11,14 +11,18 @@ import (
 	. "github.com/onsi/gomega"
 
 	appsv1 "k8s.io/api/apps/v1"
+	policyv1 "k8s.io/api/policy/v1"
 
-	kaiv1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	"github.com/kai-scheduler/api/kai/v1/common"
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/yaml"
 )
 
 func TestScheduler(t *testing.T) {
@@ -130,6 +134,80 @@ var _ = Describe("Scheduler", func() {
 		Expect(len(services.Items)).To(Equal(2))
 	})
 
+	It("Should create one PDB per shard when HA and PDB enabled", func(ctx context.Context) {
+		kaiConfig.Spec.Scheduler.Replicas = ptr.To(int32(2))
+		kaiConfig.Spec.Scheduler.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
+			Enabled:        ptr.To(true),
+			MaxUnavailable: ptr.To(int32(1)),
+		}
+
+		desiredState, err := schedulerOperandForShard.DesiredState(ctx, fakeClient, kaiConfig)
+		Expect(err).To(BeNil())
+		for _, obj := range desiredState {
+			Expect(fakeClient.Create(ctx, obj)).To(Succeed())
+		}
+
+		otherShard := &kaiv1.SchedulingShard{
+			ObjectMeta: metav1.ObjectMeta{Name: "other"},
+		}
+		otherShard.Spec.SetDefaultsWhereNeeded()
+		otherDesiredState, err := NewSchedulerForShard(otherShard).DesiredState(ctx, fakeClient, kaiConfig)
+		Expect(err).To(BeNil())
+		for _, obj := range otherDesiredState {
+			Expect(fakeClient.Create(ctx, obj)).To(Succeed())
+		}
+
+		pdbs := &policyv1.PodDisruptionBudgetList{}
+		Expect(fakeClient.List(ctx, pdbs, client.InNamespace(kaiConfig.Spec.Namespace))).To(Succeed())
+		Expect(pdbs.Items).To(HaveLen(2))
+		pdbNames := []string{pdbs.Items[0].Name, pdbs.Items[1].Name}
+		Expect(pdbNames).To(ConsistOf("kai-scheduler-default", "kai-scheduler-other"))
+	})
+
+	Context("PodDisruptionBudget DesiredState", func() {
+		It("includes PDB when HA and enabled", func(ctx context.Context) {
+			kaiConfig.Spec.Scheduler.Replicas = ptr.To(int32(2))
+			kaiConfig.Spec.Scheduler.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
+				Enabled: ptr.To(true),
+			}
+
+			desiredState, err := schedulerOperandForShard.DesiredState(ctx, fakeClient, kaiConfig)
+			Expect(err).To(BeNil())
+			Expect(desiredState).To(HaveLen(5))
+
+			var pdbCount int
+			for _, obj := range desiredState {
+				if _, ok := obj.(*policyv1.PodDisruptionBudget); ok {
+					pdbCount++
+				}
+			}
+			Expect(pdbCount).To(Equal(1))
+		})
+
+		It("omits PDB when HA but disabled", func(ctx context.Context) {
+			kaiConfig.Spec.Scheduler.Replicas = ptr.To(int32(2))
+			kaiConfig.Spec.Scheduler.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
+				Enabled: ptr.To(false),
+			}
+
+			desiredState, err := schedulerOperandForShard.DesiredState(ctx, fakeClient, kaiConfig)
+			Expect(err).To(BeNil())
+			Expect(desiredState).To(HaveLen(4))
+
+			for _, obj := range desiredState {
+				Expect(obj).NotTo(BeAssignableToTypeOf(&policyv1.PodDisruptionBudget{}))
+			}
+		})
+
+		It("returns empty desired state when scheduler disabled", func(ctx context.Context) {
+			kaiConfig.Spec.Scheduler.Service.Enabled = ptr.To(false)
+
+			desiredState, err := schedulerOperandForShard.DesiredState(ctx, fakeClient, kaiConfig)
+			Expect(err).To(BeNil())
+			Expect(desiredState).To(BeEmpty())
+		})
+	})
+
 	Context("ConfigMap", func() {
 		It("Should create configmap", func(ctx context.Context) {
 			s := NewSchedulerForShard(shard)
@@ -138,6 +216,15 @@ var _ = Describe("Scheduler", func() {
 
 			Expect(err).To(BeNil())
 			Expect(cm.Data["config.yaml"]).To(MatchYAML(`actions: allocate, consolidation, reclaim, preempt, stalegangeviction
+scenarioSearchBudgets:
+    maxActionSearchDuration:
+        default: 5m0s
+    maxGeneratorSearchDuration:
+        MultiNodeGang: 2m0s
+        NodeLocalGreedy: 30s
+        default: 2m0s
+    maxJobSearchDuration: 4m0s
+    minJobSearchDuration: 0s
 tiers:
     - plugins:
         - name: predicates
@@ -156,12 +243,15 @@ tiers:
         - name: minruntime
         - name: topology
         - name: snapshot
+        - name: sg-nodelocalgreedy
+        - name: sg-multinodegang
         - name: gpupack
         - name: nodeplacement
           arguments:
             cpu: binpack
             gpu: binpack
         - name: gpusharingorder
+        - name: backgroundpods
 `))
 		})
 
@@ -184,6 +274,15 @@ tiers:
 
 			Expect(err).To(BeNil())
 			Expect(cm.Data["config.yaml"]).To(MatchYAML(`actions: allocate, reclaim, preempt, stalegangeviction
+scenarioSearchBudgets:
+    maxActionSearchDuration:
+        default: 5m0s
+    maxGeneratorSearchDuration:
+        MultiNodeGang: 2m0s
+        NodeLocalGreedy: 30s
+        default: 2m0s
+    maxJobSearchDuration: 4m0s
+    minJobSearchDuration: 0s
 tiers:
     - plugins:
         - name: predicates
@@ -202,12 +301,32 @@ tiers:
         - name: minruntime
         - name: topology
         - name: snapshot
+        - name: sg-nodelocalgreedy
+        - name: sg-multinodegang
         - name: gpuspread
         - name: nodeplacement
           arguments:
             cpu: spread
             gpu: spread
+        - name: backgroundpods
 `))
+		})
+
+		It("renders an empty action list when every action is disabled", func(ctx context.Context) {
+			for name, action := range shard.Spec.Actions {
+				disabled := action
+				disabled.Enabled = ptr.To(false)
+				shard.Spec.Actions[name] = disabled
+			}
+
+			s := NewSchedulerForShard(shard)
+			cmObj, err := s.configMapForShard(ctx, fakeClient, kaiConfig, shard)
+			Expect(err).NotTo(HaveOccurred())
+
+			var parsed conf.SchedulerConfiguration
+			Expect(yaml.Unmarshal([]byte(cmObj.(*v1.ConfigMap).Data["config.yaml"]), &parsed)).To(Succeed())
+			Expect(parsed.Actions).To(BeEmpty())
+			Expect(parsed.ActionNames()).To(BeEmpty())
 		})
 	})
 

@@ -7,9 +7,11 @@ import (
 	"archive/zip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 
+	nrtv1alpha2 "github.com/k8stopologyawareschedwg/noderesourcetopology-api/pkg/apis/topology/v1alpha2"
 	v1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
 	v14 "k8s.io/api/scheduling/v1"
@@ -19,14 +21,14 @@ import (
 	version "k8s.io/apimachinery/pkg/version"
 	discovery "k8s.io/client-go/discovery"
 
-	kaiv1alpha1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1alpha1"
+	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
 
-	schedulingv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	enginev2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
-	enginev2alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	enginev2 "github.com/kai-scheduler/api/scheduling/v2"
+	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 const (
@@ -35,22 +37,23 @@ const (
 
 // RawKubernetesObjects contains the raw Kubernetes objects from the cluster
 type RawKubernetesObjects struct {
-	Pods                   []*v1.Pod                         `json:"pods"`
-	Nodes                  []*v1.Node                        `json:"nodes"`
-	Queues                 []*enginev2.Queue                 `json:"queues"`
-	PodGroups              []*enginev2alpha2.PodGroup        `json:"podGroups"`
-	BindRequests           []*schedulingv1alpha2.BindRequest `json:"bindRequests"`
-	PriorityClasses        []*v14.PriorityClass              `json:"priorityClasses"`
-	ConfigMaps             []*v1.ConfigMap                   `json:"configMaps"`
-	PersistentVolumes      []*v1.PersistentVolume            `json:"persistentVolumes"`
-	PersistentVolumeClaims []*v1.PersistentVolumeClaim       `json:"persistentVolumeClaims"`
-	CSIStorageCapacities   []*storage.CSIStorageCapacity     `json:"csiStorageCapacities"`
-	StorageClasses         []*storage.StorageClass           `json:"storageClasses"`
-	CSIDrivers             []*storage.CSIDriver              `json:"csiDrivers"`
-	ResourceClaims         []*resourceapi.ResourceClaim      `json:"resourceClaims"`
-	ResourceSlices         []*resourceapi.ResourceSlice      `json:"resourceSlices"`
-	DeviceClasses          []*resourceapi.DeviceClass        `json:"deviceClasses"`
-	Topologies             []*kaiv1alpha1.Topology           `json:"topologies"`
+	Pods                   []*v1.Pod                           `json:"pods"`
+	Nodes                  []*v1.Node                          `json:"nodes"`
+	Queues                 []*enginev2.Queue                   `json:"queues"`
+	PodGroups              []*enginev2alpha2.PodGroup          `json:"podGroups"`
+	BindRequests           []*schedulingv1alpha2.BindRequest   `json:"bindRequests"`
+	PriorityClasses        []*v14.PriorityClass                `json:"priorityClasses"`
+	ConfigMaps             []*v1.ConfigMap                     `json:"configMaps"`
+	PersistentVolumes      []*v1.PersistentVolume              `json:"persistentVolumes"`
+	PersistentVolumeClaims []*v1.PersistentVolumeClaim         `json:"persistentVolumeClaims"`
+	CSIStorageCapacities   []*storage.CSIStorageCapacity       `json:"csiStorageCapacities"`
+	StorageClasses         []*storage.StorageClass             `json:"storageClasses"`
+	CSIDrivers             []*storage.CSIDriver                `json:"csiDrivers"`
+	ResourceClaims         []*resourceapi.ResourceClaim        `json:"resourceClaims"`
+	ResourceSlices         []*resourceapi.ResourceSlice        `json:"resourceSlices"`
+	DeviceClasses          []*resourceapi.DeviceClass          `json:"deviceClasses"`
+	Topologies             []*kaiv1alpha1.Topology             `json:"topologies"`
+	NodeResourceTopologies []*nrtv1alpha2.NodeResourceTopology `json:"nodeResourceTopologies"`
 }
 
 type DiscoverySnapshot struct {
@@ -67,6 +70,7 @@ type Snapshot struct {
 
 type snapshotPlugin struct {
 	session *framework.Session
+	config  *conf.SchedulerConfiguration
 }
 
 type jsonStream struct {
@@ -87,6 +91,7 @@ func (sp *snapshotPlugin) Name() string {
 
 func (sp *snapshotPlugin) OnSessionOpen(ssn *framework.Session) {
 	sp.session = ssn
+	sp.config = ssn.Config
 	log.InfraLogger.V(3).Info("Snapshot plugin registering get-snapshot")
 	ssn.AddHttpHandler("/get-snapshot", sp.serveSnapshot)
 }
@@ -94,6 +99,13 @@ func (sp *snapshotPlugin) OnSessionOpen(ssn *framework.Session) {
 func (sp *snapshotPlugin) OnSessionClose(ssn *framework.Session) {}
 
 func (sp *snapshotPlugin) serveSnapshot(writer http.ResponseWriter, request *http.Request) {
+	rawObjects, err := sp.listRawObjects()
+	if err != nil {
+		log.InfraLogger.Errorf("Error listing snapshot objects: %v", err)
+		http.Error(writer, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
 	writer.Header().Set("Content-Disposition", "attachment; filename=snapshot.zip")
 	writer.Header().Set("Content-Type", "application/zip")
 
@@ -110,20 +122,20 @@ func (sp *snapshotPlugin) serveSnapshot(writer http.ResponseWriter, request *htt
 		return
 	}
 
-	if err := sp.writeSnapshot(request.Context(), jsonWriter); err != nil {
+	if err := sp.writeSnapshot(request.Context(), jsonWriter, rawObjects); err != nil {
 		log.InfraLogger.Errorf("Error writing snapshot: %v", err)
 	}
 }
 
-func (sp *snapshotPlugin) writeSnapshot(ctx context.Context, writer io.Writer) error {
+func (sp *snapshotPlugin) writeSnapshot(ctx context.Context, writer io.Writer, rawObjects jsonFieldWriter) error {
 	stream := newJSONStream(writer)
 
 	return stream.writeObject(func(object *jsonObjectWriter) error {
 		return writeFields(
 			object,
-			valueField("config", sp.session.Config),
+			valueField("config", sp.config),
 			valueField("schedulerParams", &sp.session.SchedulerParams),
-			streamedField("rawObjects", sp.writeRawObjects),
+			rawObjects,
 			streamedField("discovery", func(stream *jsonStream) error {
 				return sp.writeDiscoverySnapshot(ctx, stream)
 			}),
@@ -131,32 +143,39 @@ func (sp *snapshotPlugin) writeSnapshot(ctx context.Context, writer io.Writer) e
 	})
 }
 
-func (sp *snapshotPlugin) writeRawObjects(stream *jsonStream) error {
+// listRawObjects calls every lister before the response starts, so the kinds are listed back to
+// back instead of between encodes, and a lister error can still be returned as an HTTP error.
+func (sp *snapshotPlugin) listRawObjects() (jsonFieldWriter, error) {
 	dataLister := sp.session.Cache.GetDataLister()
 
-	return stream.writeObject(func(object *jsonObjectWriter) error {
-		return writeFields(
-			object,
-			listedSliceField("pods", dataLister.ListPods, "Error getting raw pods"),
-			listedSliceField("nodes", dataLister.ListNodes, "Error getting raw nodes"),
-			listedSliceField("queues", dataLister.ListQueues, "Error getting raw queues"),
-			listedSliceField("podGroups", dataLister.ListPodGroups, "Error getting raw pod groups"),
-			listedSliceField("bindRequests", dataLister.ListBindRequests, "Error getting raw bind requests"),
-			listedSliceField("priorityClasses", dataLister.ListPriorityClasses, "Error getting raw priority classes"),
-			listedSliceField("configMaps", dataLister.ListConfigMaps, "Error getting raw config maps"),
-			listedSliceField("persistentVolumes", dataLister.ListPersistentVolumes, "Error getting raw persistent volumes"),
-			listedSliceField("persistentVolumeClaims", dataLister.ListPersistentVolumeClaims,
-				"Error getting raw persistent volume claims"),
-			listedSliceField("csiStorageCapacities", dataLister.ListCSIStorageCapacities,
-				"Error getting raw CSI storage capacities"),
-			listedSliceField("storageClasses", dataLister.ListStorageClasses, "Error getting raw storage classes"),
-			listedSliceField("csiDrivers", dataLister.ListCSIDrivers, "Error getting raw CSI drivers"),
-			listedSliceField("resourceClaims", dataLister.ListResourceClaims, "Error getting raw resource claims"),
-			listedSliceField("resourceSlices", dataLister.ListResourceSlices, "Error getting raw resource slices"),
-			listedSliceField("deviceClasses", dataLister.ListDeviceClasses, "Error getting raw device classes"),
-			listedSliceField("topologies", dataLister.ListTopologies, "Error getting raw topologies"),
-		)
-	})
+	var err error
+	fields := []jsonFieldWriter{
+		listedSliceField("pods", dataLister.ListPods, &err),
+		listedSliceField("nodes", dataLister.ListNodes, &err),
+		listedSliceField("queues", dataLister.ListQueues, &err),
+		listedSliceField("podGroups", dataLister.ListPodGroups, &err),
+		listedSliceField("bindRequests", dataLister.ListBindRequests, &err),
+		listedSliceField("priorityClasses", dataLister.ListPriorityClasses, &err),
+		listedSliceField("configMaps", dataLister.ListConfigMaps, &err),
+		listedSliceField("persistentVolumes", dataLister.ListPersistentVolumes, &err),
+		listedSliceField("persistentVolumeClaims", dataLister.ListPersistentVolumeClaims, &err),
+		listedSliceField("csiStorageCapacities", dataLister.ListCSIStorageCapacities, &err),
+		listedSliceField("storageClasses", dataLister.ListStorageClasses, &err),
+		listedSliceField("csiDrivers", dataLister.ListCSIDrivers, &err),
+		listedSliceField("resourceClaims", dataLister.ListResourceClaims, &err),
+		listedSliceField("resourceSlices", dataLister.ListResourceSlices, &err),
+		listedSliceField("deviceClasses", dataLister.ListDeviceClasses, &err),
+		listedSliceField("topologies", dataLister.ListTopologies, &err),
+		listedSliceField("nodeResourceTopologies", dataLister.ListNodeResourceTopologies, &err),
+	}
+	if err != nil {
+		return nil, err
+	}
+	return streamedField("rawObjects", func(stream *jsonStream) error {
+		return stream.writeObject(func(object *jsonObjectWriter) error {
+			return writeFields(object, fields...)
+		})
+	}), nil
 }
 
 func (sp *snapshotPlugin) writeDiscoverySnapshot(ctx context.Context, stream *jsonStream) error {
@@ -184,8 +203,8 @@ func (sp *snapshotPlugin) getDiscoverySnapshot(ctx context.Context) *DiscoverySn
 
 	_, discoverySnapshot.Resources, err = discoveryClient.ServerGroupsAndResources()
 	if err != nil {
+		// ServerGroupsAndResources returns partial results along with the error, so they're kept.
 		log.InfraLogger.V(2).Warnf("Failed to snapshot server resources: %v", err)
-		discoverySnapshot.Resources = nil
 	}
 
 	return discoverySnapshot
@@ -267,26 +286,21 @@ func streamedField(fieldName string, writeValue func(*jsonStream) error) jsonFie
 	}
 }
 
-func listedSliceField[T any](fieldName string, list func() ([]T, error), errorMessage string) jsonFieldWriter {
-	return func(object *jsonObjectWriter) error {
-		return writeListedSlice(object, fieldName, list, errorMessage)
+func listedSliceField[T any](fieldName string, list func() ([]T, error), listErr *error) jsonFieldWriter {
+	if *listErr != nil {
+		return nil
 	}
+	values, err := list()
+	if err != nil {
+		*listErr = fmt.Errorf("listing %s: %w", fieldName, err)
+	}
+	return sliceField(fieldName, values)
 }
 
 func sliceField[T any](fieldName string, values []T) jsonFieldWriter {
 	return func(object *jsonObjectWriter) error {
 		return writeSliceField(object, fieldName, values)
 	}
-}
-
-func writeListedSlice[T any](object *jsonObjectWriter, fieldName string, list func() ([]T, error), errorMessage string) error {
-	values, err := list()
-	if err != nil {
-		log.InfraLogger.Errorf("%s: %v", errorMessage, err)
-		values = []T{}
-	}
-
-	return writeSliceField(object, fieldName, values)
 }
 
 func writeSliceField[T any](object *jsonObjectWriter, fieldName string, values []T) error {

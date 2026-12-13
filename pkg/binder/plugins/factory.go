@@ -10,10 +10,13 @@ import (
 
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins/gpusharing"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins/hamicore"
 	k8splugins "github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins/k8s-plugins"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins/nvfractions"
 )
 
 type PluginBuildContext struct {
@@ -48,9 +51,15 @@ func InitDefaultPlugins() {
 	RegisterPluginBuilder(VolumeBindingPluginName, newVolumeBindingPlugin)
 	RegisterPluginBuilder(DynamicResourcesPluginName, newDynamicResourcesPlugin)
 	RegisterPluginBuilder(GPUSharingPluginName, newGPUSharingPlugin)
+	RegisterPluginBuilder(HamiCorePluginName, newHamiCorePlugin)
+	RegisterPluginBuilder(NvFractionsPluginName, newNvFractionsPlugin)
 }
 
 func BuildConfiguredPlugins(buildContext PluginBuildContext, config Config) (*BinderPlugins, error) {
+	if err := validateDependentPlugins(config); err != nil {
+		return nil, err
+	}
+
 	binderPlugins := New()
 	for _, option := range config.EnabledOptions() {
 		builder, found := GetPluginBuilder(option.Name)
@@ -98,7 +107,47 @@ func newGPUSharingPlugin(buildContext PluginBuildContext, arguments map[string]s
 	if err != nil {
 		return nil, err
 	}
-	return gpusharing.New(buildContext.KubeClient, cdiEnabled), nil
+	nriPluginEnabled, err := boolArgumentOrDefault(arguments, NRIPluginEnabledArgument, false)
+	if err != nil {
+		return nil, err
+	}
+	return gpusharing.New(buildContext.KubeClient, cdiEnabled, nriPluginEnabled), nil
+}
+
+func newHamiCorePlugin(_ PluginBuildContext, _ map[string]string) (Plugin, error) {
+	return hamicore.New(), nil
+}
+
+func newNvFractionsPlugin(_ PluginBuildContext, arguments map[string]string) (Plugin, error) {
+	cdiEnabled, err := boolArgument(arguments, CDIEnabledArgument)
+	if err != nil {
+		return nil, err
+	}
+	return nvfractions.New(cdiEnabled), nil
+}
+
+func validateDependentPlugins(config Config) error {
+	hamiCoreCfg, hamiCoreFound := config[HamiCorePluginName]
+	if !hamiCoreFound || (hamiCoreCfg.Enabled != nil && !*hamiCoreCfg.Enabled) {
+		return nil
+	}
+
+	gpuSharingCfg, gpuSharingFound := config[GPUSharingPluginName]
+	if !gpuSharingFound || (gpuSharingCfg.Enabled != nil && !*gpuSharingCfg.Enabled) {
+		return fmt.Errorf("%q plugin requires %q plugin to be enabled", HamiCorePluginName, GPUSharingPluginName)
+	}
+
+	// PreBind is invoked in EnabledOptions() order (higher priority first).
+	// hamicore requires gpusharing to have already created the configmap.
+	hamiCorePri := ptr.Deref(config[HamiCorePluginName].Priority, 0)
+	gpuSharingPri := ptr.Deref(config[GPUSharingPluginName].Priority, 0)
+	if gpuSharingPri <= hamiCorePri {
+		return fmt.Errorf("%q plugin requires %q to run before it (expected %q.priority > %q.priority, got %d <= %d)",
+			HamiCorePluginName, GPUSharingPluginName, GPUSharingPluginName, HamiCorePluginName,
+			gpuSharingPri, hamiCorePri)
+	}
+
+	return nil
 }
 
 func int64Argument(arguments map[string]string, name string) (int64, error) {
@@ -117,6 +166,18 @@ func boolArgument(arguments map[string]string, name string) (bool, error) {
 	value, found := arguments[name]
 	if !found {
 		return false, fmt.Errorf("missing argument %q", name)
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("invalid argument %q=%q: %w", name, value, err)
+	}
+	return parsed, nil
+}
+
+func boolArgumentOrDefault(arguments map[string]string, name string, defaultValue bool) (bool, error) {
+	value, found := arguments[name]
+	if !found {
+		return defaultValue, nil
 	}
 	parsed, err := strconv.ParseBool(value)
 	if err != nil {

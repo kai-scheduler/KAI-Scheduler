@@ -6,17 +6,22 @@ package app
 import (
 	"os"
 
-	nvidiav1 "github.com/NVIDIA/gpu-operator/api/nvidia/v1"
+	nvidiav1 "github.com/kai-scheduler/KAI-scheduler/third_party/nvidia/gpu-operator/api/nvidia/v1"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	vpav1 "k8s.io/autoscaler/vertical-pod-autoscaler/pkg/apis/autoscaling.k8s.io/v1"
 
 	"github.com/kai-scheduler/KAI-scheduler/cmd/operator/config"
-	kaiv1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1"
-	kaiv1alpha1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1alpha1"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/version"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/controller"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
 
+	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
@@ -64,6 +69,7 @@ func New() (*App, error) {
 	}
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts.ZapOptions)))
+	ctrl.Log.Info(version.StartupMessage("operator"))
 
 	clientConfig := ctrl.GetConfigOrDie()
 	clientConfig.QPS = float32(opts.Qps)
@@ -71,6 +77,7 @@ func New() (*App, error) {
 
 	mgr, err := ctrl.NewManager(clientConfig, ctrl.Options{
 		Scheme: scheme,
+		Cache:  NewCacheOptions(opts.Namespace),
 		Metrics: server.Options{
 			BindAddress: opts.MetricsAddr,
 		},
@@ -107,6 +114,35 @@ func New() (*App, error) {
 		configReconciler: configReconciler,
 		shardReconciler:  shardReconciler,
 	}, nil
+}
+
+// NewCacheOptions scopes the manager informer cache for namespaced resources
+// to the KAI namespace by default via DefaultNamespaces. Without this scoping
+// the shared cache stores every watched namespaced object across the cluster,
+// and operator memory grows linearly with cluster size. Cluster-scoped
+// resources continue to use controller-runtime's cluster cache.
+//
+// ByObject exempts only ServiceAccount so it remains cached across all
+// namespaces, because the binder and node-scale-adjuster operands also
+// reconcile ServiceAccounts in their dedicated resource-reservation and
+// scale-adjust namespaces.
+func NewCacheOptions(namespace string) cache.Options {
+	if namespace == "" {
+		namespace = constants.DefaultKAINamespace
+	}
+	return cache.Options{
+		DefaultTransform: cache.TransformStripManagedFields(),
+		DefaultNamespaces: map[string]cache.Config{
+			namespace: {},
+		},
+		ByObject: map[client.Object]cache.ByObject{
+			&corev1.ServiceAccount{}: {
+				Namespaces: map[string]cache.Config{
+					cache.AllNamespaces: {},
+				},
+			},
+		},
+	}
 }
 
 func (app *App) InitOperands(configOperands []operands.Operand, shardOperandsForShard func(*kaiv1.SchedulingShard) []operands.Operand) {

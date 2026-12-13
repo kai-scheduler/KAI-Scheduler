@@ -21,14 +21,14 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kaiv1alpha1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1alpha1"
-	kaiv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	schedulingv2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
-	schedulingv2alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/dynamicresource"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/scheduler"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/utils"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
+	kaiv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	schedulingv2 "github.com/kai-scheduler/api/scheduling/v2"
+	schedulingv2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 var _ = Describe("Scheduler", Ordered, func() {
@@ -372,7 +372,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 			var podgroup schedulingv2alpha2.PodGroup
 			Expect(ctrlClient.Get(ctx, client.ObjectKey{Name: "test-podgroup", Namespace: testNamespace.Name}, &podgroup)).
 				To(Succeed(), "Failed to get test podgroup")
-			podgroup.Status.Pending = 42
+			podgroup.Status.Conditions = []schedulingv2alpha2.PodGroupCondition{{Type: "test"}}
 			err = ctrlClient.Status().Update(ctx, &podgroup)
 			Expect(err).To(HaveOccurred(), "Expected to fail to update podgroup status")
 

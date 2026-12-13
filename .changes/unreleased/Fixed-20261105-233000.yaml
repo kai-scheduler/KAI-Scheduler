@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Scheduler no longer re-patches the DisruptionTarget condition of a pod on every eviction attempt.
+custom:
+    Author: tdbuin
+    Issue: "2544"

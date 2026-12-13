@@ -14,15 +14,20 @@ import (
 	// lint:ignore ST1001 we want to use gomock here
 	. "go.uber.org/mock/gomock"
 	"golang.org/x/exp/slices"
+	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes/fake"
 
-	kaiv1alpha1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1alpha1"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
@@ -54,6 +59,8 @@ type TestTopologyBasic struct {
 
 	dra_fake.TestDRAObjects
 	Topologies []*kaiv1alpha1.Topology
+
+	DeferredResizePreemption bool
 }
 
 type TestMock struct {
@@ -64,9 +71,10 @@ type TestMock struct {
 }
 
 type CacheMocking struct {
-	NumberOfCacheBinds      int
-	NumberOfCacheEvictions  int
-	NumberOfPipelineActions int
+	NumberOfCacheBinds             int
+	NumberOfCacheEvictions         int
+	NumberOfPodGroupEvictionEvents int
+	NumberOfPipelineActions        int
 }
 
 type GPUMetricMocks struct {
@@ -85,6 +93,8 @@ type TestQueueBasic struct {
 	GPUOverQuotaWeight          float64
 	ParentQueue                 string
 	InteractiveTimeoutInMinutes int64
+	ReclaimMinRuntime           *metav1.Duration
+	ConsolidationMinRuntime     *metav1.Duration
 	UseOnlyFreeCPUResources     bool
 	V1                          bool
 }
@@ -98,8 +108,10 @@ type TestDepartmentBasic struct {
 }
 
 type TestSessionConfig struct {
-	Plugins      []conf.Tier
-	CachePlugins map[string]bool
+	Config                *conf.SchedulerConfiguration
+	Plugins               []conf.Tier
+	CachePlugins          map[string]bool
+	ScenarioSearchBudgets *kaiv1.ScenarioSearchBudgets
 }
 
 type TestExpectedResultBasic struct {
@@ -113,24 +125,44 @@ type TestExpectedResultBasic struct {
 	DontValidateGPUGroup        bool
 	LastStartTimestampOlderThan *time.Duration
 	ExpectedErrorMessage        string
+	// NUMAZones, when non-nil, asserts the task's resulting NUMA placement zone indices
+	// (order-insensitive). An empty (non-nil) slice asserts the task has no NUMA placement.
+	NUMAZones []int
 }
 
 type TestExpectedNodesResources struct {
 	ReleasingGPUs float64
 	IdleGPUs      float64
+	// NUMAZonesAvailable, when non-nil, asserts each zone's per-resource Available ledger after
+	// scheduling: zone index to resource name to quantity string.
+	NUMAZonesAvailable map[int]map[v1.ResourceName]string
 }
 
 func MatchExpectedAndRealTasks(t *testing.T, testNumber int, testMetadata TestTopologyBasic, ssn *framework.Session) {
 
-	tasksToGPUGroup := make(map[string]map[string]string)
+	groupMatcher := newGPUGroupMatcher()
+	jobIDsByName := map[string][]common_info.PodGroupID{}
+	for _, job := range testMetadata.Jobs {
+		jobIDsByName[job.Name] = append(jobIDsByName[job.Name], common_info.NewPodGroupID(job.Namespace, job.Name))
+	}
 
 	for jobName, jobExpectedResult := range testMetadata.JobExpectedResults {
 		var sumOfJobRequestedGPU, sumOfJobRequestedMillisCpu, sumOfJobRequestedMemory, sumOfAcceptedGpus float64
-		job, found := ssn.ClusterInfo.PodGroupInfos[common_info.PodGroupID(jobName)]
+		jobID := common_info.PodGroupID(jobName)
+		ids := jobIDsByName[jobName]
+		if len(ids) > 1 {
+			t.Errorf("Job name %q is ambiguous; expected results must use namespaced PodGroup IDs", jobName)
+			continue
+		}
+		if len(ids) == 1 {
+			jobID = ids[0]
+		}
+		job, found := ssn.ClusterInfo.PodGroupInfos[jobID]
 		if !found {
 			t.Errorf("Test number: %d, name: %s, has failed. Couldn't find job: %s for expected tasks.", testNumber, testMetadata.Name, jobName)
+			continue
 		}
-		for _, taskInfo := range ssn.ClusterInfo.PodGroupInfos[common_info.PodGroupID(jobName)].GetAllPodsMap() {
+		for _, taskInfo := range job.GetAllPodsMap() {
 
 			if taskInfo.Status != jobExpectedResult.Status {
 				t.Errorf("Test number: %d, name: %s, has failed. Task name: %s, actual uses status: %s, was expecting status: %s", testNumber, testMetadata.Name, taskInfo.Name, taskInfo.Status, jobExpectedResult.Status)
@@ -144,31 +176,21 @@ func MatchExpectedAndRealTasks(t *testing.T, testNumber int, testMetadata TestTo
 				t.Errorf("Test number: %d, name: %s, has failed. Task name: %s, actual uses node: %s, was expecting node: %s", testNumber, testMetadata.Name, taskInfo.Name, taskInfo.NodeName, jobExpectedResult.NodeName)
 			}
 
+			if jobExpectedResult.NUMAZones != nil && !sameZoneIndices(taskInfo.NUMAPlacement.ZoneIndices(), jobExpectedResult.NUMAZones) {
+				t.Errorf("Test number: %d, name: %s, has failed. Task name: %s, actual NUMA zones: %v, was expecting zones: %v", testNumber, testMetadata.Name, taskInfo.Name, taskInfo.NUMAPlacement.ZoneIndices(), jobExpectedResult.NUMAZones)
+			}
+
 			sumOfJobRequestedGPU += taskInfo.GpuRequirement.GPUs()
 			sumOfJobRequestedMillisCpu += taskInfo.ResReqVector.Get(resource_info.CPUIndex)
 			sumOfJobRequestedMemory += taskInfo.ResReqVector.Get(resource_info.MemoryIndex)
 			sumOfAcceptedGpus += taskInfo.AcceptedGpuRequirement.GPUs()
 
-			// verify fractional GPUs index
 			if pod_status.IsActiveUsedStatus(taskInfo.Status) &&
 				!jobExpectedResult.DontValidateGPUGroup &&
-				taskInfo.IsSharedGPUAllocation() &&
-				slices.Equal(taskInfo.GPUGroups, jobExpectedResult.GPUGroups) {
-				nodeGPUs, found := tasksToGPUGroup[taskInfo.NodeName]
-				if !found {
-					tasksToGPUGroup[taskInfo.NodeName] = make(map[string]string)
-					nodeGPUs = tasksToGPUGroup[taskInfo.NodeName]
-				}
-				for gpuGroupIndex, expectedGpuGroup := range jobExpectedResult.GPUGroups {
-					if gpuGroup, found := nodeGPUs[expectedGpuGroup]; !found {
-						nodeGPUs[expectedGpuGroup] = taskInfo.GPUGroups[gpuGroupIndex]
-					} else if gpuGroup != taskInfo.GPUGroups[gpuGroupIndex] {
-						t.Errorf(
-							"Test number: %d, name: %v, has failed. Task name: %v, "+
-								"running on GPU: %s, was expecting GPU index: %s",
-							testNumber, testMetadata.Name, taskInfo.Name, taskInfo.GPUGroups, jobExpectedResult.GPUGroups,
-						)
-					}
+				taskInfo.IsSharedGPUAllocation() {
+				if err := groupMatcher.match(taskInfo.NodeName, taskInfo.GPUGroupIDs(), jobExpectedResult.GPUGroups); err != nil {
+					t.Errorf("Test number: %d, name: %v, has failed. Task name: %v, %v",
+						testNumber, testMetadata.Name, taskInfo.Name, err)
 				}
 			}
 		}
@@ -272,26 +294,12 @@ func MatchExpectedAndRealTasks(t *testing.T, testNumber int, testMetadata TestTo
 					}
 				}
 
-				// verify fractional GPUs index
 				if pod_status.IsActiveUsedStatus(task.Status) &&
 					!taskExpectedResult.DontValidateGPUGroup &&
-					task.IsSharedGPUAllocation() &&
-					slices.Equal(task.GPUGroups, taskExpectedResult.GPUGroups) {
-					nodeGPUs, found := tasksToGPUGroup[task.NodeName]
-					if !found {
-						tasksToGPUGroup[task.NodeName] = make(map[string]string)
-						nodeGPUs = tasksToGPUGroup[task.NodeName]
-					}
-					for gpuGroupIndex, expectedGpuGroup := range taskExpectedResult.GPUGroups {
-						if gpuGroup, found := nodeGPUs[expectedGpuGroup]; !found {
-							nodeGPUs[expectedGpuGroup] = task.GPUGroups[gpuGroupIndex]
-						} else if gpuGroup != task.GPUGroups[gpuGroupIndex] {
-							t.Errorf(
-								"Test number: %d, name: %v, has failed. Task name: %v, "+
-									"running on GPU: %s, was expecting GPU index: %s",
-								testNumber, testMetadata.Name, taskId, task.GPUGroups, taskExpectedResult.GPUGroups,
-							)
-						}
+					task.IsSharedGPUAllocation() {
+					if err := groupMatcher.match(task.NodeName, task.GPUGroupIDs(), taskExpectedResult.GPUGroups); err != nil {
+						t.Errorf("Test number: %d, name: %v, has failed. Task name: %v, %v",
+							testNumber, testMetadata.Name, taskId, err)
 					}
 				}
 
@@ -303,6 +311,7 @@ func MatchExpectedAndRealTasks(t *testing.T, testNumber int, testMetadata TestTo
 		ssnNode, found := ssn.ClusterInfo.Nodes[nodeName]
 		if !found {
 			t.Errorf("Test number: %d, name: %v, has failed. Couldn't find node: %v for expected nodes resources.", testNumber, testMetadata.Name, nodeName)
+			continue
 		}
 
 		gpuIdx := resource_info.GPUIndex
@@ -312,6 +321,90 @@ func MatchExpectedAndRealTasks(t *testing.T, testNumber int, testMetadata TestTo
 
 		if nodeExpectedResources.IdleGPUs != ssnNode.IdleVector.Get(gpuIdx) {
 			t.Errorf("Test number: %d, name: %v, has failed. Node name: %v, actual Idle GPUs: %v, was expecting Idle GPUs: %v", testNumber, testMetadata.Name, nodeName, ssnNode.IdleVector.Get(gpuIdx), nodeExpectedResources.IdleGPUs)
+		}
+
+		matchNUMAZonesAvailable(t, testNumber, testMetadata.Name, nodeName, ssnNode, nodeExpectedResources.NUMAZonesAvailable)
+	}
+}
+
+// gpuGroupMatcher checks which tasks share a GPU on each node. Labels are placeholders, since new
+// groups get generated IDs; tasks without labels are skipped.
+type gpuGroupMatcher struct {
+	labelToGroup map[string]map[string]string
+	groupToLabel map[string]map[string]string
+}
+
+func newGPUGroupMatcher() *gpuGroupMatcher {
+	return &gpuGroupMatcher{
+		labelToGroup: map[string]map[string]string{},
+		groupToLabel: map[string]map[string]string{},
+	}
+}
+
+func (m *gpuGroupMatcher) match(nodeName string, actual, expected []string) error {
+	if len(expected) == 0 {
+		return nil
+	}
+	if len(actual) != len(expected) {
+		return fmt.Errorf("running on GPU groups: %v, was expecting GPU group labels: %v", actual, expected)
+	}
+	if m.labelToGroup[nodeName] == nil {
+		m.labelToGroup[nodeName] = map[string]string{}
+		m.groupToLabel[nodeName] = map[string]string{}
+	}
+	for i, label := range expected {
+		group := actual[i]
+		if knownGroup, found := m.labelToGroup[nodeName][label]; found && knownGroup != group {
+			return fmt.Errorf("on node %v GPU group label %s is GPU group %s for another task, "+
+				"but this task got GPU group %s", nodeName, label, knownGroup, group)
+		}
+		if knownLabel, found := m.groupToLabel[nodeName][group]; found && knownLabel != label {
+			return fmt.Errorf("on node %v GPU group %s has label %s for another task, "+
+				"but this task expected label %s", nodeName, group, knownLabel, label)
+		}
+		m.labelToGroup[nodeName][label] = group
+		m.groupToLabel[nodeName][group] = label
+	}
+	return nil
+}
+
+// sameZoneIndices reports whether two zone-index slices hold the same indices, ignoring order.
+func sameZoneIndices(got, want []int) bool {
+	gotSorted := append([]int(nil), got...)
+	wantSorted := append([]int(nil), want...)
+	slices.Sort(gotSorted)
+	slices.Sort(wantSorted)
+	return slices.Equal(gotSorted, wantSorted)
+}
+
+func matchNUMAZonesAvailable(
+	t *testing.T, testNumber int, testName, nodeName string,
+	ssnNode *node_info.NodeInfo, expected map[int]map[v1.ResourceName]string,
+) {
+	if expected == nil {
+		return
+	}
+	if ssnNode.NumaTopology == nil {
+		t.Errorf("Test number: %d, name: %v, has failed. Node %v has no NumaTopology but NUMAZonesAvailable was expected", testNumber, testName, nodeName)
+		return
+	}
+	for zoneIndex, resources := range expected {
+		if zoneIndex < 0 || zoneIndex >= len(ssnNode.NumaTopology.Zones) {
+			t.Errorf("Test number: %d, name: %v, has failed. Node %v zone index %d out of range (%d zones)", testNumber, testName, nodeName, zoneIndex, len(ssnNode.NumaTopology.Zones))
+			continue
+		}
+		zone := ssnNode.NumaTopology.Zones[zoneIndex]
+		vectorMap := ssnNode.NumaTopology.VectorMap
+		for name, want := range resources {
+			expected := resource_info.NewResourceVectorFromResourceList(v1.ResourceList{name: resource.MustParse(want)}, vectorMap)
+			idx := vectorMap.GetIndex(name)
+			if idx < 0 {
+				t.Errorf("Test number: %d, name: %v, has failed. Node %v zone %d resource %v missing from vector map", testNumber, testName, nodeName, zoneIndex, name)
+				continue
+			}
+			if zone.Available.Get(idx) != expected.Get(idx) {
+				t.Errorf("Test number: %d, name: %v, has failed. Node %v zone %d resource %v: actual Available %v, was expecting %v", testNumber, testName, nodeName, zoneIndex, name, zone.Available.Get(idx), want)
+			}
 		}
 	}
 }
@@ -327,7 +420,7 @@ func GetTestCacheMock(
 	}
 
 	if cacheRequirements.NumberOfCacheBinds != 0 {
-		cacheMock.EXPECT().Bind(Any(), Any(), Any()).Return(nil).MaxTimes(cacheRequirements.NumberOfCacheBinds)
+		cacheMock.EXPECT().Bind(Any(), Any(), Any(), Any()).Return(nil).MaxTimes(cacheRequirements.NumberOfCacheBinds)
 	}
 
 	fakeClient := fake.NewSimpleClientset(additionalObjects...)
@@ -354,6 +447,13 @@ func GetTestCacheMock(
 	if cacheRequirements.NumberOfCacheEvictions != 0 {
 		cacheMock.EXPECT().Evict(Any(), Any(), Any(), Any()).
 			Return(nil).MaxTimes(cacheRequirements.NumberOfCacheEvictions)
+	}
+
+	if cacheRequirements.NumberOfPodGroupEvictionEvents != 0 {
+		cacheMock.EXPECT().RecordPodGroupEvictionEvent(Any(), Any()).
+			Times(cacheRequirements.NumberOfPodGroupEvictionEvents)
+	} else {
+		cacheMock.EXPECT().RecordPodGroupEvictionEvent(Any(), Any()).AnyTimes()
 	}
 
 	if cacheRequirements.NumberOfPipelineActions != 0 {

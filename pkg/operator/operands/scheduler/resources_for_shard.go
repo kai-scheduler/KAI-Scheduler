@@ -24,14 +24,17 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/kai-scheduler/KAI-scheduler/cmd/scheduler/app/options"
-	kaiv1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common"
 	usagedbapi "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	kaiv1scheduler "github.com/kai-scheduler/api/kai/v1/scheduler"
 )
 
 const (
 	invalidJobDepthMapError = "the scheduler's actions are %s. %s isn't one of them, making the queueDepthPerAction invalid"
+	goMemLimitRatioEnv      = "KAI_GOMEMLIMIT_RATIO"
 )
 
 func (s *SchedulerForShard) deploymentForShard(
@@ -84,10 +87,18 @@ func (s *SchedulerForShard) deploymentForShard(
 			SubPath:   "config.yaml",
 		},
 	}
-	deployment.Spec.Template.Spec.Containers[0].Env = []corev1.EnvVar{
+	goMemLimitRatio := 0.9
+	if shard.Spec.GoMemLimitRatio != nil {
+		goMemLimitRatio = *shard.Spec.GoMemLimitRatio
+	}
+	env := []corev1.EnvVar{
 		{
 			Name:  "GOGC",
 			Value: fmt.Sprintf("%d", *config.GOGC),
+		},
+		{
+			Name:  goMemLimitRatioEnv,
+			Value: strconv.FormatFloat(goMemLimitRatio, 'f', -1, 64),
 		},
 		{
 			Name: "NAMESPACE",
@@ -98,6 +109,17 @@ func (s *SchedulerForShard) deploymentForShard(
 			},
 		},
 	}
+	if shard.Spec.GoMemLimit != nil {
+		goMemLimit := shard.Spec.GoMemLimit.Value()
+		if goMemLimit <= 0 {
+			return nil, fmt.Errorf("goMemLimit must be greater than zero")
+		}
+		env = append(env, corev1.EnvVar{
+			Name:  "GOMEMLIMIT",
+			Value: strconv.FormatInt(goMemLimit, 10),
+		})
+	}
+	deployment.Spec.Template.Spec.Containers[0].Env = append(deployment.Spec.Template.Spec.Containers[0].Env, env...)
 	deployment.Spec.Template.Spec.Containers[0].Args = containerArgs
 	deployment.Spec.Template.Spec.Volumes = []corev1.Volume{
 		{
@@ -134,6 +156,12 @@ func (s *SchedulerForShard) configMapForShard(
 	innerConfig.Tiers = []conf.Tier{{Plugins: resolvePlugins(shard.Spec.Plugins)}}
 	actions := resolveActions(shard.Spec.Actions)
 	innerConfig.Actions = strings.Join(actions, ", ")
+	if err = validateScenarioSearchBudgets(shard.Spec.ScenarioSearchBudgets); err != nil {
+		return nil, err
+	}
+	if shard.Spec.ScenarioSearchBudgets != nil {
+		innerConfig.ScenarioSearchBudgets = shard.Spec.ScenarioSearchBudgets.DeepCopy()
+	}
 
 	if len(shard.Spec.QueueDepthPerAction) > 0 {
 		if err = validateJobDepthMap(shard, innerConfig, actions); err != nil {
@@ -169,6 +197,72 @@ func validateJobDepthMap(shard *kaiv1.SchedulingShard, innerConfig conf.Schedule
 	return nil
 }
 
+var validScenarioSearchActionKeys = []string{
+	constants.ActionDefault,
+	constants.ActionReclaim,
+	constants.ActionPreempt,
+	constants.ActionConsolidation,
+}
+
+func validateScenarioSearchBudgets(config *kaiv1.ScenarioSearchBudgets) error {
+	if config == nil {
+		return nil
+	}
+	if err := validateDurationMap(
+		"maxActionSearchDuration", config.MaxActionSearchDuration, validScenarioSearchActionKeySet(), validScenarioSearchActionKeys,
+	); err != nil {
+		return err
+	}
+	if err := validateDurationMap("maxGeneratorSearchDuration", config.MaxGeneratorSearchDuration, nil, nil); err != nil {
+		return err
+	}
+	return validateMinJobBudget(config.MinJobSearchDuration, config.MaxJobSearchDuration)
+}
+
+func validScenarioSearchActionKeySet() map[string]struct{} {
+	validKeys := make(map[string]struct{}, len(validScenarioSearchActionKeys))
+	for _, key := range validScenarioSearchActionKeys {
+		validKeys[key] = struct{}{}
+	}
+	return validKeys
+}
+
+func validateDurationMap(fieldName string, durations map[string]metav1.Duration, validKeys map[string]struct{}, validKeyNames []string) error {
+	for key, duration := range durations {
+		if validKeys != nil {
+			if _, found := validKeys[key]; !found {
+				return fmt.Errorf(
+					"%s contains invalid action key %q; valid action keys: %s",
+					fieldName, key, strings.Join(validKeyNames, ", "),
+				)
+			}
+		}
+		if duration.Duration < 0 {
+			return fmt.Errorf("%s[%q] must be non-negative", fieldName, key)
+		}
+	}
+	return nil
+}
+
+func validateMinJobBudget(minJobBudget, maxJobBudget *metav1.Duration) error {
+	if minJobBudget == nil || maxJobBudget == nil {
+		return nil
+	}
+	if maxJobBudget.Duration < 0 {
+		return fmt.Errorf("maxJobSearchDuration must be non-negative")
+	}
+	if minJobBudget.Duration < 0 {
+		return fmt.Errorf("minJobSearchDuration must be non-negative")
+	}
+	if maxJobBudget.Duration == 0 {
+		return nil
+	}
+	if minJobBudget.Duration >= maxJobBudget.Duration {
+		return fmt.Errorf("minJobSearchDuration must be less than maxJobSearchDuration")
+	}
+	return nil
+}
+
 func getUsageDBConfig(shard *kaiv1.SchedulingShard, kaiConfig *kaiv1.Config) (*usagedbapi.UsageDBConfig, error) {
 	// Check for nil inputs
 	if shard == nil {
@@ -191,11 +285,13 @@ func getUsageDBConfig(shard *kaiv1.SchedulingShard, kaiConfig *kaiv1.Config) (*u
 	if usageDBConfig.ConnectionString == "" && usageDBConfig.ConnectionStringEnvVar == "" {
 		// Use prometheus from config
 		if kaiConfig.Spec.Prometheus != nil &&
+			kaiConfig.Spec.Prometheus.ExternalPrometheusUrl != nil &&
+			*kaiConfig.Spec.Prometheus.ExternalPrometheusUrl != "" {
+			usageDBConfig.ConnectionString = *kaiConfig.Spec.Prometheus.ExternalPrometheusUrl
+		} else if kaiConfig.Spec.Prometheus != nil &&
 			kaiConfig.Spec.Prometheus.Enabled != nil &&
 			*kaiConfig.Spec.Prometheus.Enabled {
 			usageDBConfig.ConnectionString = fmt.Sprintf("http://usage-prometheus.%s.svc.cluster.local:9090", kaiConfig.Spec.Namespace)
-		} else if kaiConfig.Spec.Prometheus != nil && kaiConfig.Spec.Prometheus.ExternalPrometheusUrl != nil {
-			usageDBConfig.ConnectionString = *kaiConfig.Spec.Prometheus.ExternalPrometheusUrl
 		} else {
 			return nil, fmt.Errorf("prometheus connection string not configured: either enable internal prometheus or configure external TSDB connection URL")
 		}
@@ -225,7 +321,11 @@ func (s *SchedulerForShard) serviceForShard(
 	if service.Annotations == nil {
 		service.Annotations = map[string]string{}
 	}
-	service.Annotations["prometheus.io/scrape"] = "true"
+	prometheusScrape := "true"
+	if kaiConfig.Spec.Prometheus.ServiceMonitor != nil && kaiConfig.Spec.Prometheus.ServiceMonitor.Enabled != nil && *kaiConfig.Spec.Prometheus.ServiceMonitor.Enabled {
+		prometheusScrape = "false"
+	}
+	service.Annotations["prometheus.io/scrape"] = prometheusScrape
 
 	service.Spec.ClusterIP = "None"
 	service.Spec.Ports = []corev1.ServicePort{
@@ -253,6 +353,22 @@ func (s *SchedulerForShard) serviceForShard(
 	return service, err
 }
 
+// schedulerServiceMetricsTargetPort returns the container TCP port for scheduler HTTP
+// metrics from SchedulerService, preferring targetPort over port.
+func schedulerServiceMetricsTargetPort(schedulerConfig *kaiv1scheduler.Scheduler) (int32, bool) {
+	if schedulerConfig == nil || schedulerConfig.SchedulerService == nil {
+		return 0, false
+	}
+	svc := schedulerConfig.SchedulerService
+	if svc.TargetPort != nil {
+		return int32(*svc.TargetPort), true
+	}
+	if svc.Port != nil {
+		return int32(*svc.Port), true
+	}
+	return 0, false
+}
+
 func buildArgsList(
 	shard *kaiv1.SchedulingShard, kaiConfig *kaiv1.Config, configName string,
 ) ([]string, error) {
@@ -270,9 +386,12 @@ func buildArgsList(
 		fmt.Sprintf("--%s=%s", "queue-label-key", *kaiConfig.Spec.Global.QueueLabelKey),
 	}
 
-	if kaiConfig.Spec.Scheduler.SchedulerService.Port != nil {
-		portNumberString := strconv.Itoa(*kaiConfig.Spec.Scheduler.SchedulerService.Port)
-		args = append(args, fmt.Sprintf("--%s=:%s", "listen-address", portNumberString))
+	if kaiConfig.Spec.Global.GpuSharingMode != nil {
+		args = append(args, fmt.Sprintf("--%s=%s", "gpu-sharing-mode", *kaiConfig.Spec.Global.GpuSharingMode))
+	}
+
+	if metricsPort, ok := schedulerServiceMetricsTargetPort(kaiConfig.Spec.Scheduler); ok {
+		args = append(args, fmt.Sprintf("--%s=:%d", "listen-address", metricsPort))
 	}
 
 	if kaiConfig.Spec.QueueController.MetricsNamespace != nil {
@@ -300,6 +419,21 @@ func configMapName(config *kaiv1.Config, shard *kaiv1.SchedulingShard) string {
 
 func DeploymentName(config *kaiv1.Config, shard *kaiv1.SchedulingShard) string {
 	return fmt.Sprintf("%s-%s", *config.Spec.Global.SchedulerName, shard.Name)
+}
+
+func (s *SchedulerForShard) podDisruptionBudgetForShard(
+	ctx context.Context, readerClient client.Reader,
+	kaiConfig *kaiv1.Config, shard *kaiv1.SchedulingShard,
+) (client.Object, error) {
+	config := kaiConfig.Spec.Scheduler
+	return common.PodDisruptionBudgetForKAIConfig(
+		ctx,
+		readerClient,
+		kaiConfig.Spec.Namespace,
+		DeploymentName(kaiConfig, shard),
+		config.Replicas,
+		config.Service,
+	)
 }
 
 // serviceName for the per-shard scheduler Service.
@@ -332,7 +466,10 @@ func (s *SchedulerForShard) endpointSliceForShard(
 
 	svcName := serviceName(kaiConfig, shard)
 	namespace := kaiConfig.Spec.Namespace
-	port := int32(*schedulerConfig.SchedulerService.Port)
+	metricsPort, ok := schedulerServiceMetricsTargetPort(schedulerConfig)
+	if !ok {
+		return nil, fmt.Errorf("scheduler metrics target port is not configured")
+	}
 
 	es := &discoveryv1.EndpointSlice{
 		TypeMeta: metav1.TypeMeta{
@@ -351,7 +488,7 @@ func (s *SchedulerForShard) endpointSliceForShard(
 		Ports: []discoveryv1.EndpointPort{
 			{
 				Name:     ptr.To("http-metrics"),
-				Port:     ptr.To(port),
+				Port:     ptr.To(metricsPort),
 				Protocol: ptr.To(corev1.ProtocolTCP),
 			},
 		},

@@ -5,8 +5,8 @@ package consolidation_test
 
 import (
 	"testing"
+	"time"
 
-	kaiv1alpha1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1alpha1"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/integration_tests_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
@@ -16,11 +16,26 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
+	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestConsolidateIntegrationTest(t *testing.T) {
 	integration_tests_utils.RunTests(t, getConsolidateTestsMetadata())
+}
+
+func TestConsolidationHonorsMinRuntime(t *testing.T) {
+	metadata := getConsolidateTestsMetadata()[0]
+	metadata.TestTopologyBasic.Name = "minimum runtime prevents consolidation of fragmented running jobs"
+	metadata.Queues[0].ConsolidationMinRuntime = &v1.Duration{Duration: time.Hour}
+	metadata.JobExpectedResults["running_job1"] = test_utils.TestExpectedResultBasic{
+		NodeName: "node1", GPUsRequired: 1, Status: pod_status.Running,
+	}
+	metadata.JobExpectedResults["pending_job0"] = test_utils.TestExpectedResultBasic{
+		GPUsRequired: 2, Status: pod_status.Pending,
+	}
+	metadata.Mocks.CacheRequirements = &test_utils.CacheMocking{}
+	integration_tests_utils.RunTests(t, []integration_tests_utils.TestTopologyMetadata{metadata})
 }
 
 func getConsolidateTestsMetadata() []integration_tests_utils.TestTopologyMetadata {

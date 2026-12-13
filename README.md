@@ -36,13 +36,14 @@ It can run alongside other schedulers installed on the cluster.
 - Bin Packing & Spread Scheduling: Optimize node usage either by minimizing fragmentation (bin-packing) or increasing resiliency and load balancing (spread scheduling).
 - [Workload Priority](docs/priority/README.md): Prioritize workloads effectively within queues.
 - [Separation of workload priority and preemptibility](https://github.com/kai-scheduler/KAI-scheduler/tree/main/docs/developer/designs/priority-preemptibility-separation): supports separation of workload priority and workloads preemptibility as two independent policies
-- [Hierarchical Queues](docs/queues/README.md): Manage workloads with two-level queue hierarchies for flexible organizational control.
+- [Hierarchical Queues](docs/queues/README.md): Apply quotas, limits, priorities, and fairness policies across multi-level queue hierarchies for flexible organizational control.
 - [Resource distribution](docs/fairness/README.md#resource-division-algorithm): Customize quotas, over-quota weights, limits, and priorities per queue.
 - [Fairness Policies](docs/fairness/README.md#reclaim-strategies): Ensure equitable resource distribution using Dominant Resource Fairness (DRF) and resource reclamation across queues.
 - [Time-based Fairshare](https://github.com/kai-scheduler/KAI-scheduler/tree/main/docs/time-based-fairshare): Over-time fair usage of resources, considering historical usage, time decay, and other parameters for fine-tuning.
 - [Min-guaranteed-runtime](https://github.com/kai-scheduler/KAI-scheduler/tree/main/docs/developer/designs/min-runtime): ensures a time period in which the scheduler must not preempt or reclaim a running workload, even if preemptible.
 - Workload Consolidation: Reallocate running workloads intelligently to reduce fragmentation and increase cluster utilization.
 - [Elastic Workloads](docs/elastic/README.md): Dynamically scale workloads within defined minimum and maximum pod or SubGroup thresholds.
+- [Background Pods](docs/background-pods/README.md): Run maintenance workloads that the scheduler plans around and evicts on demand, so they never hold capacity from users.
 - Dynamic Resource Allocation (DRA): Support vendor-specific hardware resources through Kubernetes ResourceClaims (e.g., GPUs from NVIDIA or AMD).
 - [Topology-Aware Scheduling (TAS)](https://github.com/kai-scheduler/KAI-scheduler/tree/main/docs/topology): supports optimized placement with [topology aware scheduling](https://github.com/kai-scheduler/KAI-scheduler/tree/main/docs/developer/designs/topology-awareness) and hierarchical topology aware scheduling for [Hierarchical PodGroups](https://github.com/kai-scheduler/KAI-scheduler/tree/main/docs/developer/designs/hierarchical-podgroup).
 - [Hierarchical PodGroups](https://github.com/kai-scheduler/KAI-scheduler/tree/main/docs/developer/designs/hierarchical-podgroup): supports gang scheduling with optimized topology aware scheduling of multi-level workloads, such as distributed and disaggregated workloads such as Dynamo/Grove.
@@ -76,6 +77,7 @@ KAI Scheduler can be installed:
 
 - **From Production (Recommended)**
 - **From Source (Build it Yourself)**
+- **With ArgoCD (GitOps)** - see the [GitOps installation guide](docs/gitops/README.md)
 
 #### Install from Production
 
@@ -97,9 +99,12 @@ Follow the instructions [here](docs/developer/building-from-source.md)
 When `gpu-operator` <v25.10.0 is installed, the following flag should be added to the installation command:
 
 ```
---set admission.gpuPodRuntimeClassName=null
+--set-string admission.gpuFractionRuntimeClassName=""
 ```
-If CDI is enabled also add `--set binder.cdiEnabled=true`.
+
+Do not set this value to `null`; an unset value is defaulted by the operator to `nvidia`.
+If CDI is enabled, add `--set binder.cdiEnabled=true` to the installation command.
+
 ## Support & Breaking changes
 
 For details on our release lifecycle, LTS versions, and supported releases, see the [Support Policy](SUPPORT.md).
@@ -109,6 +114,10 @@ Refer to the [Breaking Changes](https://github.com/kai-scheduler/KAI-scheduler/b
 ## Quick Start
 
 To start scheduling workloads with KAI Scheduler, please continue to [Quick Start example](docs/quickstart/README.md)
+
+## Agent Skills
+
+Repo-local agent skills live under [`.agents/`](.agents/README.md). This directory is the shared source of truth for reusable agent workflows in this repository, including Codex and Claude Code integrations.
 
 ## Roadmap
 
@@ -125,12 +134,12 @@ Please have a look at KAI-scheduler's [contribution guide](https://github.com/ka
 
 ### Slack
 
-Join the [CNCF Slack](https://communityinviter.com/apps/cloud-native/cncf) first and visit the [#kai-scheduler](https://cloud-native.slack.com/archives/kai-scheduler) channel.
+Join the [CNCF Slack](https://slack.cncf.io/) first and visit the [#kai-scheduler](https://cloud-native.slack.com/archives/kai-scheduler) channel.
 
 ### Bi-weekly Community Call
 
 **When:** Every other Monday at 17:00 CEST  
-[Convert to your time zone](https://dateful.com/time-zone-converter?t=17&tz2=Germany) | [Add to your calendar](https://calendar.google.com/calendar/event?action=TEMPLATE&tmeid=N2Q2bjhoNXAzMGc0cWpnZTQ4OGtpdXFhanFfMjAyNTA2MDlUMTUwMDAwWiAxZjQ2OTZiOWVlM2JiMWE1ZWIzMTAwODBkNDZiZmMwMDZjNTUxYWFiZmU1YTM3ZGM2YTc0NTFhYmNhMmE1ODk0QGc&tmsrc=1f4696b9ee3bb1a5eb310080d46bfc006c551aabfe5a37dc6a7451abca2a5894%40group.calendar.google.com&scp=ALL)  | [Meeting notes & agenda](https://docs.google.com/document/d/13K7NGdPebOstlrsif1YLjGz1x-aJafMXeIgqbO7WghI/edit?usp=sharing)
+[Join the meeting](https://zoom-lfx.platform.linuxfoundation.org/meeting/92225007087?password=ad44d3f0-c190-4258-bc42-7fde015e61ce) | [Convert to your time zone](https://dateful.com/time-zone-converter?t=17&tz2=Germany) | [Add to your calendar](https://calendar.google.com/calendar/u/0?cid=MWY0Njk2YjllZTNiYjFhNWViMzEwMDgwZDQ2YmZjMDA2YzU1MWFhYmZlNWEzN2RjNmE3NDUxYWJjYTJhNTg5NEBncm91cC5jYWxlbmRhci5nb29nbGUuY29t)  | [Meeting notes & agenda](https://docs.google.com/document/d/13K7NGdPebOstlrsif1YLjGz1x-aJafMXeIgqbO7WghI/edit?usp=sharing)
 
 ### Mailing List
 

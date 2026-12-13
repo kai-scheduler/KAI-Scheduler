@@ -14,11 +14,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	kaiv1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1"
-	kaiprometheus "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1/prometheus"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common"
 	test_utils "github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common/test_utils"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	kaiprometheus "github.com/kai-scheduler/api/kai/v1/prometheus"
 
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	corev1 "k8s.io/api/core/v1"                                                // nolint:unused
@@ -63,6 +63,25 @@ var _ = Describe("Prometheus", func() {
 		})
 
 		Context("when Prometheus is disabled", func() {
+			It("should stop checking objects after Prometheus is disabled", func(ctx context.Context) {
+				Expect(fakeKubeClient.Create(ctx, getPrometheusCRD())).To(Succeed())
+				objects, err := prometheus.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(objects).NotTo(BeEmpty())
+
+				kaiConfig.Spec.Prometheus.Enabled = ptr.To(false)
+				objects, err = prometheus.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(objects).To(BeEmpty())
+
+				deployed, err := prometheus.IsDeployed(ctx, fakeKubeClient)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(deployed).To(BeTrue())
+				available, err := prometheus.IsAvailable(ctx, fakeKubeClient)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(available).To(BeTrue())
+			})
+
 			It("should return no objects when no Prometheus instance exists", func(ctx context.Context) {
 				kaiConfig.Spec.Prometheus.Enabled = ptr.To(false)
 				objects, err := prometheus.DesiredState(ctx, fakeKubeClient, kaiConfig)

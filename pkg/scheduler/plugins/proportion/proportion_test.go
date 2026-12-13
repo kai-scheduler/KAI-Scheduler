@@ -16,7 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
@@ -29,7 +28,9 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	k8splugins "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/k8s_internal/plugins"
+	rec "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/reclaimable"
 	rs "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_share"
+	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
 const schedulerName = "kai-scheduler"
@@ -39,6 +40,27 @@ var testVectorMap = resource_info.NewResourceVectorMap()
 func TestSetFairShare(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Proportion Suite")
+}
+
+func TestBuildReclaimerInfoDoesNotAllocate(t *testing.T) {
+	vectorMap := resource_info.NewResourceVectorMap()
+	reclaimer := podgroup_info.NewPodGroupInfoWithVectorMap("reclaimer", vectorMap)
+	reclaimer.Name = "reclaimer"
+	reclaimer.Namespace = "namespace"
+	reclaimer.Queue = "queue"
+	plugin := &proportionPlugin{}
+	var info rec.ReclaimerInfo
+
+	allocations := testing.AllocsPerRun(100, func() {
+		info = plugin.buildReclaimerInfo(reclaimer, nil, podgroup_info.PartialTaskAllocation)
+	})
+
+	if info.Name != reclaimer.Name || info.Namespace != reclaimer.Namespace || info.Queue != reclaimer.Queue {
+		t.Fatalf("unexpected reclaimer info: %#v", info)
+	}
+	if allocations != 0 {
+		t.Fatalf("expected zero allocations, got %v", allocations)
+	}
 }
 
 var _ = Describe("Set Fair Share in Proportion", func() {
@@ -1002,6 +1024,18 @@ var _ = Describe("New", func() {
 			plugin := New(args).(*proportionPlugin)
 			Expect(plugin.pluginArguments).To(Equal(args))
 			Expect(plugin.relcaimerSaturationMultiplier).To(Equal(1.0))
+		})
+
+		It("should default queuePriorityInQuotaReclaim to false", func() {
+			plugin := New(args).(*proportionPlugin)
+			Expect(plugin.queuePriorityInQuotaReclaim).To(Equal(false))
+		})
+
+		It("should handle queuePriorityInQuotaReclaim arg", func() {
+			args := framework.PluginArguments{"queuePriorityInQuotaReclaim": "true"}
+			plugin := New(args).(*proportionPlugin)
+			Expect(plugin.pluginArguments).To(Equal(args))
+			Expect(plugin.queuePriorityInQuotaReclaim).To(Equal(true))
 		})
 	})
 })

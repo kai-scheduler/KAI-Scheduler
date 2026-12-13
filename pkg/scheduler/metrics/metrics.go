@@ -20,10 +20,18 @@ limitations under the License.
 package metrics
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto" // auto-registry collectors in default registry
+	"gopkg.in/yaml.v3"
+	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/labels"
+
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/utils"
+	commonconstants "github.com/kai-scheduler/api/constants"
+	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 const (
@@ -35,27 +43,36 @@ const (
 )
 
 var (
-	currentAction               string
-	e2eSchedulingLatency        prometheus.Gauge
-	openSessionLatency          prometheus.Gauge
-	closeSessionLatency         prometheus.Gauge
-	pluginSchedulingLatency     *prometheus.GaugeVec
-	actionSchedulingLatency     *prometheus.GaugeVec
-	taskSchedulingLatency       prometheus.Histogram
-	taskBindLatency             prometheus.Histogram
-	podgroupsScheduledByAction  *prometheus.CounterVec
-	podgroupsConsideredByAction *prometheus.CounterVec
-	scenariosSimulatedByAction  *prometheus.CounterVec
-	scenariosFilteredByAction   *prometheus.CounterVec
-	preemptionAttempts          prometheus.Counter
-	queueFairShareCPU           *prometheus.GaugeVec
-	queueFairShareMemory        *prometheus.GaugeVec
-	queueFairShareGPU           *prometheus.GaugeVec
-	queueCPUUsage               *prometheus.GaugeVec
-	queueMemoryUsage            *prometheus.GaugeVec
-	queueGPUUsage               *prometheus.GaugeVec
-	usageQueryLatency           *prometheus.HistogramVec
-	podGroupEvictedPodsTotal    *prometheus.CounterVec
+	currentAction                                  string
+	e2eSchedulingLatency                           prometheus.Gauge
+	openSessionLatency                             prometheus.Gauge
+	closeSessionLatency                            prometheus.Gauge
+	pluginSchedulingLatency                        *prometheus.GaugeVec
+	actionSchedulingLatency                        *prometheus.GaugeVec
+	taskSchedulingLatency                          prometheus.Histogram
+	taskBindLatency                                prometheus.Histogram
+	podgroupsScheduledByAction                     *prometheus.CounterVec
+	podgroupsConsideredByAction                    *prometheus.CounterVec
+	scenariosSimulatedByAction                     *prometheus.CounterVec
+	scenariosFilteredByAction                      *prometheus.CounterVec
+	preemptionAttempts                             prometheus.Counter
+	queueFairShareCPU                              *prometheus.GaugeVec
+	queueFairShareMemory                           *prometheus.GaugeVec
+	queueFairShareGPU                              *prometheus.GaugeVec
+	queueCPUUsage                                  *prometheus.GaugeVec
+	queueMemoryUsage                               *prometheus.GaugeVec
+	queueGPUUsage                                  *prometheus.GaugeVec
+	usageQueryLatency                              *prometheus.HistogramVec
+	podGroupEvictedPodsTotal                       *prometheus.CounterVec
+	podGroupTimeToFirstAllocationSeconds           *prometheus.HistogramVec
+	podGroupEvictionEventsTotal                    *prometheus.CounterVec
+	scenarioSearchJobsTotal                        *prometheus.CounterVec
+	scenarioSearchActionBudgetConfiguredSeconds    *prometheus.GaugeVec
+	scenarioSearchJobBudgetConfiguredSeconds       prometheus.Gauge
+	scenarioSearchGeneratorBudgetConfiguredSeconds *prometheus.GaugeVec
+	scenarioSearchActionBudgetExhaustedTotal       *prometheus.CounterVec
+	scenarioSearchDurationSeconds                  *prometheus.HistogramVec
+	scenarioSearchScenariosTotal                   *prometheus.CounterVec
 )
 
 func init() {
@@ -151,7 +168,7 @@ func InitMetrics(namespace string) {
 		prometheus.CounterOpts{
 			Namespace: namespace,
 			Name:      "total_preemption_attempts",
-			Help:      "Total preemption attempts in the cluster till now",
+			Help:      "Total preemptions started by the scheduler, counted once per preemption regardless of the number of victims",
 		},
 	)
 
@@ -160,38 +177,38 @@ func InitMetrics(namespace string) {
 			Namespace: namespace,
 			Name:      "queue_fair_share_cpu_cores",
 			Help:      "CPU Fair share of queue, as a gauge. Value is in Cores",
-		}, []string{"queue_name"})
+		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
 	queueFairShareMemory = promauto.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Namespace: namespace,
 			Name:      "queue_fair_share_memory_gb",
 			Help:      "Memory Fair share of queue, as a gauge. Value is in GB",
-		}, []string{"queue_name"})
+		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
 	queueFairShareGPU = promauto.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Namespace: namespace,
 			Name:      "queue_fair_share_gpu",
 			Help:      "GPU Fair share of queue, as a gauge. Values in GPU devices",
-		}, []string{"queue_name"})
+		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
 
 	queueCPUUsage = promauto.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Namespace: namespace,
 			Name:      "queue_cpu_usage",
 			Help:      "CPU usage of queue, as a gauge. Units depend on UsageDB configuration",
-		}, []string{"queue_name"})
+		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
 	queueMemoryUsage = promauto.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Namespace: namespace,
 			Name:      "queue_memory_usage",
 			Help:      "Memory usage of queue, as a gauge. Units depend on UsageDB configuration",
-		}, []string{"queue_name"})
+		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
 	queueGPUUsage = promauto.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Namespace: namespace,
 			Name:      "queue_gpu_usage",
 			Help:      "GPU usage of queue, as a gauge. Units depend on UsageDB configuration",
-		}, []string{"queue_name"})
+		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
 
 	usageQueryLatency = promauto.NewHistogramVec(
 		prometheus.HistogramOpts{
@@ -206,7 +223,78 @@ func InitMetrics(namespace string) {
 			Namespace: namespace,
 			Name:      "pod_group_evicted_pods_total",
 			Help:      "Total number of pods evicted per pod group",
-		}, []string{"podgroup", "namespace", "uid", "nodepool", "action"})
+		}, []string{
+			"podgroup", "namespace", "nodepool", "action",
+			"owner_group", "owner_kind", "owner_name", "owner_uid", "subgroup",
+		})
+
+	podGroupEvictionEventsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "pod_group_eviction_events_total",
+			Help:      "Total number of committed eviction decisions per pod group",
+		}, []string{
+			"podgroup", "namespace", "nodepool", "action",
+			"owner_group", "owner_kind", "owner_name", "owner_uid",
+		})
+
+	podGroupTimeToFirstAllocationSeconds = promauto.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Namespace: namespace,
+			Name:      "pod_group_time_to_first_allocation_seconds",
+			Help:      "Seconds from pod group creation until its first allocation, per queue.",
+			Buckets:   prometheus.ExponentialBuckets(1, 2, 18),
+		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
+
+	scenarioSearchJobsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "scenario_search_jobs_total",
+			Help:      "Count of jobs considered by bounded scenario search.",
+		}, []string{"action", "result", "reduced_budget"})
+
+	scenarioSearchActionBudgetConfiguredSeconds = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "scenario_search_action_budget_configured_seconds",
+			Help:      "Configured action scenario search budget in seconds.",
+		}, []string{"action"})
+
+	scenarioSearchJobBudgetConfiguredSeconds = promauto.NewGauge(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "scenario_search_job_budget_configured_seconds",
+			Help:      "Configured per-job scenario search budget in seconds.",
+		})
+
+	scenarioSearchGeneratorBudgetConfiguredSeconds = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "scenario_search_generator_budget_configured_seconds",
+			Help:      "Configured generator scenario search budget in seconds.",
+		}, []string{"generator"})
+
+	scenarioSearchActionBudgetExhaustedTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "scenario_search_action_budget_exhausted_total",
+			Help:      "Count of action-level scenario search budget exhaustion events.",
+		}, []string{"action"})
+
+	scenarioSearchDurationSeconds = promauto.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Namespace: namespace,
+			Name:      "scenario_search_duration_seconds",
+			Help:      "Elapsed generator-search duration in seconds.",
+			Buckets:   prometheus.ExponentialBuckets(0.001, 2, 16),
+		}, []string{"action", "generator", "result"})
+
+	scenarioSearchScenariosTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: namespace,
+			Name:      "scenario_search_scenarios_total",
+			Help:      "Count of bounded-search scenarios by state.",
+		}, []string{"action", "generator", "state"})
 }
 
 // UpdateOpenSessionDuration updates latency for open session, including all plugins
@@ -268,11 +356,14 @@ func UpdateTaskBindDuration(startTime time.Time) {
 	taskBindLatency.Observe(float64(duration))
 }
 
-// UpdateQueueFairShare updates fair share of queue for a resource
-func UpdateQueueFairShare(queueName string, cpu, memory, gpu float64) {
-	queueFairShareCPU.WithLabelValues(queueName).Set(cpu)
-	queueFairShareMemory.WithLabelValues(queueName).Set(memory)
-	queueFairShareGPU.WithLabelValues(queueName).Set(gpu)
+// UpdateQueueFairShare updates fair share of queue for a resource.
+// queueName preserves the legacy queue_name label value (DisplayName when set, otherwise metadata.name).
+// queueMetadataName is always the Queue resource's metadata.name and is the recommended join key
+// against queue-controller metrics. queueDisplayName is the Queue's spec.displayName (empty when unset).
+func UpdateQueueFairShare(queueName, queueMetadataName, queueDisplayName string, cpu, memory, gpu float64) {
+	queueFairShareCPU.WithLabelValues(queueName, queueMetadataName, queueDisplayName).Set(cpu)
+	queueFairShareMemory.WithLabelValues(queueName, queueMetadataName, queueDisplayName).Set(memory)
+	queueFairShareGPU.WithLabelValues(queueName, queueMetadataName, queueDisplayName).Set(gpu)
 }
 
 func ResetQueueFairShare() {
@@ -281,11 +372,12 @@ func ResetQueueFairShare() {
 	queueFairShareGPU.Reset()
 }
 
-// UpdateQueueUsage updates usage of queue for a resource
-func UpdateQueueUsage(queueName string, cpu, memory, gpu float64) {
-	queueCPUUsage.WithLabelValues(queueName).Set(cpu)
-	queueMemoryUsage.WithLabelValues(queueName).Set(memory)
-	queueGPUUsage.WithLabelValues(queueName).Set(gpu)
+// UpdateQueueUsage updates usage of queue for a resource.
+// See UpdateQueueFairShare for the meaning of each label.
+func UpdateQueueUsage(queueName, queueMetadataName, queueDisplayName string, cpu, memory, gpu float64) {
+	queueCPUUsage.WithLabelValues(queueName, queueMetadataName, queueDisplayName).Set(cpu)
+	queueMemoryUsage.WithLabelValues(queueName, queueMetadataName, queueDisplayName).Set(memory)
+	queueGPUUsage.WithLabelValues(queueName, queueMetadataName, queueDisplayName).Set(gpu)
 }
 
 func ResetQueueUsage() {
@@ -303,9 +395,234 @@ func RegisterPreemptionAttempts() {
 	preemptionAttempts.Inc()
 }
 
-// RecordPodGroupEvictedPods records the number of pods evicted for a pod group
-func RecordPodGroupEvictedPods(name, namespace, uid, nodepool, action string, count int) {
-	podGroupEvictedPodsTotal.WithLabelValues(name, namespace, uid, nodepool, action).Add(float64(count))
+type topOwnerMetadata struct {
+	Name  string `yaml:"name"`
+	UID   string `yaml:"uid"`
+	Group string `yaml:"group"`
+	Kind  string `yaml:"kind"`
+}
+
+func ownerLabels(podGroup *enginev2alpha2.PodGroup) topOwnerMetadata {
+	var metadata topOwnerMetadata
+	if value := podGroup.Annotations[commonconstants.TopOwnerMetadataKey]; value != "" {
+		if err := yaml.Unmarshal([]byte(value), &metadata); err != nil {
+			return topOwnerMetadata{}
+		}
+	}
+	return metadata
+}
+
+func podGroupEvictionLabels(podGroup *enginev2alpha2.PodGroup, nodepool, action string) []string {
+	owner := ownerLabels(podGroup)
+	return []string{
+		podGroup.Name,
+		podGroup.Namespace,
+		nodepool,
+		action,
+		owner.Group,
+		owner.Kind,
+		owner.Name,
+		owner.UID,
+	}
+}
+
+// IncPodGroupEvictedPods records a single pod eviction for a pod group.
+func IncPodGroupEvictedPods(podGroup *enginev2alpha2.PodGroup, nodepool, action, subgroup string) {
+	labels := append(podGroupEvictionLabels(podGroup, nodepool, action), subgroup)
+	podGroupEvictedPodsTotal.WithLabelValues(labels...).Inc()
+}
+
+// IncPodGroupEvictionEvents records a committed eviction decision for a pod group.
+func IncPodGroupEvictionEvents(podGroup *enginev2alpha2.PodGroup, nodepool, action string) {
+	podGroupEvictionEventsTotal.WithLabelValues(podGroupEvictionLabels(podGroup, nodepool, action)...).Inc()
+}
+
+// InitPodGroupEvictionMetrics creates zero-valued series before the first eviction.
+// Pending PodGroups and PodGroups outside this scheduler shard are skipped so they do not allocate series.
+func InitPodGroupEvictionMetrics(
+	podGroup *enginev2alpha2.PodGroup,
+	partitionSelector labels.Selector,
+	nodePoolLabelKey string,
+	evictionActionNames []string,
+) {
+	if !matchesPartition(podGroup, partitionSelector) || !hasAllocatedResources(podGroup) {
+		return
+	}
+	initPodGroupEvictionSeries(podGroup, nodePoolLabelKey, evictionActionNames)
+}
+
+// InitPodGroupEvictionMetricsOnUpdate creates series when a PodGroup first holds resources,
+// adds series for new leaf subgroups, and deletes series for leaves that were removed.
+func InitPodGroupEvictionMetricsOnUpdate(
+	oldPodGroup, newPodGroup *enginev2alpha2.PodGroup,
+	partitionSelector labels.Selector,
+	nodePoolLabelKey string,
+	evictionActionNames []string,
+) {
+	if !matchesPartition(newPodGroup, partitionSelector) || !hasAllocatedResources(newPodGroup) {
+		return
+	}
+	if !hasAllocatedResources(oldPodGroup) {
+		initPodGroupEvictionSeries(newPodGroup, nodePoolLabelKey, evictionActionNames)
+		return
+	}
+
+	oldSubgroups := leafSubgroups(oldPodGroup.Spec.SubGroups)
+	oldLeaves := make(map[string]struct{}, len(oldSubgroups))
+	for _, subgroup := range oldSubgroups {
+		oldLeaves[subgroup] = struct{}{}
+	}
+	newSubgroups := leafSubgroups(newPodGroup.Spec.SubGroups)
+	newLeaves := make(map[string]struct{}, len(newSubgroups))
+	for _, subgroup := range newSubgroups {
+		newLeaves[subgroup] = struct{}{}
+	}
+
+	oldNodepool := utils.GetNodePoolNameFromLabels(oldPodGroup.Labels, nodePoolLabelKey)
+	for _, subgroup := range oldSubgroups {
+		if _, exists := newLeaves[subgroup]; exists {
+			continue
+		}
+		for _, action := range evictionActionNames {
+			deleteEvictedPodSeries(oldPodGroup, oldNodepool, action, subgroup)
+		}
+	}
+
+	newNodepool := utils.GetNodePoolNameFromLabels(newPodGroup.Labels, nodePoolLabelKey)
+	for _, subgroup := range newSubgroups {
+		if _, exists := oldLeaves[subgroup]; exists {
+			continue
+		}
+		for _, action := range evictionActionNames {
+			metricLabels := append(podGroupEvictionLabels(newPodGroup, newNodepool, action), subgroup)
+			podGroupEvictedPodsTotal.WithLabelValues(metricLabels...).Add(0)
+		}
+	}
+}
+
+func initPodGroupEvictionSeries(
+	podGroup *enginev2alpha2.PodGroup,
+	nodePoolLabelKey string,
+	evictionActionNames []string,
+) {
+	nodepool := utils.GetNodePoolNameFromLabels(podGroup.Labels, nodePoolLabelKey)
+	subgroups := leafSubgroups(podGroup.Spec.SubGroups)
+	for _, action := range evictionActionNames {
+		eventLabels := podGroupEvictionLabels(podGroup, nodepool, action)
+		podGroupEvictionEventsTotal.WithLabelValues(eventLabels...).Add(0)
+		for _, subgroup := range subgroups {
+			podLabels := append(eventLabels, subgroup)
+			podGroupEvictedPodsTotal.WithLabelValues(podLabels...).Add(0)
+		}
+	}
+}
+
+func matchesPartition(podGroup *enginev2alpha2.PodGroup, partitionSelector labels.Selector) bool {
+	return partitionSelector.Matches(labels.Set(podGroup.Labels))
+}
+
+func hasAllocatedResources(podGroup *enginev2alpha2.PodGroup) bool {
+	return resourceListHasQuantity(podGroup.Status.ResourcesStatus.Allocated) ||
+		resourceListHasQuantity(podGroup.Status.ResourcesStatus.AllocatedNonPreemptible)
+}
+
+func resourceListHasQuantity(resources v1.ResourceList) bool {
+	for _, quantity := range resources {
+		if !quantity.IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
+func leafSubgroups(subgroups []enginev2alpha2.SubGroup) []string {
+	if len(subgroups) == 0 {
+		return []string{""}
+	}
+
+	parents := make(map[string]struct{}, len(subgroups))
+	for _, subgroup := range subgroups {
+		if subgroup.Parent != nil {
+			parents[*subgroup.Parent] = struct{}{}
+		}
+	}
+
+	leaves := make([]string, 0, len(subgroups))
+	for _, subgroup := range subgroups {
+		if _, isParent := parents[subgroup.Name]; !isParent {
+			leaves = append(leaves, subgroup.Name)
+		}
+	}
+	return leaves
+}
+
+// DeletePodGroupEvictionMetrics removes this shard's series for a deleted pod group.
+// Each series is addressed by its full label values so Prometheus can drop the hashed entry.
+func DeletePodGroupEvictionMetrics(
+	podGroup *enginev2alpha2.PodGroup,
+	partitionSelector labels.Selector,
+	nodePoolLabelKey string,
+	evictionActionNames []string,
+) {
+	if !matchesPartition(podGroup, partitionSelector) {
+		return
+	}
+	deletePodGroupEvictionSeries(podGroup, nodePoolLabelKey, evictionActionNames)
+}
+
+func deletePodGroupEvictionSeries(
+	podGroup *enginev2alpha2.PodGroup,
+	nodePoolLabelKey string,
+	evictionActionNames []string,
+) {
+	nodepool := utils.GetNodePoolNameFromLabels(podGroup.Labels, nodePoolLabelKey)
+	for _, action := range evictionActionNames {
+		eventLabels := podGroupEvictionLabels(podGroup, nodepool, action)
+		podGroupEvictionEventsTotal.DeleteLabelValues(eventLabels...)
+		for _, subgroup := range leafSubgroups(podGroup.Spec.SubGroups) {
+			podGroupEvictedPodsTotal.DeleteLabelValues(append(eventLabels, subgroup)...)
+		}
+	}
+}
+
+func deleteEvictedPodSeries(podGroup *enginev2alpha2.PodGroup, nodepool, action, subgroup string) {
+	labelValues := append(podGroupEvictionLabels(podGroup, nodepool, action), subgroup)
+	podGroupEvictedPodsTotal.DeleteLabelValues(labelValues...)
+}
+
+// ObservePodGroupTimeToFirstAllocation records the seconds from a pod group's creation until its first
+// allocation. See UpdateQueueFairShare for the meaning of each label.
+func ObservePodGroupTimeToFirstAllocation(queueName, queueMetadataName, queueDisplayName string, wait time.Duration) {
+	podGroupTimeToFirstAllocationSeconds.WithLabelValues(queueName, queueMetadataName, queueDisplayName).
+		Observe(wait.Seconds())
+}
+
+func IncScenarioSearchJobs[A ~string](action A, result string, reducedBudget bool) {
+	scenarioSearchJobsTotal.WithLabelValues(string(action), result, strconv.FormatBool(reducedBudget)).Inc()
+}
+
+func SetScenarioSearchActionBudget[A ~string](action A, budget time.Duration) {
+	scenarioSearchActionBudgetConfiguredSeconds.WithLabelValues(string(action)).Set(budget.Seconds())
+}
+
+func SetScenarioSearchJobBudget(budget time.Duration) {
+	scenarioSearchJobBudgetConfiguredSeconds.Set(budget.Seconds())
+}
+
+func SetScenarioSearchGeneratorBudget(generator string, budget time.Duration) {
+	scenarioSearchGeneratorBudgetConfiguredSeconds.WithLabelValues(generator).Set(budget.Seconds())
+}
+
+func IncScenarioSearchActionBudgetExhausted[A ~string](action A) {
+	scenarioSearchActionBudgetExhaustedTotal.WithLabelValues(string(action)).Inc()
+}
+
+func ObserveScenarioSearchDuration[A ~string](action A, generator string, result string, duration time.Duration) {
+	scenarioSearchDurationSeconds.WithLabelValues(string(action), generator, result).Observe(duration.Seconds())
+}
+
+func IncScenarioSearchScenario[A ~string](action A, generator string, state string) {
+	scenarioSearchScenariosTotal.WithLabelValues(string(action), generator, state).Inc()
 }
 
 // Duration get the time since specified start

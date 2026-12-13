@@ -12,6 +12,7 @@ import (
 	"golang.org/x/exp/maps"
 	v1 "k8s.io/api/core/v1"
 
+	commonmath "github.com/kai-scheduler/KAI-scheduler/pkg/common/math"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info/resources"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 )
@@ -132,7 +133,7 @@ func (g *GpuResourceRequirement) Add(gg *GpuResourceRequirement) error {
 		g.count += gg.count
 	}
 	for name, ggQuant := range gg.draGpuCounts {
-		g.draGpuCounts[name] += ggQuant
+		g.draGpuCounts[name] = commonmath.SaturatingAdd(g.draGpuCounts[name], ggQuant)
 	}
 	for name, ggQuant := range gg.migResources {
 		g.migResources[name] += ggQuant
@@ -203,7 +204,7 @@ func (g *GpuResourceRequirement) DraGpuCounts() map[string]int64 {
 func (g *GpuResourceRequirement) GetDraGpusCount() int64 {
 	count := int64(0)
 	for _, singleClaimCount := range g.draGpuCounts {
-		count += singleClaimCount
+		count = commonmath.SaturatingAdd(count, singleClaimCount)
 	}
 	return count
 }
@@ -222,6 +223,16 @@ func (g *GpuResourceRequirement) GpuMemory() int64 {
 
 func (g *GpuResourceRequirement) GPUs() float64 {
 	return getExtendedResourceGpus(g.portion, g.count)
+}
+
+// GpuMemoryAsGpuFraction converts a GPU-memory request into an equivalent whole-GPU
+// quota amount using gpuDeviceMemory as the per-device memory basis. Returns 0 for
+// non-memory requests or non-positive gpuDeviceMemory.
+func (g *GpuResourceRequirement) GpuMemoryAsGpuFraction(gpuDeviceMemory int64) float64 {
+	if g.gpuMemory <= 0 || gpuDeviceMemory <= 0 {
+		return 0
+	}
+	return float64(g.count) * (float64(g.gpuMemory) / float64(gpuDeviceMemory))
 }
 
 func (g *GpuResourceRequirement) GetNumOfGpuDevices() int64 {

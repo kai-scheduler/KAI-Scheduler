@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	nrtv1alpha2 "github.com/k8stopologyawareschedwg/noderesourcetopology-api/pkg/apis/topology/v1alpha2"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 	corev1 "k8s.io/api/core/v1"
@@ -17,24 +18,18 @@ import (
 	storage "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/tools/cache"
+	"k8s.io/dynamic-resource-allocation/deviceclass/extendedresourcecache"
+	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
 
-	kaiv1alpha1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1alpha1"
+	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
 
-	kubeAiSchedulerClient "github.com/kai-scheduler/KAI-scheduler/pkg/apis/client/clientset/versioned"
-	kubeAiSchedulerClientFake "github.com/kai-scheduler/KAI-scheduler/pkg/apis/client/clientset/versioned/fake"
-	kubeAiSchedulerInfo "github.com/kai-scheduler/KAI-scheduler/pkg/apis/client/informers/externalversions"
-	schedulingv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	enginev2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
-	enginev2alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_affinity"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -50,6 +45,13 @@ import (
 	fakeusage "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/utils"
+	kubeAiSchedulerClient "github.com/kai-scheduler/api/client/clientset/versioned"
+	kubeAiSchedulerClientFake "github.com/kai-scheduler/api/client/clientset/versioned/fake"
+	kubeAiSchedulerInfo "github.com/kai-scheduler/api/client/informers/externalversions"
+	commonconstants "github.com/kai-scheduler/api/constants"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	enginev2 "github.com/kai-scheduler/api/scheduling/v2"
+	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 const (
@@ -487,7 +489,7 @@ func TestSnapshotNodes(t *testing.T) {
 
 			allPods, _ := clusterInfo.dataLister.ListPods()
 			vectorMap := resource_info.NewResourceVectorMap()
-			nodes, _, err := clusterInfo.snapshotNodes(clusterPodAffinityInfo, vectorMap)
+			nodes, _, _, err := clusterInfo.snapshotNodes(clusterPodAffinityInfo, vectorMap, extendedresourcecache.NewExtendedResourceCache(klog.Background()))
 			if err != nil {
 				assert.FailNow(t, fmt.Sprintf("SnapshotNode got error in test %s", t.Name()), err)
 			}
@@ -542,13 +544,12 @@ func TestBindRequests(t *testing.T) {
 	}
 
 	tests := map[string]struct {
-		kubeObjects             []runtime.Object
-		kaiSchedulerObjects     []runtime.Object
-		expectedProcessing      int
-		expectedStale           int
-		expectedForDeletedNodes int
-		expectedPodStatus       map[string]map[string]pod_status.PodStatus
-		resultNodes             map[string]*resource.Quantity
+		kubeObjects                        []runtime.Object
+		kaiSchedulerObjects                []runtime.Object
+		expectedProcessing                 int
+		expectedFailedBindRequestsForShard int
+		expectedPodStatus                  map[string]map[string]pod_status.PodStatus
+		resultNodes                        map[string]*resource.Quantity
 	}{
 		"Pod with PodGroup Waiting For Binding": {
 			kubeObjects: []runtime.Object{
@@ -688,8 +689,8 @@ func TestBindRequests(t *testing.T) {
 					},
 				},
 			},
-			expectedProcessing: 0,
-			expectedStale:      1,
+			expectedProcessing:                 0,
+			expectedFailedBindRequestsForShard: 1,
 			expectedPodStatus: map[string]map[string]pod_status.PodStatus{
 				namespace1: {
 					examplePodName: pod_status.Pending,
@@ -742,7 +743,6 @@ func TestBindRequests(t *testing.T) {
 				},
 			},
 			expectedProcessing: 1,
-			expectedStale:      0,
 			expectedPodStatus: map[string]map[string]pod_status.PodStatus{
 				namespace1: {
 					examplePodName: pod_status.Pending,
@@ -793,8 +793,7 @@ func TestBindRequests(t *testing.T) {
 					},
 				},
 			},
-			expectedStale:           0,
-			expectedForDeletedNodes: 1,
+			expectedFailedBindRequestsForShard: 1,
 			expectedPodStatus: map[string]map[string]pod_status.PodStatus{
 				namespace1: {
 					examplePodName: pod_status.Pending,
@@ -843,7 +842,8 @@ func TestBindRequests(t *testing.T) {
 					},
 				},
 			},
-			expectedProcessing: 0,
+			expectedProcessing:                 0,
+			expectedFailedBindRequestsForShard: 0,
 			expectedPodStatus: map[string]map[string]pod_status.PodStatus{
 				namespace1: {
 					examplePodName: pod_status.Pending,
@@ -895,7 +895,6 @@ func TestBindRequests(t *testing.T) {
 					},
 				},
 			},
-			expectedStale: 1,
 			expectedPodStatus: map[string]map[string]pod_status.PodStatus{
 				namespace1: {
 					examplePodName: pod_status.Pending,
@@ -918,19 +917,8 @@ func TestBindRequests(t *testing.T) {
 		snapshot, err := clusterInfo.Snapshot()
 		assert.Equal(t, nil, err)
 
-		processingBindRequests := 0
-		staleBindRequests := 0
-		for _, bindRequest := range snapshot.BindRequests {
-			if bindRequest.IsFailed() {
-				staleBindRequests++
-			} else {
-				processingBindRequests++
-			}
-		}
-		assert.Equal(t, test.expectedProcessing, processingBindRequests)
-		assert.Equal(t, test.expectedStale, staleBindRequests)
-
-		assert.Equal(t, test.expectedForDeletedNodes, len(snapshot.BindRequestsForDeletedNodes))
+		assert.Equal(t, test.expectedProcessing, len(snapshot.BindRequests))
+		assert.Equal(t, test.expectedFailedBindRequestsForShard, len(snapshot.FailedBindRequestsForShard))
 
 		assertedPods := 0
 		for _, podGroup := range snapshot.PodGroupInfos {
@@ -1148,8 +1136,9 @@ func TestSnapshotPodGroups(t *testing.T) {
 			objs: []runtime.Object{
 				&enginev2alpha2.PodGroup{
 					ObjectMeta: metav1.ObjectMeta{
-						Name: "podGroup-0",
-						UID:  "ABC",
+						Namespace: testNamespace,
+						Name:      "podGroup-0",
+						UID:       "ABC",
 					},
 					Spec: enginev2alpha2.PodGroupSpec{
 						Queue:     "queue-0",
@@ -1223,6 +1212,7 @@ func TestSnapshotPodGroups(t *testing.T) {
 					subGroupSet.AddPodSet(subGroup1)
 
 					return &podgroup_info.PodGroupInfo{
+						Namespace:       testNamespace,
 						Name:            "podGroup-0",
 						Queue:           "queue-0",
 						RootSubGroupSet: subGroupSet,
@@ -1238,8 +1228,9 @@ func TestSnapshotPodGroups(t *testing.T) {
 			objs: []runtime.Object{
 				&enginev2alpha2.PodGroup{
 					ObjectMeta: metav1.ObjectMeta{
-						Name: "podGroup-0",
-						UID:  "ABC",
+						Namespace: testNamespace,
+						Name:      "podGroup-0",
+						UID:       "ABC",
 					},
 					Spec: enginev2alpha2.PodGroupSpec{
 						Queue: "queue-0",
@@ -1289,6 +1280,7 @@ func TestSnapshotPodGroups(t *testing.T) {
 					subGroupSet.AddPodSet(subGroup0)
 
 					return &podgroup_info.PodGroupInfo{
+						Namespace:       testNamespace,
 						Name:            "podGroup-0",
 						Queue:           "queue-0",
 						RootSubGroupSet: subGroupSet,
@@ -1299,7 +1291,7 @@ func TestSnapshotPodGroups(t *testing.T) {
 				}(),
 			},
 			invalidSubGroupTasks: map[common_info.PodGroupID][]common_info.PodID{
-				"podGroup-0": {common_info.PodID(fmt.Sprintf("%s/pod-invalid", testNamespace))},
+				common_info.NewPodGroupID(testNamespace, "podGroup-0"): {common_info.PodID(fmt.Sprintf("%s/pod-invalid", testNamespace))},
 			},
 		},
 	}
@@ -1322,7 +1314,8 @@ func TestSnapshotPodGroups(t *testing.T) {
 
 		assert.Equal(t, len(test.results), len(podGroups))
 		for _, expected := range test.results {
-			pg, found := podGroups[common_info.PodGroupID(expected.Name)]
+			podGroupID := common_info.NewPodGroupID(expected.Namespace, expected.Name)
+			pg, found := podGroups[podGroupID]
 			assert.True(t, found, "PodGroup not found", expected.Name)
 
 			assert.Equal(t, expected.Name, pg.Name)
@@ -1345,13 +1338,139 @@ func TestSnapshotPodGroups(t *testing.T) {
 				}
 			}
 
-			expectedInvalidTasks := test.invalidSubGroupTasks[common_info.PodGroupID(expected.Name)]
+			expectedInvalidTasks := test.invalidSubGroupTasks[podGroupID]
 			assert.Len(t, pg.GetInvalidSubGroupTasks(), len(expectedInvalidTasks))
 			for _, taskID := range expectedInvalidTasks {
 				assert.Contains(t, pg.GetInvalidSubGroupTasks(), taskID)
 			}
 		}
 
+	}
+}
+
+func TestSnapshotPodGroupsWithSameNameInDifferentNamespaces(t *testing.T) {
+	const podGroupName = "shared-name"
+	namespaces := []string{"live", "shadow"}
+
+	podGroups := make([]runtime.Object, 0, len(namespaces))
+	pods := make([]runtime.Object, 0, len(namespaces))
+	for _, namespace := range namespaces {
+		podGroups = append(podGroups, &enginev2alpha2.PodGroup{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: namespace,
+				Name:      podGroupName,
+				UID:       types.UID(namespace + "-podgroup"),
+			},
+			Spec: enginev2alpha2.PodGroupSpec{Queue: "queue-0"},
+		})
+		pods = append(pods, &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: namespace,
+				Name:      namespace + "-pod",
+				UID:       types.UID(namespace + "-pod"),
+				Annotations: map[string]string{
+					commonconstants.PodGroupAnnotationForPod: podGroupName,
+				},
+			},
+		})
+	}
+
+	clusterInfo := newClusterInfoTests(t, clusterInfoTestParams{
+		kubeObjects:         pods,
+		kaiSchedulerObjects: podGroups,
+	})
+	result, err := clusterInfo.snapshotPodGroups(
+		map[common_info.QueueID]*queue_info.QueueInfo{"queue-0": {Name: "queue-0"}},
+		map[common_info.PodID]*pod_info.PodInfo{},
+		resource_info.NewResourceVectorMap(),
+	)
+	assert.NoError(t, err)
+	assert.Len(t, result, len(namespaces))
+
+	for _, namespace := range namespaces {
+		podGroupID := common_info.NewPodGroupID(namespace, podGroupName)
+		podGroup, found := result[podGroupID]
+		if !assert.True(t, found, "PodGroup not found: %s", podGroupID) {
+			continue
+		}
+		assert.Equal(t, namespace, podGroup.Namespace)
+		assert.Len(t, podGroup.GetAllPodsMap(), 1)
+		for _, pod := range podGroup.GetAllPodsMap() {
+			assert.Equal(t, namespace, pod.Namespace)
+			assert.Equal(t, podGroupID, pod.Job)
+		}
+	}
+}
+
+func TestSnapshotBackgroundPodsResolvePodGroups(t *testing.T) {
+	const podGroupName = "healthcheck"
+	namespaces := []string{"default", "other"}
+	kubeObjects := []runtime.Object{&corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: "node-1"},
+		Status: corev1.NodeStatus{Allocatable: corev1.ResourceList{
+			"nvidia.com/gpu": resource.MustParse("8"),
+		}},
+	}}
+	kaiObjects := []runtime.Object{&enginev2.Queue{
+		ObjectMeta: metav1.ObjectMeta{Name: "queue-0"},
+	}}
+	for _, namespace := range namespaces {
+		kubeObjects = append(kubeObjects, &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "healthcheck-pod", Namespace: namespace, UID: types.UID(namespace + "-pod"),
+				Annotations: map[string]string{commonconstants.PodGroupAnnotationForPod: podGroupName},
+				Labels:      map[string]string{"kai.scheduler/background": "true"},
+			},
+			Spec: corev1.PodSpec{
+				NodeName: "node-1",
+				Containers: []corev1.Container{{
+					Name: "healthcheck", Resources: corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{"nvidia.com/gpu": resource.MustParse("1")},
+					},
+				}},
+			},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning},
+		})
+		kaiObjects = append(kaiObjects, &enginev2alpha2.PodGroup{
+			ObjectMeta: metav1.ObjectMeta{Name: podGroupName, Namespace: namespace},
+			Spec:       enginev2alpha2.PodGroupSpec{Queue: "queue-0"},
+		})
+	}
+	for i, annotations := range []map[string]string{
+		nil,
+		{commonconstants.PodGroupAnnotationForPod: ""},
+	} {
+		kubeObjects = append(kubeObjects, &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: fmt.Sprintf("unmanaged-%d", i), Namespace: "default",
+				UID: types.UID(fmt.Sprintf("unmanaged-%d", i)), Annotations: annotations,
+			},
+			Spec:   corev1.PodSpec{NodeName: "node-1"},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning},
+		})
+	}
+	clusterInfo := newClusterInfoTests(t, clusterInfoTestParams{
+		kubeObjects: kubeObjects, kaiSchedulerObjects: kaiObjects,
+	})
+	snapshot, err := clusterInfo.Snapshot()
+	if !assert.NoError(t, err) {
+		return
+	}
+	assert.Len(t, snapshot.PodGroupInfos, len(namespaces))
+	assert.Len(t, snapshot.Nodes["node-1"].PodInfos, len(namespaces)+2)
+	for _, pod := range snapshot.Nodes["node-1"].PodInfos {
+		if pod.Name != "healthcheck-pod" {
+			assert.Empty(t, pod.Job, "unmanaged node pods must not acquire a PodGroup")
+			continue
+		}
+		podGroupID := common_info.NewPodGroupID(pod.Namespace, podGroupName)
+		assert.Equal(t, podGroupID, pod.Job)
+		podGroup, found := snapshot.PodGroupInfos[pod.Job]
+		if !assert.True(t, found, "background pod %s/%s must resolve its PodGroup", pod.Namespace, pod.Name) {
+			continue
+		}
+		assert.Equal(t, pod.Namespace, podGroup.Namespace)
+		assert.Contains(t, podGroup.GetAllPodsMap(), pod.UID)
 	}
 }
 
@@ -1394,7 +1513,7 @@ func TestSnapshotPodGroups_QueueDoesNotExist_AddsJobFitError(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(podGroups), "Expected 1 podgroup even with missing queue")
 
-	pg, found := podGroups[common_info.PodGroupID("podGroup-missing-queue")]
+	pg, found := podGroups[common_info.NewPodGroupID(testNamespace, "podGroup-missing-queue")]
 	assert.True(t, found, "PodGroup not found")
 	assert.Equal(t, "nonexistent-queue", string(pg.Queue))
 
@@ -2107,8 +2226,9 @@ func TestNotSchedulingPodWithTerminatingPVC(t *testing.T) {
 		},
 		&enginev2alpha2.PodGroup{
 			ObjectMeta: metav1.ObjectMeta{
-				Name: "podGroup-0",
-				UID:  "ABC",
+				Namespace: "test",
+				Name:      "podGroup-0",
+				UID:       "ABC",
 			},
 			Spec: enginev2alpha2.PodGroupSpec{
 				Queue: "queue-0",
@@ -2125,7 +2245,8 @@ func TestNotSchedulingPodWithTerminatingPVC(t *testing.T) {
 	snapshot, err := clusterInfo.Snapshot()
 	assert.Equal(t, nil, err)
 	node := snapshot.Nodes["node-1"]
-	task := snapshot.PodGroupInfos["podGroup-0"].GetAllPodsMap()["pod-1"]
+	podGroupID := common_info.NewPodGroupID("test", "podGroup-0")
+	task := snapshot.PodGroupInfos[podGroupID].GetAllPodsMap()["pod-1"]
 	assert.Equal(t, node.IsTaskAllocatable(task), false)
 
 	pvc.OwnerReferences = nil
@@ -2139,7 +2260,7 @@ func TestNotSchedulingPodWithTerminatingPVC(t *testing.T) {
 	snapshot, err = clusterInfo.Snapshot()
 	assert.Equal(t, nil, err)
 	node = snapshot.Nodes["node-1"]
-	task = snapshot.PodGroupInfos["podGroup-0"].GetAllPodsMap()["pod-1"]
+	task = snapshot.PodGroupInfos[podGroupID].GetAllPodsMap()["pod-1"]
 	assert.Equal(t, node.IsTaskAllocatable(task), true, "Expected task to be allocatable, but got %v", node.IsTaskAllocatable(task))
 }
 
@@ -2173,8 +2294,9 @@ func TestSnapshotWithListerErrors(t *testing.T) {
 	}{
 		"listNodes": {
 			func(mdl *data_lister.MockDataLister) {
-				mdl.EXPECT().ListNodes().Return(nil, fmt.Errorf(successErrorMsg))
 				mdl.EXPECT().ListPods().Return(nil, nil)
+				mdl.EXPECT().ListDeviceClasses().Return([]*resourceapi.DeviceClass{}, nil)
+				mdl.EXPECT().ListNodes().Return(nil, fmt.Errorf(successErrorMsg))
 			},
 		},
 		"listPods": {
@@ -2311,6 +2433,7 @@ func TestSnapshotWithListerErrors(t *testing.T) {
 	for name, test := range tests {
 		t.Logf("Running test: %s", name)
 		dl := data_lister.NewMockDataLister(ctrl)
+		dl.EXPECT().ListNodeResourceTopologies().Return(nil, nil).AnyTimes()
 		clusterInfo := newClusterInfoTests(t,
 			clusterInfoTestParams{
 				kubeObjects:         []runtime.Object{},
@@ -2338,7 +2461,7 @@ func TestNewClusterInfoErrorPartitionSelector(t *testing.T) {
 		NodePoolLabelKey:   "@!A",
 		NodePoolLabelValue: "!@#",
 	}
-	_, err := New(informerFactory, kubeAiSchedulerInformerFactory, nil, params, false, clusterPodAffinityInfo, false, true, nil, 0)
+	_, err := New(informerFactory, kubeAiSchedulerInformerFactory, nil, nil, params, false, clusterPodAffinityInfo, false, true, nil, 0)
 
 	assert.NotNil(t, err)
 }
@@ -2368,7 +2491,7 @@ func TestNewClusterInfoAddIndexerFails(t *testing.T) {
 	clusterPodAffinityInfo.EXPECT().UpdateNodeAffinity(gomock.Any()).AnyTimes()
 	clusterPodAffinityInfo.EXPECT().AddNode(gomock.Any(), gomock.Any()).AnyTimes()
 
-	_, err = New(informerFactory, kubeAiSchedulerInformerFactory, nil, nil, false,
+	_, err = New(informerFactory, kubeAiSchedulerInformerFactory, nil, nil, nil, false,
 		clusterPodAffinityInfo, false, true, nil, 0)
 	assert.NotNil(t, err, "Expected error for conflicting indexers")
 }
@@ -2406,7 +2529,7 @@ func newClusterInfoTestsInner(t *testing.T, kubeObjects, kaiSchedulerObjects []r
 	fakeUsageClient.SetResourceUsage(clusterUsage, clusterUsageErr)
 	usageLister := usagedb.NewUsageLister(&fakeUsageClient, ptr.To(10*time.Microsecond), ptr.To(10*time.Second), ptr.To(10*time.Second))
 
-	clusterInfo, _ := New(informerFactory, kubeAiSchedulerInformerFactory, usageLister, nodePoolParams, false,
+	clusterInfo, _ := New(informerFactory, kubeAiSchedulerInformerFactory, nil, usageLister, nodePoolParams, false,
 		clusterPodAffinityInfo, true, fullHierarchyFairness, nil, 0)
 
 	stopCh := context.Background().Done()
@@ -2584,6 +2707,7 @@ func TestSnapshotNodesWithDRAGPUs(t *testing.T) {
 			mockLister := data_lister.NewMockDataLister(ctrl)
 			mockLister.EXPECT().ListNodes().Return(test.nodes, nil)
 			mockLister.EXPECT().ListResourceSlicesByNode().Return(slicesByNode, nil)
+			mockLister.EXPECT().ListNodeResourceTopologies().Return(nil, nil).AnyTimes()
 
 			clusterPodAffinityInfo := pod_affinity.NewMockClusterPodAffinityInfo(ctrl)
 			clusterPodAffinityInfo.EXPECT().UpdateNodeAffinity(gomock.Any()).AnyTimes()
@@ -2592,12 +2716,11 @@ func TestSnapshotNodesWithDRAGPUs(t *testing.T) {
 			ci := &ClusterInfo{
 				dataLister:             mockLister,
 				nodePoolParams:         &conf.SchedulingNodePoolParams{},
-				nodePoolSelector:       labels.Everything(),
 				clusterPodAffinityInfo: clusterPodAffinityInfo,
 			}
 
 			vectorMap := resource_info.NewResourceVectorMap()
-			nodes, _, err := ci.snapshotNodes(clusterPodAffinityInfo, vectorMap)
+			nodes, _, _, err := ci.snapshotNodes(clusterPodAffinityInfo, vectorMap, extendedresourcecache.NewExtendedResourceCache(klog.Background()))
 			assert.NoError(t, err)
 
 			for nodeName, expectedGPUs := range test.expectedDRAGPUs {
@@ -2611,6 +2734,43 @@ func TestSnapshotNodesWithDRAGPUs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSnapshotNodesWithNodeResourceTopology(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	nodes := []*corev1.Node{
+		{ObjectMeta: metav1.ObjectMeta{Name: "node-a"}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "node-b"}},
+	}
+	nrts := []*nrtv1alpha2.NodeResourceTopology{
+		{ObjectMeta: metav1.ObjectMeta{Name: "node-a"}},
+		// Unmatched NRT object: must be ignored, not attached to any node.
+		{ObjectMeta: metav1.ObjectMeta{Name: "node-missing"}},
+	}
+
+	mockLister := data_lister.NewMockDataLister(ctrl)
+	mockLister.EXPECT().ListNodes().Return(nodes, nil)
+	mockLister.EXPECT().ListResourceSlicesByNode().Return(map[string][]*resourceapi.ResourceSlice{}, nil)
+	mockLister.EXPECT().ListNodeResourceTopologies().Return(nrts, nil)
+
+	clusterPodAffinityInfo := pod_affinity.NewMockClusterPodAffinityInfo(ctrl)
+	clusterPodAffinityInfo.EXPECT().UpdateNodeAffinity(gomock.Any()).AnyTimes()
+	clusterPodAffinityInfo.EXPECT().AddNode(gomock.Any(), gomock.Any()).AnyTimes()
+
+	ci := &ClusterInfo{
+		dataLister:             mockLister,
+		nodePoolParams:         &conf.SchedulingNodePoolParams{},
+		clusterPodAffinityInfo: clusterPodAffinityInfo,
+	}
+
+	result, _, _, err := ci.snapshotNodes(clusterPodAffinityInfo, resource_info.NewResourceVectorMap(), extendedresourcecache.NewExtendedResourceCache(klog.Background()))
+	assert.NoError(t, err)
+
+	assert.NotNil(t, result["node-a"].NodeResourceTopology, "NRT should be attached to node-a")
+	assert.Equal(t, "node-a", result["node-a"].NodeResourceTopology.Name)
+	assert.Nil(t, result["node-b"].NodeResourceTopology, "node-b has no NRT object")
 }
 
 func createTestResourceSlice(name, nodeName, driver string, deviceCount int) *resourceapi.ResourceSlice {
