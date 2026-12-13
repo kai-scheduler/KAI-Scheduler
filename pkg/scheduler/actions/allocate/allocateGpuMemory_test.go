@@ -572,15 +572,15 @@ func TestGpuMemoryPerDeviceCapacity(t *testing.T) {
 		binds     int
 	}{
 		{
-			name: "one device requesting 80 GiB", devices: 1, memoryMiB: 80 * 1024,
+			name: "one device requesting 80000 MiB", devices: 1, memoryMiB: 80000,
 			expected: test_utils.TestExpectedResultBasic{Status: pod_status.Pending},
 		},
 		{
-			name: "two devices requesting 80 GiB each", devices: 2, memoryMiB: 80 * 1024,
+			name: "two devices requesting 80000 MiB each", devices: 2, memoryMiB: 80000,
 			expected: test_utils.TestExpectedResultBasic{Status: pod_status.Pending},
 		},
 		{
-			name: "two devices requesting 40 GiB each", devices: 2, memoryMiB: 40 * 1024,
+			name: "two devices requesting 40000 MiB each", devices: 2, memoryMiB: 40000,
 			expected: test_utils.TestExpectedResultBasic{
 				NodeName: "node0", Status: pod_status.Binding, GPUsAccepted: 2, DontValidateGPUGroup: true,
 			},
@@ -604,7 +604,7 @@ func TestGpuMemoryPerDeviceCapacity(t *testing.T) {
 					Tasks:                               []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}},
 				}},
 				Nodes: map[string]nodes_fake.TestNodeBasic{
-					"node0": {GPUs: 4, GPUMemory: 40 * 1024},
+					"node0": {GPUs: 4, GPUMemory: 40000},
 				},
 				Queues:             []test_utils.TestQueueBasic{{Name: "queue0", DeservedGPUs: 8}},
 				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{"pending_job": tc.expected},
