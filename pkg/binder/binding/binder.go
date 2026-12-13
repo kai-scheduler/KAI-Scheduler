@@ -18,6 +18,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding/resourcereservation"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common/gpusharingconfigmap"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins/state"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
@@ -27,13 +28,15 @@ var InvalidCrdWarning = errors.New("invalid binding request")
 
 type Binder struct {
 	kubeClient                 client.Client
+	apiReader                  client.Reader
 	resourceReservationService resourcereservation.Interface
 	plugins                    *plugins.BinderPlugins
 }
 
-func NewBinder(kubeClient client.Client, rrs resourcereservation.Interface, plugins *plugins.BinderPlugins) *Binder {
+func NewBinder(kubeClient client.Client, apiReader client.Reader, rrs resourcereservation.Interface, plugins *plugins.BinderPlugins) *Binder {
 	return &Binder{
 		kubeClient:                 kubeClient,
+		apiReader:                  apiReader,
 		resourceReservationService: rrs,
 		plugins:                    plugins,
 	}
@@ -46,19 +49,19 @@ func (b *Binder) Bind(ctx context.Context, pod *v1.Pod, node *v1.Node, bindReque
 		return fmt.Errorf("failed to sync reservation for pod <%s/%s> on node <%s>: %w", pod.Namespace, pod.Name, bindRequest.Spec.SelectedNode, err)
 	}
 
-	var reservedGPUIds []string
-	if common.IsSharedGPUAllocation(bindRequest) {
-		reservedGPUIds, err = b.reserveGPUs(ctx, pod, bindRequest)
-		if err != nil {
-			return err
-		}
-	}
 	bindingState := &state.BindingState{
 		BindingPodAnnotations: map[string]string{
 			constants.ReceivedResourceType: bindRequest.Spec.ReceivedResourceType,
 		},
-		ReservedGPUIds: reservedGPUIds,
 	}
+	if common.IsSharedGPUAllocation(bindRequest) {
+		reservedGPUIds, err := b.reserveGPUs(ctx, pod, bindRequest)
+		if err != nil {
+			return err
+		}
+		bindingState.FractionalBindingData = &state.FractionalBindingData{ReservedGPUIds: reservedGPUIds}
+	}
+
 	if len(bindRequest.Spec.PredictedNUMAZones) > 0 {
 		placement, err := json.Marshal(bindRequest.Spec.PredictedNUMAZones)
 		if err != nil {
@@ -72,9 +75,8 @@ func (b *Binder) Bind(ctx context.Context, pod *v1.Pod, node *v1.Node, bindReque
 		return err
 	}
 
-	err = b.patchPodBindingAnnotations(ctx, pod, bindingState)
-	if err != nil {
-		return fmt.Errorf("failed to patch pod <%s/%s> with bind annotations: %w", pod.Namespace, pod.Name, err)
+	if err := b.applyBindingContext(ctx, pod, bindingState); err != nil {
+		return err
 	}
 
 	logger.Info("Binding pod", "namespace", pod.Namespace, "name", pod.Name, "hostname", node.Name)
@@ -141,6 +143,16 @@ func (b *Binder) reserveGPUs(ctx context.Context, pod *v1.Pod, bindRequest *v1al
 	return gpuIndexes, nil
 }
 
+func (b *Binder) applyBindingContext(ctx context.Context, pod *v1.Pod, bindingState *state.BindingState) error {
+	if err := b.applyFractionalBindingData(ctx, pod, bindingState.FractionalBindingData); err != nil {
+		return err
+	}
+	if err := b.patchPodBindingAnnotations(ctx, pod, bindingState); err != nil {
+		return fmt.Errorf("failed to patch pod <%s/%s> with bind annotations: %w", pod.Namespace, pod.Name, err)
+	}
+	return nil
+}
+
 func (b *Binder) patchPodBindingAnnotations(ctx context.Context, pod *v1.Pod, bindingState *state.BindingState) error {
 	patchBytes, err := json.Marshal(map[string]interface{}{
 		"metadata": map[string]interface{}{
@@ -152,4 +164,28 @@ func (b *Binder) patchPodBindingAnnotations(ctx context.Context, pod *v1.Pod, bi
 	}
 
 	return b.kubeClient.Patch(ctx, pod, client.RawPatch(types.MergePatchType, patchBytes))
+}
+
+func (b *Binder) applyFractionalBindingData(ctx context.Context, pod *v1.Pod, data *state.FractionalBindingData) error {
+	if data == nil || data.ContainerRef == nil {
+		return nil
+	}
+
+	capabilitiesName, err := gpusharingconfigmap.ExtractCapabilitiesConfigMapName(pod, data.ContainerRef)
+	if err != nil {
+		return err
+	}
+	directEnvName, err := gpusharingconfigmap.ExtractDirectEnvVarsConfigMapName(pod, data.ContainerRef)
+	if err != nil {
+		return err
+	}
+
+	capabilities := gpusharingconfigmap.NewFractionalConfigMap(pod, capabilitiesName, data.EnvVars)
+	directEnv := gpusharingconfigmap.NewFractionalConfigMap(pod, directEnvName, data.DirectEnvVars)
+	for _, configMap := range []*v1.ConfigMap{capabilities, directEnv} {
+		if err := gpusharingconfigmap.ApplyJobConfigMap(ctx, b.kubeClient, b.apiReader, configMap); err != nil {
+			return err
+		}
+	}
+	return nil
 }
