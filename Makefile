@@ -156,9 +156,11 @@ BENCH_SPECIAL_PACKAGES := ./pkg/scheduler/actions/reclaim
 BENCH_SPECIAL_REGEX := '^BenchmarkReclaim(WithMissingPVCJobs|UnschedulableDistributedJob_((10|50|100)Node|AntiAffinity100Node))$$'
 
 .PHONY: benchmark
+benchmark: private SHELL := /bin/bash
 benchmark: envtest ## Run benchmarks and output results (use BENCH_OUTPUT=file.txt to customize output)
 	@echo "Running benchmarks..."
-	@action_pkgs="$$(go list ./pkg/scheduler/actions/... | grep -vE '/pkg/scheduler/actions/reclaim$$')"; \
+	@set -eo pipefail; \
+	action_pkgs="$$(go list ./pkg/scheduler/actions/... | grep -vE '/pkg/scheduler/actions/reclaim$$')"; \
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) -p path --bin-dir $(LOCALBIN))" \
 	go test -bench=. -benchmem -count=6 -run=^$$ $$action_pkgs | tee $(BENCH_OUTPUT); \
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) -p path --bin-dir $(LOCALBIN))" \

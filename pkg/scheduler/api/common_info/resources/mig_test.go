@@ -29,3 +29,17 @@ func TestExtractGpuAndMemoryFromMigDeviceNameError(t *testing.T) {
 	assert.Equal(t, -1, gpu)
 	assert.Equal(t, -1, memory)
 }
+
+func TestExtractGpuAndMemoryFromMigDeviceNameWithAttributes(t *testing.T) {
+	for _, profile := range []string{"2g.48gb.me", "2g.48gb.me.all", "2g.48gb.gfx", "2g.48gb-me"} {
+		gpu, memory, err := ExtractGpuAndMemoryFromMigResourceName(migResourcePrefix + profile)
+		assert.Nil(t, err, profile)
+		assert.Equal(t, 2, gpu, profile)
+		assert.Equal(t, 48, memory, profile)
+	}
+}
+
+func TestExtractGpuAndMemoryFromMigDeviceNameUnknownAttribute(t *testing.T) {
+	_, _, err := ExtractGpuAndMemoryFromMigResourceName(migResourcePrefix + "2g.48gb.foo")
+	assert.NotNil(t, err)
+}
