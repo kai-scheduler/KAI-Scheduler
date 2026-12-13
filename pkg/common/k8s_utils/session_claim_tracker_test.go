@@ -123,4 +123,14 @@ func TestSessionClaimTrackerConsumableCapacityWithoutGate(t *testing.T) {
 	assert.Equal(t, 1, state.AllocatedSharedDeviceIDs.Len())
 	memory = state.AggregatedCapacity[shared]["memory"]
 	assert.Zero(t, memory.Cmp(resource.MustParse("4Gi")))
+
+	// A claim in flight while its cached copy carries the same allocation (an
+	// evicted and rolled back binding) counts its share once.
+	require.NoError(t, tracker.SignalClaimPendingAllocation(holder.UID, holder.DeepCopy()))
+	state, err = tracker.GatherAllocatedState()
+	require.NoError(t, err)
+	assert.Equal(t, 1, state.AllocatedSharedDeviceIDs.Len())
+	assert.True(t, state.AllocatedDevices.Has(dedicated))
+	memory = state.AggregatedCapacity[shared]["memory"]
+	assert.Zero(t, memory.Cmp(resource.MustParse("4Gi")), "the cached and in-flight copies are one share")
 }
