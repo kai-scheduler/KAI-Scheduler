@@ -112,7 +112,7 @@ Three new per-container pod annotations, next to the existing `.gpu-compute.mode
 | `nvidia.com/container.<c>.gpu-compute.limit` | Positive integer, in chunks | **Rejected** |
 | `nvidia.com/container.<c>.gpu-compute.shareable` | `"true"` / `"false"`, default `"true"` | Ignored |
 
-`<c>` must be the container that holds the GPU memory fraction. There is no pod-level shorthand: the compute mode is already per-container only, and a shorthand can be added later without breaking anything. Workload controllers set the keys on the pod template.
+`<c>` must be the name of the container that holds the GPU memory fraction. There is no pod-level shorthand: the compute mode is already per-container only, and a shorthand can be added later without breaking anything. Workload controllers set the keys on the pod template.
 
 The value is parsed according to the mode (`.gpu-compute.mode`, `time-slicing` by default): `request: "1"` is one chunk under `sm-sharing`, and is rejected under `time-slicing`, where a share is below one device.
 
