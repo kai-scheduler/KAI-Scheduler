@@ -25,6 +25,7 @@ import (
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	vpav1 "k8s.io/autoscaler/vertical-pod-autoscaler/pkg/apis/autoscaling.k8s.io/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -103,9 +104,18 @@ func (r *SchedulingShardReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	deployable := r.deployablePerShard[shard.Name]
 	statusReconciler := r.statusReconcilers[shard.Name]
 
+	// Config is created by the helm post-install kai-config-deployer hook, which
+	// runs only after --wait. Reporting Ready=False for a missing Config makes
+	// kstatus InProgress and deadlocks install. Still return the error so the
+	// controller requeues; skip only the failed-status write.
+	skipFailedStatus := false
 	defer func() {
+		statusErr := err
+		if skipFailedStatus {
+			statusErr = nil
+		}
 		reconcileStatusErr := statusReconciler.ReconcileStatus(
-			ctx, &status_reconciler.SchedulingShardWithStatusWrapper{SchedulingShard: shard}, err,
+			ctx, &status_reconciler.SchedulingShardWithStatusWrapper{SchedulingShard: shard}, statusErr,
 		)
 		if reconcileStatusErr != nil {
 			err = errors.Join(err, reconcileStatusErr)
@@ -113,9 +123,12 @@ func (r *SchedulingShardReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	}()
 
 	kaiConfig := &kaiv1.Config{}
-	if err := r.Get(ctx, client.ObjectKey{Name: known_types.SingletonInstanceName}, kaiConfig); err != nil {
+	if getErr := r.Get(ctx, client.ObjectKey{Name: known_types.SingletonInstanceName}, kaiConfig); getErr != nil {
 		logger.Info("Failed to get the singleton KAI Config instance")
-		return ctrl.Result{}, err
+		if apierrors.IsNotFound(getErr) {
+			skipFailedStatus = true
+		}
+		return ctrl.Result{}, getErr
 	}
 	kaiConfig.Spec.SetDefaultsWhereNeeded()
 	kaiConfig.Name = shard.Name
