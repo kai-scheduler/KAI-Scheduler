@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  PodGroup annotation updates use a merge patch, so unapplied in-flight changes no longer produce rejected, endlessly retried patches
+custom:
+  Author: "ofir-eldar1"
+  Issue: "2838"

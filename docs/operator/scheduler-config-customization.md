@@ -69,6 +69,20 @@ This option is disabled by default.
 | nodeplacement | 200 | Node-level placement strategy |
 | gpusharingorder | 100 | GPU sharing order (binpack only) |
 
+## Optional Plugins
+
+These plugins are off by default. Turn one on by adding it under `spec.plugins`.
+
+| Plugin | Description |
+|--------|-------------|
+| tainttoleration | Scores nodes lower when they have `PreferNoSchedule` taints the pod does not tolerate. Having any such taint outweighs GPU sharing, node availability and packing. Each extra taint adds a smaller penalty, up to a cap. Topology, pod affinity and node assignment still outweigh it. |
+
+```yaml
+spec:
+  plugins:
+    tainttoleration: {}
+```
+
 ## Default Actions
 
 | Action | Priority | Description |

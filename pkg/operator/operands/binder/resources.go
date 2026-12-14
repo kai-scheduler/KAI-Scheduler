@@ -242,6 +242,10 @@ func buildArgsList(kaiConfig *kaiv1.Config, config *kaiv1binder.Binder, fakeGPU 
 		args = append(args, []string{"--burst", fmt.Sprintf("%d", *config.Service.K8sClientConfig.Burst)}...)
 	}
 
+	if kaiConfig.Spec.QueueController.MetricsNamespace != nil {
+		args = append(args, "--metrics-namespace", *kaiConfig.Spec.QueueController.MetricsNamespace)
+	}
+
 	args = common.AddControllerRuntimeJSONLogArg(kaiConfig.Spec.Global.JSONLog, args)
 
 	if config.ResourceReservation.RuntimeClassName != nil && len(*config.ResourceReservation.RuntimeClassName) > 0 {
