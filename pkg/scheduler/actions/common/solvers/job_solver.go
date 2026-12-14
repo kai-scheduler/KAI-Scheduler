@@ -354,6 +354,9 @@ func (s *JobSolver) solvePartialJob(
 		if scenarioToSolve == nil {
 			break
 		}
+		if s.actionType == framework.Preempt || s.actionType == framework.Reclaim {
+			addVictimsLeftStale(ssn, scenarioToSolve)
+		}
 		generatorName := portfolio.CurrentGeneratorName()
 
 		var fingerprint scenarioFingerprint

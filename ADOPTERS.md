@@ -23,8 +23,10 @@ Listed alphabetically.
 | --- | --- | --- | --- | --- |
 | [Cantina](https://cantina.com/) | [@sam-huang1223](https://github.com/sam-huang1223) | [KubeCon EU 2026: GPU Reservations](https://www.youtube.com/watch?v=O-OEqmvCkYg) | Production | End User |
 | [Lightning AI](https://lightning.ai/) | [@tchaton](https://github.com/tchaton) | [KubeCon EU 2026: GPU Reservations](https://www.youtube.com/watch?v=O-OEqmvCkYg) | — | Platform / Provider |
+| [Nebius](https://nebius.com/) | [@Acuion](https://github.com/Acuion) | [KubeCon NA 2026: One GPU Pool to Serve Them All: Scheduling with Complex Priorities](https://www.youtube.com/watch?v=8N0de1nTOl0) | Production | Platform / Provider |
 | [NVIDIA Run:ai](https://www.nvidia.com/en-us/software/run-ai/) | [@yarongol](https://github.com/yarongol) | KAI was originally developed within the Run:ai platform and continues to be packaged and delivered as part of the [NVIDIA Run:ai platform](https://www.nvidia.com/en-us/software/run-ai/), used in production by enterprises across financial services, education, healthcare, defense and more | Production | Platform / Provider |
 | [OSMO](https://github.com/NVIDIA/OSMO/) | [@ecolternv](https://github.com/ecolternv) | A platform for scaling Physical AI workloads across heterogeneous compute — unifying training GPUs, simulation clusters, and edge devices. See [KAI Scheduler configuration](https://nvidia.github.io/OSMO/main/deployment_guide/advanced_config/scheduler.html). | Production | End User & Platform / Provider |
+| [Todea](https://todea.co.kr/) | [@GTRekter](https://github.com/GTRekter) | GPU-sharing benchmark on GKE: KAI Scheduler with the GPU fractioning operator | Evaluation | End User |
 
 ## Integrations
 
@@ -35,6 +37,7 @@ Projects that ship a KAI Scheduler integration. Listed alphabetically.
 | [Elotl](https://www.elotl.co/) | [Integration](https://www.elotl.co/blog/building-an-elastic-gpu-cluster-with-the-kai-scheduler-and-luna-autoscaler) |
 | [Kubeflow](https://www.kubeflow.org/) | [Integration](https://www.kubeflow.org/docs/components/trainer/legacy-v1/user-guides/job-scheduling/#kai-scheduler) |
 | [KubeRay](https://github.com/ray-project/kuberay) | [Integration](https://docs.ray.io/en/latest/cluster/kubernetes/k8s-ecosystem/kai-scheduler.html) |
+| [Kubex](https://kubex.ai) | [Integration](https://docs.kubex.ai/docs-kubex/Content/Kubex/automation-engine/gpu-sharing-with-kai) |
 | [NVIDIA Cloud Functions (NVCF)](https://github.com/NVIDIA/nvcf) | [NVCF integration](https://docs.nvidia.com/nvcf/kai-scheduler) |
 | [NVIDIA Dynamo](https://github.com/ai-dynamo/dynamo) | [Dynamo integration](https://docs.nvidia.com/dynamo/latest/kubernetes-deployment/multinode/multinode-deployments#using-grove-default) |
 | [vCluster](https://www.vcluster.com/) | [Integration](https://www.vcluster.com/docs/vcluster/third-party-integrations/scheduler/kai-scheduler) |

@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Count MIG profiles with attributes (.me, .me.all, .gfx, -me) toward GPU quota
+custom:
+  Author: "si-naeng"
+  Issue: "2919"
