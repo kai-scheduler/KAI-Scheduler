@@ -14,19 +14,18 @@ Prior art: [#2341](https://github.com/kai-scheduler/KAI-Scheduler/issues/2341), 
 
 Today, before this feature, a fractional workload in KAI asks for part of a GPU as a generic `gpu-fraction` or as a `gpu-memory` amount, and the only thing enforced is GPU memory. The compute it receives is whatever its sharing mode happens to give it: an equal turn under `time-slicing`, or an unbounded share of the SMs under `sm-sharing`. Customers of both NVIDIA Run:ai and KAI have repeatedly reported unpredictable performance on memory-only fractions, because the compute they receive depends on what else runs on the GPU, and a latency-sensitive workload has no way to protect itself from a noisy neighbour on the same GPU.
 
-This design lets a fractional workload state how much *compute* it needs, on top of its GPU memory fraction, in the vocabulary of Kubernetes extended resources: a `request` and a `limit`, with the same QoS classes (Guaranteed, Burstable, BestEffort). It ships as **Alpha** in 0.20.
+This design lets a fractional workload state how much *compute* it needs, on top of its GPU memory fraction, in the vocabulary of Kubernetes extended resources: a `request`, the compute it is always entitled to, and an optional `limit` that lets it burst into idle capacity. It ships as **Alpha** in 0.22.
 
 ## Goals / Non-Goals
 
 **Goals**
 
-- A user-facing compute `request` and `limit` per fractional workload, modelled on Kubernetes resources and QoS. `sm-sharing` is requested in whole chunks and supports both; `time-slicing` is requested as a share and supports `request` only.
+- A user-facing compute `request` and `limit` per fractional workload, modelled on Kubernetes resources. `sm-sharing` is requested in whole chunks and supports both; `time-slicing` is requested as a share and supports `request` only.
 - Fail-fast rejection at admission of every statically invalid submission, with an actionable error.
 - Scheduler placement that never over-commits the compute requests of a GPU.
 - Rounding of time-slicing shares to the hardware's granularity owned by gpu-fractioning and visible on the pod, the same split as GPU memory today.
 - A named contract between KAI and [gpu-fractioning](https://github.com/kai-scheduler/gpu-fractioning) for capability discovery, chunk count and enforcement.
-- No behaviour change for existing memory-only fractional workloads on GPUs that hold no compute pods. What a memory-only pod receives next to compute pods is [open question 9](#open-questions).
-
+- No behaviour change for existing memory-only fractional workloads on GPUs that hold no compute pods.
 **Non-Goals**
 
 - GPU-compute queue `quota` / `limit` parameters (deferred to P1). Quota stays counted on GPU memory only.
@@ -50,12 +49,13 @@ This design lets a fractional workload state how much *compute* it needs, on top
 
 | Term | Meaning |
 |---|---|
-| **Chunk** | The smallest indivisible unit of SM capacity MPS can partition on a GPU. The `sm-sharing` API is expressed in chunks. gpu-fractioning publishes the chunk count of each GPU on the node (where is [open question 7](#open-questions)); KAI uses it as the compute capacity of a GPU. |
+| **Chunk** | The smallest indivisible unit of SM capacity MPS can partition on a GPU. The `sm-sharing` API is expressed in chunks. gpu-fractioning publishes the chunk count of each GPU on the node; KAI uses it as the compute capacity of a GPU. |
 | **Share** | A dimensionless fraction of a GPU's time window, `0 < v < 1`. The `time-slicing` API. |
 | **`request`** | The compute the container is always entitled to: `r` chunks under `sm-sharing`, a share under `time-slicing`. The only compute amount the scheduler accounts. |
 | **`limit`** | `sm-sharing` only. The most compute the container may use, in chunks. `limit > request` lets it burst into idle capacity. |
-| **`shareable`** | `sm-sharing` only, optional, default `true`. Lets the container's partition lend its idle SMs, and is what makes a Burstable container's borrowed capacity reclaimable. |
-| **QoS class** | **Guaranteed**: `request == limit`, no burst. **Burstable**: `request` alone, or `request < limit`. **BestEffort**: no compute keys (memory-only), holds no compute guarantee and runs on what the guarantees leave. |
+| **Burst** | Use of idle SMs above `request`: up to `limit`, or without bound when only `request` is set. `request == limit` means no burst. Never charged in the ledger, and given back by the runtime when another request needs it. |
+| **`shareable`** | `sm-sharing` only. An MPS partition setting that lets the partition lend its idle SMs. Not a user key: the binder derives it from `request` and `limit` and writes it for gpu-fractioning (see [The `shareable` key](#the-shareable-key)). |
+| **Memory-only** | A fractional pod with no compute keys. It holds no compute reservation and runs on what the requests leave. |
 | **Applied share** | `time-slicing` only. The share gpu-fractioning actually configured after rounding the request to its granularity. Written on the pod by gpu-fractioning. `sm-sharing` is exact and has no applied value. |
 | **Compute sharing mode** | `time-slicing` (default) or `sm-sharing` (MPS), set by `.gpu-compute.mode`. The mode is per GPU: two modes contradict each other, so pods of different modes never share a GPU. |
 | **Memory / compute support** | Two independent node capabilities, each published by gpu-fractioning as its own node condition: memory fractions need CUDA ≥ 13.4 and driver ≥ r615, compute fractions need CUDA ≥ 13.5 and driver ≥ r620. |
@@ -85,18 +85,19 @@ There is no compute accounting anywhere in the path today.
 | # | Decision (#2192) | Outcome | Section |
 |---|---|---|---|
 | 1 | Unit of request | Per mode. `sm-sharing`: whole chunks (positive integer), the unit MPS partitions in. `time-slicing`: a dimensionless share `0 < v < 1` of the time window. | [User API](#user-api) |
-| 2 | Naming | `request` / `limit` / `shareable`, mirroring Kubernetes resources and QoS (Guaranteed, Burstable, BestEffort). | [User API](#user-api) |
+| 2 | Naming | `request` / `limit`, mirroring Kubernetes resources. | [User API](#user-api) |
 | 3 | Rounding and granularity | `sm-sharing` is exact: chunks are integers and KAI accounts them against the chunk count of the GPU. `time-slicing` shares are rounded up by gpu-fractioning, which writes the applied share on the pod. | [Rounding](#rounding) |
-| 4 | Who translates, and where | gpu-fractioning maps a request and limit to MPS (`sm-partition` chunks / `max-chunks` / `shareable`, or a timeslice percentage). KAI only accounts requests, and reads the chunk count from the node. | [gpu-fractioning contract](#gpu-fractioning-contract) |
+| 4 | Who translates, and where | gpu-fractioning maps a request, a limit and the `shareable` value KAI derives to MPS (`sm-partition` chunks / `max-chunks` / `shareable`, or a timeslice percentage). KAI only accounts requests, and reads the chunk count from the node. | [gpu-fractioning contract](#gpu-fractioning-contract) |
 | 5 | Who validates and rejects | Admission rejects every statically invalid submission. Co-location that exceeds the device or mixes modes is prevented by construction in the scheduler. | [Validation](#validation) |
 | 6 | Device selection and fragmentation | Any memory:compute ratio is allowed. Quota stays memory-only. Enforcing fair ratios is left to the cluster admin. | [Fragmentation and fairness](#fragmentation-and-fairness) |
 | 7 | Enforcement per mode | Specified as a per-row contract on gpu-fractioning. The KAI ledger guarantees the sum of requests on a GPU never exceeds its capacity; gpu-fractioning must honour any such set. | [gpu-fractioning contract](#gpu-fractioning-contract) |
-| 8 | Defaults and backward compatibility | Memory-only requests remain the default, with unchanged placement and quota; their compute share next to compute pods is [open question 9](#open-questions). Memory and compute support are two separate node conditions, each computed by gpu-fractioning from the CUDA and driver versions (ANDed). A node that supports only memory fractions keeps offering them. | [Node support](#node-support) |
+| 8 | Defaults and backward compatibility | Memory-only requests remain the default, with unchanged placement and quota. Memory and compute support are two separate node conditions, each computed by gpu-fractioning from the CUDA and driver versions (ANDed). A node that supports only memory fractions keeps offering them. | [Node support](#node-support) |
 | 9 | Observability | Applied share on the pod (time-slicing), compute-specific fit reasons, the two node conditions, a per-GPU allocation gauge owned by gpu-fractioning. Usage is device-level only. | [Observability](#observability) |
 | 10 | `limit` under `time-slicing` | Rejected: MPS offers no cap on time-slice utilization. | [User API](#user-api) |
-| — | Co-location with memory-only pods | Allowed in the same mode. Memory-only pods are BestEffort: charged zero compute. | [Compute ledger](#compute-ledger) |
+| 11 | `shareable` | Not a user key. The binder derives it per container (`false` when `request == limit`, otherwise `true`) and writes it for gpu-fractioning; admission rejects it on a new pod. | [The `shareable` key](#the-shareable-key) |
+| — | Co-location with memory-only pods | Allowed in the same mode. Memory-only pods are charged zero compute. | [Compute ledger](#compute-ledger) |
 | — | Capability API | Two node conditions. The existing `gpu-fractioning.nvidia.com/Ready` keeps meaning memory fractions are supported; a new compute condition (working name `gpu-fractioning.nvidia.com/ComputeReady`) says compute fractions are. No labels, no tier enum. | [Capability discovery](#capability-discovery) |
-| — | KAI ⇄ gpu-fractioning API | Request (user) → node conditions and chunk count (gpu-fractioning) → applied share (gpu-fractioning, time-slicing). The request keys are read by both sides as is; KAI adds no compute key. | [KAI ⇄ gpu-fractioning API](#kai--gpu-fractioning-api) |
+| — | KAI ⇄ gpu-fractioning API | Request and limit (user, read by both sides as is) → `shareable` (binder, derived, `sm-sharing`) → node conditions and chunk count (gpu-fractioning) → applied share (gpu-fractioning, time-slicing). | [KAI ⇄ gpu-fractioning API](#kai--gpu-fractioning-api) |
 | — | Spec changes | Resizing is a non-goal. Compute keys are immutable from pod creation. | [Spec changes after creation](#spec-changes-after-creation) |
 | — | Alpha gating | No KAI switch. Alpha is marked in the docs only. Compute keys take effect when the scheduler runs in `NvFractions` GPU sharing mode, on nodes whose compute condition is true. | [Rollout and gating](#rollout-and-gating) |
 
@@ -104,13 +105,14 @@ There is no compute accounting anywhere in the path today.
 
 ### Keys
 
-Three new per-container pod annotations, next to the existing `.gpu-compute.mode`. They apply to compute only: memory is requested exactly as today (`gpu-fraction`, `gpu-memory`, `.gpu-memory.request`).
+Two new per-container pod annotations, next to the existing `.gpu-compute.mode`. They apply to compute only: memory is requested exactly as today (`gpu-fraction`, `gpu-memory`, `.gpu-memory.request`).
 
 | Annotation | `sm-sharing` | `time-slicing` |
 |---|---|---|
 | `nvidia.com/container.<c>.gpu-compute.request` | Positive integer, in chunks | Decimal in `(0, 1)`, at most 3 decimal places |
 | `nvidia.com/container.<c>.gpu-compute.limit` | Positive integer, in chunks | **Rejected** |
-| `nvidia.com/container.<c>.gpu-compute.shareable` | `"true"` / `"false"`, default `"true"` | Ignored |
+
+A third key, `.gpu-compute.shareable`, exists on the pod but is not set by the user: the binder writes it (see [The `shareable` key](#the-shareable-key)).
 
 `<c>` must be the name of the container that holds the GPU memory fraction. There is no pod-level shorthand: the compute mode is already per-container only, and a shorthand can be added later without breaking anything. Workload controllers set the keys on the pod template.
 
@@ -122,66 +124,67 @@ The compute amount is **per device**: see [Multi-device requests](#multi-device-
 
 Which keys go with which mode. `r` and `l` are the `request` and `limit` values, in chunks under `sm-sharing`.
 
-| Keys set | `sm-sharing` | `time-slicing` |
-|---|---|---|
-| none (memory-only) | Valid, BestEffort | Valid, BestEffort |
-| `request` | Valid, Burstable (no upper bound) | Valid |
-| `request` + `limit`, `r == l` | Valid, Guaranteed | Rejected (`limit`) |
-| `request` + `limit`, `r < l` | Valid, Burstable (needs `shareable: "true"`) | Rejected (`limit`) |
-| `request` + `limit`, `r > l` | Rejected | Rejected (`limit`) |
-| `limit` alone | Rejected (needs `request`) | Rejected (`limit`) |
-| `shareable` alone | Rejected (needs `request`) | Rejected (needs `request`) |
-| `shareable: "false"` with a Burstable container | Rejected | n/a, ignored |
-| `shareable` next to a valid `request` under `time-slicing` | n/a | Valid, `shareable` ignored |
+| `request` | `limit` | `sm-sharing` | `time-slicing` |
+|---|---|---|---|
+| none | none | Valid, memory-only | Valid, memory-only |
+| `r` | none | Valid, burst without bound | Valid |
+| none | `l` | Rejected (`limit` needs `request`) | Rejected (`limit`) |
+| `r` | `l`, `r < l` | Valid, burst up to `l` | Rejected (`limit`) |
+| `r` | `l`, `r == l` | Valid, no burst | Rejected (`limit`) |
+| `r` | `l`, `r > l` | Rejected (`request` above `limit`) | Rejected (`limit`) |
+
+A pod that sets `.gpu-compute.shareable` itself is rejected in every row: the key is KAI's (see [The `shareable` key](#the-shareable-key)).
 
 ```mermaid
 flowchart TD
   M{"Mode<br/>.gpu-compute.mode"} -- "sm-sharing" --> S{"Keys set?"}
   M -- "time-slicing (default)" --> T{"Keys set?"}
-  S -- "none" --> BE["BestEffort"]
-  S -- "request only" --> B1["Burstable, no upper bound<br/>shareable must be true"]
+  S -- "none" --> MO["Memory-only"]
+  S -- "request only" --> B1["Valid: burst without bound"]
   S -- "request + limit" --> C{"request vs limit"}
-  S -- "limit or shareable only" --> R1["Rejected"]
-  C -- "equal" --> G["Guaranteed"]
-  C -- "request &lt; limit" --> B2["Burstable up to limit<br/>shareable must be true"]
+  S -- "limit only" --> R1["Rejected"]
+  C -- "equal" --> G["Valid: no burst"]
+  C -- "request &lt; limit" --> B2["Valid: burst up to limit"]
   C -- "request &gt; limit" --> R1
-  T -- "none" --> BE
-  T -- "request" --> OK["Valid: share in (0, 1)<br/>shareable ignored"]
+  T -- "none" --> MO
+  T -- "request" --> OK["Valid: share in (0, 1)"]
   T -- "limit" --> R2["Rejected"]
-  T -- "shareable only" --> R2
 ```
 
 ### Semantics
 
-| Mode | Keys | QoS | Floor | Cap | Beyond the floor | Ledger charge |
+| Mode | Keys | Floor | Cap | Beyond the floor | Ledger charge | `shareable` (derived) |
 |---|---|---|---|---|---|---|
-| `sm-sharing` | `request: r`, `limit: r` | Guaranteed | `r` chunks | `r` chunks | No burst | `r` |
-| `sm-sharing` | `request: r`, `limit: l`, `r < l` | Burstable | `r` chunks | `l` chunks | Borrows up to `l − r` chunks of idle SMs | `r` |
-| `sm-sharing` | `request: r` | Burstable | `r` chunks | none | Borrows idle SMs without bound | `r` |
-| `sm-sharing` | none (memory-only) | BestEffort | — | — | No partition: competes for all SMs, as today | 0 |
-| `time-slicing` | `request: v` | Burstable | `v` of the time window under contention | none (the limit is the whole window) | Bursts into the idle time of neighbours | `v` |
-| `time-slicing` | none (memory-only) | BestEffort | — | — | No share of its own: the driver round-robins between busy containers, about `1/n` each, as today | 0 |
+| `sm-sharing` | `request: r`, `limit: r` | `r` chunks | `r` chunks | No burst | `r` | `false` |
+| `sm-sharing` | `request: r`, `limit: l`, `r < l` | `r` chunks | `l` chunks | Borrows up to `l − r` chunks of idle SMs | `r` | `true` |
+| `sm-sharing` | `request: r` | `r` chunks | none | Borrows idle SMs without bound | `r` | `true` |
+| `sm-sharing` | none (memory-only) | — | — | No partition: competes for all SMs, as today | 0 | not written |
+| `time-slicing` | `request: v` | `v` of the time window under contention | none (the limit is the whole window) | Bursts into the idle time of neighbours | `v` | not written |
+| `time-slicing` | none (memory-only) | — | — | No share of its own: the driver round-robins between busy containers, about `1/n` each, as today | 0 | not written |
 
 `sm-sharing` follows the Kubernetes extended-resource rules, in chunks:
 
-- `request` alone is respected and is Burstable.
-- `request` with `limit`: `request == limit` is Guaranteed, as in Kubernetes. `request < limit` is Burstable.
+- `request` alone is respected, and the container may burst without bound.
+- `request` with `limit`: `request == limit` means no burst, as in Kubernetes. `request < limit` lets the container burst up to `limit`.
 - `limit` alone is not respected: a container without a request has no floor, so it is rejected (Kubernetes would default the request to the limit; here the request is always explicit).
 - `request > limit` is not valid.
-- A Burstable container (`request` alone, or `request < limit`) requires `shareable: "true"`: capacity a container borrows can be taken back only if the partitions involved are shareable. `shareable: "false"` is allowed only on a Guaranteed container, where it keeps the partition's idle SMs reserved.
-- A compute spec with neither `request` nor `limit` (for example only `shareable`) is not valid. A pod with no compute keys at all is a memory-only pod and is valid, as today.
+- A pod with no compute keys at all is a memory-only pod and is valid, as today.
 
-`time-slicing` has `request` only. MPS offers no way to cap how much of the time window a client uses, so there is nothing to put in a `limit`, and a limit is rejected rather than ignored. `shareable` has no meaning and is ignored if present. The request is a weight on the time window, and MPS documents that the percentage "controls timeslice length; it does not guarantee a percentage of GPU utilization" ([open question 4](#open-questions)). Weighted time-slicing is new work in gpu-fractioning; today each container gets its own MPS context on the default socket and the driver time-slices those contexts with equal weight.
+`time-slicing` has `request` only. MPS offers no way to cap how much of the time window a client uses, so there is nothing to put in a `limit`, and a limit is rejected rather than ignored. The request is a weight on the time window, and MPS documents that the percentage "controls timeslice length; it does not guarantee a percentage of GPU utilization". Weighted time-slicing is new work in gpu-fractioning; today each container gets its own MPS context on the default socket and the driver time-slices those contexts with equal weight.
 
-A `sm-sharing` Guaranteed container is non-work-conserving: it receives exactly its chunks regardless of neighbours. It exists for reproducible, benchmarkable performance: latency-sensitive serving, SLA tiers, multi-tenant resale. Because the ledger keeps the sum of requests on a GPU within its capacity, the request is a guarantee.
+A `sm-sharing` container with `request == limit` is non-work-conserving: it receives exactly its chunks regardless of neighbours. It exists for reproducible, benchmarkable performance: latency-sensitive serving, SLA tiers, multi-tenant resale. Because the ledger keeps the sum of requests on a GPU within its capacity, the request is a guarantee.
 
 Compute is never over-provisioned: the sum of requests on a GPU never exceeds its capacity (the chunk count under `sm-sharing`, `1` under `time-slicing`), and a GPU runs one compute sharing mode at a time.
 
 A compute request always sits on top of a GPU memory fraction. GPU memory remains the allocating dimension and the only dimension counted against queue quota.
 
+### The `shareable` key
+
+Every `sm-sharing` partition has a `shareable` setting in the [MPS v3 interface](https://docs.nvidia.com/deploy/mps/620/mpsv3-interface.html). It is not a user key: KAI sets it to satisfy the MPS server's requirements, `true` for a container that can burst and `false` when `request == limit`. The binder writes it as `nvidia.com/container.<c>.gpu-compute.shareable` before the container starts. Admission rejects it on a new pod, and the scheduler ignores it.
+
 ### Examples
 
-**a) Inference serving, Guaranteed** (`sm-sharing`, 3 chunks, no burst):
+**a) Inference serving, no burst** (`sm-sharing`, 3 chunks, `request == limit`):
 
 ```yaml
 apiVersion: v1
@@ -211,7 +214,7 @@ metadata:
     nvidia.com/container.trainer.gpu-compute.request: "0.5"
 ```
 
-**c) Concurrent kernels, Burstable with a ceiling** (`sm-sharing`, 2 chunks guaranteed, up to 4):
+**c) Concurrent kernels, burst up to a limit** (`sm-sharing`, 2 chunks guaranteed, up to 4):
 
 ```yaml
 metadata:
@@ -222,7 +225,7 @@ metadata:
     nvidia.com/container.worker.gpu-compute.limit: "4"
 ```
 
-**d) Burstable without a ceiling** (`sm-sharing`, `request` alone):
+**d) Burst without a limit** (`sm-sharing`, `request` alone):
 
 ```yaml
 metadata:
@@ -232,7 +235,7 @@ metadata:
     nvidia.com/container.worker.gpu-compute.request: "2"
 ```
 
-**e) Memory-only** (BestEffort compute; as today on a GPU without compute pods):
+**e) Memory-only** (no compute reservation; as today on a GPU without compute pods):
 
 ```yaml
 metadata:
@@ -260,9 +263,7 @@ Rounding up also means a small time-slicing request never becomes zero steps. KA
 | `time-slicing` with `limit` | `gpu-compute.limit is not supported with time-slicing; use gpu-compute.request` |
 | `sm-sharing` with `limit` and no `request` | `gpu-compute.limit requires gpu-compute.request` |
 | `sm-sharing` with `request` above `limit` | `gpu-compute.request must not exceed gpu-compute.limit` |
-| `sm-sharing` Burstable with `shareable: "false"` | `gpu-compute.shareable=false is allowed only when request equals limit` |
-| Only `shareable` (no `request` and no `limit`) | `gpu-compute.shareable requires gpu-compute.request` |
-| `shareable` that is not `"true"` or `"false"` | `gpu-compute.shareable must be true or false` |
+| `.gpu-compute.shareable` on a new pod | `gpu-compute.shareable is set by KAI and cannot be set on a pod` |
 
 A `time-slicing` share of `1.0` is not a fraction: a workload that wants a whole GPU requests a whole GPU, which does not go through gpu-fractioning, so the compute keys are never a way to claim a whole device.
 
@@ -272,7 +273,7 @@ A `time-slicing` share of `1.0` is not a fraction: a workload that wants a whole
 - `node n1 has enough GPU memory but not enough GPU compute (requested 2 chunks, free 1)`.
 - `node n1 GPUs have 8 compute chunks, requested 10`: the request is above the chunk count of one GPU. The count is node-specific, so admission cannot check it.
 
-A `time-slicing` request gpu-fractioning cannot honour after rounding, for example shares whose rounded sum exceeds the GPU (open question 1), fails at container creation (see [gpu-fractioning contract](#gpu-fractioning-contract)).
+A `time-slicing` request gpu-fractioning cannot honour after rounding, for example shares whose rounded sum exceeds the GPU, fails at container creation (see [gpu-fractioning contract](#gpu-fractioning-contract)).
 
 ### Multi-device requests
 
@@ -306,7 +307,7 @@ DRA is not supported today (see [Non-Goals](#goals--non-goals)). The units are c
 
 The two modes divide the device differently: `sm-sharing` divides it spatially (concurrent SMs, in chunks), `time-slicing` temporally (all SMs for a share of each period). One unit cannot mean both, so the unit follows the mode. A user who thinks in percentages can be served by a layer above KAI that translates them to chunks from the node's published chunk count.
 
-A DRA driver can advertise a consumable compute capacity per device: the chunk count under `sm-sharing`, or `1` under `time-slicing` (a share of `0.3` becomes `300m`). DRA consumable capacity ([KEP-5075](https://kep.k8s.io/5075)) already expresses granularity as `requestPolicy.validRange.step` and rounds a request *up* to the next step, which matches `time-slicing` rounding. How `limit` and `shareable` are expressed is left to that design.
+A DRA driver can advertise a consumable compute capacity per device: the chunk count under `sm-sharing`, or `1` under `time-slicing` (a share of `0.3` becomes `300m`). DRA consumable capacity ([KEP-5075](https://kep.k8s.io/5075)) already expresses granularity as `requestPolicy.validRange.step` and rounds a request *up* to the next step, which matches `time-slicing` rounding. How `limit` and burst are expressed is left to that design.
 
 ## Validation
 
@@ -317,11 +318,12 @@ All static rules are enforced in one place, the admission webhook, so they fail 
 | Value | Parsed by mode. `sm-sharing`: not a positive integer. `time-slicing`: does not parse, has more than 3 decimals, or is outside `(0, 1)` (`1.0` and above are rejected: see [Multi-device requests](#multi-device-requests)). |
 | Needs memory | A compute key is set and the pod has no memory fraction (`gpu-fraction`, `gpu-memory`, `.gpu-memory.request` or `.gpu-memory.limit`). This also rules out whole-GPU pods. A missing memory key is not defaulted to a whole GPU: that would silently hog the device, since a pod cannot run without memory. Widening the API later to default it would not invalidate any accepted workload. |
 | Limit in time-slicing | `limit` is set and the mode is `time-slicing`, explicitly or by default. |
-| QoS | `sm-sharing`: `limit` without `request`; `request` above `limit`; `shareable: "false"` on a Burstable container; `shareable` with neither `request` nor `limit`; a `shareable` value that is not a boolean. |
+| Request and limit | `sm-sharing`: `limit` without `request`; `request` above `limit`. |
+| Reserved key | `.gpu-compute.shareable` is present when the pod is created. The binder writes it at bind. |
 | Container | A compute key names a container other than the fraction container. |
 | Sharing mode | The cluster is not in `NvFractions` mode. The `gpusharing` admission plugin accepts `.gpu-compute.mode` today, so the rejection of compute keys there is new and explicit (it shares `ValidateGPUFractionRequest` with `nvfractions`). |
 | Immutable | A compute key is added, changed or removed after the pod is created, whether or not it is bound. A pending pod may already be in a scheduler snapshot, so a late change would be admitted but not accounted. The runtime also cannot apply a live change; see [Spec changes after creation](#spec-changes-after-creation). |
-| Applied | `.gpu-compute.applied` is a known key, not a request: the parser accepts it and the scheduler ignores it. Without this, `parseNvFractionsAnnotationKey` rejects fractiond's own annotation, and the Immutable rule exempts it so fractiond can write it after binding. |
+| Applied and shareable | `.gpu-compute.applied` and `.gpu-compute.shareable` are known keys, not requests: the parser accepts them and the scheduler ignores them. Without this, `parseNvFractionsAnnotationKey` rejects fractiond's and the binder's own annotations, and the Immutable rule exempts both so they can be written after binding. |
 
 The parser needs the mode to read a value, so it resolves `.gpu-compute.mode` of the container first (default `time-slicing`).
 
@@ -359,7 +361,7 @@ The CUDA and driver checks are ANDed within each condition. The memory driver fl
 - **A missing compute condition means not compute-capable,** for example on an older gpu-fractioning. This fails safe.
 - **Both modes.** The compute condition covers `sm-sharing` and `time-slicing`, so it alone decides. Whether `sm-sharing` is enabled on the node is handled as for memory fractions today.
 - **MIG.** A node with MIG-enabled GPUs never reports the compute condition `True`.
-- **Chunk count (new input for KAI).** `sm-sharing` is accounted in chunks, so KAI needs the chunk count of the GPUs on a node. MPS reports it and gpu-fractioning publishes it on the node as capacity (location and format are [open question 7](#open-questions)), once and not per scheduling cycle. GPUs within a node are assumed homogeneous; a node with different chunk counts is not supported in the Alpha. A node that supports compute but publishes no chunk count is not eligible for `sm-sharing` compute pods.
+- **Chunk count (new input for KAI).** `sm-sharing` is accounted in chunks, so KAI needs the chunk count of the GPUs on a node. MPS reports it and gpu-fractioning publishes it on the node as capacity, once and not per scheduling cycle. GPUs within a node are assumed homogeneous; a node with different chunk counts is not supported in the Alpha. A node that supports compute but publishes no chunk count is not eligible for `sm-sharing` compute pods.
 - **Discoverable:** `kubectl get node n1 -o jsonpath='{.status.conditions[?(@.type=="gpu-fractioning.nvidia.com/ComputeReady")]}'`.
 
 Work required in gpu-fractioning (tracked in [gpu-fractioning#163](https://github.com/kai-scheduler/gpu-fractioning/issues/163)):
@@ -380,7 +382,7 @@ From `kubectl apply` to a running container, for `request: "2"` in `sm-sharing` 
 
 ```mermaid
 flowchart TD
-  U["kubectl apply<br/>gpu-fraction: 0.5<br/>.gpu-compute.request: 2"] --> A{"Admission<br/>value, needs memory,<br/>QoS rules, container, sharing mode"}
+  U["kubectl apply<br/>gpu-fraction: 0.5<br/>.gpu-compute.request: 2"] --> A{"Admission<br/>value, needs memory,<br/>request/limit rules, container, sharing mode"}
   A -- invalid --> X["Rejected at apply time"]
   A -- valid --> P["Pod pending"]
   P --> F{"Node filter<br/>Ready=True and<br/>compute condition True?"}
@@ -389,7 +391,7 @@ flowchart TD
   L -- no --> PL{"Pipeline check<br/>8 − allocated + releasing − r ≥ 0?"}
   PL -- no --> W2["Pending: not enough GPU compute<br/>(requested 2 chunks, free 1)"]
   PL -- "yes: pipelined, waits for<br/>the releasing pod to go" --> B
-  L -- yes --> B["Binder PreBind<br/>.gpu-memory.request, .gpus.devices<br/>(unchanged; no compute key)"]
+  L -- yes --> B["Binder PreBind<br/>.gpu-memory.request, .gpus.devices,<br/>.gpu-compute.shareable (derived)"]
   B --> K["Bind → kubelet"]
   K --> G{"fractiond at container creation<br/>sm-partition create --chunks=2<br/>MPS accepts?"}
   G -- no --> E["Container creation fails"]
@@ -400,7 +402,7 @@ W1 and W2 are retried every session; W2 clears when compute is released on a GPU
 
 ### Request parsing
 
-`NvFractionsContainerRequest` and `PodGPUFractionRequest` in the api module gain the request, limit and shareable. `PodInfo.updatePodAdditionalFields` (`pkg/scheduler/api/pod_info/pod_info.go`) carries them into the task's GPU requirement. `sm-sharing` values are integers. `time-slicing` shares are parsed as fixed-point integers (units of `1e-3`), never as floats, so `0.29 × 1000` is exactly `290`. Only the request is accounted; `limit` and `shareable` are carried for gpu-fractioning and admission.
+`NvFractionsContainerRequest` and `PodGPUFractionRequest` in the api module gain the request and limit. `PodInfo.updatePodAdditionalFields` (`pkg/scheduler/api/pod_info/pod_info.go`) carries them into the task's GPU requirement. `sm-sharing` values are integers. `time-slicing` shares are parsed as fixed-point integers (units of `1e-3`), never as floats, so `0.29 × 1000` is exactly `290`. Only the request is accounted; `limit` is carried for gpu-fractioning and admission, and the binder derives `shareable` from the two (see [The `shareable` key](#the-shareable-key)).
 
 Bound pods are accounted from the same request keys. They cannot drift from what the runtime enforces because admission makes them immutable from creation (see [Validation](#validation)).
 
@@ -426,9 +428,9 @@ The same request can therefore apply as different shares on different GPU models
 - **Bind now or pipeline:** `EnoughIdleResourcesOnGpu` (`pkg/scheduler/gpu_sharing/gpuSharing.go`) gets the same compute term without `releasing` (`capacity − allocated − r ≥ 0`), so a compute pod is never bound immediately onto compute that is still being released.
 - **Pipelining.** Compute that a terminating pod is releasing counts as free only for placement: the pending pod is *pipelined* onto it, as for memory, and is bound only once the releasing pod is gone. A pipelined task moves its charge from `Releasing` to `Used`, as the memory ledger does. The scheduler never over-provisions: a pipelined pod is accounted against capacity that is about to exist.
 - **Topology pre-filter:** `AvailableSharedGPUFractions` (used by `pkg/scheduler/plugins/topology/job_filtering.go`) stays memory-based for the Alpha. For compute pods it can over-estimate free capacity in a domain; the cost is a wasted simulation, never a wrong placement, because the fit check above still applies.
-- Guaranteed and Burstable pods of the same mode may share a GPU; both are charged their request.
+- Pods that can burst and pods that cannot, in the same mode, may share a GPU; all are charged their request.
 - **Multi-device** requests (`gpu-fraction-num-devices`): the amount applies per device, and each GPU group is charged (see [Multi-device requests](#multi-device-requests)).
-- **Burst capacity is never allocated.** A Burstable workload bursting above its request holds no ledger entry for the excess. When the scheduler places a new request on that GPU, giving back the burst is the runtime's job (see the contract). This is unrelated to KAI's reclaim action.
+- **Burst capacity is never allocated.** A workload bursting above its request holds no ledger entry for the excess. When the scheduler places a new request on that GPU, giving back the burst is the runtime's job (see the contract). This is unrelated to KAI's reclaim action.
 
 ### Quota and fair share
 
@@ -436,7 +438,7 @@ Unchanged. A fractional pod is charged its memory portion (`pkg/scheduler/plugin
 
 ### BindRequest and binder
 
-Unchanged. The binder translates a memory portion into `.gpu-memory.request` because the scheduler and gpu-fractioning speak different units for memory (portion vs. bytes). For compute they speak the same unit (chunks, or a share), and the user's keys are already in gpu-fractioning's vocabulary, so there is nothing to translate. The new annotation constants and validation land first in the api module; after a tag, `go.mod` is bumped here.
+The BindRequest is unchanged. The binder translates a memory portion into `.gpu-memory.request` because the scheduler and gpu-fractioning speak different units for memory (portion vs. bytes). For compute they speak the same unit (chunks, or a share), and the user's `request` and `limit` are already in gpu-fractioning's vocabulary, so there is nothing to translate. The binder adds one derived key: for an `sm-sharing` compute container it writes `.gpu-compute.shareable` (`false` when `request == limit`, otherwise `true`), read from the pod's annotations (see [The `shareable` key](#the-shareable-key)). The new annotation constants and validation land first in the api module; after a tag, `go.mod` is bumped here.
 
 ### Metrics
 
@@ -453,7 +455,7 @@ The compute API follows the GPU memory handshake as it exists today (KAI `pkg/bi
 | Step | Memory today | Compute |
 |---|---|---|
 | Scheduler accounts | A portion of the device, exact | The request: chunks of the device (`sm-sharing`) or a share (`time-slicing`), exact |
-| Handover | Binder writes `nvidia.com/container.<c>.gpu-memory.request` (portion × `nvidia.com/gpu.memory`) and `.gpus.devices`; skipped when the user already set `.gpu-memory.request` | Nothing written: the user's `.gpu-compute.request` / `.limit` / `.shareable` are already in gpu-fractioning's vocabulary |
+| Handover | Binder writes `nvidia.com/container.<c>.gpu-memory.request` (portion × `nvidia.com/gpu.memory`) and `.gpus.devices`; skipped when the user already set `.gpu-memory.request` | Nothing is written for `request` and `limit`: the user's keys are already in gpu-fractioning's vocabulary. `sm-sharing`: the binder also writes `.gpu-compute.shareable`, derived from them |
 | Runtime rounds | fractiond rounds the quantity up to whole MiB, privately | `sm-sharing`: nothing to round. `time-slicing`: fractiond rounds the share up to its step, privately |
 | Failure | Malformed key: container creation fails (fail-closed) | Request cannot be honoured: container creation fails (fail-closed) |
 | Reported back | Nothing | `.gpu-compute.applied` (`time-slicing` only) |
@@ -467,32 +469,34 @@ Every value travels on the pod or the node: no new types, and no runtime calls b
 | # | Direction | What | Where | Written by |
 |---|---|---|---|---|
 | 0 | gpu-fractioning → KAI | Memory and compute support | node conditions `gpu-fractioning.nvidia.com/Ready` (existing) and the compute condition (new) | operator, from `mpsd` |
-| 0b | gpu-fractioning → KAI and users | Chunks per GPU | node, location TBD ([open question 7](#open-questions)); used by KAI as the `sm-sharing` capacity | gpu-fractioning |
-| 1 | user → KAI and gpu-fractioning | Request, limit, shareable | `nvidia.com/container.<c>.gpu-compute.request` / `.limit` / `.shareable` | user |
+| 0b | gpu-fractioning → KAI and users | Chunks per GPU | node; used by KAI as the `sm-sharing` capacity | gpu-fractioning |
+| 1 | user → KAI and gpu-fractioning | Request, limit | `nvidia.com/container.<c>.gpu-compute.request` / `.limit` | user |
+| 1b | KAI → gpu-fractioning | Shareable (`sm-sharing`), derived from request and limit | `nvidia.com/container.<c>.gpu-compute.shareable` | binder |
 | 2 | gpu-fractioning → user | Applied share (`time-slicing`) | `nvidia.com/container.<c>.gpu-compute.applied` | fractiond |
 
 - **Request (1)** is read by KAI for accounting and by fractiond for enforcement. Admission makes it immutable from creation, so both sides see the same value for the pod's lifetime.
+- **Shareable (1b)** is written by the binder before the container starts, from the immutable request and limit, and read only by fractiond. KAI never reads it back.
 - **Applied (2)** is written by fractiond once MPS has accepted the share, at container creation, rounded to 3 decimal places. If the request cannot be honoured, fractiond fails the container's creation; it never runs the container with a weaker guarantee. KAI does not read `applied`: it shows the user what rounding did. Admission accepts the key (see [Validation](#validation)).
 
-**Inputs.** At container creation fractiond reads `.gpu-compute.mode` and the `.gpu-compute.request` / `.limit` / `.shareable` keys per container. A container with none of the compute keys is BestEffort.
+**Inputs.** At container creation fractiond reads `.gpu-compute.mode` and the `.gpu-compute.request` / `.limit` / `.shareable` keys per container. A container with none of the compute keys is memory-only.
 
 **Guarantees, per advertised row:**
 
 | Row | Must guarantee | MPS mapping |
 |---|---|---|
-| `sm-sharing`, Guaranteed (`request == limit`) | The container always has access to its chunks and never uses more. | SM partition with `--chunks=request`, `--max-chunks=0`, `--shareable` from the key |
-| `sm-sharing`, Burstable (`request < limit`) | The container always has access to at least its chunks, and may use idle SMs up to `limit`. Giving back the burst never needs the container's cooperation. | SM partition with `--chunks=request`, `--max-chunks=limit − request`, `--shareable=true` |
-| `sm-sharing`, Burstable (`request` alone) | As above, without an upper bound. | SM partition with `--chunks=request`, `--max-chunks=unlimited`, `--shareable=true` |
+| `sm-sharing`, `request == limit` | The container always has access to its chunks and never uses more. | SM partition with `--chunks=request`, `--max-chunks=0`, `--shareable` from the key (`false`) |
+| `sm-sharing`, `request < limit` | The container always has access to at least its chunks, and may use idle SMs up to `limit`. Giving back the burst never needs the container's cooperation. | SM partition with `--chunks=request`, `--max-chunks=limit`, `--shareable` from the key (`true`) |
+| `sm-sharing`, `request` alone | As above, without an upper bound. | SM partition with `--chunks=request`, `--max-chunks=unlimited`, `--shareable` from the key (`true`) |
 | `time-slicing`, `request` | Under contention the container receives at least its share of each time period (weighted time-slicing). Idle time is redistributed. The period is fixed by the lower-level API; KAI only supplies the share. | A dedicated MPS server per container with `server set --timeslice-pct` (gpu-fractioning can spawn as many servers as needed) |
 
-The mapping is a starting point for [gpu-fractioning#163](https://github.com/kai-scheduler/gpu-fractioning/issues/163), which owns the exact commands. MPS lends SMs only from shareable partitions that have no clients attached ([open question 2](#open-questions)), and the time-slicing guarantee depends on [open question 4](#open-questions).
+`--max-chunks` is the total number of chunks the partition may use, not the extra beyond `--chunks` ([MPS v3 interface](https://docs.nvidia.com/deploy/mps/620/mpsv3-interface.html)). The mapping is a starting point for [gpu-fractioning#163](https://github.com/kai-scheduler/gpu-fractioning/issues/163), which owns the exact commands. MPS lends SMs only from shareable partitions that have no clients attached.
 
 **Across all rows:**
 
-- **BestEffort containers** on the same GPU, including memory-only ones, must not reduce any container below its guarantee.
+- **Memory-only containers** on the same GPU must not reduce any container below its guarantee.
 - **Graceful reclaim.** When a burst must be given back, SMs are drained and the in-flight operation completes first. MPS provides this in the driver release that compute fractions require (r620, not yet published). The latency cost is documented by gpu-fractioning.
 - **Advertise honestly.** The compute condition is `True` only when every guarantee above holds on the node.
-- **Honour what KAI admits.** KAI places a set of requests on a GPU only if they sum to at most the capacity. Under `sm-sharing` that is whole chunks of the published count, so gpu-fractioning can always create the partitions. Under `time-slicing`, rounding up can push the sum over the device; how that is avoided is gpu-fractioning's choice and is [open question 1](#open-questions). Until it is solved, the overflowing container fails at creation rather than running unguaranteed.
+- **Honour what KAI admits.** KAI places a set of requests on a GPU only if they sum to at most the capacity. Under `sm-sharing` that is whole chunks of the published count, so gpu-fractioning can always create the partitions. Under `time-slicing`, rounding up can push the sum over the device; how that is avoided is gpu-fractioning's choice. Until then, the overflowing container fails at creation rather than running unguaranteed.
 - **Report back.** fractiond writes `.gpu-compute.applied` on the pod (`time-slicing`), which needs `patch` on pods for its node's pods. This is new: the memory path reports nothing.
 
 **Owner.** gpu-fractioning ([#157](https://github.com/kai-scheduler/gpu-fractioning/issues/157), [#163](https://github.com/kai-scheduler/gpu-fractioning/issues/163)). Named owner: **TBD**.
@@ -559,12 +563,11 @@ The structural fix is P1: a `gpu-compute` queue resource, along the lines of the
 
 ## Backward compatibility and version skew
 
-- **Memory-only pods** keep the same placement and quota, and the same runtime behaviour on a GPU without compute pods. They remain the default. A memory-only pod may share a GPU with compute pods of the same mode: it defaults to `time-slicing`, charges 0 compute and has no request of its own, so it never blocks a compute pod. What it receives next to them is open: in `sm-sharing` its `1/n` share is undefined beside Guaranteed partitions ([open question 9](#open-questions)).
-- **Nodes without compute support** (CUDA 13.4, driver below r620, older gpu-fractioning, MIG) only offer memory fractions, as today.
+- **Memory-only pods** keep the same placement and quota, and the same runtime behaviour on a GPU without compute pods. They remain the default. A memory-only pod may share a GPU with compute pods of the same mode: it defaults to `time-slicing`, charges 0 compute and has no request of its own, so it never blocks a compute pod.- **Nodes without compute support** (CUDA 13.4, driver below r620, older gpu-fractioning, MIG) only offer memory fractions, as today.
 - **Unsupported nodes.** `NvFractions` requires `Ready=True`, as today. The semantics of `Ready` are unchanged.
 - **New KAI, old gpu-fractioning:** no compute condition, so compute pods stay pending with an explicit reason. Fail safe: a compute request is never accepted and then left unenforced.
 - **Old KAI, new gpu-fractioning:** admission already rejects unknown `nvidia.com/container.` suffixes, so compute keys fail at submission.
-- **Downgrade.** Compute pods are supported from v0.20 onwards. Downgrading below v0.20 with compute pods running is unsupported: an older scheduler's `ExtractNvFractionsData` fails on the unknown suffixes, and `updatePodAdditionalFields` then drops the pod's GPU requirement.
+- **Downgrade.** Compute pods are supported from v0.22 onwards. Downgrading below v0.22 with compute pods running is unsupported: an older scheduler's `ExtractNvFractionsData` fails on the unknown suffixes, and `updatePodAdditionalFields` then drops the pod's GPU requirement.
 - **Partial upgrade.** The scheduler is upgraded before admission. There is no KAI switch (see [Rollout and gating](#rollout-and-gating)), so admission accepts compute keys as soon as it runs the new release.
 - **node-scale-adjuster** is unchanged. Scale-up stays GPU-count based; a new node becomes eligible once its compute condition is `True`.
 
@@ -580,7 +583,9 @@ There is no KAI switch, as with fractions today. Alpha is marked in the docs onl
 
 | Alternative | Why not |
 |---|---|
-| Two policies, `min-guaranteed` and `fixed` (earlier draft) | A new vocabulary for what Kubernetes already expresses with `request` / `limit` and QoS classes. The MPS partition API (`chunks`, `max-chunks`, `shareable`) maps onto request/limit directly. |
+| Two policies, `min-guaranteed` and `fixed` (earlier draft) | A new vocabulary for what Kubernetes already expresses with `request` / `limit`. The MPS partition API (`chunks`, `max-chunks`) maps onto request/limit directly. |
+| `shareable` as a user key (earlier draft) | Given the rules, a user has nothing useful to choose: a container that can burst needs `true`, and for `request == limit` it only decides whether idle chunks are lent. Exposing it adds a setting that mostly produces rejections. KAI derives it from `request` and `limit` instead. A key can be exposed later; removing one cannot. |
+| gpu-fractioning derives `shareable` itself from `request` and `limit` | Puts a KAI policy in the runtime and leaves the value invisible on the pod. The binder writes it explicitly, so KAI controls it and users can see it. |
 | `dynamic` / `static` naming | Names the mechanism, not the promise. |
 | A `limit` under `time-slicing` | MPS offers no cap on time-slice utilization, so a limit cannot be enforced. Accepting and ignoring it would hide intent. |
 | One percentage unit for both modes (earlier draft) | `sm-sharing` would need rounding to chunks and a chunk count anyway, and the same percentage would apply differently on GPUs with different chunk counts. Chunks are what MPS partitions in. A layer above KAI can translate percentages to chunks. |
@@ -590,11 +595,11 @@ There is no KAI switch, as with fractions today. Alpha is marked in the docs onl
 | Chunk count on the pod instead of a share (`time-slicing`) | Hardware-specific; a share reads the same on any GPU model. |
 | KAI rounds a percentage to chunks from a published count and writes a `.gpu-compute.granted` share (earlier draft) | Put hardware granularity and a binder-owned key in the scheduler for `sm-sharing`, and broke on nodes with mixed GPU models. Superseded: `sm-sharing` is now requested in chunks directly, so there is nothing to round. |
 | Charging quota `max(memory, compute)` | Changes quota semantics for an Alpha; compute quota is planned as its own resource. |
-| Charging `limit` in the ledger | Burst is opportunistic and reclaimable; charging it would strand capacity and make Burstable equal to Guaranteed. |
+| Charging `limit` in the ledger | Burst is opportunistic and reclaimable; charging it would strand capacity and make a container that can burst cost the same as one that cannot. |
 | Enforcing a memory:compute ratio in KAI | Out of scope; admins can do it with native policy. |
 | Charging memory-only pods compute equal to their memory share | Changes how many memory-only pods fit next to compute pods, which breaks "unchanged". |
 | Segregating memory-only and compute pods on separate GPUs | Worst fragmentation. |
-| Rejecting memory-only pods under `sm-sharing` | Breaks existing `sm-sharing` users. Memory-only pods stay valid as BestEffort. |
+| Rejecting memory-only pods under `sm-sharing` | Breaks existing `sm-sharing` users. Memory-only pods stay valid. |
 | A KAI Alpha switch (feature gate or Config/Helm field), default off | `NvFractions` mode and the compute condition already gate the feature. KAI defines no feature gates of its own today, and a second switch would have to be kept aligned with gpu-fractioning. |
 | KAI compares CUDA/driver version labels against thresholds | Puts gpu-fractioning's support matrix in the scheduler; every threshold change would need a KAI release. |
 | One "supported" threshold at CUDA 13.5 | Drops memory fractions on every node not yet upgraded for compute. |
@@ -609,38 +614,25 @@ There is no KAI switch, as with fractions today. Alpha is marked in the docs onl
 | Defaulting a missing memory fraction to a whole GPU | Ambiguous, and hogs the device. Can be added later without invalidating workloads. |
 | Defaulting `request` to `limit` when only `limit` is set (Kubernetes behaviour) | Hides an unset floor; the user is asked to state the request. Can be relaxed later without invalidating workloads. |
 
-## Open questions
-
-1. **Time-slicing rounding overflow (gpu-fractioning).** KAI admits shares summing to at most `1`, but rounding up can need more steps than the GPU has. gpu-fractioning has to choose how to close this, for example: a granularity fine enough that the overflow cannot happen in practice; letting the last request on a GPU absorb the remainder; or a cluster-wide step, validated at admission, that requests must be multiples of. Until then the overflowing container fails at creation with a clear error. `sm-sharing` is not affected: chunks are integers accounted against the published count.
-2. **MPS mapping of Burstable and `shareable`.** MPS lends SMs only from shareable partitions with no clients attached, and bursting needs `max-chunks`. A container cannot borrow idle SMs from a partition that still has a client. Confirm with the MPS team that this gives what Burstable promises, why a Burstable container requires `shareable=true`, and the guarantee a borrowing partition keeps. The `shareable` flag and `max-chunks` have no release stated in the public docs; the compute condition assumes r620.
-3. **MIG.** Confirm that MIG-enabled GPUs are invisible to fractions and that `mpsd` never advertises them.
-4. **Time-slicing semantics.** The `time-slicing` request is a share of the time window, but MPS documents its timeslice percentage as controlling length, not guaranteeing utilization. Decide whether the API promises a floor or a weight, which lower-level API fixes the period, and whether it should be documented to users. The statement that no cap is possible under `time-slicing` comes from the design meeting and is not in the public MPS documentation; confirm it with the MPS team.
-5. **Named owner** for the gpu-fractioning work.
-6. **`applied` on a multi-device container.** It is one value per container. If the steps differ across the devices (mixed GPU models), gpu-fractioning has to define it, for example as the minimum.
-7. **Chunk count on the node.** gpu-fractioning publishes the chunk count per GPU (MPS reports it) and KAI reads it as the `sm-sharing` capacity. Where and how to annotate the node is undecided (to be agreed between the gpu-fractioning owner and the KAI design owner), as is behaviour on a node with GPUs of different chunk counts.
-8. **Key prefix.** `gpu-compute.*`, matching the existing `.gpu-compute.mode`, or `compute.*`. The latter would sit apart from `mode` unless `mode` is renamed too, which breaks existing users. To be debated.
-9. **Memory-only pods next to compute pods in `sm-sharing`.** A memory-only pod today gets `1/n` of the GPU (n = pods requesting a fraction), which is undefined beside Guaranteed partitions. Separating the two kinds on a GPU would block gradual adoption. The direction is that memory-only pods get the leftover chunks, split among them. That needs gpu-fractioning to resize them as compute pods arrive and leave, which MPS does not support live. Feasibility and alternatives are to be discussed.
-10. **Bound on a request-only Burstable.** The design maps `request` alone to an unbounded burst (`max-chunks=unlimited`). Confirm that is the wanted default.
-11. **Rounding policy.** Whether time-slicing rounding should be configurable, as raised in the meeting.
-
 ## Implementation breakdown
 
 Each item becomes a sub-issue of #2191 and is independently mergeable, in order:
 
 0. **Preparatory release:** scheduler-side parsing ignores unknown `nvidia.com/container.` suffixes (admission stays strict). Ships at least one release before compute keys are accepted.
-1. **api module:** annotation constants, mode-dependent parsing (chunks and shares), request / limit / shareable validation rules; tag and `go.mod` bump.
-2. **Admission:** wire the new rules, immutable keys, rejection in `gpusharing` mode.
-3. **Scheduler:** capability filter, chunk-count input, compute ledger, fit errors.
+1. **api module:** annotation constants, mode-dependent parsing (chunks and shares), request / limit validation rules, and the known `.shareable` key (rejected on a new pod); tag and `go.mod` bump.
+2. **Admission:** wire the new rules, immutable keys (exempting `.applied` and `.shareable`), rejection in `gpusharing` mode.
+3. **Scheduler and binder:** capability filter, chunk-count input, compute ledger, fit errors; the binder derives and writes `.gpu-compute.shareable` for `sm-sharing`.
 4. **gpu-fractioning:** CUDA version discovery and the new compute condition (`Ready` is unchanged), chunk count per GPU on the node, reading the request keys, mapping them to MPS partitions (`sm-sharing`) and weighted time-slicing (`time-slicing`), rounding and `.gpu-compute.applied` for `time-slicing` (separate repository).
 5. **Docs:** a "Compute fractions" section in `docs/gpu-sharing/nv-fraction`. It is marked Alpha and states the known limitation: resizing is not supported.
 6. **E2E:** see the test plan.
 
 ## Test plan
 
-- **Unit (api module):** parsing of chunks and fixed-point shares (`0.29` is exactly `290` units), every admission rule, and every QoS combination (Guaranteed, both Burstable forms, limit-only, request above limit, `shareable=false` on Burstable, `shareable` alone, limit under `time-slicing`).
-- **Unit (scheduler):** ledger add/remove/release/rollback in chunks and in shares; fit with mixed Guaranteed, Burstable and memory-only pods summing to exactly the capacity; the capability filter and a missing chunk count.
+- **Unit (api module):** parsing of chunks and fixed-point shares (`0.29` is exactly `290` units), every admission rule, and every request/limit combination (`request == limit`, `request < limit`, `request` alone, limit-only, `request` above `limit`, limit under `time-slicing`), and `.gpu-compute.shareable` rejected on a new pod.
+- **Unit (scheduler):** ledger add/remove/release/rollback in chunks and in shares; fit with mixed no-burst, bursting and memory-only pods summing to exactly the capacity; the capability filter and a missing chunk count.
+- **Unit (binder):** `.gpu-compute.shareable` is `false` for `request == limit` and `true` for `request < limit` and for `request` alone; it is not written under `time-slicing` or for memory-only pods.
 - **Scheduler action tests** with fake nodes carrying each condition combination and a chunk count (`pkg/scheduler/test_utils/nodes_fake`).
-- **Admission:** compute keys immutable after creation, `.gpu-compute.applied` accepted and exempt, `1.0` and above rejected under `time-slicing`, `shareable` ignored under `time-slicing`.
+- **Admission:** compute keys immutable after creation, `.gpu-compute.applied` and the binder's `.gpu-compute.shareable` accepted and exempt, `1.0` and above rejected under `time-slicing`.
 - **gpu-fractioning:** the support matrix: each CUDA × driver combination for each of the two conditions; the mapping of each row to an MPS partition or timeslice.
 - **E2E:** the three node states are simulated (`Ready=False`; `Ready=True` without the compute condition; both `True`) with a chunk count on the node. The conditions are stamped on simulated nodes (as `stampNvFractionsNodes` in `test/e2e/scale/kwok_fraction_scenarios.go` stamps the condition today), covering placement, rejection and pending reasons. Enforcement itself is covered by gpu-fractioning's own tests on real GPUs.
 
@@ -650,23 +642,23 @@ What gpu-fractioning has to deliver for every compute API in KAI to work. Detail
 
 ### Deliverables
 
-| # | Deliverable | Component | KAI depends on it for |
-|---|---|---|---|
-| 1 | **CUDA version discovery.** `mpsd` reads the CUDA driver version (it is read nowhere today) and publishes it as `gpu-fractioning.kai.scheduler/cuda-driver-version`. | `mpsd` | Row 2: the compute condition cannot be evaluated without it. |
-| 2 | **Compute condition** (working name `gpu-fractioning.nvidia.com/ComputeReady`): `True` only at CUDA ≥ 13.5, driver ≥ r620, no MIG, and only when every guarantee in row 4 holds. Otherwise `False` with a reason. | operator | The scheduler node filter. A missing condition means not capable. |
-| 3 | **Chunk count per GPU on the node**, published once. GPUs within a node are homogeneous. Location and format: [open question 7](#open-questions). | `mpsd` | The `sm-sharing` ledger capacity. No chunk count, no `sm-sharing` compute pods on the node. |
-| 4 | **Enforce the keys** at container creation, from `.gpu-compute.mode`, `.request`, `.limit` and `.shareable`: `sm-sharing` as an MPS SM partition, `time-slicing` as one MPS server per container with a timeslice share. Mapping in the [guarantees table](#kai--gpu-fractioning-api). | `fractiond` | Every request / limit / QoS combination KAI admits. |
-| 5 | **Fail closed.** A request that cannot be honoured fails the container's creation; it never runs with a weaker guarantee. | `fractiond` | The ledger assumes an admitted pod either gets its request or does not run. |
-| 6 | **Round `time-slicing` shares up** to the MPS step and write `.gpu-compute.applied` on the pod (3 decimals). Needs `patch` on pods for the node's pods. `sm-sharing` writes nothing. | `fractiond`, chart RBAC | User visibility only. KAI ignores `applied`, and admission accepts it. |
-| 7 | **Gauge `gpu_compute_allocated_portion`**, one series per shared GPU. Name and labels are gpu-fractioning's to define. | `metricsd` | Observability only. KAI exposes none. |
+| # | Deliverable | KAI depends on it for |
+|---|---|---|
+| 1 | **CUDA version discovery.** `mpsd` reads the CUDA driver version (it is read nowhere today) and publishes it as `gpu-fractioning.kai.scheduler/cuda-driver-version`. | Row 2: the compute condition cannot be evaluated without it. |
+| 2 | **Compute condition** (working name `gpu-fractioning.nvidia.com/ComputeReady`): `True` only at CUDA ≥ 13.5, driver ≥ r620, no MIG, and only when every guarantee in row 4 holds. Otherwise `False` with a reason. | The scheduler node filter. A missing condition means not capable. |
+| 3 | **Chunk count per GPU on the node**, published once. GPUs within a node are homogeneous. | The `sm-sharing` ledger capacity. No chunk count, no `sm-sharing` compute pods on the node. |
+| 4 | **Enforce the keys** at container creation, from `.gpu-compute.mode`, `.request`, `.limit` and `.shareable` (written by the binder): `sm-sharing` as an MPS SM partition, `time-slicing` as one MPS server per container with a timeslice share. Mapping in the [guarantees table](#kai--gpu-fractioning-api). | Every request / limit combination KAI admits. |
+| 5 | **Fail closed.** A request that cannot be honoured fails the container's creation; it never runs with a weaker guarantee. | The ledger assumes an admitted pod either gets its request or does not run. |
+| 6 | **Round `time-slicing` shares up** to the MPS step and write `.gpu-compute.applied` on the pod (3 decimals). Needs `patch` on pods for the node's pods. `sm-sharing` writes nothing. | User visibility only. KAI ignores `applied`, and admission accepts it. |
+| 7 | **Gauge `gpu_compute_allocated_portion`**, one series per shared GPU. Name and labels are gpu-fractioning's to define. | Observability only. KAI exposes none. |
 
 ### Behaviours to guarantee
 
-- **Request is a floor.** Each container always has access to its chunks (`sm-sharing`) or its time-slice share (`time-slicing`), whatever else runs on the GPU, including BestEffort and memory-only containers.
-- **Burst is reclaimable without the workload's cooperation.** A Burstable container may use idle SMs up to `limit` (or without bound for `request` alone). When the scheduler places a new request on that GPU, SMs are drained gracefully and returned. KAI never allocates burst, so this is the only thing that keeps the ledger honest.
-- **Guaranteed does not burst.** `request == limit` means no more than the chunks requested.
-- **`shareable`** is passed to the partition under `sm-sharing`, and ignored under `time-slicing`.
-- **No compute key** means BestEffort, as today.
+- **Request is a floor.** Each container always has access to its chunks (`sm-sharing`) or its time-slice share (`time-slicing`), whatever else runs on the GPU, including memory-only containers.
+- **Burst is reclaimable without the workload's cooperation.** A container with `request < limit` may use idle SMs up to `limit`, and one with `request` alone without bound. When the scheduler places a new request on that GPU, SMs are drained gracefully and returned. KAI never allocates burst, so this is the only thing that keeps the ledger honest.
+- **No burst when `request == limit`.** The container gets no more than the chunks requested.
+- **`shareable`** is written by the binder (`false` when `request == limit`, otherwise `true`) and passed to the partition under `sm-sharing`. It is not written under `time-slicing`.
+- **No compute key** means memory-only, as today.
 
 ### What KAI guarantees in return
 
@@ -674,21 +666,4 @@ What gpu-fractioning has to deliver for every compute API in KAI to work. Detail
 - Compute keys are immutable from pod creation (except `.applied`), so scheduler and runtime read the same value for the pod's lifetime.
 - Placement keeps the sum of requests on a GPU at most its capacity: whole chunks of the published count under `sm-sharing`, a total of `1` under `time-slicing`.
 - A compute pod is placed only on a node with `Ready=True` and the compute condition `True`.
-- KAI writes nothing new on the pod: the binder still writes only `.gpu-memory.request` and `.gpus.devices`.
-
-### Blocking questions
-
-Decisions that gate the deliverables above:
-
-| Question | Blocks |
-|---|---|
-| [2](#open-questions), [10](#open-questions): MPS burst and `shareable` semantics, default bound for `request` alone | Row 4 (`sm-sharing`) |
-| [4](#open-questions): `time-slicing` floor or weight, and the no-cap claim | Row 4 (`time-slicing`) |
-| [1](#open-questions): rounding overflow under `time-slicing` | Row 6 |
-| [7](#open-questions): chunk-count location | Row 3, and the KAI scheduler change that reads it |
-| [9](#open-questions): memory-only pods beside compute pods | The "request is a floor" behaviour for memory-only neighbours |
-| [5](#open-questions): named owner | All |
-
-### Release ordering
-
-KAI's compute path is inert until gpu-fractioning publishes the compute condition, because a missing condition means not capable. gpu-fractioning can therefore ship rows 1-3 ahead of KAI; the KAI release that accepts compute keys needs rows 1-4 available on at least one node pool to be usable end to end.
+- The binder writes `.gpu-memory.request` and `.gpus.devices` as today, and for `sm-sharing` compute pods `.gpu-compute.shareable`, before the container starts.
