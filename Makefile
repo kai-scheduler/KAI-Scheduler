@@ -69,7 +69,7 @@ gen-license: addlicense
 		-ignore 'headlamp-plugin/node_modules/**' -ignore 'headlamp-plugin/dist/**' .
 
 .PHONY: headlamp-plugin-build
-headlamp-plugin-build: ## Install, lint, type-check, test and build the Headlamp plugin (requires Node.js >= 22)
+headlamp-plugin-build: ## Install, lint, type-check, test and build the Headlamp plugin (requires Node.js >= 24)
 	npm --prefix headlamp-plugin ci
 	npm --prefix headlamp-plugin run lint
 	npm --prefix headlamp-plugin run tsc
