@@ -281,6 +281,16 @@ func (dg *DefaultGrouper) calcPodGroupPreemptibilityWithDefaults(
 	return ""
 }
 
+// CalcPodGroupPreemptionDelay reads the preemption-delay annotation from the top owner then the pod.
+func (dg *DefaultGrouper) CalcPodGroupPreemptionDelay(topOwner *unstructured.Unstructured, pod *v1.Pod) *metav1.Duration {
+	return dg.calcPodGroupPreemptionDelay([]*metav1.PartialObjectMetadata{unstructuredToPartialObjectMetadata(topOwner)}, pod)
+}
+
+// CalcPodGroupStalenessGracePeriod reads the staleness-grace-period annotation from the top owner then the pod.
+func (dg *DefaultGrouper) CalcPodGroupStalenessGracePeriod(topOwner *unstructured.Unstructured, pod *v1.Pod) *metav1.Duration {
+	return dg.calcStalenessGracePeriod([]*metav1.PartialObjectMetadata{unstructuredToPartialObjectMetadata(topOwner)}, pod)
+}
+
 // calcPodGroupPreemptionDelay reads the preemption-delay annotation from owners then the pod.
 // First valid value wins; invalid or negative durations are ignored with a warning.
 func (dg *DefaultGrouper) calcPodGroupPreemptionDelay(allOwners []*metav1.PartialObjectMetadata, pod *v1.Pod) *metav1.Duration {

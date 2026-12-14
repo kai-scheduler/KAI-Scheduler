@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Knative grouper now honors the staleness-grace-period and preemption-delay annotations
+custom:
+  Author: "00z5a"
+  Issue: "2954"
