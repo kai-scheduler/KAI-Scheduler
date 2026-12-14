@@ -3,13 +3,25 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-const { registerRoute, registerSidebarEntry } = vi.hoisted(() => ({
-  registerRoute: vi.fn(),
-  registerSidebarEntry: vi.fn(),
-}));
+const { registerRoute, registerSidebarEntry } = vi.hoisted(() => {
+  // Node 25+ has its own localStorage global, which hides jsdom's and is
+  // undefined unless Node runs with --localstorage-file. The Headlamp library
+  // reads localStorage on import, so point it back at jsdom's.
+  const { jsdom } = globalThis as unknown as { jsdom: { window: Window } };
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: jsdom.window.localStorage,
+    configurable: true,
+  });
+  return { registerRoute: vi.fn(), registerSidebarEntry: vi.fn() };
+});
 
-vi.mock('@kinvolk/headlamp-plugin/lib', () => ({ registerRoute, registerSidebarEntry }));
-vi.mock('@kinvolk/headlamp-plugin/lib/CommonComponents', () => ({ SectionBox: () => null }));
+// Replace only the two register functions; views can keep using the rest of
+// the library (K8s, CommonComponents, ...) as they do in Headlamp.
+vi.mock('@kinvolk/headlamp-plugin/lib', async importOriginal => ({
+  ...(await importOriginal<typeof import('@kinvolk/headlamp-plugin/lib')>()),
+  registerRoute,
+  registerSidebarEntry,
+}));
 
 // vi.mock is hoisted, so this import already sees the mocks above.
 import './index';
