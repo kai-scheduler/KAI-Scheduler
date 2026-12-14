@@ -117,6 +117,10 @@ Zero-valued series for `pod_group_evicted_pods_total` and `pod_group_eviction_ev
 
 A per-GPU `gpu_memory_*` series is absent while the shared GPU's reservation pod has not reported its UUID yet (`run.ai/reserve_for_gpu_index`).
 
+`node_gpus_allocated{mode="whole"}` counts the GPUs the scheduler charges to the node for whole-GPU tasks, including tasks that are pipelined, binding or releasing. `mode="fractional"` counts the shared GPUs with allocated memory, including releasing tasks.
+
+`node_gpus_allocatable` is the node's allocatable GPU count as the scheduler holds it.
+
 ---
 
 ## Binder Metrics

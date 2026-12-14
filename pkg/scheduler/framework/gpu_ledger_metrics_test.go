@@ -1,14 +1,16 @@
-// Copyright 2025 NVIDIA CORPORATION
+// Copyright 2026 NVIDIA CORPORATION
 // SPDX-License-Identifier: Apache-2.0
 
 package framework
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -298,6 +300,28 @@ func TestPublishGPULedger(t *testing.T) {
 		requireLedgerGauge(t, "node_gpus_allocated", withMode(ledgerNodeLabels, "fractional"), 0)
 		requireLedgerGauge(t, "node_gpus_free", ledgerNodeLabels, 4)
 	})
+}
+
+func TestOpenSessionPublishesGPULedger(t *testing.T) {
+	node := newLedgerNode(t, "node-a", 3, "")
+	clusterInfo := api.NewClusterInfo()
+	clusterInfo.Nodes[node.Name] = node
+	clusterInfo.ResourceVectorMap = node.VectorMap
+
+	cacheMock := cache.NewMockCache(gomock.NewController(t))
+	cacheMock.EXPECT().Snapshot().Return(clusterInfo, nil)
+
+	ssn, err := OpenSession(
+		cacheMock,
+		&conf.SchedulerConfiguration{Tiers: []conf.Tier{}},
+		&conf.SchedulerParams{PartitionParams: &conf.SchedulingNodePoolParams{NodePoolLabelValue: ledgerNodePool}},
+		"ledger",
+		http.NewServeMux(),
+	)
+	require.NoError(t, err)
+	require.NotNil(t, ssn)
+
+	requireLedgerGauge(t, "node_gpus_allocatable", ledgerNodeLabels, 3)
 }
 
 func ptrFloat(value float64) *float64 {

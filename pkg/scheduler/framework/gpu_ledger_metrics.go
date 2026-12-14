@@ -1,14 +1,14 @@
-// Copyright 2025 NVIDIA CORPORATION
+// Copyright 2026 NVIDIA CORPORATION
 // SPDX-License-Identifier: Apache-2.0
 
 package framework
 
 import (
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/metrics"
 	commonconstants "github.com/kai-scheduler/api/constants"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 const reservationGpuIndexAnnotation = "run.ai/reserve_for_gpu_index"
@@ -28,7 +28,7 @@ func publishGPULedger(ssn *Session) {
 			continue
 		}
 
-		capacityBytes := float64(node.MemoryOfEveryGpuOnNode) * float64(node_info.BitToMib)
+		capacityBytes := float64(node.MemoryOfEveryGpuOnNode) * float64(resources.BytesInMiB)
 		metrics.UpdateNodeGPUMemoryCapacity(node.Name, nodePool, capacityBytes)
 
 		gpuUUIDs := make(map[string]string)
@@ -51,7 +51,7 @@ func publishGPULedger(ssn *Session) {
 			if !found {
 				continue
 			}
-			allocatedBytes := float64(allocatedMiB) * float64(node_info.BitToMib)
+			allocatedBytes := float64(allocatedMiB) * float64(resources.BytesInMiB)
 			metrics.UpdateGPUMemory(node.Name, nodePool, uuid, capacityBytes, allocatedBytes)
 		}
 	}
