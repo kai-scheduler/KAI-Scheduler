@@ -133,53 +133,66 @@ func TestPendingOrdinaryClaimLifecycle(t *testing.T) {
 
 func TestPendingExtendedClaimLifecycle(t *testing.T) {
 	for _, phase := range []string{"missing", "created", "allocated", "running"} {
-		t.Run(phase, func(t *testing.T) {
-			pod := lifecyclePod("holder")
-			allocation := lifecycleAllocation(false)
-			request := &schedulingv1alpha2.BindRequest{Spec: schedulingv1alpha2.BindRequestSpec{ExtendedResourceClaimAllocation: &schedulingv1alpha2.ExtendedResourceClaimAllocation{Allocation: allocation, DeviceRequests: []resourceapi.DeviceRequest{{Name: "req"}}, ContainerMappings: []v1.ContainerExtendedResourceRequest{{ContainerName: "main", ResourceName: "example.com/nic", RequestName: "req"}}}}}
-			var claims []*resourceapi.ResourceClaim
-			if phase != "missing" {
-				claim := buildSpecialClaim(pod)
-				claim.Name = "holder-extended-real"
-				claim.UID = "real-claim"
-				claim.ResourceVersion = "1"
-				claim.Spec.Devices.Requests = request.Spec.ExtendedResourceClaimAllocation.DeviceRequests
-				if phase != "created" {
-					claim.Status.Allocation = allocation.DeepCopy()
-					resources.UpsertReservedFor(claim, pod)
+		for _, fallback := range []bool{false, true} {
+			name := phase
+			if fallback {
+				name += "/device-plugin-fallback"
+			}
+			t.Run(name, func(t *testing.T) {
+				pod := lifecyclePod("holder")
+				allocation := lifecycleAllocation(false)
+				request := &schedulingv1alpha2.BindRequest{Spec: schedulingv1alpha2.BindRequestSpec{ExtendedResourceClaimAllocation: &schedulingv1alpha2.ExtendedResourceClaimAllocation{Allocation: allocation, DeviceRequests: []resourceapi.DeviceRequest{{Name: "req"}}, ContainerMappings: []v1.ContainerExtendedResourceRequest{{ContainerName: "main", ResourceName: "example.com/nic", RequestName: "req"}}}}}
+				var claims []*resourceapi.ResourceClaim
+				if phase != "missing" {
+					claim := buildSpecialClaim(pod)
+					claim.Name = "holder-extended-real"
+					claim.UID = "real-claim"
+					claim.ResourceVersion = "1"
+					claim.Spec.Devices.Requests = request.Spec.ExtendedResourceClaimAllocation.DeviceRequests
+					if phase != "created" {
+						claim.Status.Allocation = allocation.DeepCopy()
+						resources.UpsertReservedFor(claim, pod)
+					}
+					claims = append(claims, claim)
 				}
-				claims = append(claims, claim)
-			}
-			options := pod_info.TaskInfoOptions{BindRequest: bindrequest_info.NewBindRequestInfo(request)}
-			if phase == "running" {
-				options.BindRequest = nil
-				pod.Status.Phase = v1.PodRunning
-				pod.Spec.NodeName = "node0"
-				pod.Status.ExtendedResourceClaimStatus = &v1.PodExtendedResourceClaimStatus{ResourceClaimName: claims[0].Name, RequestMappings: request.Spec.ExtendedResourceClaimAllocation.ContainerMappings}
-			}
-			task := pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap(), options)
-			plugin, ssn := lifecycleSession(claims, task)
-			plugin.assumePendingClaims(ssn)
-			var uid types.UID
-			if task.ExtendedResourceClaim != nil {
-				uid = task.ExtendedResourceClaim.UID
-			}
-			assertLifecycleState(t, plugin, false, true)
-			attachLifecycleStatement(t, plugin, ssn, task)
-			for range 3 {
-				stmt := ssn.Statement()
-				checkpoint := stmt.Checkpoint()
-				require.NoError(t, stmt.Evict(task, "speculative reclaim", eviction_info.EvictionMetadata{}))
-				assertLifecycleState(t, plugin, false, false)
-				require.NoError(t, stmt.Rollback(checkpoint))
+				options := pod_info.TaskInfoOptions{BindRequest: bindrequest_info.NewBindRequestInfo(request)}
+				if phase == "running" {
+					options.BindRequest = nil
+					pod.Status.Phase = v1.PodRunning
+					pod.Spec.NodeName = "node0"
+					pod.Status.ExtendedResourceClaimStatus = &v1.PodExtendedResourceClaimStatus{ResourceClaimName: claims[0].Name, RequestMappings: request.Spec.ExtendedResourceClaimAllocation.ContainerMappings}
+				}
+				task := pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap(), options)
+				plugin, ssn := lifecycleSession(claims, task)
+				plugin.assumePendingClaims(ssn)
+				var uid types.UID
+				if task.ExtendedResourceClaim != nil {
+					uid = task.ExtendedResourceClaim.UID
+				}
 				assertLifecycleState(t, plugin, false, true)
-				require.NotNil(t, task.ExtendedResourceClaim)
-				require.Equal(t, phase == "missing", plugin.manager.ResourceClaims().ClaimHasPendingAllocation(task.ExtendedResourceClaim.UID))
-				require.Equal(t, uid, task.ExtendedResourceClaim.UID, "rollback preserves claim identity")
-				require.Equal(t, allocation, task.ExtendedResourceClaim.Allocation.Allocation)
-				require.Equal(t, request.Spec.ExtendedResourceClaimAllocation.ContainerMappings, task.ExtendedResourceClaim.Allocation.ContainerMappings)
-			}
-		})
+				attachLifecycleStatement(t, plugin, ssn, task)
+				for range 3 {
+					stmt := ssn.Statement()
+					checkpoint := stmt.Checkpoint()
+					require.NoError(t, stmt.Evict(task, "speculative reclaim", eviction_info.EvictionMetadata{}))
+					assertLifecycleState(t, plugin, false, false)
+					if fallback {
+						devicePluginNode := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "device-plugin-node"}, Status: v1.NodeStatus{Allocatable: v1.ResourceList{"example.com/nic": resource.MustParse("1")}}}
+						require.NoError(t, plugin.allocateExtendedResourceClaim(task, devicePluginNode, &node_info.NodeInfo{Node: devicePluginNode}))
+						require.Nil(t, task.ExtendedResourceClaim, "device-plugin placements must omit the extended claim allocation")
+					}
+					require.NoError(t, stmt.Rollback(checkpoint))
+					assertLifecycleState(t, plugin, false, true)
+					require.NotNil(t, task.ExtendedResourceClaim)
+					require.Equal(t, phase == "missing", plugin.manager.ResourceClaims().ClaimHasPendingAllocation(task.ExtendedResourceClaim.UID))
+					if !fallback || phase != "missing" {
+						require.Equal(t, uid, task.ExtendedResourceClaim.UID, "rollback preserves real claim identity")
+					}
+					require.Equal(t, allocation, task.ExtendedResourceClaim.Allocation.Allocation)
+					require.Equal(t, request.Spec.ExtendedResourceClaimAllocation.ContainerMappings, task.ExtendedResourceClaim.Allocation.ContainerMappings)
+				}
+			})
+		}
 	}
 }
 
@@ -319,4 +332,28 @@ func TestPendingClaimConsumableCapacityAfterRollback(t *testing.T) {
 	results, err = plugin.allocate(node, []*resourceapi.ResourceClaim{candidate("8Gi")})
 	require.NoError(t, err)
 	require.Empty(t, results, "restoring the holder must prevent another full-device allocation")
+}
+
+func TestSyntheticExtendedClaimIdentity(t *testing.T) {
+	pod := lifecyclePod("holder")
+	for _, tc := range []struct {
+		name      string
+		change    func(*resourceapi.ResourceClaim)
+		synthetic bool
+	}{
+		{name: "placeholder owned by this pod", synthetic: true},
+		{name: "real generated name", change: func(c *resourceapi.ResourceClaim) { c.Name = "holder-extended-real" }},
+		{name: "different pod UID", change: func(c *resourceapi.ResourceClaim) { c.OwnerReferences[0].UID = "other" }},
+		{name: "different namespace", change: func(c *resourceapi.ResourceClaim) { c.Namespace = "other" }},
+		{name: "non-Pod controller", change: func(c *resourceapi.ResourceClaim) { c.OwnerReferences[0].Kind = "Deployment" }},
+		{name: "no controller", change: func(c *resourceapi.ResourceClaim) { c.OwnerReferences = nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			claim := buildSpecialClaim(pod)
+			if tc.change != nil {
+				tc.change(claim)
+			}
+			require.Equal(t, tc.synthetic, isSyntheticExtendedClaim(claim, pod))
+		})
+	}
 }
