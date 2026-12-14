@@ -103,6 +103,20 @@ Zero-valued series for `pod_group_evicted_pods_total` and `pod_group_eviction_ev
 | `queue_gpu_usage` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | GPU usage of the queue. Units depend on configured UsageDB (typically device count or cost units). |
 | `pod_group_time_to_first_allocation_seconds` | Histogram | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | Seconds from PodGroup creation until its first allocation: the first time the scheduler allocates it and the allocation commits. Later allocations, such as after an eviction, are not observed. Buckets: [1s, 2s, 4s, ..., 131072s] (exponential). |
 
+### GPU Ledger Metrics
+
+| Metric Name | Type | Labels | Description |
+|---|---|---|---|
+| `gpu_memory_capacity_bytes` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `node`, `nodepool`, `gpu_uuid` | Memory capacity of a shared GPU, in bytes. |
+| `gpu_memory_allocated_bytes` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `node`, `nodepool`, `gpu_uuid` | GPU memory allocated to the pods that share the GPU, in bytes. |
+| `gpu_memory_free_bytes` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `node`, `nodepool`, `gpu_uuid` | GPU memory of a shared GPU that is not allocated, in bytes. |
+| `node_gpus_allocatable` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `node`, `nodepool` | GPUs the node advertises as allocatable. |
+| `node_gpus_free` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `node`, `nodepool` | GPUs on the node that hold no whole or fractional allocation. |
+| `node_gpus_allocated` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `node`, `nodepool`, `mode` | GPUs on the node that hold an allocation, by mode: `whole` or `fractional`. |
+| `node_gpu_memory_capacity_bytes` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `node`, `nodepool` | Memory capacity of one GPU on the node, in bytes. |
+
+A per-GPU `gpu_memory_*` series is absent while the shared GPU's reservation pod has not reported its UUID yet (`run.ai/reserve_for_gpu_index`).
+
 ---
 
 ## Binder Metrics
