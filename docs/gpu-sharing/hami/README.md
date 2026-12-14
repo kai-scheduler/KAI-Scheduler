@@ -11,8 +11,8 @@ KAI Scheduler's GPU sharing feature allows multiple pods to share a single GPU, 
 │                     KAI-Scheduler                        │
 │                                                         │
 │  1. Schedules pod to a GPU node                         │
-│  2. Injects CUDA_DEVICE_MEMORY_LIMIT env var             │
-│     based on gpu-fraction or gpu-memory annotation       │
+│  2. Injects a per-pod GPU memory limit                   │
+│     from the gpu-fraction or gpu-memory annotation       │
 └─────────────────────────────────────────────────────────┘
                            │
                            ▼
@@ -34,6 +34,13 @@ KAI Scheduler's GPU sharing feature allows multiple pods to share a single GPU, 
 │  5. Enforces limit set by CUDA_DEVICE_MEMORY_LIMIT       │
 └─────────────────────────────────────────────────────────┘
 ```
+
+### Which limit the binder sets
+
+The `hamicore` binder plugin reads `nvidia.com/cuda.driver-version.full` on the selected node and picks one mechanism:
+
+- **Driver major 615 or newer.** The binder sets `NVIDIA_GPU_MEMORY_REQUEST` and `NVIDIA_GPU_MEMORY_LIMIT` (MiB) and does not set `CUDA_DEVICE_MEMORY_LIMIT` or `LD_PRELOAD`. R615 is the NVIDIA driver branch shipped with CUDA 13.4; that release added cgroup GPU memory limits (`NVML SetMemoryLimits_v1`). The NVIDIA Container Toolkit 1.20.1 applies those two variables as the container's soft and hard limits, and it requires an R615 or later driver. This threshold comes from NVIDIA, not from HAMi. See the [NVIDIA Container Toolkit 1.20.1 release notes](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/1.20.1/release-notes.html) and the [CUDA 13.4 release notes](https://docs.nvidia.com/cuda/archive/13.4.1/cuda-toolkit-release-notes/index.html).
+- **Older driver, or the label is missing.** The binder falls back to HAMi-core: `CUDA_DEVICE_MEMORY_LIMIT` plus `LD_PRELOAD=/usr/local/vgpu/libvgpu.so`. Set the pod annotation `kai-resource-isolator.io/cgroup-fallback: "false"` to fail the bind instead of using that fallback.
 
 `kai-resource-isolator` combines:
 
