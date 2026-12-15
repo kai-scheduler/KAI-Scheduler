@@ -15,7 +15,7 @@ type ResourceShare struct {
 	MaxAllowed              float64
 	OverQuotaWeight         float64
 	Allocated               float64
-	Pipelined               float64 // Subset of Allocated that is waiting for releasing resources.
+	Pipelined               float64 // Included in Allocated.
 	AllocatedNotPreemptible float64
 	Request                 float64
 	Usage                   float64
