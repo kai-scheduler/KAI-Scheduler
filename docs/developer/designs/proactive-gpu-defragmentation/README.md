@@ -5,10 +5,10 @@
 ## Decision requested
 
 Should KAI identify opportunities to free whole GPU nodes before a workload
-is waiting, using the existing `consolidation` action? We propose starting
-with an opt-in report. Operators could measure how often useful placements
-exist, which workloads would have to move and which policies prevent a move.
-Enabling reports would never authorize disruption.
+is waiting, using the existing `consolidation` action? We propose a read-only
+report that operators can enable per scheduling shard. It would show how
+often useful placements exist, which workloads would have to move and
+which policies prevent a move. Enabling reports would never authorize disruption.
 
 This PR proposes a design only. The first implementation would add the
 reporting pass. Execution, richer cost policies and topology objectives
@@ -47,9 +47,8 @@ be ineligible for scale-down. A report makes no reservation for future jobs.
 | 3. Compare costs | Choose a target workload shape and acceptable restart costs | Rank feasible plans by useful capacity and disruption |
 | 4. Include topology | Specify a topology level and required group size | Compare placements across complete domains, such as racks |
 
-The operator sets the allowed scope. The workload owner can narrow it by
-opting in individual templates. A workload is fixed unless both sides allow
-it. Preemptibility alone is insufficient. An effective
+Operators enable reporting per shard. Phase 1 uses the same PodGroup
+preemptibility and disruption checks as reactive consolidation. An effective
 [`kai.scheduler/safe-to-disrupt: "false"`](https://github.com/kai-scheduler/KAI-Scheduler/blob/9bf18ac152813ecf35ff95621680c69955a1f12c/docs/safe-to-disrupt/README.md)
 always wins. A fixed GPU resident prevents evacuating its node and still
 consumes capacity when that node is a destination.
@@ -129,13 +128,18 @@ Both the operator and scheduler must recognize it before the example works.
 ```yaml
 spec:
   args:
+    # Defaults to "-1s" (disabled). Use "0s" to check every eligible cycle.
     proactive-consolidation-interval: "10s"
 ```
 
-The default `0s` disables the pass. A positive interval is a minimum spacing
-between attempts per shard. Try on the first eligible cycle, then check elapsed
-time inside the action. Record the attempt before scanning, even on a miss.
-An idle scheduler can report late. A restart or leadership change can reset this timestamp.
+Any negative interval disables proactive reporting. The default is `-1s`.
+Set `0s` to attempt a scan on every eligible scheduling cycle, which is
+useful for testing. A positive interval sets the minimum time between
+attempts per shard. With `10s` as shown above, the first eligible cycle
+can scan immediately. Subsequent attempts must be at least ten seconds apart.
+
+Record the attempt before scanning, even on a miss. An idle scheduler can
+report late. A restart or leadership change can reset this timestamp.
 
 A periodic check also catches CPU or placement changes without a GPU allocation
 change. A later event trigger could coalesce such changes and use the same
@@ -144,34 +148,34 @@ zone could open a maintenance window. Recheck the window before each disruption,
 skip missed windows and prevent overlapping runs. Phase 1 has no timer or cron
 dependency.
 
-### Opt-in and exclusions
+### Workload eligibility and exclusions
 
-Here is a Pod template fragment for a single-replica StatefulSet whose
-application needs no Kubernetes API credentials.
+Phase 1 requires no additional Pod annotation. On the copied PodGroup
+state, require both `IsPreemptibleJob()` and `IsSafeToDisrupt()` to pass.
+The latter defaults to true when `safe-to-disrupt` is absent. Non-preemptible
+and semi-preemptible groups remain fixed.
+
+For example, the following StatefulSet fragment describes a test workload
+that needs no Kubernetes API credentials.
 
 ```yaml
 spec:
   replicas: 1
   template:
-    metadata:
-      annotations:
-        kai.scheduler/proactivedefrag-restartable: "true"
     spec:
       automountServiceAccountToken: false
 ```
 
-The proposed annotation attests that the application can restart elsewhere,
-can lose local state and has one replica. A Pod owner reference cannot prove
-the desired replica count. An executor would have to verify the controller.
 The example disables automatic [service account token projection](https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/#bound-service-account-token-volume-mechanism)
 because this first model excludes all admitted volumes. Leave credentials
 enabled for workloads that require them. Report those exclusions separately
 so reviewers can assess support for projected credentials.
 
-- Require running, opted-in StatefulSet Pods, each alone in a fully
-  preemptible, actively allocated PodGroup. Check `IsSafeToDisrupt()` on
-  copied state. All movers share one leaf queue and shard. Fixed residents
-  can belong to other queues.
+- Require a running StatefulSet Pod as the sole member of an actively
+  allocated PodGroup. All movers share one leaf queue and shard. Fixed
+  residents can belong to other queues.
+- Report the controller's desired replica count and restart safety as
+  unevaluated. A single observed Pod in a PodGroup cannot establish either.
 - Use scalar whole GPUs of the same model and allocatable count. For the
   first trial, require an operator-maintained `nvidia.com/gpu.product` node
   label that identifies a single model on the node. Compare values exactly.
@@ -250,7 +254,11 @@ path and identify missing checks in the report.
   "affectedPodGroups": 1,
   "affectedPods": 1,
   "expectedEmptyNodeGain": 1,
-  "unevaluated": ["ConsolidationVictimFilter", "ConsolidationScenarioValidator", "disruptionBudget", "replacementAdmission", "controllerReadiness"],
+  "unevaluated": [
+    "ConsolidationVictimFilter", "ConsolidationScenarioValidator",
+    "disruptionBudget", "replacementAdmission", "controllerReadiness",
+    "desiredReplicaCount", "restartSafety"
+  ],
   "visits": 3,
   "elapsedMs": 2,
   "excluded": {"fixed_workload": 1}
@@ -266,10 +274,12 @@ invalidate a report.
 
 ## Execution contract for a later proposal
 
+Phase 2 should decide whether relocation also requires explicit approval
+from the workload owner. Execution requires separate operator authorization.
 An executor must recompute from fresh state. A log entry is never executable
-input. Require separate operator authorization and recheck opt-in, controller
-identity, replica count, queue limits, minimum runtime, disruption policy,
-placement plugins and intermediate capacity. Reject unknown checks. Coordinate
+input. Verify controller identity, replica count, restart safety, queue limits,
+minimum runtime, disruption policy, placement plugins and intermediate
+capacity. Reject unknown checks. Coordinate
 with [PDB handling (#2872)](https://github.com/kai-scheduler/KAI-Scheduler/issues/2872)
 and [replacement readiness (#1352)](https://github.com/kai-scheduler/KAI-Scheduler/issues/1352).
 
@@ -319,6 +329,8 @@ No artificial preemption delay was set.
 Two eight-GPU nodes each hosted a four-GPU Pod. B was a fixed serving
 Pod. We varied A's policy while keeping the arriving Pod at training
 priority. The controller types and priorities are fixture choices.
+The prototype used a per-Pod opt-in annotation to limit reporting to
+workloads marked restartable. The table records that earlier behavior.
 
 | A's policy | Report before arrival when enabled | On arrival in all three arms |
 | --- | --- | --- |
@@ -328,8 +340,10 @@ priority. The controller types and priorities are fixture choices.
 | Opted in but pinned to its node | No candidate | Pending |
 
 Reporting identified the same move in 20/20 eligible idle sessions and
-left four GPUs free on each node. Opt-in controls the advisory pass only.
-Existing reactive consolidation can select that move once demand arrives.
+left four GPUs free on each node. Reactive consolidation selected the same
+move with and without the annotation. Repeat this comparison under the
+revised Phase 1 policy to verify that both cases yield the same candidate.
+
 In a separate replay initialized **as if** the move had completed, KAI
 requested a bind in 20/20 cases, matching the already-packed control.
 These are scheduler decisions. The test did not run Pods, measure startup
@@ -343,10 +357,15 @@ snapshot consistency check must skip that scan.
 
 | Test | Expected result |
 | --- | --- |
-| Disabled, interval pending, reactive commit attempted or no budget | No scan. Existing action decisions and ordering remain unchanged. |
+| Interval omitted or negative | Disable proactive reporting and preserve existing scheduling decisions. |
+| Interval `0s` on consecutive eligible cycles | Attempt a scan on each cycle. |
+| Positive interval | Scan on the first eligible cycle and wait at least the configured interval between attempts. |
+| Consolidation disabled, reactive commit attempted or budget exhausted | Skip the scan even with `0s`. |
 | Two half-full scalar nodes, one eligible mover, no pending job | One candidate with gain one. Replay returns the same move given sufficient budget. |
 | Earlier `allocate` leaves a Pod `Binding` with no BindRequest in the snapshot | Skip. A successful request with a different Pod UID also fails the check. |
-| Missing opt-in, disruption veto, injected token volume or fixed GPU resident on the source | Exclude the mover or source and identify why. The credential-free example remains eligible if other checks pass. |
+| Otherwise eligible preemptible PodGroup with `safe-to-disrupt` unset or true | Report the same candidate in both cases without a per-Pod opt-in. |
+| Effective `safe-to-disrupt: "false"`, non-preemptible group or semi-preemptible group | Keep the workload fixed and report the exclusion reason. |
+| Injected token volume or fixed GPU resident on the source | Exclude the mover or source and identify why. The credential-free example remains eligible if other checks pass. |
 | A fixed CPU-only Pod remains on the source | Preserve that Pod and count the node as GPU-empty after the projected move. |
 | Equal GPU counts with a missing or ambiguous model label | Exclude the affected node even if resource counts match. |
 | Mismatched GPU class, insufficient CPU, two movers sharing one final slot or use of an empty destination | Reject the branch without returning a partial plan. |
