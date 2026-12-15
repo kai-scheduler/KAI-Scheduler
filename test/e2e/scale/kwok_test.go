@@ -14,6 +14,7 @@ import (
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
+	ginkgotypes "github.com/onsi/ginkgo/v2/types"
 	. "github.com/onsi/gomega"
 	kwok "github.com/run-ai/kwok-operator/api/v1beta1"
 	v1 "k8s.io/api/core/v1"
@@ -46,15 +47,34 @@ import (
 var _ = ReportAfterSuite("report failed test suite if needed", func(report Report) {
 	for _, specReport := range report.SpecReports {
 		if specReport.Failed() {
-			if err := writeTestResults("", false, nil); err != nil {
+			name := specReport.FullText()
+			if name == "" {
+				name = specReport.LeafNodeType.String()
+			}
+			if err := writeTestResults(name, false, map[string]interface{}{
+				"state":   specReport.State.String(),
+				"message": specReport.Failure.Message,
+			}); err != nil {
 				GinkgoLogr.Error(err, "Failed to write test results")
 			}
-			return
 		}
 	}
 })
 
-var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
+const (
+	scaleWorkloadTimeout = maxFlowTimeoutMinutes * time.Minute
+	scaleCleanupTimeout  = 30 * time.Minute
+)
+
+var scaleClusterCleanup func(context.Context)
+
+var _ = AfterSuite(func(ctx context.Context) {
+	if scaleClusterCleanup != nil {
+		scaleClusterCleanup(ctx)
+	}
+}, NodeTimeout(scaleCleanupTimeout))
+
+var _ = Describe("Kwok scale test", Ordered, ContinueOnFailure, Label(labels.Scale), func() {
 	var (
 		testCtx                   *testcontext.TestContext
 		parentQueue               *v2.Queue
@@ -63,11 +83,11 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 		reclaimSingleGPUJobsQueue *v2.Queue
 		reclaimMultiNodeQueue     *v2.Queue
 		fillerQueue               *v2.Queue
+		sanityQueueGPU            v2.QueueResource
 
 		priorityClass string
 
-		originalFlowTimeout = watcher.FlowTimeout
-		numberOfNodes       int
+		numberOfNodes int
 	)
 
 	BeforeAll(func(ctx context.Context) {
@@ -87,6 +107,12 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 
 		crd.SkipIfCrdIsNotInstalled(ctx, testCtx.KubeConfig, "stages.kwok.x-k8s.io", "v1alpha1")
 		crd.SkipIfCrdIsNotInstalled(ctx, testCtx.KubeConfig, "nodepools.kwok.sigs.run-ai.com", "v1beta1")
+		originalFlowTimeout := watcher.FlowTimeout
+		scaleClusterCleanup = func(ctx context.Context) {
+			defer func() { watcher.FlowTimeout = originalFlowTimeout }()
+			testCtx.ClusterCleanup(ctx)
+			Expect(rd.DeleteAllE2EPriorityClasses(ctx, testCtx.ControllerClient)).To(Succeed())
+		}
 
 		queues := v2.QueueList{}
 		Expect(testCtx.ControllerClient.List(ctx, &queues)).To(Succeed())
@@ -98,6 +124,7 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 		parentQueue = queue.CreateQueueObject("parent-"+utils.GenerateRandomK8sName(10), "")
 		fillerQueue = queue.CreateQueueObject("filler-"+utils.GenerateRandomK8sName(10), parentQueue.Name)
 		sanityTestQueue = queue.CreateQueueObject("sanity-"+utils.GenerateRandomK8sName(10), parentQueue.Name)
+		sanityQueueGPU = sanityTestQueue.Spec.Resources.GPU
 
 		noGPUQuotaQueue = queue.CreateQueueObject("no-quota-"+utils.GenerateRandomK8sName(10), parentQueue.Name)
 		noGPUQuotaQueue.Spec.Resources.GPU = v2.QueueResource{
@@ -114,22 +141,34 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 		})
 
 		watcher.FlowTimeout = maxFlowTimeoutMinutes * time.Minute
-	})
+	}, NodeTimeout(scaleWorkloadTimeout))
 
-	AfterAll(func(ctx context.Context) {
-		if CurrentSpecReport().Failed() {
+	AfterEach(func(ctx context.Context) {
+		if scaleClusterCleanup == nil {
 			return
 		}
-		for _, queueToClean := range testCtx.Queues {
-			cleanupTestQueue(ctx, testCtx, queueToClean)
+		report := CurrentSpecReport()
+		if report.Failed() {
+			GinkgoLogr.Info("Cleaning up after scale test failure", "spec", report.FullText(), "failure", report.Failure.Message)
 		}
+		for _, testQueue := range testCtx.Queues {
+			// The filler workloads are shared by all specs in the big cluster.
+			if fillerQueue == nil || testQueue.Name != fillerQueue.Name {
+				cleanupTestQueue(ctx, testCtx, testQueue)
+			}
+		}
+		if report.Failed() {
+			// A workload can time out while the scheduler is disabled for submission.
+			schedulerconfig.EnableScheduler(ctx, testCtx)
+		}
+	}, NodeTimeout(scaleCleanupTimeout))
 
-		wait.ForNoE2EPods(ctx, testCtx.ControllerClient)
-
-		testCtx.ClusterCleanup(ctx)
-		Expect(rd.DeleteAllE2EPriorityClasses(ctx, testCtx.ControllerClient)).To(Succeed())
-		watcher.FlowTimeout = originalFlowTimeout
+	AfterEach(func() {
+		// Abort inside teardown so Ginkgo also runs active container teardown.
+		abortOnScaleCleanupFailure(CurrentSpecReport())
 	})
+
+	ReportAfterEach(abortOnScaleCleanupFailure)
 
 	Context("Topology", Ordered, func() {
 		var (
@@ -192,17 +231,28 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 			wait.ForGPUOPeratorUpdateOnKWOKNodes(ctx, testCtx.ControllerClient, totalNodes, gpusPerNode)
 			duration = time.Since(startTime)
 			GinkgoLogr.Info("Time to wait for GPU operator to update topology nodes", "duration", duration)
-		})
+		}, NodeTimeout(scaleWorkloadTimeout))
 
 		AfterAll(func(ctx context.Context) {
-			Expect(deleteObjectWithRetries(ctx, testCtx.ControllerClient, &clusterTopology)).To(Succeed(), "Failed to delete cluster topology")
+			if originalNodePools == nil && topologyName == "" {
+				return
+			}
+			if clusterTopology.Name != "" {
+				Expect(deleteObjectWithRetries(ctx, testCtx.ControllerClient, &clusterTopology)).
+					To(Succeed(), "Failed to delete cluster topology")
+			}
 
 			Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, &kwok.NodePool{},
 				runtimeClient.MatchingLabels{"test": "topology-e2e"})).
 				To(Succeed(), "Failed to delete topology node pools")
 
 			wait.ForExactlyNKWOKOperatorNodePools(ctx, testCtx.ControllerClient, map[string]string{"test": "topology-e2e"}, 0)
-			wait.ForZeroKWOKNodes(ctx, testCtx.ControllerClient)
+			Eventually(ctx, func(g Gomega) {
+				var nodes v1.NodeList
+				g.Expect(testCtx.ControllerClient.List(ctx, &nodes,
+					runtimeClient.MatchingLabels{"test": "topology-e2e"})).To(Succeed())
+				g.Expect(nodes.Items).To(BeEmpty())
+			}).WithPolling(podsPollIntervalSeconds * time.Second).Should(Succeed())
 
 			originalNodeCount := 0
 			for _, nodePool := range originalNodePools {
@@ -215,14 +265,7 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 				wait.ForKWOKOperatorNodePool(ctx, testCtx.ControllerClient, nodePool.Name)
 			}
 			wait.ForAtLeastNNodes(ctx, testCtx.ControllerClient, map[string]string{"type": "kwok"}, originalNodeCount)
-		})
-
-		AfterEach(func(ctx context.Context) {
-			if CurrentSpecReport().Failed() {
-				return
-			}
-			cleanupTestQueue(ctx, testCtx, sanityTestQueue)
-		})
+		}, NodeTimeout(scaleCleanupTimeout))
 
 		It("Allocate single distributed job with preferred topology", func(ctx context.Context) {
 			distributedJobsScaleTestInternal(ctx, testCtx, sanityTestQueue,
@@ -231,13 +274,13 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 					PreferredTopologyLevel: topologyLevels[2].Name,
 					Topology:               topologyName,
 				})
-		})
+		}, NodeTimeout(scaleWorkloadTimeout))
 
 		It("Allocate single distributed job without preferred topology", func(ctx context.Context) {
 			distributedJobsScaleTestInternal(ctx, testCtx, sanityTestQueue,
 				1, legacyTopologyWorkloadPods, 2, "Allocate without preferred topology", totalNodes,
 				nil)
-		})
+		}, NodeTimeout(scaleWorkloadTimeout))
 
 		Context("Workload scale scenarios", Ordered, func() {
 			var topologyReclaimQueue *v2.Queue
@@ -251,23 +294,11 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 					"topology-reclaim-"+utils.GenerateRandomK8sName(10), parentQueue.Name)
 				topologyReclaimQueue.Spec.Resources.GPU.Quota = float64(totalNodes * gpusPerNode / 2)
 				testCtx.AddQueues(ctx, []*v2.Queue{topologyReclaimQueue})
-			})
+			}, NodeTimeout(scaleWorkloadTimeout))
 
 			AfterAll(func(ctx context.Context) {
-				if CurrentSpecReport().Failed() {
-					return
-				}
-				Expect(patchQueueGPU(ctx, testCtx, sanityTestQueue, v2.QueueResource{
-					Quota: -1, OverQuotaWeight: 1, Limit: -1,
-				})).To(Succeed())
-			})
-
-			AfterEach(func(ctx context.Context) {
-				if CurrentSpecReport().Failed() {
-					return
-				}
-				cleanupTestQueue(ctx, testCtx, topologyReclaimQueue)
-			})
+				Expect(patchQueueGPU(ctx, testCtx, sanityTestQueue, sanityQueueGPU)).To(Succeed())
+			}, NodeTimeout(scaleCleanupTimeout))
 
 			It("workload scale scenario: disaggregated inference allocation and reclaim", func(ctx context.Context) {
 				victimBatchLabels := disaggregatedInferenceAllocate(
@@ -275,7 +306,7 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 				disaggregatedInferenceReclaim(
 					ctx, testCtx, sanityTestQueue, topologyReclaimQueue,
 					totalNodes, topologyName, victimBatchLabels)
-			}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+			}, NodeTimeout(scaleWorkloadTimeout))
 
 			It("workload scale scenario: zone-constrained hero job reclaim", func(ctx context.Context) {
 				_, _, fillerJobs, _ := fillClusterWithJobs(
@@ -283,7 +314,7 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 				heroJobReclaim(
 					ctx, testCtx, sanityTestQueue, topologyReclaimQueue,
 					topologyConfig.nodesPerZone(), fillerJobs, topologyName)
-			}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+			}, NodeTimeout(scaleWorkloadTimeout))
 		})
 	})
 
@@ -325,23 +356,16 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 
 			wait.ForKWOKOperatorNodePool(ctx, testCtx.ControllerClient, managedNodePool.Name)
 			wait.ForGPUOPeratorUpdateOnKWOKNodes(ctx, testCtx.ControllerClient, numberOfNodes, gpusPerNode)
-		})
+		}, NodeTimeout(scaleWorkloadTimeout))
 
 		Context("Sanity Fill Cluster", Ordered, func() {
-			AfterEach(func(ctx context.Context) {
-				if CurrentSpecReport().Failed() {
-					return
-				}
-				cleanupTestQueue(ctx, testCtx, sanityTestQueue)
-			})
-
 			Context("scheduler disabled during job creation", func() {
 				It("fill cluster with single GPU Jobs", func(ctx context.Context) {
 					basicScaleTest(
 						ctx, testCtx, "Fill Cluster with single GPU Jobs",
 						sanityTestQueue, true, numberOfNodes,
 					)
-				}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+				}, NodeTimeout(scaleWorkloadTimeout))
 			})
 
 			Context("all services are running during job creation", func() {
@@ -350,23 +374,11 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 						ctx, testCtx, "Fill Cluster with single GPU Jobs - scheduler is running while submitting jobs",
 						sanityTestQueue, false, numberOfNodes,
 					)
-				}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+				}, NodeTimeout(scaleWorkloadTimeout))
 			})
 		})
 
 		Context("Whole GPU Tests", Ordered, func() {
-			AfterEach(func(ctx context.Context) {
-				if CurrentSpecReport().Failed() {
-					return
-				}
-				for _, queueToClean := range testCtx.Queues {
-					if queueToClean.Name == fillerQueue.Name {
-						continue
-					}
-					cleanupTestQueue(ctx, testCtx, queueToClean)
-				}
-			})
-
 			It("schedules jobs with pending tasks in background", func(ctx context.Context) {
 				creationErrors := make(chan error, pendingBackgroundTasks)
 				var wg sync.WaitGroup
@@ -404,7 +416,7 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 					),
 					sanityTestQueue, true, numberOfNodes,
 				)
-			}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+			}, NodeTimeout(scaleWorkloadTimeout))
 
 			Context("Reclaim", func() {
 				BeforeAll(func(ctx context.Context) {
@@ -416,12 +428,16 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 
 					reclaimSingleGPUJobsQueue = queue.CreateQueueObject("reclaim-single-"+utils.GenerateRandomK8sName(10), parentQueue.Name)
 					testCtx.AddQueues(ctx, []*v2.Queue{reclaimSingleGPUJobsQueue})
-				})
+				}, NodeTimeout(scaleWorkloadTimeout))
+
+				AfterAll(func(ctx context.Context) {
+					Expect(patchQueueGPU(ctx, testCtx, sanityTestQueue, sanityQueueGPU)).To(Succeed())
+				}, NodeTimeout(scaleCleanupTimeout))
 
 				Context("Single GPU Reclaimees", func() {
 					BeforeEach(func(ctx context.Context) {
 						fillClusterWithJobs(ctx, testCtx, sanityTestQueue, true, numberOfNodes, SingleGPURequirement)
-					})
+					}, NodeTimeout(scaleWorkloadTimeout))
 
 					Context("measure reclaim failure time", func() {
 						BeforeAll(func(ctx context.Context) {
@@ -430,18 +446,15 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 								OverQuotaWeight: 0,
 								Limit:           -1,
 							})).To(Succeed())
-						})
+						}, NodeTimeout(scaleWorkloadTimeout))
 
 						AfterAll(func(ctx context.Context) {
-							if CurrentSpecReport().Failed() {
-								return
-							}
 							Expect(patchQueueGPU(ctx, testCtx, sanityTestQueue, v2.QueueResource{
 								Quota:           0,
 								OverQuotaWeight: 0,
 								Limit:           -1,
 							})).To(Succeed())
-						})
+						}, NodeTimeout(scaleCleanupTimeout))
 
 						It("measure time for reclaim to fail on distributed job last pod", func(ctx context.Context) {
 							averageTimeToUnschedulable, samples := measureUnschedulableDelayInSeconds(
@@ -467,29 +480,22 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 									"average time to unschedulable (seconds)": averageTimeToUnschedulable,
 								}, sampleLatencyDetails(samples)),
 							)).To(Succeed())
-						})
+						}, NodeTimeout(scaleWorkloadTimeout))
 					})
 
 					Context("measure reclaim time", func() {
 						BeforeEach(func(ctx context.Context) {
 							GinkgoLogr.Info("Wait for pods in sanity queue to come back up")
 							wait.ForPodCountInNamespace(ctx, testCtx.ControllerClient, sanityTestQueue, numberOfNodes*gpusPerNode, maxFlowTimeoutMinutes*time.Minute)
-						})
-
-						AfterEach(func(ctx context.Context) {
-							if CurrentSpecReport().Failed() {
-								return
-							}
-							cleanupTestQueue(ctx, testCtx, reclaimSingleGPUJobsQueue)
-						})
+						}, NodeTimeout(scaleWorkloadTimeout))
 
 						It("reclaims for one very large job", func(ctx context.Context) {
 							reclaimForOneLargeJob(ctx, testCtx, reclaimSingleGPUJobsQueue, numberOfNodes/2)
-						}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+						}, NodeTimeout(scaleWorkloadTimeout))
 
 						It("reclaims single GPU Jobs at intervals to measure latency", func(ctx context.Context) {
 							measureReclaimSingleGPUJob(ctx, testCtx, reclaimSingleGPUJobsQueue, numberOfNodes)
-						}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+						}, NodeTimeout(scaleWorkloadTimeout))
 					})
 
 					It("reclaims many single GPU Jobs", func(ctx context.Context) {
@@ -502,17 +508,17 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 							),
 							reclaimSingleGPUJobsQueue, true, numberOfNodes,
 						)
-					}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+					}, NodeTimeout(scaleWorkloadTimeout))
 
 					Context("distributed jobs", func() {
 						BeforeAll(func(ctx context.Context) {
 							reclaimMultiNodeQueue = queue.CreateQueueObject("reclaim-distributed-"+utils.GenerateRandomK8sName(10), parentQueue.Name)
 							testCtx.AddQueues(ctx, []*v2.Queue{reclaimMultiNodeQueue})
-						})
+						}, NodeTimeout(scaleWorkloadTimeout))
 
 						It("reclaims with distributed jobs", func(ctx context.Context) {
 							distributedJobsScaleTest(ctx, testCtx, reclaimMultiNodeQueue, "Multi Node Reclaim for distributed jobs", numberOfNodes)
-						}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+						}, NodeTimeout(scaleWorkloadTimeout))
 
 						It("consolidates for many large jobs", func(ctx context.Context) {
 							GinkgoLogr.Info("delete jobs from each node.", "queue", sanityTestQueue.Name)
@@ -520,31 +526,24 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 
 							GinkgoLogr.Info("running consolidate test")
 							consolidateScaleTest(ctx, testCtx, reclaimMultiNodeQueue, numberOfNodes)
-						})
+						}, NodeTimeout(scaleWorkloadTimeout))
 					})
 				})
 
 				Context("Full Node GPU Reclaimees", func() {
 					BeforeEach(func(ctx context.Context) {
 						fillClusterWithJobs(ctx, testCtx, sanityTestQueue, true, numberOfNodes, FullNodeGPURequirement)
-					})
+					}, NodeTimeout(scaleWorkloadTimeout))
 
 					Context("measure reclaim time", func() {
 						BeforeEach(func(ctx context.Context) {
 							GinkgoLogr.Info("Wait for pods in sanity queue to come back up")
 							wait.ForPodCountInNamespace(ctx, testCtx.ControllerClient, sanityTestQueue, numberOfNodes, maxFlowTimeoutMinutes*time.Minute)
-						})
-
-						AfterEach(func(ctx context.Context) {
-							if CurrentSpecReport().Failed() {
-								return
-							}
-							cleanupTestQueue(ctx, testCtx, reclaimSingleGPUJobsQueue)
-						})
+						}, NodeTimeout(scaleWorkloadTimeout))
 
 						It("reclaims for one very large job", func(ctx context.Context) {
 							reclaimForOneLargeJob(ctx, testCtx, reclaimSingleGPUJobsQueue, numberOfNodes)
-						}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+						}, NodeTimeout(scaleWorkloadTimeout))
 					})
 				})
 			})
@@ -555,12 +554,10 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 						ctx, testCtx.ControllerClient,
 						time.Second*20, time.Second*40,
 					)).To(Succeed())
-				})
+				}, NodeTimeout(scaleWorkloadTimeout))
 				AfterAll(func(ctx context.Context) {
-					Expect(deletePodCompletionStage(
-						ctx, testCtx.ControllerClient),
-					).To(Succeed())
-				})
+					Expect(runtimeClient.IgnoreNotFound(deletePodCompletionStage(ctx, testCtx.ControllerClient))).To(Succeed())
+				}, NodeTimeout(scaleCleanupTimeout))
 
 				It("Runs NCCL Simulation on empty cluster", Label(labels.NCCL), func(ctx context.Context) {
 					testSucceeded, totalPods, completedPods, pendingPods, startTime := runNCCLSimulation(ctx, testCtx, sanityTestQueue, numberOfNodes)
@@ -574,7 +571,7 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 							"time(seconds)":  time.Since(startTime).Seconds(),
 						},
 					)
-				})
+				}, NodeTimeout(scaleWorkloadTimeout))
 
 				// TODO: This can't complete in time yet, will have to wait for scale tests to run in cluster instead of from github action
 				// It("Runs NCCL Simulation when cluster is initially full", func(ctx context.Context) {
@@ -609,30 +606,22 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 					"elastic-reclaim-"+utils.GenerateRandomK8sName(10), parentQueue.Name)
 				elasticReclaimQueue.Spec.Resources.GPU.Quota = float64(reclaimerPods * gpusPerNode)
 				testCtx.AddQueues(ctx, []*v2.Queue{elasticVictimQueue, elasticReclaimQueue})
-			})
-
-			AfterEach(func(ctx context.Context) {
-				if CurrentSpecReport().Failed() {
-					return
-				}
-				cleanupTestQueue(ctx, testCtx, elasticVictimQueue)
-				cleanupTestQueue(ctx, testCtx, elasticReclaimQueue)
-			})
+			}, NodeTimeout(scaleWorkloadTimeout))
 
 			It("workload scale scenario: elastic distributed job reclaim", func(ctx context.Context) {
 				elasticJobReclaim(ctx, testCtx, elasticVictimQueue, elasticReclaimQueue, numberOfNodes)
-			}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+			}, NodeTimeout(scaleWorkloadTimeout))
 		})
 
 		Context("Fraction scale scenarios", Ordered, func() {
 			var (
-				fractionTiers       []fractionTier
-				originalSharingMode *common.GpuSharingMode
-				gpuMemoryMiB        int64
+				fractionTiers []fractionTier
+				gpuMemoryMiB  int64
 			)
 
 			BeforeAll(func(ctx context.Context) {
-				originalSharingMode = currentGpuSharingMode(ctx, testCtx)
+				originalSharingMode := currentGpuSharingMode(ctx, testCtx)
+				DeferCleanup(setGpuSharingMode, testCtx, originalSharingMode, NodeTimeout(scaleCleanupTimeout))
 				setGpuSharingMode(ctx, testCtx, ptr.To(common.GpuSharingModeNvFractions))
 				gpuMemoryMiB = stampNvFractionsNodes(ctx, testCtx)
 
@@ -648,21 +637,12 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 				testCtx.AddQueues(ctx, fractionQueues)
 
 				Expect(createReservationGpuIndexStage(ctx, testCtx.ControllerClient)).To(Succeed())
-			})
+			}, NodeTimeout(scaleWorkloadTimeout))
 
 			AfterAll(func(ctx context.Context) {
-				setGpuSharingMode(ctx, testCtx, originalSharingMode)
+				wait.ForNoReservationPods(ctx, testCtx.ControllerClient)
 				Expect(runtimeClient.IgnoreNotFound(deleteReservationGpuIndexStage(ctx, testCtx.ControllerClient))).To(Succeed())
-			})
-
-			AfterEach(func(ctx context.Context) {
-				if CurrentSpecReport().Failed() {
-					return
-				}
-				for _, tier := range fractionTiers {
-					cleanupTestQueue(ctx, testCtx, tier.queue)
-				}
-			})
+			}, NodeTimeout(scaleCleanupTimeout))
 
 			// Two equal-priority queues, one requesting 0.5 GPU per pod and one 0.125, together filling the cluster.
 			// Reports allocation time, scheduling time, bind lag and GPU utilization, and checks that no GPU is
@@ -671,7 +651,7 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 			// operator, https://github.com/kai-scheduler/gpu-fractioning.
 			It("fraction scale scenario: mixed saturation", func(ctx context.Context) {
 				fractionsSaturation(ctx, testCtx, fractionTiers, numberOfNodes, gpuMemoryMiB)
-			}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+			}, NodeTimeout(scaleWorkloadTimeout))
 		})
 
 		Context("Research scale scenarios", Ordered, func() {
@@ -692,20 +672,11 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 					researchQueues[i].Spec.Resources.GPU.Quota = float64(numberOfNodes * gpusPerNode / queueCount)
 				}
 				testCtx.AddQueues(ctx, researchQueues)
-			})
+			}, NodeTimeout(scaleWorkloadTimeout))
 
 			AfterAll(func(ctx context.Context) {
 				deleteResearchCPUNodePool(ctx, testCtx)
-			})
-
-			AfterEach(func(ctx context.Context) {
-				if CurrentSpecReport().Failed() {
-					return
-				}
-				for _, researchQueue := range researchQueues {
-					cleanupTestQueue(ctx, testCtx, researchQueue)
-				}
-			})
+			}, NodeTimeout(scaleCleanupTimeout))
 
 			// Equal-priority queues submitting GPU experiments, hierarchical RL pipelines (GPU trainer plus a rollout of
 			// GPU generators and CPU environments) and CPU-only preprocessing jobs, each 5-10% of the cluster, together
@@ -715,10 +686,25 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 			// node pool without GPUs.
 			It("research scale scenario: mixed workload decision latency", func(ctx context.Context) {
 				researchWorkloads(ctx, testCtx, researchQueues, numberOfNodes, cpuNodes)
-			}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
+			}, NodeTimeout(scaleWorkloadTimeout))
 		})
 	})
 })
+
+func abortOnScaleCleanupFailure(report SpecReport) {
+	if !report.Failed() || report.State == ginkgotypes.SpecStateAborted {
+		return
+	}
+	if report.Failure.FailureNodeType.Is(ginkgotypes.NodeTypesAllowedDuringCleanupInterrupt) {
+		AbortSuite("Scale test cleanup failed: " + report.Failure.Message)
+	}
+	for _, additional := range report.AdditionalFailures {
+		if additional.Failure.FailureNodeType.Is(ginkgotypes.NodeTypesAllowedDuringCleanupInterrupt) {
+			AbortSuite(fmt.Sprintf("Scale test cleanup failed: %s (original failure: %s)",
+				additional.Failure.Message, report.Failure.Message))
+		}
+	}
+}
 
 func createTopologyNodePools(
 	ctx context.Context, testCtx *testcontext.TestContext, nodePools []kwok.NodePool,
