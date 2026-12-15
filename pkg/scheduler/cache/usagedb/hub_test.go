@@ -4,27 +4,35 @@
 package usagedb
 
 import (
+	"encoding/pem"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
-	usagedbapi "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/fake"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/metrics"
+	db "github.com/kai-scheduler/api/usagedb"
 )
 
 // mockClientFn is a helper function that creates a mock client
-func mockClientFn(connectionString string, usageParams *api.UsageParams) (api.Interface, error) {
+func mockClientFn(connectionString string, usageParams *api.UsageParams, _ *api.FileAuth) (api.Interface, error) {
 	if connectionString == "error-connection" {
 		return nil, fmt.Errorf("mock client error")
 	}
-	return fake.NewFakeClient(connectionString, usageParams)
+	return fake.NewFakeClient(connectionString, usageParams, nil)
 }
 
 // errorClientFn is a helper function that always returns an error
-func errorClientFn(connectionString string, usageParams *api.UsageParams) (api.Interface, error) {
+func errorClientFn(connectionString string, usageParams *api.UsageParams, _ *api.FileAuth) (api.Interface, error) {
 	return nil, fmt.Errorf("client creation failed for connection: %s", connectionString)
 }
 
@@ -263,7 +271,7 @@ func TestClientResolver_GetClient(t *testing.T) {
 				}
 			}()
 
-			client, err := tt.resolver.GetClient(tt.config)
+			client, err := tt.resolver.GetClient(tt.config, nil)
 
 			if tt.wantError {
 				assert.Error(t, err, "Expected error but got none")
@@ -293,7 +301,7 @@ func TestClientResolver_GetClient_Integration(t *testing.T) {
 			ConnectionString: "integration-test-connection",
 		}
 
-		client, err := resolver.GetClient(config)
+		client, err := resolver.GetClient(config, nil)
 		require.NoError(t, err)
 		require.NotNil(t, client)
 
@@ -305,10 +313,10 @@ func TestClientResolver_GetClient_Integration(t *testing.T) {
 
 	t.Run("custom client integration", func(t *testing.T) {
 		customClientCreated := false
-		customClientFn := func(connectionString string, usageParams *api.UsageParams) (api.Interface, error) {
+		customClientFn := func(connectionString string, usageParams *api.UsageParams, _ *api.FileAuth) (api.Interface, error) {
 			customClientCreated = true
 			assert.Equal(t, "custom-integration-connection", connectionString)
-			return fake.NewFakeClient(connectionString, nil)
+			return fake.NewFakeClient(connectionString, nil, nil)
 		}
 
 		resolver := NewClientResolver(map[string]GetClientFn{
@@ -320,7 +328,7 @@ func TestClientResolver_GetClient_Integration(t *testing.T) {
 			ConnectionString: "custom-integration-connection",
 		}
 
-		client, err := resolver.GetClient(config)
+		client, err := resolver.GetClient(config, nil)
 		require.NoError(t, err)
 		require.NotNil(t, client)
 		assert.True(t, customClientCreated, "Custom client function should have been called")
@@ -373,7 +381,7 @@ func TestClientResolver_DefaultBehavior(t *testing.T) {
 func TestGetClient(t *testing.T) {
 	tests := []struct {
 		name   string
-		config *usagedbapi.UsageDBConfig
+		config *api.UsageDBConfig
 
 		wantError bool
 		wantNil   bool
@@ -385,21 +393,21 @@ func TestGetClient(t *testing.T) {
 		},
 		{
 			name: "fake client",
-			config: &usagedbapi.UsageDBConfig{
+			config: &api.UsageDBConfig{
 				ClientType:       "fake",
 				ConnectionString: "fake-connection",
 			},
 		},
 		{
 			name: "prometheus client",
-			config: &usagedbapi.UsageDBConfig{
+			config: &api.UsageDBConfig{
 				ClientType:       "prometheus",
 				ConnectionString: "http://localhost:9090",
 			},
 		},
 		{
 			name: "unknown client type",
-			config: &usagedbapi.UsageDBConfig{
+			config: &api.UsageDBConfig{
 				ClientType:       "unknown",
 				ConnectionString: "test-connection",
 			},
@@ -407,7 +415,7 @@ func TestGetClient(t *testing.T) {
 		},
 		{
 			name: "empty client type",
-			config: &usagedbapi.UsageDBConfig{
+			config: &api.UsageDBConfig{
 				ClientType:       "",
 				ConnectionString: "test-connection",
 			},
@@ -420,7 +428,7 @@ func TestGetClient(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 
-			client, err := resolver.GetClient(tt.config)
+			client, err := resolver.GetClient(tt.config, nil)
 
 			if tt.wantError {
 				assert.Error(t, err)
@@ -462,7 +470,7 @@ func TestResolveConnectionString(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		config      *usagedbapi.UsageDBConfig
+		config      *api.UsageDBConfig
 		envVarValue string
 		setEnvVar   bool
 		want        string
@@ -471,7 +479,7 @@ func TestResolveConnectionString(t *testing.T) {
 	}{
 		{
 			name: "both connection string and env var set - should error",
-			config: &usagedbapi.UsageDBConfig{
+			config: &api.UsageDBConfig{
 				ConnectionString:       "direct-connection",
 				ConnectionStringEnvVar: testEnvVar,
 			},
@@ -482,7 +490,7 @@ func TestResolveConnectionString(t *testing.T) {
 		},
 		{
 			name: "neither connection string nor env var set - should error",
-			config: &usagedbapi.UsageDBConfig{
+			config: &api.UsageDBConfig{
 				ConnectionString:       "",
 				ConnectionStringEnvVar: "",
 			},
@@ -491,7 +499,7 @@ func TestResolveConnectionString(t *testing.T) {
 		},
 		{
 			name: "only connection string set - should return connection string",
-			config: &usagedbapi.UsageDBConfig{
+			config: &api.UsageDBConfig{
 				ConnectionString:       "direct-connection",
 				ConnectionStringEnvVar: "",
 			},
@@ -499,7 +507,7 @@ func TestResolveConnectionString(t *testing.T) {
 		},
 		{
 			name: "only env var set with value - should return env var value",
-			config: &usagedbapi.UsageDBConfig{
+			config: &api.UsageDBConfig{
 				ConnectionString:       "",
 				ConnectionStringEnvVar: testEnvVar,
 			},
@@ -509,7 +517,7 @@ func TestResolveConnectionString(t *testing.T) {
 		},
 		{
 			name: "only env var set but empty value - should return empty string",
-			config: &usagedbapi.UsageDBConfig{
+			config: &api.UsageDBConfig{
 				ConnectionString:       "",
 				ConnectionStringEnvVar: testEnvVar,
 			},
@@ -519,7 +527,7 @@ func TestResolveConnectionString(t *testing.T) {
 		},
 		{
 			name: "env var set but not in environment - should return empty string",
-			config: &usagedbapi.UsageDBConfig{
+			config: &api.UsageDBConfig{
 				ConnectionString:       "",
 				ConnectionStringEnvVar: "NON_EXISTENT_ENV_VAR",
 			},
@@ -548,4 +556,87 @@ func TestResolveConnectionString(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGetClientAuth(t *testing.T) {
+	r := NewClientResolver(nil)
+	cfg := &api.UsageDBConfig{ClientType: "fake", ConnectionString: "https://metrics"}
+	_, err := r.GetClient(cfg, &api.FileAuth{})
+	require.Error(t, err)
+	cfg.ClientType = "prometheus"
+	cfg.Auth = &db.Auth{}
+	_, err = r.GetClient(cfg, nil)
+	require.ErrorContains(t, err, "usageDBAuth")
+	t.Setenv("USAGE_URL", "https://TOKEN@host:badport")
+	_, err = r.GetClient(&api.UsageDBConfig{ClientType: "prometheus", ConnectionStringEnvVar: "USAGE_URL"}, nil)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "TOKEN")
+}
+
+func TestRedactConnectionString(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://user:pass@host":                "https://host",
+		"https://TOKEN@host":                    "https://host",
+		"https://host:8443/path?token=x#secret": "https://host:8443/path",
+		"user:pass@host:9090":                   "<redacted>",
+		"https://user:pass@host:badport":        "<redacted>",
+		"ftp://host":                            "<redacted>",
+	} {
+		assert.Equal(t, want, redactConnectionString(address))
+	}
+}
+
+func TestUsageFetchFailures(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/redirect"):
+			http.Redirect(w, r, "http://example.invalid", 302)
+		case strings.HasPrefix(r.URL.Path, "/forbidden"):
+			w.WriteHeader(403)
+		case strings.HasPrefix(r.URL.Path, "/other"):
+			w.WriteHeader(500)
+		default:
+			w.WriteHeader(401)
+		}
+	}))
+	defer server.Close()
+	ca := filepath.Join(t.TempDir(), "ca.crt")
+	require.NoError(t, os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600))
+	for _, tc := range []struct {
+		path, reason string
+		auth         *api.FileAuth
+	}{
+		{"/", "unauthorized", &api.FileAuth{CAFile: ca}},
+		{"/forbidden", "unauthorized", &api.FileAuth{CAFile: ca}},
+		{"/redirect", "redirect", &api.FileAuth{CAFile: ca}},
+		{"/other", "other", &api.FileAuth{CAFile: ca}},
+		{"/", "tls", nil},
+		{"/", "tls", &api.FileAuth{CAFile: ca + ".missing"}},
+		{"/", "credentials", &api.FileAuth{CAFile: ca, Authorization: &api.FileAuthorization{CredentialsFile: ca + ".missing"}}},
+	} {
+		c, err := NewClientResolver(nil).GetClient(&api.UsageDBConfig{ClientType: "prometheus", ConnectionString: server.URL + tc.path}, tc.auth)
+		require.NoError(t, err)
+		counter := metrics.UsageDBFetchFailures.WithLabelValues(tc.reason)
+		before := testutil.ToFloat64(counter)
+		NewUsageLister(c, nil, nil, nil).fetchAndUpdateUsage()
+		assert.Equal(t, before+1, testutil.ToFloat64(counter), tc.reason)
+	}
+}
+
+func TestUnauthenticatedFetchRedactsURL(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	address := strings.Replace(server.URL, "http://", "http://TOKEN@", 1) + "?query=SECRET"
+	c, err := NewClientResolver(nil).GetClient(&api.UsageDBConfig{ClientType: "prometheus", ConnectionString: address}, nil)
+	require.NoError(t, err)
+	_, err = c.GetResourceUsage()
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "TOKEN")
+	assert.NotContains(t, err.Error(), "SECRET")
+	counter := metrics.UsageDBFetchFailures.WithLabelValues("unauthorized")
+	before := testutil.ToFloat64(counter)
+	NewUsageLister(c, nil, nil, nil).fetchAndUpdateUsage()
+	assert.Equal(t, before+1, testutil.ToFloat64(counter))
 }

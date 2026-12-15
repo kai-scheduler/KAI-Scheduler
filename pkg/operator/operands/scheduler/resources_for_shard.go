@@ -41,6 +41,10 @@ func (s *SchedulerForShard) deploymentForShard(
 	ctx context.Context, readerClient client.Reader,
 	kaiConfig *kaiv1.Config, shard *kaiv1.SchedulingShard,
 ) (client.Object, error) {
+	authVolume, err := usageDBAuthVolume(ctx, readerClient, kaiConfig.Spec.Namespace, shard.Spec.UsageDBConfig)
+	if err != nil {
+		return nil, err
+	}
 	shardDeploymentName := DeploymentName(kaiConfig, shard)
 	config := kaiConfig.Spec.Scheduler
 
@@ -134,6 +138,11 @@ func (s *SchedulerForShard) deploymentForShard(
 		},
 	}
 
+	if authVolume != nil {
+		deployment.Spec.Template.Spec.Volumes = append(deployment.Spec.Template.Spec.Volumes, *authVolume)
+		container := &deployment.Spec.Template.Spec.Containers[0]
+		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{Name: usageDBAuthVolumeName, MountPath: usageDBAuthMountPath, ReadOnly: true})
+	}
 	return deployment, nil
 }
 
@@ -176,6 +185,10 @@ func (s *SchedulerForShard) configMapForShard(
 		return nil, err
 	}
 	innerConfig.UsageDBConfig = usageDBConfig
+	if usageDBConfig != nil {
+		innerConfig.UsageDBAuth, _ = authFiles(usageDBConfig.Auth)
+		usageDBConfig.Auth = nil
+	}
 
 	data, marshalErr := yaml.Marshal(&innerConfig)
 	if marshalErr != nil {
@@ -277,6 +290,10 @@ func getUsageDBConfig(shard *kaiv1.SchedulingShard, kaiConfig *kaiv1.Config) (*u
 	}
 
 	usageDBConfig := shard.Spec.UsageDBConfig.DeepCopy()
+
+	if err := usageDBConfig.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid usageDBConfig.auth: %w", err)
+	}
 
 	if usageDBConfig.ClientType != "prometheus" {
 		return usageDBConfig, nil

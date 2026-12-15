@@ -64,6 +64,8 @@ type SchedulerConfiguration struct {
 
 	// UsageDBConfig defines configuration for the usage db client
 	UsageDBConfig *usagedbapi.UsageDBConfig `yaml:"usageDBConfig,omitempty" json:"usageDBConfig,omitempty"`
+	// UsageDBAuth contains only paths to mounted files.
+	UsageDBAuth *usagedbapi.FileAuth `yaml:"usageDBAuth,omitempty" json:"usageDBAuth,omitempty"`
 
 	ScenarioSearchBudgets *kaiv1.ScenarioSearchBudgets `json:"scenarioSearchBudgets,omitempty" yaml:"scenarioSearchBudgets,omitempty"`
 }

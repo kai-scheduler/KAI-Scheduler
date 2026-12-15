@@ -9,16 +9,17 @@ import (
 	"time"
 
 	"github.com/aptible/supercronic/cronexpr"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
-	commonconstants "github.com/kai-scheduler/api/constants"
 	promapi "github.com/prometheus/client_golang/api"
 	promv1 "github.com/prometheus/client_golang/api/prometheus/v1"
 	"github.com/prometheus/common/model"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
 const (
@@ -45,14 +46,19 @@ type PrometheusClient struct {
 	tumblingWindowStartTime metav1.Time
 }
 
-func NewPrometheusClient(address string, params *api.UsageParams) (api.Interface, error) {
-	cfg := promapi.Config{
-		Address: address,
+func NewPrometheusClient(address string, params *api.UsageParams, auth *api.FileAuth) (api.Interface, error) {
+	cfg := promapi.Config{Address: address, RoundTripper: statusTransport{promapi.DefaultRoundTripper}}
+	if auth != nil {
+		httpClient, err := newAuthenticatedClient(address, auth)
+		if err != nil {
+			return nil, err
+		}
+		cfg.RoundTripper = nil
+		cfg.Client = httpClient
 	}
-
 	client, err := promapi.NewClient(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("error creating prometheus client: %v", err)
+		return nil, fmt.Errorf("invalid usage db connection string")
 	}
 
 	v1api := promv1.NewAPI(client)
@@ -117,7 +123,7 @@ func (p *PrometheusClient) GetResourceUsage() (*queue_info.ClusterUsage, error) 
 	for _, resource := range []v1.ResourceName{commonconstants.NvidiaGpuResource, v1.ResourceCPU, v1.ResourceMemory} {
 		resourceCapacity, err := p.queryResourceCapacity(ctx, p.capacityMetricsMap[string(resource)], p.usageWindowQuery)
 		if err != nil {
-			return nil, fmt.Errorf("error querying %s and capacity: %v", resource, err)
+			return nil, fmt.Errorf("error querying %s and capacity: %w", resource, err)
 		}
 		capacity[resource] = resourceCapacity
 	}
@@ -133,7 +139,7 @@ func (p *PrometheusClient) GetResourceUsage() (*queue_info.ClusterUsage, error) 
 
 		resourceUsage, err := p.queryResourceUsage(ctx, p.allocationMetricsMap[string(resource)], p.usageWindowQuery)
 		if err != nil {
-			return nil, fmt.Errorf("error querying %s and usage: %v", resource, err)
+			return nil, fmt.Errorf("error querying %s and usage: %w", resource, err)
 		}
 		for queueID, queueResourceUsage := range resourceUsage {
 			if _, exists := usage.Queues[queueID]; !exists {
@@ -154,7 +160,7 @@ func (p *PrometheusClient) queryResourceCapacity(ctx context.Context, capacityMe
 
 	capacityResult, warnings, err := queryByWindow(ctx, decayedCapacityMetric)
 	if err != nil {
-		return 0, fmt.Errorf("error querying cluster capacity metric %s: %v", decayedCapacityMetric, err)
+		return 0, fmt.Errorf("error querying cluster capacity metric %s: %w", decayedCapacityMetric, err)
 	}
 
 	// Log warnings if exist
@@ -185,7 +191,7 @@ func (p *PrometheusClient) queryResourceUsage(
 
 	usageResult, warnings, err := queryByWindow(ctx, decayedAllocationMetric)
 	if err != nil {
-		return nil, fmt.Errorf("error querying cluster usage metric %s: %v", decayedAllocationMetric, err)
+		return nil, fmt.Errorf("error querying cluster usage metric %s: %w", decayedAllocationMetric, err)
 	}
 
 	// Log warnings if exist
@@ -222,7 +228,7 @@ func (p *PrometheusClient) querySlidingTimeWindow(ctx context.Context, decayedAl
 
 	usageResult, warnings, err := p.client.Query(ctx, usageQuery, time.Now())
 	if err != nil {
-		err = fmt.Errorf("%w, full query: %s", err, usageQuery)
+		err = fmt.Errorf("%w, full query: %s", safeQueryError(err), usageQuery)
 	}
 	return usageResult, warnings, err
 }
@@ -239,7 +245,7 @@ func (p *PrometheusClient) createTumblingWindowQueryFunction(getLatestUsageReset
 		})
 
 		if err != nil {
-			err = fmt.Errorf("%w, full query: %s", err, usageQuery)
+			err = fmt.Errorf("%w, full query: %s", safeQueryError(err), usageQuery)
 		}
 
 		return usageResult, warnings, err

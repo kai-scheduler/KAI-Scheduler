@@ -62,6 +62,7 @@ var (
 	queueCPUUsage                                  *prometheus.GaugeVec
 	queueMemoryUsage                               *prometheus.GaugeVec
 	queueGPUUsage                                  *prometheus.GaugeVec
+	UsageDBFetchFailures                           *prometheus.CounterVec
 	usageQueryLatency                              *prometheus.HistogramVec
 	podGroupEvictedPodsTotal                       *prometheus.CounterVec
 	podGroupTimeToFirstAllocationSeconds           *prometheus.HistogramVec
@@ -210,6 +211,11 @@ func InitMetrics(namespace string) {
 			Help:      "GPU usage of queue, as a gauge. Units depend on UsageDB configuration",
 		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
 
+	UsageDBFetchFailures = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "usage_db_fetch_failures_total",
+		Help:      "Failed usage database fetches by reason.",
+	}, []string{"reason"})
 	usageQueryLatency = promauto.NewHistogramVec(
 		prometheus.HistogramOpts{
 			Namespace: namespace,

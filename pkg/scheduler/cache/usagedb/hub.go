@@ -6,6 +6,7 @@ package usagedb
 import (
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"slices"
 
@@ -15,7 +16,9 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 )
 
-type GetClientFn func(connectionString string, usageParams *api.UsageParams) (api.Interface, error)
+// GetClientFn creates a usage db client. auth is nil when the usage database
+// needs no authentication; a client type that cannot authenticate ignores it.
+type GetClientFn func(connectionString string, usageParams *api.UsageParams, auth *api.FileAuth) (api.Interface, error)
 
 var defaultClientMap = map[string]GetClientFn{
 	"fake":              fake.NewFakeClient,
@@ -38,7 +41,10 @@ func NewClientResolver(clientMapOverrides map[string]GetClientFn) *ClientResolve
 	}
 }
 
-func (cr *ClientResolver) GetClient(config *api.UsageDBConfig) (api.Interface, error) {
+func (cr *ClientResolver) GetClient(config *api.UsageDBConfig, auth *api.FileAuth) (api.Interface, error) {
+	if auth != nil && (config == nil || config.ClientType != "prometheus" || config.ConnectionStringEnvVar != "") {
+		return nil, fmt.Errorf("usageDBAuth requires a prometheus client with a literal connectionString")
+	}
 	if config == nil {
 		return nil, nil
 	}
@@ -53,17 +59,27 @@ func (cr *ClientResolver) GetClient(config *api.UsageDBConfig) (api.Interface, e
 		return nil, fmt.Errorf("unknown client type: %s, supported types: %v", config.ClientType, supportedTypes)
 	}
 
-	log.InfraLogger.V(3).Infof("getting usage db client of type: %s, connection string: %s", config.ClientType, config.ConnectionString)
-
 	connectionString, err := resolveConnectionString(config)
-	log.InfraLogger.V(3).Infof("resolved connection string: %s", connectionString)
 	if err != nil {
 		return nil, err
 	}
 
-	log.InfraLogger.V(3).Infof("getting usage db client of type: %s, connection string: %s", config.ClientType, connectionString)
+	if config.Auth != nil {
+		return nil, fmt.Errorf("usageDBConfig.auth is only valid on SchedulingShard: use usageDBAuth or let the operator mount the Secrets")
+	}
 
-	return client(connectionString, config.GetUsageParams())
+	log.InfraLogger.V(3).Infof("getting usage db client of type: %s, connection string: %s",
+		config.ClientType, redactConnectionString(connectionString))
+
+	return client(connectionString, config.GetUsageParams(), auth)
+}
+
+func redactConnectionString(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Opaque != "" {
+		return "<redacted>"
+	}
+	return u.Scheme + "://" + u.Host + u.EscapedPath()
 }
 
 func resolveConnectionString(config *api.UsageDBConfig) (string, error) {

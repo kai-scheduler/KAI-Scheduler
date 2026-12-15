@@ -10,6 +10,7 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/prometheus"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/metrics"
 )
@@ -139,7 +140,9 @@ func (l *UsageLister) fetchAndUpdateUsage() {
 	now := time.Now()
 	usage, err := l.client.GetResourceUsage()
 	if err != nil {
-		log.InfraLogger.V(1).Errorf("failed to fetch usage data: %v", err)
+		reason := prometheus.FailureReason(err)
+		metrics.UsageDBFetchFailures.WithLabelValues(reason).Inc()
+		log.InfraLogger.V(1).Errorf("failed to fetch usage data: %s", reason)
 		return
 	}
 	metrics.UpdateUsageQueryLatency(time.Since(now))

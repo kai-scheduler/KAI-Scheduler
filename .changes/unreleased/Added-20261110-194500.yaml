@@ -1,0 +1,6 @@
+kind: Added
+body: Support Secret-backed Prometheus authentication and private CAs for time-based fair share.
+time: 2026-11-10T19:45:00.000000+08:00
+custom:
+    Author: liuxu623
+    Issue: "2640"

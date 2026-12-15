@@ -5,19 +5,22 @@ package controller
 
 import (
 	"context"
+	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-
-	kaiv1 "github.com/kai-scheduler/api/kai/v1"
-
+	monitoring "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	appsv1 "k8s.io/api/apps/v1"
+	core "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	db "github.com/kai-scheduler/api/usagedb"
 )
 
 var _ = Describe("SchedulingShardReconciler", Ordered, func() {
@@ -84,3 +87,30 @@ var _ = Describe("SchedulingShardReconciler", Ordered, func() {
 		)
 	})
 })
+
+func TestRequestShardsForAuth(t *testing.T) {
+	g := NewWithT(t)
+	ctx := context.Background()
+	g.Expect(kaiv1.AddToScheme(scheme.Scheme)).To(Succeed())
+	fakeClient := fake.NewClientBuilder().WithScheme(scheme.Scheme).Build()
+	cfg := &kaiv1.Config{ObjectMeta: metav1.ObjectMeta{Name: "kai-config"}, Spec: kaiv1.ConfigSpec{Namespace: "kai-scheduler"}}
+	g.Expect(fakeClient.Create(ctx, cfg)).To(Succeed())
+	shard := &kaiv1.SchedulingShard{ObjectMeta: metav1.ObjectMeta{Name: "uses-auth"}}
+	shard.Spec.UsageDBConfig = &db.UsageDBConfig{Auth: &db.Auth{
+		Authorization: &monitoring.SafeAuthorization{Credentials: &core.SecretKeySelector{LocalObjectReference: core.LocalObjectReference{Name: "auth"}}},
+		TLS:           &db.TLS{CA: &monitoring.SecretOrConfigMap{ConfigMap: &core.ConfigMapKeySelector{LocalObjectReference: core.LocalObjectReference{Name: "roots"}}}},
+	}}
+	g.Expect(fakeClient.Create(ctx, shard)).To(Succeed())
+	g.Expect(fakeClient.Create(ctx, &kaiv1.SchedulingShard{ObjectMeta: metav1.ObjectMeta{Name: "other"}})).To(Succeed())
+	r := NewSchedulingShardReconciler(fakeClient, scheme.Scheme)
+	secret := &core.Secret{ObjectMeta: metav1.ObjectMeta{Name: "auth", Namespace: "kai-scheduler"}}
+	g.Expect(fakeClient.Create(ctx, secret)).To(Succeed())
+	want := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(shard)}
+	g.Expect(r.requestShardsForAuth(ctx, secret)).To(ConsistOf(want))
+	cm := &core.ConfigMap{ObjectMeta: secret.ObjectMeta}
+	g.Expect(r.requestShardsForAuth(ctx, cm)).To(BeEmpty())
+	cm.Name = "roots"
+	g.Expect(r.requestShardsForAuth(ctx, cm)).To(ConsistOf(want))
+	secret.Namespace = "other"
+	g.Expect(r.requestShardsForAuth(ctx, secret)).To(BeEmpty())
+}
