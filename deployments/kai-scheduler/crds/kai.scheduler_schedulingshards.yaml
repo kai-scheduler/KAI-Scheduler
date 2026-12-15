@@ -105,6 +105,10 @@ spec:
                 description: MinRuntime specifies the minimum runtime of a jobs in
                   the shard
                 properties:
+                  consolidationMinRuntime:
+                    description: ConsolidationMinRuntime specifies the default minimum
+                      runtime before a job can be moved by consolidation.
+                    type: string
                   preemptMinRuntime:
                     description: PreemptMinRuntime specifies the minimum runtime of
                       a job in queue before it can be preempted
@@ -206,12 +210,13 @@ spec:
                     properties:
                       authorization:
                         description: |-
-                          Authorization authenticates with an "Authorization: <type> <credentials>"
-                          header, such as a bearer token.
+                          SafeAuthorization specifies a subset of the Authorization struct, that is
+                          safe for use because it doesn't provide access to the Prometheus container's
+                          filesystem.
                         properties:
                           credentials:
-                            description: Credentials is the Secret key that holds
-                              the credentials.
+                            description: credentials defines a key of a Secret in
+                              the namespace that contains the credentials for authentication.
                             properties:
                               key:
                                 description: The key of the secret to select from.  Must
@@ -234,24 +239,23 @@ spec:
                             - key
                             type: object
                             x-kubernetes-map-type: atomic
-                          credentialsFile:
-                            description: |-
-                              CredentialsFile is the path of a file that holds the credentials. The
-                              operator sets it in the scheduler configuration from Credentials.
-                            type: string
                           type:
                             description: |-
-                              Type is the authentication type. Defaults to "Bearer". "Basic" is not
-                              accepted: use BasicAuth.
+                              type defines the authentication type. The value is case-insensitive.
+
+                              "Basic" is not a supported value.
+
+                              Default: "Bearer"
                             type: string
                         type: object
                       basicAuth:
-                        description: BasicAuth authenticates with a username and a
-                          password.
+                        description: BasicAuth configures HTTP Basic Authentication
+                          settings.
                         properties:
                           password:
-                            description: Password is the Secret key that holds the
-                              password.
+                            description: |-
+                              password defines a key of a Secret containing the password for
+                              authentication.
                             properties:
                               key:
                                 description: The key of the secret to select from.  Must
@@ -274,14 +278,10 @@ spec:
                             - key
                             type: object
                             x-kubernetes-map-type: atomic
-                          passwordFile:
-                            description: |-
-                              PasswordFile is the path of a file that holds the password. The operator
-                              sets it in the scheduler configuration from Password.
-                            type: string
                           username:
-                            description: Username is the Secret key that holds the
-                              username.
+                            description: |-
+                              username defines a key of a Secret containing the username for
+                              authentication.
                             properties:
                               key:
                                 description: The key of the secret to select from.  Must
@@ -304,11 +304,64 @@ spec:
                             - key
                             type: object
                             x-kubernetes-map-type: atomic
-                          usernameFile:
-                            description: |-
-                              UsernameFile is the path of a file that holds the username. The operator
-                              sets it in the scheduler configuration from Username.
-                            type: string
+                        type: object
+                      tls:
+                        description: TLS configures server certificate verification.
+                        properties:
+                          ca:
+                            description: CA replaces the system roots with a PEM bundle
+                              from a Secret or ConfigMap.
+                            properties:
+                              configMap:
+                                description: configMap defines the ConfigMap containing
+                                  data to use for the targets.
+                                properties:
+                                  key:
+                                    description: The key to select.
+                                    type: string
+                                  name:
+                                    default: ""
+                                    description: |-
+                                      Name of the referent.
+                                      This field is effectively required, but due to backwards compatibility is
+                                      allowed to be empty. Instances of this type with an empty value here are
+                                      almost certainly wrong.
+                                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                                    type: string
+                                  optional:
+                                    description: Specify whether the ConfigMap or
+                                      its key must be defined
+                                    type: boolean
+                                required:
+                                - key
+                                type: object
+                                x-kubernetes-map-type: atomic
+                              secret:
+                                description: secret defines the Secret containing
+                                  data to use for the targets.
+                                properties:
+                                  key:
+                                    description: The key of the secret to select from.  Must
+                                      be a valid secret key.
+                                    type: string
+                                  name:
+                                    default: ""
+                                    description: |-
+                                      Name of the referent.
+                                      This field is effectively required, but due to backwards compatibility is
+                                      allowed to be empty. Instances of this type with an empty value here are
+                                      almost certainly wrong.
+                                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                                    type: string
+                                  optional:
+                                    description: Specify whether the Secret or its
+                                      key must be defined
+                                    type: boolean
+                                required:
+                                - key
+                                type: object
+                                x-kubernetes-map-type: atomic
+                            type: object
                         type: object
                     type: object
                   clientType:

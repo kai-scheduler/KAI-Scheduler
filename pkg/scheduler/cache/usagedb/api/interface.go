@@ -19,9 +19,6 @@ type (
 	UsageDBConfig = usagedb.UsageDBConfig
 	UsageParams   = usagedb.UsageParams
 	WindowType    = usagedb.WindowType
-	Auth          = usagedb.Auth
-	BasicAuth     = usagedb.BasicAuth
-	Authorization = usagedb.Authorization
 )
 
 const (
@@ -29,3 +26,20 @@ const (
 	TumblingWindow = usagedb.TumblingWindow
 	CronWindow     = usagedb.CronWindow
 )
+
+// FileAuth is private to scheduler configuration. Shards can only name Kubernetes objects.
+type FileAuth struct {
+	BasicAuth     *FileBasicAuth     `yaml:"basicAuth,omitempty" json:"basicAuth,omitempty"`
+	Authorization *FileAuthorization `yaml:"authorization,omitempty" json:"authorization,omitempty"`
+	CAFile        string             `yaml:"caFile,omitempty" json:"caFile,omitempty"`
+}
+
+type FileBasicAuth struct {
+	UsernameFile string `yaml:"usernameFile" json:"usernameFile"`
+	PasswordFile string `yaml:"passwordFile,omitempty" json:"passwordFile,omitempty"`
+}
+
+type FileAuthorization struct {
+	Type            string `yaml:"type" json:"type"`
+	CredentialsFile string `yaml:"credentialsFile" json:"credentialsFile"`
+}

@@ -163,6 +163,8 @@ func (r *SchedulingShardReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&kaiv1.SchedulingShard{}).
 		Watches(&kaiv1.Config{}, handler.EnqueueRequestsFromMapFunc(r.requestAllSchedulingShards)).
 		Watches(&coordinationv1.Lease{}, handler.EnqueueRequestsFromMapFunc(r.requestShardsForLease)).
+		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.requestShardsForAuth)).
+		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.requestShardsForAuth)).
 		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(r.requestShardsForPod))
 
 	for _, collectable := range known_types.SchedulingShardRegisteredCollectable {
@@ -272,4 +274,23 @@ func (r *SchedulingShardReconciler) getKaiConfig(ctx context.Context) *kaiv1.Con
 	}
 	kaiConfig.Spec.SetDefaultsWhereNeeded()
 	return kaiConfig
+}
+
+func (r *SchedulingShardReconciler) requestShardsForAuth(ctx context.Context, obj client.Object) []reconcile.Request {
+	cfg := r.getKaiConfig(ctx)
+	if cfg == nil || cfg.Spec.Namespace != obj.GetNamespace() {
+		return nil
+	}
+	shards := r.getSchedulingShards(ctx)
+	if shards == nil {
+		return nil
+	}
+	var requests []reconcile.Request
+	for i := range shards.Items {
+		shard := &shards.Items[i]
+		if scheduler.ReferencesUsageDBAuth(shard.Spec.UsageDBConfig, obj) {
+			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(shard)})
+		}
+	}
+	return requests
 }

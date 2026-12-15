@@ -142,6 +142,22 @@ var _ = Describe("Binder", func() {
 				Expect((*deploymentT).Spec.Template.Spec.Containers[0].Args).To(ContainElement("--fips-only"))
 			})
 
+			It("passes --metrics-namespace only when the queue controller sets one", func(ctx context.Context) {
+				objects, err := b.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				Expect((*deploymentT).Spec.Template.Spec.Containers[0].Args).NotTo(ContainElement("--metrics-namespace"))
+
+				kaiConfig.Spec.QueueController.MetricsNamespace = ptr.To("monitoring")
+				objects, err = b.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				deploymentT = test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				args := (*deploymentT).Spec.Template.Spec.Containers[0].Args
+				Expect(args).To(ContainElements("--metrics-namespace", "monitoring"))
+			})
+
 			It("passes volume binding timeout through plugin arguments", func(ctx context.Context) {
 				kaiConfig = kaiConfigForBinderWithConfig(&kaiv1binder.Binder{
 					VolumeBindingTimeoutSeconds: ptr.To(45),

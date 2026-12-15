@@ -136,7 +136,8 @@ If the usage database requires authentication, for example a shared Prometheus-c
 
 ```sh
 kubectl -n kai-scheduler create secret generic kai-usage-db \
-  --from-literal=username=<username> --from-literal=password=<password>
+  --from-file=username --from-file=password
+kubectl -n kai-scheduler label secret kai-usage-db kai.scheduler/usage-db-auth=true
 kubectl edit schedulingshard default
 ```
 
@@ -165,11 +166,23 @@ For a bearer token, or another `Authorization` header, use `authorization` inste
           key: token
 ```
 
-`basicAuth` and `authorization` are mutually exclusive.
+Use one of `basicAuth` and `authorization`. For basic auth, only the username is required. For a token, create the labelled Secret with `--from-file=token`. Use the label only on Secrets intended for usage queries. Anyone who can edit a shard can direct those credentials to their own HTTPS endpoint.
 
-The operator mounts the referenced Secret keys into the scheduler pod and writes the mounted file paths into the scheduler configuration, so the scheduler ConfigMap holds no credential. The scheduler reads the files on every request: after a Secret is rotated, the new value is used as soon as the kubelet updates the mounted file, without a restart.
+To trust a private CA, add the following under `usageDBConfig.auth`. This can also be used without credentials. The PEM bundle replaces the system trust roots.
 
-If a referenced Secret or key does not exist, the operator fails the reconcile of the SchedulingShard, logs the error and leaves the running scheduler as it is, instead of rolling out a pod that cannot start. Mark a reference `optional: true` to skip this check.
+```yaml
+tls:
+  ca:
+    configMap:
+      name: metrics-ca
+      key: ca.crt
+```
+
+Use `secret` in place of `configMap` for a CA stored in a Secret. A CA alone needs no label. With `auth`, specify a literal HTTPS URL without user information. Environment variables, optional references and redirects to a different scheme, host or port are rejected.
+
+The operator verifies the objects and keys before replacing the running scheduler. Check operator logs for missing keys or labels. Fixing the referenced object triggers another reconcile. The scheduler reads projected files under `/etc/usage-db-auth` on every request, so rotated credentials and CAs take effect after kubelet updates the volume.
+
+Check `usage_db_fetch_failures_total` by `reason` for fetch errors. The scheduler keeps the last successful usage until `stalenessPeriod` expires.
 
 ###  Prometheus configurations
 

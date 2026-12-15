@@ -50,10 +50,13 @@ var _ = Describe("Time Aware Fairness", Label("timeaware", "nightly"), Ordered, 
 		Expect(rd.DeleteAllE2EPriorityClasses(ctx, testCtx.ControllerClient)).To(Succeed())
 	})
 
-	It("should schedule fairly based on historical usage", func(ctx context.Context) {
+	DescribeTable("should schedule fairly based on historical usage", func(ctx context.Context, protected bool) {
 		By("Creating a department and two queues with asymmetric weights")
 		// Get a fresh test context with the current context to avoid stale context from BeforeSuite
 		testCtx = testcontext.GetConnectivity(ctx, Default)
+		if protected {
+			configureProtectedPrometheus(ctx)
+		}
 
 		// Queue-a: very high weight (10000) → ~99.99% base fair share
 		// Queue-b: low weight (1) → ~0.01% base fair share
@@ -140,7 +143,7 @@ var _ = Describe("Time Aware Fairness", Label("timeaware", "nightly"), Ordered, 
 				"queue-b pod should be scheduled due to time-aware fairness reclaim - "+
 					"queue-a's historical usage should result in lower fairshare")
 		}, fairnessTimeout, 2*time.Second).Should(Succeed())
-	})
+	}, Entry("with managed Prometheus", false), Entry("with basic auth and a private CA", true))
 })
 
 // createQueuesForTimeAwareFairness creates queues designed to test time-aware fairness:

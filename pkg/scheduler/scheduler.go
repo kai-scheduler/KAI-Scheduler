@@ -75,7 +75,7 @@ func NewScheduler(
 		return nil, fmt.Errorf("Failed to create discovery client: %v", err)
 	}
 
-	usageDBClient, err := getUsageDBClient(schedulerConf.UsageDBConfig)
+	usageDBClient, err := getUsageDBClient(schedulerConf.UsageDBConfig, schedulerConf.UsageDBAuth)
 	if err != nil {
 		return nil, fmt.Errorf("error getting usage db client: %v", err)
 	}
@@ -102,6 +102,7 @@ func NewScheduler(
 		StuckInReleasingThreshold:   schedulerParams.StuckInReleasingThreshold,
 		DiscoveryClient:             discoveryClient,
 		EvictionActionNames:         evictionActionNames,
+		NoActions:                   schedulerConf.NoActions(),
 	}
 
 	schedulerCache, err := schedcache.New(schedulerCacheParams)
@@ -176,9 +177,9 @@ func newClients(config *rest.Config) (kubernetes.Interface, kubeaischedulerver.I
 	return kubernetes.NewForConfigOrDie(k8cClientConfig), kubeaischedulerver.NewForConfigOrDie(config)
 }
 
-func getUsageDBClient(dbConfig *usagedbapi.UsageDBConfig) (usagedbapi.Interface, error) {
+func getUsageDBClient(dbConfig *usagedbapi.UsageDBConfig, auth *usagedbapi.FileAuth) (usagedbapi.Interface, error) {
 	resolver := usagedb.NewClientResolver(nil)
-	return resolver.GetClient(dbConfig)
+	return resolver.GetClient(dbConfig, auth)
 }
 
 func generateSessionID(l int) string {

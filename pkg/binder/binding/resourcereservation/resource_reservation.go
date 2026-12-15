@@ -25,6 +25,7 @@ import (
 	karpenterv1 "sigs.k8s.io/karpenter/pkg/apis/v1"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding/resourcereservation/group_mutex"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/fips"
 	"github.com/kai-scheduler/api/constants"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -40,6 +41,7 @@ type Interface interface {
 		fractionalGpuGroup schedulingv1alpha2.FractionalGpuGroup,
 	) (string, error)
 	RemovePodGpuGroupsConnection(ctx context.Context, pod *v1.Pod) error
+	IsReservationPod(pod *v1.Pod) bool
 }
 
 const (
@@ -92,11 +94,23 @@ func NewService(
 		appLabelValue:                       appLabelValue,
 		scalingPodNamespace:                 scalingPodNamespace,
 		runtimeClassName:                    runtimeClassName,
-		podResources:                        podResources,
+		podResources:                        withoutGPUResource(podResources),
 		reservationPodSecurityContext:       reservationPodSecurityContext,
 		reservationContainerSecurityContext: reservationContainerSecurityContext,
 		fipsOnly:                            fipsOnly,
 	}
+}
+
+// withoutGPUResource returns a copy of the configured reservation-pod resources without the GPU resource,
+// which the service sets itself. It runs once, at start-up, and leaves the caller's value unchanged.
+func withoutGPUResource(podResources *v1.ResourceRequirements) *v1.ResourceRequirements {
+	if podResources == nil {
+		return nil
+	}
+	stripped := podResources.DeepCopy()
+	delete(stripped.Limits, constants.NvidiaGpuResource)
+	delete(stripped.Requests, constants.NvidiaGpuResource)
+	return stripped
 }
 
 func (rsc *service) Sync(ctx context.Context) error {
@@ -443,7 +457,9 @@ func (rsc *service) createGPUReservationPodAndGetIndex(
 		return unknownGpuIndicator, err
 	}
 
-	gpuIndex = rsc.waitForGPUReservationPodAllocation(ctx, nodeName, pod.Name)
+	waitStart := time.Now()
+	gpuIndex, waitResult := rsc.waitForGPUReservationPodAllocation(ctx, nodeName, pod.Name)
+	metrics.ObserveReservationPodAllocation(waitResult, time.Since(waitStart))
 	if gpuIndex == unknownGpuIndicator {
 		deleteErr := rsc.deleteReservationPod(ctx, pod)
 		if deleteErr != nil {
@@ -511,15 +527,10 @@ func (rsc *service) createGPUReservationPod(
 		},
 	}
 
+	// rsc.podResources carries no GPU resource (NewService removed it), so it cannot override the GPU count.
 	if rsc.podResources != nil {
-		if rsc.podResources.Limits != nil {
-			delete(rsc.podResources.Limits, constants.NvidiaGpuResource)
-			maps.Copy(resources.Limits, rsc.podResources.Limits)
-		}
-		if rsc.podResources.Requests != nil {
-			delete(rsc.podResources.Requests, constants.NvidiaGpuResource)
-			maps.Copy(resources.Requests, rsc.podResources.Requests)
-		}
+		maps.Copy(resources.Limits, rsc.podResources.Limits)
+		maps.Copy(resources.Requests, rsc.podResources.Requests)
 	}
 
 	pod, err := rsc.createResourceReservationPod(sourcePod, nodeName, fractionalGpuGroup, podName, resources)
@@ -546,7 +557,7 @@ func (rsc *service) createGPUReservationPod(
 
 func (rsc *service) waitForGPUReservationPodAllocation(
 	ctx context.Context, nodeName, gpuReservationPodName string,
-) string {
+) (gpuIndex string, result string) {
 	logger := log.FromContext(ctx)
 	pods := &v1.PodList{}
 	watcher, err := rsc.kubeClient.Watch(
@@ -556,7 +567,7 @@ func (rsc *service) waitForGPUReservationPodAllocation(
 	)
 	if err != nil {
 		logger.Error(err, "Failed to watch for GPU reservation pod")
-		return unknownGpuIndicator
+		return unknownGpuIndicator, metrics.ReservationError
 	}
 	defer watcher.Stop()
 
@@ -567,30 +578,30 @@ func (rsc *service) waitForGPUReservationPodAllocation(
 			logger.Error(ctx.Err(),
 				"Context done while waiting for GPU reservation pod to be allocated",
 				"nodeName", nodeName, "name", gpuReservationPodName)
-			return unknownGpuIndicator
+			return unknownGpuIndicator, metrics.ReservationError
 		case <-timeout:
 			logger.Error(fmt.Errorf("timeout"),
 				"Reached timeout while waiting for GPU reservation pod to be allocated",
 				"nodeName", nodeName, "name", gpuReservationPodName)
-			return unknownGpuIndicator
+			return unknownGpuIndicator, metrics.ReservationTimeout
 		case event, ok := <-watcher.ResultChan():
 			if !ok {
 				logger.Error(nil,
 					"GPU reservation pod watch channel closed while waiting for allocation",
 					"nodeName", nodeName, "name", gpuReservationPodName)
-				return unknownGpuIndicator
+				return unknownGpuIndicator, metrics.ReservationError
 			}
 
 			if event.Type == watch.Error {
 				logger.Error(fmt.Errorf("watch error"),
 					"Error event received while waiting for GPU reservation pod allocation",
 					"nodeName", nodeName, "name", gpuReservationPodName, "event", fmt.Sprintf("%v", event.Object))
-				return unknownGpuIndicator
+				return unknownGpuIndicator, metrics.ReservationError
 			}
 
 			pod, ok := event.Object.(*v1.Pod)
 			if pod.Annotations != nil && pod.Annotations[gpuIndexAnnotationName] != "" {
-				return pod.Annotations[gpuIndexAnnotationName]
+				return pod.Annotations[gpuIndexAnnotationName], metrics.ReservationAllocated
 			}
 		}
 	}
@@ -698,6 +709,13 @@ func (rsc *service) isScalingUp(ctx context.Context) bool {
 		}
 	}
 	return false
+}
+
+// IsReservationPod reports whether the pod is a GPU reservation pod: it lives in
+// the reservation namespace and carries a GPU group label.
+func (rsc *service) IsReservationPod(pod *v1.Pod) bool {
+	_, hasGpuGroup := pod.Labels[constants.GPUGroup]
+	return hasGpuGroup && pod.Namespace == rsc.namespace
 }
 
 func IsGPUReservationPod(pod *v1.Pod) bool {

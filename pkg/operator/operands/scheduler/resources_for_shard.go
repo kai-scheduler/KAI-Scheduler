@@ -29,6 +29,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
 	"github.com/kai-scheduler/api/constants"
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	kaiv1scheduler "github.com/kai-scheduler/api/kai/v1/scheduler"
 )
 
 const (
@@ -40,6 +41,10 @@ func (s *SchedulerForShard) deploymentForShard(
 	ctx context.Context, readerClient client.Reader,
 	kaiConfig *kaiv1.Config, shard *kaiv1.SchedulingShard,
 ) (client.Object, error) {
+	authVolume, err := usageDBAuthVolume(ctx, readerClient, kaiConfig.Spec.Namespace, shard.Spec.UsageDBConfig)
+	if err != nil {
+		return nil, err
+	}
 	shardDeploymentName := DeploymentName(kaiConfig, shard)
 	config := kaiConfig.Spec.Scheduler
 
@@ -133,21 +138,11 @@ func (s *SchedulerForShard) deploymentForShard(
 		},
 	}
 
-	if shard.Spec.UsageDBConfig != nil {
-		auth := shard.Spec.UsageDBConfig.Auth
-		if err = auth.Validate(); err != nil {
-			return nil, fmt.Errorf("invalid usageDBConfig.auth: %w", err)
-		}
-		if err = validateUsageDBAuthSecrets(ctx, readerClient, kaiConfig.Spec.Namespace, auth); err != nil {
-			return nil, err
-		}
-		if authVolume, authMount := usageDBAuthVolume(auth); authVolume != nil {
-			deployment.Spec.Template.Spec.Volumes = append(deployment.Spec.Template.Spec.Volumes, *authVolume)
-			deployment.Spec.Template.Spec.Containers[0].VolumeMounts = append(
-				deployment.Spec.Template.Spec.Containers[0].VolumeMounts, *authMount)
-		}
+	if authVolume != nil {
+		deployment.Spec.Template.Spec.Volumes = append(deployment.Spec.Template.Spec.Volumes, *authVolume)
+		container := &deployment.Spec.Template.Spec.Containers[0]
+		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{Name: usageDBAuthVolumeName, MountPath: usageDBAuthMountPath, ReadOnly: true})
 	}
-
 	return deployment, nil
 }
 
@@ -190,6 +185,10 @@ func (s *SchedulerForShard) configMapForShard(
 		return nil, err
 	}
 	innerConfig.UsageDBConfig = usageDBConfig
+	if usageDBConfig != nil {
+		innerConfig.UsageDBAuth, _ = authFiles(usageDBConfig.Auth)
+		usageDBConfig.Auth = nil
+	}
 
 	data, marshalErr := yaml.Marshal(&innerConfig)
 	if marshalErr != nil {
@@ -292,10 +291,9 @@ func getUsageDBConfig(shard *kaiv1.SchedulingShard, kaiConfig *kaiv1.Config) (*u
 
 	usageDBConfig := shard.Spec.UsageDBConfig.DeepCopy()
 
-	if err := usageDBConfig.Auth.Validate(); err != nil {
+	if err := usageDBConfig.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid usageDBConfig.auth: %w", err)
 	}
-	usageDBConfig.Auth = usageDBAuthWithMountedFiles(usageDBConfig.Auth)
 
 	if usageDBConfig.ClientType != "prometheus" {
 		return usageDBConfig, nil
@@ -372,6 +370,22 @@ func (s *SchedulerForShard) serviceForShard(
 	return service, err
 }
 
+// schedulerServiceMetricsTargetPort returns the container TCP port for scheduler HTTP
+// metrics from SchedulerService, preferring targetPort over port.
+func schedulerServiceMetricsTargetPort(schedulerConfig *kaiv1scheduler.Scheduler) (int32, bool) {
+	if schedulerConfig == nil || schedulerConfig.SchedulerService == nil {
+		return 0, false
+	}
+	svc := schedulerConfig.SchedulerService
+	if svc.TargetPort != nil {
+		return int32(*svc.TargetPort), true
+	}
+	if svc.Port != nil {
+		return int32(*svc.Port), true
+	}
+	return 0, false
+}
+
 func buildArgsList(
 	shard *kaiv1.SchedulingShard, kaiConfig *kaiv1.Config, configName string,
 ) ([]string, error) {
@@ -393,9 +407,8 @@ func buildArgsList(
 		args = append(args, fmt.Sprintf("--%s=%s", "gpu-sharing-mode", *kaiConfig.Spec.Global.GpuSharingMode))
 	}
 
-	if kaiConfig.Spec.Scheduler.SchedulerService.Port != nil {
-		portNumberString := strconv.Itoa(*kaiConfig.Spec.Scheduler.SchedulerService.Port)
-		args = append(args, fmt.Sprintf("--%s=:%s", "listen-address", portNumberString))
+	if metricsPort, ok := schedulerServiceMetricsTargetPort(kaiConfig.Spec.Scheduler); ok {
+		args = append(args, fmt.Sprintf("--%s=:%d", "listen-address", metricsPort))
 	}
 
 	if kaiConfig.Spec.QueueController.MetricsNamespace != nil {
@@ -470,7 +483,10 @@ func (s *SchedulerForShard) endpointSliceForShard(
 
 	svcName := serviceName(kaiConfig, shard)
 	namespace := kaiConfig.Spec.Namespace
-	port := int32(*schedulerConfig.SchedulerService.Port)
+	metricsPort, ok := schedulerServiceMetricsTargetPort(schedulerConfig)
+	if !ok {
+		return nil, fmt.Errorf("scheduler metrics target port is not configured")
+	}
 
 	es := &discoveryv1.EndpointSlice{
 		TypeMeta: metav1.TypeMeta{
@@ -489,7 +505,7 @@ func (s *SchedulerForShard) endpointSliceForShard(
 		Ports: []discoveryv1.EndpointPort{
 			{
 				Name:     ptr.To("http-metrics"),
-				Port:     ptr.To(port),
+				Port:     ptr.To(metricsPort),
 				Protocol: ptr.To(corev1.ProtocolTCP),
 			},
 		},

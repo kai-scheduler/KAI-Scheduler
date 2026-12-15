@@ -36,7 +36,7 @@ func TestNewPrometheusClient(t *testing.T) {
 			address:       "://invalid:9090",
 			params:        nil,
 			expectError:   true,
-			errorContains: "error creating prometheus client",
+			errorContains: "invalid usage db connection string",
 		},
 		{
 			name:    "invalid cron string - for cron window",

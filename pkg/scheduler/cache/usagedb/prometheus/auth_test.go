@@ -4,6 +4,7 @@
 package prometheus
 
 import (
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,7 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
+	"k8s.io/client-go/util/cert"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
 )
@@ -28,7 +29,7 @@ type authRecorder struct {
 
 func newAuthRecorder(t *testing.T) *authRecorder {
 	recorder := &authRecorder{}
-	recorder.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	recorder.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		recorder.mutex.Lock()
 		recorder.seen = append(recorder.seen, r.Header.Get("Authorization"))
 		recorder.mutex.Unlock()
@@ -47,10 +48,8 @@ func (r *authRecorder) headers() []string {
 	return append([]string(nil), r.seen...)
 }
 
-func (r *authRecorder) get(t *testing.T, roundTripper http.RoundTripper) {
-	response, err := (&http.Client{Transport: roundTripper}).Get(r.server.URL)
-	require.NoError(t, err)
-	require.NoError(t, response.Body.Close())
+func caFile(t *testing.T, s *httptest.Server) string {
+	return writeSecretFile(t, "ca", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw})))
 }
 
 func writeSecretFile(t *testing.T, name, content string) string {
@@ -59,26 +58,21 @@ func writeSecretFile(t *testing.T, name, content string) string {
 	return file
 }
 
-func TestNewAuthRoundTripper(t *testing.T) {
+func TestUsageHeaders(t *testing.T) {
 	tests := []struct {
 		name     string
-		auth     func(t *testing.T) *api.Auth
+		auth     func(t *testing.T) *api.FileAuth
 		expected string
 	}{
 		{
-			name:     "no auth sends no header",
-			auth:     func(*testing.T) *api.Auth { return nil },
-			expected: "",
-		},
-		{
 			name:     "empty auth sends no header",
-			auth:     func(*testing.T) *api.Auth { return &api.Auth{} },
+			auth:     func(*testing.T) *api.FileAuth { return &api.FileAuth{} },
 			expected: "",
 		},
 		{
 			name: "basic auth",
-			auth: func(t *testing.T) *api.Auth {
-				return &api.Auth{BasicAuth: &api.BasicAuth{
+			auth: func(t *testing.T) *api.FileAuth {
+				return &api.FileAuth{BasicAuth: &api.FileBasicAuth{
 					UsernameFile: writeSecretFile(t, "username", "reader\n"),
 					PasswordFile: writeSecretFile(t, "password", "s3cret\n"),
 				}}
@@ -87,15 +81,15 @@ func TestNewAuthRoundTripper(t *testing.T) {
 		},
 		{
 			name: "basic auth without a password",
-			auth: func(t *testing.T) *api.Auth {
-				return &api.Auth{BasicAuth: &api.BasicAuth{UsernameFile: writeSecretFile(t, "username", "reader")}}
+			auth: func(t *testing.T) *api.FileAuth {
+				return &api.FileAuth{BasicAuth: &api.FileBasicAuth{UsernameFile: writeSecretFile(t, "username", "reader")}}
 			},
 			expected: "Basic cmVhZGVyOg==", // reader:
 		},
 		{
 			name: "bearer token is the default authorization type",
-			auth: func(t *testing.T) *api.Auth {
-				return &api.Auth{Authorization: &api.Authorization{
+			auth: func(t *testing.T) *api.FileAuth {
+				return &api.FileAuth{Authorization: &api.FileAuthorization{
 					CredentialsFile: writeSecretFile(t, "token", "abc123\n"),
 				}}
 			},
@@ -103,8 +97,8 @@ func TestNewAuthRoundTripper(t *testing.T) {
 		},
 		{
 			name: "custom authorization type",
-			auth: func(t *testing.T) *api.Auth {
-				return &api.Auth{Authorization: &api.Authorization{
+			auth: func(t *testing.T) *api.FileAuth {
+				return &api.FileAuth{Authorization: &api.FileAuthorization{
 					Type:            "Token",
 					CredentialsFile: writeSecretFile(t, "token", "abc123"),
 				}}
@@ -117,109 +111,85 @@ func TestNewAuthRoundTripper(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			recorder := newAuthRecorder(t)
 
-			roundTripper, err := newAuthRoundTripper(tt.auth(t), http.DefaultTransport)
+			auth := tt.auth(t)
+			auth.CAFile = caFile(t, recorder.server)
+			client, err := NewPrometheusClient(recorder.server.URL, (&api.UsageDBConfig{}).GetUsageParams(), auth)
 			require.NoError(t, err)
-			recorder.get(t, roundTripper)
-
-			assert.Equal(t, []string{tt.expected}, recorder.headers())
+			_, err = client.GetResourceUsage()
+			require.NoError(t, err)
+			headers := recorder.headers()
+			require.Len(t, headers, 6)
+			for _, h := range headers {
+				assert.Equal(t, tt.expected, h)
+			}
 		})
 	}
 }
 
-func TestNewAuthRoundTripper_RotatedCredentials(t *testing.T) {
+func TestRotation(t *testing.T) {
 	recorder := newAuthRecorder(t)
-	tokenFile := writeSecretFile(t, "token", "first")
-
-	roundTripper, err := newAuthRoundTripper(
-		&api.Auth{Authorization: &api.Authorization{CredentialsFile: tokenFile}}, http.DefaultTransport)
+	token := writeSecretFile(t, "token", "first")
+	ca := caFile(t, recorder.server)
+	auth := &api.FileAuth{CAFile: ca, Authorization: &api.FileAuthorization{CredentialsFile: token}}
+	client, err := NewPrometheusClient(recorder.server.URL, (&api.UsageDBConfig{}).GetUsageParams(), auth)
 	require.NoError(t, err)
-
-	recorder.get(t, roundTripper)
-	require.NoError(t, os.WriteFile(tokenFile, []byte("second"), 0o600))
-	recorder.get(t, roundTripper)
-
-	assert.Equal(t, []string{"Bearer first", "Bearer second"}, recorder.headers())
+	_, err = client.GetResourceUsage()
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(token, []byte("second"), 0600))
+	wrong, _, err := cert.GenerateSelfSignedCertKey("unrelated", nil, nil)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(ca, wrong, 0600))
+	_, err = client.GetResourceUsage()
+	require.Error(t, err)
+	require.Equal(t, "tls", FailureReason(err))
+	require.NoError(t, os.WriteFile(ca, []byte("invalid"), 0600))
+	_, err = client.GetResourceUsage()
+	require.Error(t, err)
+	require.Equal(t, "tls", FailureReason(err))
+	data, err := os.ReadFile(caFile(t, recorder.server))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(ca, data, 0600))
+	_, err = client.GetResourceUsage()
+	require.NoError(t, err)
+	require.Equal(t, "Bearer first", recorder.headers()[0])
+	require.Equal(t, "Bearer second", recorder.headers()[6])
 }
 
-func TestNewAuthRoundTripper_Rejected(t *testing.T) {
-	secretKey := &corev1.SecretKeySelector{
-		LocalObjectReference: corev1.LocalObjectReference{Name: "usage-db"},
-		Key:                  "value",
+func TestInvalidAuth(t *testing.T) {
+	for _, auth := range []*api.FileAuth{
+		{BasicAuth: &api.FileBasicAuth{}},
+		{Authorization: &api.FileAuthorization{}},
+		{Authorization: &api.FileAuthorization{Type: "bASic", CredentialsFile: "token"}},
+		{BasicAuth: &api.FileBasicAuth{}, Authorization: &api.FileAuthorization{}},
+	} {
+		_, err := newAuthenticatedClient("https://metrics", auth)
+		require.Error(t, err)
 	}
-
-	tests := []struct {
-		name    string
-		auth    *api.Auth
-		wantErr string
-	}{
-		{
-			name:    "basic auth that still names a Secret",
-			auth:    &api.Auth{BasicAuth: &api.BasicAuth{Username: secretKey}},
-			wantErr: "basicAuth names a Secret",
-		},
-		{
-			name:    "authorization that still names a Secret",
-			auth:    &api.Auth{Authorization: &api.Authorization{Credentials: secretKey}},
-			wantErr: "authorization names a Secret",
-		},
-		{
-			name: "both forms",
-			auth: &api.Auth{
-				BasicAuth:     &api.BasicAuth{UsernameFile: "/auth/username"},
-				Authorization: &api.Authorization{CredentialsFile: "/auth/credentials"},
-			},
-			wantErr: "basicAuth and authorization are mutually exclusive",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := newAuthRoundTripper(tt.auth, http.DefaultTransport)
-			assert.ErrorContains(t, err, tt.wantErr)
-		})
+	for _, address := range []string{"http://metrics", "https://token@metrics"} {
+		_, err := newAuthenticatedClient(address, &api.FileAuth{})
+		require.Error(t, err)
 	}
 }
 
-func TestNewPrometheusClient_Auth(t *testing.T) {
-	params := &api.UsageParams{}
-	params.SetDefaults()
-
-	t.Run("every usage query carries the credentials", func(t *testing.T) {
-		recorder := newAuthRecorder(t)
-		auth := &api.Auth{Authorization: &api.Authorization{CredentialsFile: writeSecretFile(t, "token", "abc123")}}
-
-		client, err := NewPrometheusClient(recorder.server.URL, params, auth)
-		require.NoError(t, err)
-		_, err = client.GetResourceUsage()
-		require.NoError(t, err)
-
-		headers := recorder.headers()
-		require.NotEmpty(t, headers)
-		for _, header := range headers {
-			assert.Equal(t, "Bearer abc123", header)
+func TestRedirect(t *testing.T) {
+	target := newAuthRecorder(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/same":
+			http.Redirect(w, r, "/ok", 302)
+		case "/ok":
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.Redirect(w, r, target.server.URL, 302)
 		}
-	})
-
-	t.Run("an unreadable credentials file fails the fetch, not the client", func(t *testing.T) {
-		recorder := newAuthRecorder(t)
-		auth := &api.Auth{Authorization: &api.Authorization{
-			CredentialsFile: filepath.Join(t.TempDir(), "missing"),
-		}}
-
-		client, err := NewPrometheusClient(recorder.server.URL, params, auth)
-		require.NoError(t, err)
-		_, err = client.GetResourceUsage()
-		assert.ErrorContains(t, err, "unable to read authorization credentials")
-		assert.Empty(t, recorder.headers(), "no request may be sent without its credentials")
-	})
-
-	t.Run("an auth the scheduler cannot use fails the client", func(t *testing.T) {
-		_, err := NewPrometheusClient("http://localhost:9090", params, &api.Auth{
-			BasicAuth: &api.BasicAuth{Username: &corev1.SecretKeySelector{
-				LocalObjectReference: corev1.LocalObjectReference{Name: "usage-db"},
-				Key:                  "username",
-			}},
-		})
-		assert.ErrorContains(t, err, "error configuring prometheus client authentication")
-	})
+	}))
+	defer server.Close()
+	c, err := newAuthenticatedClient(server.URL, &api.FileAuth{CAFile: caFile(t, server), Authorization: &api.FileAuthorization{CredentialsFile: writeSecretFile(t, "token", "secret")}})
+	require.NoError(t, err)
+	resp, err := c.Get(server.URL + "/same")
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	_, err = c.Get(server.URL)
+	require.ErrorIs(t, err, errRedirect)
+	require.Empty(t, target.headers())
 }

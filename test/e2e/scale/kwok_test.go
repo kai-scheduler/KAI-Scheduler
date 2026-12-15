@@ -441,7 +441,7 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 						})
 
 						It("measure time for reclaim to fail on distributed job last pod", func(ctx context.Context) {
-							averageTimeToUnschedulable := measureUnschedulableDelayInSeconds(
+							averageTimeToUnschedulable, samples := measureUnschedulableDelayInSeconds(
 								ctx, testCtx, reclaimSingleGPUJobsQueue,
 								func(ctx context.Context, testCtx *testcontext.TestContext, queue *v2.Queue) (*rd.JobResult, error) {
 									return createDistributedJobForKwok(
@@ -457,12 +457,12 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 							)
 							Expect(writeTestResults(
 								"Average time to unschedulable for distributed job", true,
-								map[string]interface{}{
+								mergeDetails(map[string]interface{}{
 									"nodes":                numberOfNodes,
 									"pods":                 defaultPodsPerDistributedJob,
 									"total requested gpus": defaultPodsPerDistributedJob * gpusPerNode,
 									"average time to unschedulable (seconds)": averageTimeToUnschedulable,
-								},
+								}, sampleLatencyDetails(samples)),
 							)).To(Succeed())
 						})
 					})

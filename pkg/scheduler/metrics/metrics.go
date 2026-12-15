@@ -62,8 +62,10 @@ var (
 	queueCPUUsage                                  *prometheus.GaugeVec
 	queueMemoryUsage                               *prometheus.GaugeVec
 	queueGPUUsage                                  *prometheus.GaugeVec
+	UsageDBFetchFailures                           *prometheus.CounterVec
 	usageQueryLatency                              *prometheus.HistogramVec
 	podGroupEvictedPodsTotal                       *prometheus.CounterVec
+	podGroupTimeToFirstAllocationSeconds           *prometheus.HistogramVec
 	podGroupEvictionEventsTotal                    *prometheus.CounterVec
 	scenarioSearchJobsTotal                        *prometheus.CounterVec
 	scenarioSearchActionBudgetConfiguredSeconds    *prometheus.GaugeVec
@@ -167,7 +169,7 @@ func InitMetrics(namespace string) {
 		prometheus.CounterOpts{
 			Namespace: namespace,
 			Name:      "total_preemption_attempts",
-			Help:      "Total preemption attempts in the cluster till now",
+			Help:      "Total preemptions started by the scheduler, counted once per preemption regardless of the number of victims",
 		},
 	)
 
@@ -209,6 +211,11 @@ func InitMetrics(namespace string) {
 			Help:      "GPU usage of queue, as a gauge. Units depend on UsageDB configuration",
 		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
 
+	UsageDBFetchFailures = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "usage_db_fetch_failures_total",
+		Help:      "Failed usage database fetches by reason.",
+	}, []string{"reason"})
 	usageQueryLatency = promauto.NewHistogramVec(
 		prometheus.HistogramOpts{
 			Namespace: namespace,
@@ -236,6 +243,14 @@ func InitMetrics(namespace string) {
 			"podgroup", "namespace", "nodepool", "action",
 			"owner_group", "owner_kind", "owner_name", "owner_uid",
 		})
+
+	podGroupTimeToFirstAllocationSeconds = promauto.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Namespace: namespace,
+			Name:      "pod_group_time_to_first_allocation_seconds",
+			Help:      "Seconds from pod group creation until its first allocation, per queue.",
+			Buckets:   prometheus.ExponentialBuckets(1, 2, 18),
+		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
 
 	scenarioSearchJobsTotal = promauto.NewCounterVec(
 		prometheus.CounterOpts{
@@ -579,6 +594,13 @@ func deletePodGroupEvictionSeries(
 func deleteEvictedPodSeries(podGroup *enginev2alpha2.PodGroup, nodepool, action, subgroup string) {
 	labelValues := append(podGroupEvictionLabels(podGroup, nodepool, action), subgroup)
 	podGroupEvictedPodsTotal.DeleteLabelValues(labelValues...)
+}
+
+// ObservePodGroupTimeToFirstAllocation records the seconds from a pod group's creation until its first
+// allocation. See UpdateQueueFairShare for the meaning of each label.
+func ObservePodGroupTimeToFirstAllocation(queueName, queueMetadataName, queueDisplayName string, wait time.Duration) {
+	podGroupTimeToFirstAllocationSeconds.WithLabelValues(queueName, queueMetadataName, queueDisplayName).
+		Observe(wait.Seconds())
 }
 
 func IncScenarioSearchJobs[A ~string](action A, result string, reducedBudget bool) {

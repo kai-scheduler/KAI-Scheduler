@@ -6,150 +6,126 @@ package scheduler
 import (
 	"context"
 	"fmt"
-	"path"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	usagedbapi "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
+	db "github.com/kai-scheduler/api/usagedb"
 )
 
 const (
 	usageDBAuthVolumeName = "usage-db-auth"
 	usageDBAuthMountPath  = "/etc/usage-db-auth"
-
-	usageDBAuthUsernameFile    = "username"
-	usageDBAuthPasswordFile    = "password"
-	usageDBAuthCredentialsFile = "credentials"
+	caSecretField         = "tls.ca.secret"
+	authLabel             = "kai.scheduler/usage-db-auth"
 )
 
-// usageDBAuthSecretSource is a credential of the usage db client that comes
-// from a Secret key, with the name of the file that key is mounted as.
-type usageDBAuthSecretSource struct {
-	field    string
-	selector *corev1.SecretKeySelector
-	fileName string
+type authSource struct {
+	field, name, key, file string
+	configMap              bool
 }
 
-func usageDBAuthSecretSources(auth *usagedbapi.Auth) []usageDBAuthSecretSource {
+// Keep the file paths, projections and watch dependencies in the same order.
+func authFiles(auth *db.Auth) (*api.FileAuth, []authSource) {
 	if auth == nil {
-		return nil
+		return nil, nil
 	}
-
-	var sources []usageDBAuthSecretSource
-	if basicAuth := auth.BasicAuth; basicAuth != nil {
-		if basicAuth.Username != nil {
-			sources = append(sources, usageDBAuthSecretSource{
-				field: "basicAuth.username", selector: basicAuth.Username, fileName: usageDBAuthUsernameFile,
-			})
-		}
-		if basicAuth.Password != nil {
-			sources = append(sources, usageDBAuthSecretSource{
-				field: "basicAuth.password", selector: basicAuth.Password, fileName: usageDBAuthPasswordFile,
-			})
+	files := &api.FileAuth{}
+	var sources []authSource
+	secret := func(field, file string, ref corev1.SecretKeySelector) string {
+		sources = append(sources, authSource{field: field, file: file, name: ref.Name, key: ref.Key})
+		return usageDBAuthMountPath + "/" + file
+	}
+	if b := auth.BasicAuth; b != nil {
+		files.BasicAuth = &api.FileBasicAuth{UsernameFile: secret("basicAuth.username", "username", b.Username)}
+		if b.Password.Name != "" {
+			files.BasicAuth.PasswordFile = secret("basicAuth.password", "password", b.Password)
 		}
 	}
-	if authorization := auth.Authorization; authorization != nil && authorization.Credentials != nil {
-		sources = append(sources, usageDBAuthSecretSource{
-			field: "authorization.credentials", selector: authorization.Credentials,
-			fileName: usageDBAuthCredentialsFile,
-		})
+	if h := auth.Authorization; h != nil && h.Credentials != nil {
+		scheme, _ := db.AuthorizationType(h.Type) // Validated before rendering.
+		files.Authorization = &api.FileAuthorization{Type: scheme, CredentialsFile: secret("authorization.credentials", "credentials", *h.Credentials)}
 	}
-	return sources
+	if auth.TLS != nil && auth.TLS.CA != nil {
+		ca := auth.TLS.CA
+		if ca.Secret != nil {
+			files.CAFile = secret(caSecretField, "ca.crt", *ca.Secret)
+		}
+		if cm := ca.ConfigMap; cm != nil {
+			sources = append(sources, authSource{field: "tls.ca.configMap", file: "ca.crt", name: cm.Name, key: cm.Key, configMap: true})
+			files.CAFile = usageDBAuthMountPath + "/ca.crt"
+		}
+	}
+	return files, sources
 }
 
-// usageDBAuthVolume projects the Secret keys the usage db client authenticates
-// with into one read-only directory of the scheduler container. It returns nil
-// when no credential comes from a Secret.
-//
-// The keys are mounted as files, not passed as environment variables, so the
-// kubelet updates them when a Secret is rotated and the scheduler, which reads
-// them on every request, needs no restart.
-func usageDBAuthVolume(auth *usagedbapi.Auth) (*corev1.Volume, *corev1.VolumeMount) {
-	sources := usageDBAuthSecretSources(auth)
+// ReferencesUsageDBAuth matches a Secret or ConfigMap event in the KAI namespace.
+func ReferencesUsageDBAuth(cfg *db.UsageDBConfig, obj client.Object) bool {
+	if cfg == nil {
+		return false
+	}
+	_, cm := obj.(*corev1.ConfigMap)
+	_, sources := authFiles(cfg.Auth)
+	for _, s := range sources {
+		if cm == s.configMap && obj.GetName() == s.name {
+			return true
+		}
+	}
+	return false
+}
+
+func (s authSource) projection(ctx context.Context, reader client.Reader, namespace string) (corev1.VolumeProjection, error) {
+	var projection corev1.VolumeProjection
+	ref := client.ObjectKey{Namespace: namespace, Name: s.name}
+	items := []corev1.KeyToPath{{Key: s.key, Path: s.file}}
+	name := corev1.LocalObjectReference{Name: s.name}
+	if s.configMap {
+		cm := &corev1.ConfigMap{}
+		if err := reader.Get(ctx, ref, cm); err != nil {
+			return projection, err
+		}
+		_, text := cm.Data[s.key]
+		_, binary := cm.BinaryData[s.key]
+		if !text && !binary {
+			return projection, fmt.Errorf("missing ConfigMap key")
+		}
+		projection.ConfigMap = &corev1.ConfigMapProjection{LocalObjectReference: name, Items: items}
+	} else {
+		secret := &corev1.Secret{}
+		if err := reader.Get(ctx, ref, secret); err != nil {
+			return projection, err
+		}
+		if s.field != caSecretField && secret.Labels[authLabel] != "true" {
+			return projection, fmt.Errorf("Secret requires label %s=true", authLabel)
+		}
+		if _, ok := secret.Data[s.key]; !ok {
+			return projection, fmt.Errorf("missing Secret key")
+		}
+		projection.Secret = &corev1.SecretProjection{LocalObjectReference: name, Items: items}
+	}
+	return projection, nil
+}
+
+func usageDBAuthVolume(ctx context.Context, reader client.Reader, namespace string, cfg *db.UsageDBConfig) (*corev1.Volume, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid usageDBConfig.auth: %w", err)
+	}
+	if cfg == nil || cfg.Auth == nil {
+		return nil, nil
+	}
+	_, sources := authFiles(cfg.Auth)
 	if len(sources) == 0 {
 		return nil, nil
 	}
-
-	projections := make([]corev1.VolumeProjection, 0, len(sources))
-	for _, source := range sources {
-		projections = append(projections, corev1.VolumeProjection{
-			Secret: &corev1.SecretProjection{
-				LocalObjectReference: corev1.LocalObjectReference{Name: source.selector.Name},
-				Items:                []corev1.KeyToPath{{Key: source.selector.Key, Path: source.fileName}},
-				Optional:             source.selector.Optional,
-			},
-		})
-	}
-
-	volume := &corev1.Volume{
-		Name: usageDBAuthVolumeName,
-		VolumeSource: corev1.VolumeSource{
-			Projected: &corev1.ProjectedVolumeSource{
-				Sources: projections,
-			},
-		},
-	}
-	mount := &corev1.VolumeMount{
-		Name:      usageDBAuthVolumeName,
-		MountPath: usageDBAuthMountPath,
-		ReadOnly:  true,
-	}
-	return volume, mount
-}
-
-// usageDBAuthWithMountedFiles returns a copy of auth for the scheduler
-// configuration: every Secret reference is replaced by the path its key is
-// mounted at, so the ConfigMap names files and holds no reference to a Secret.
-// A file path that was set directly is kept.
-func usageDBAuthWithMountedFiles(auth *usagedbapi.Auth) *usagedbapi.Auth {
-	mounted := auth.DeepCopy()
-	if mounted == nil {
-		return nil
-	}
-
-	if basicAuth := mounted.BasicAuth; basicAuth != nil {
-		if basicAuth.Username != nil {
-			basicAuth.Username = nil
-			basicAuth.UsernameFile = path.Join(usageDBAuthMountPath, usageDBAuthUsernameFile)
+	projected := &corev1.ProjectedVolumeSource{DefaultMode: ptr.To(corev1.ProjectedVolumeSourceDefaultMode)}
+	for _, s := range sources {
+		p, err := s.projection(ctx, reader, namespace)
+		if err != nil {
+			return nil, fmt.Errorf("usageDBConfig.auth.%s (%s/%s key %q): %w", s.field, namespace, s.name, s.key, err)
 		}
-		if basicAuth.Password != nil {
-			basicAuth.Password = nil
-			basicAuth.PasswordFile = path.Join(usageDBAuthMountPath, usageDBAuthPasswordFile)
-		}
+		projected.Sources = append(projected.Sources, p)
 	}
-	if authorization := mounted.Authorization; authorization != nil && authorization.Credentials != nil {
-		authorization.Credentials = nil
-		authorization.CredentialsFile = path.Join(usageDBAuthMountPath, usageDBAuthCredentialsFile)
-	}
-	return mounted
-}
-
-// validateUsageDBAuthSecrets fails when a Secret key the usage db client
-// authenticates with does not exist. The scheduler Deployment is recreated on
-// every change, and a pod that cannot mount its volume never starts, so a
-// mistyped Secret name would leave the shard without a scheduler. Failing the
-// reconcile instead keeps the running scheduler until the reference is fixed.
-// A reference marked optional is not checked.
-func validateUsageDBAuthSecrets(
-	ctx context.Context, readerClient client.Reader, namespace string, auth *usagedbapi.Auth,
-) error {
-	for _, source := range usageDBAuthSecretSources(auth) {
-		if ptr.Deref(source.selector.Optional, false) {
-			continue
-		}
-
-		secret := &corev1.Secret{}
-		key := types.NamespacedName{Namespace: namespace, Name: source.selector.Name}
-		if err := readerClient.Get(ctx, key, secret); err != nil {
-			return fmt.Errorf("usageDBConfig.auth.%s: failed to get secret %s: %w", source.field, key, err)
-		}
-		if _, found := secret.Data[source.selector.Key]; !found {
-			return fmt.Errorf("usageDBConfig.auth.%s: secret %s has no key %q",
-				source.field, key, source.selector.Key)
-		}
-	}
-	return nil
+	return &corev1.Volume{Name: usageDBAuthVolumeName, VolumeSource: corev1.VolumeSource{Projected: projected}}, nil
 }

@@ -20,6 +20,7 @@ limitations under the License.
 package conf
 
 import (
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/labels"
@@ -63,6 +64,8 @@ type SchedulerConfiguration struct {
 
 	// UsageDBConfig defines configuration for the usage db client
 	UsageDBConfig *usagedbapi.UsageDBConfig `yaml:"usageDBConfig,omitempty" json:"usageDBConfig,omitempty"`
+	// UsageDBAuth contains only paths to mounted files.
+	UsageDBAuth *usagedbapi.FileAuth `yaml:"usageDBAuth,omitempty" json:"usageDBAuth,omitempty"`
 
 	ScenarioSearchBudgets *kaiv1.ScenarioSearchBudgets `json:"scenarioSearchBudgets,omitempty" yaml:"scenarioSearchBudgets,omitempty"`
 }
@@ -97,6 +100,25 @@ type PluginOption struct {
 type SchedulingNodePoolParams struct {
 	NodePoolLabelKey   string
 	NodePoolLabelValue string
+}
+
+func (c *SchedulerConfiguration) ActionNames() []string {
+	if c == nil || strings.TrimSpace(c.Actions) == "" {
+		return nil
+	}
+	var names []string
+	for _, actionName := range strings.Split(c.Actions, ",") {
+		name := strings.TrimSpace(actionName)
+		if name == "" {
+			continue
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+func (c *SchedulerConfiguration) NoActions() bool {
+	return c != nil && len(c.ActionNames()) == 0
 }
 
 func (s *SchedulingNodePoolParams) GetLabelSelector() (labels.Selector, error) {
