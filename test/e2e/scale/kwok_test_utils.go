@@ -123,17 +123,30 @@ func addKWOKTaintsAndAffinity(podSpec *v1.PodSpec) {
 }
 
 func cleanupTestQueue(ctx context.Context, testCtx *testcontext.TestContext, queueToClean *v2.Queue) {
-	namespace := queue.GetConnectedNamespaceToQueue(queueToClean)
-	deleteCollection := func(obj runtimeClient.Object, opts ...runtimeClient.DeleteAllOfOption) {
-		opts = append(opts, runtimeClient.InNamespace(namespace), runtimeClient.MatchingLabels{"app": "engine-e2e"})
-		Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, obj, opts...)).
-			To(Succeed(), "Failed to clean up %T in namespace %s", obj, namespace)
-	}
+	namespace := runtimeClient.InNamespace(queue.GetConnectedNamespaceToQueue(queueToClean))
+	labels := runtimeClient.MatchingLabels{"app": "engine-e2e"}
+	client := testCtx.ControllerClient
+	pollInterval := podsPollIntervalSeconds * time.Second
 
-	deleteCollection(&batchv1.Job{}, runtimeClient.PropagationPolicy(metav1.DeletePropagationBackground))
-	deleteCollection(&v1.Pod{})
-	deleteCollection(&v2alpha2.PodGroup{})
-	deleteCollection(&v1.Pod{})
+	// Wait for Jobs to disappear before deleting remaining Pods, so a Job
+	// controller cannot replace those Pods while cleanup is in progress.
+	Expect(deleteAllOfWithRetries(ctx, client, &batchv1.Job{}, namespace, labels,
+		runtimeClient.PropagationPolicy(metav1.DeletePropagationBackground))).To(Succeed())
+	Eventually(ctx, func(g Gomega) {
+		var jobs batchv1.JobList
+		g.Expect(client.List(ctx, &jobs, namespace, labels)).To(Succeed())
+		g.Expect(jobs.Items).To(BeEmpty())
+	}).WithPolling(pollInterval).Should(Succeed(), "waiting for Jobs in %s to be deleted", namespace)
+
+	Expect(deleteAllOfWithRetries(ctx, client, &v1.Pod{}, namespace, labels)).To(Succeed())
+	wait.ForPodsToBeDeleted(ctx, client, namespace, labels)
+
+	Expect(deleteAllOfWithRetries(ctx, client, &v2alpha2.PodGroup{}, namespace, labels)).To(Succeed())
+	Eventually(ctx, func(g Gomega) {
+		var podGroups v2alpha2.PodGroupList
+		g.Expect(client.List(ctx, &podGroups, namespace, labels)).To(Succeed())
+		g.Expect(podGroups.Items).To(BeEmpty())
+	}).WithPolling(pollInterval).Should(Succeed(), "waiting for PodGroups in %s to be deleted", namespace)
 }
 
 func waitForAllJobsToSchedule(
