@@ -180,6 +180,7 @@ func TestPendingExtendedClaimLifecycle(t *testing.T) {
 						devicePluginNode := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "device-plugin-node"}, Status: v1.NodeStatus{Allocatable: v1.ResourceList{"example.com/nic": resource.MustParse("1")}}}
 						require.NoError(t, plugin.allocateExtendedResourceClaim(task, devicePluginNode, &node_info.NodeInfo{Node: devicePluginNode}))
 						require.Nil(t, task.ExtendedResourceClaim, "device-plugin placements must omit the extended claim allocation")
+						require.True(t, hasExtendedClaimHistory(task), "rollback must recover from BindRequest or Pod status history")
 					}
 					require.NoError(t, stmt.Rollback(checkpoint))
 					assertLifecycleState(t, plugin, false, true)
@@ -193,6 +194,55 @@ func TestPendingExtendedClaimLifecycle(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestAllocatePodWithoutExtendedClaimHistory(t *testing.T) {
+	for _, scenario := range []struct {
+		name            string
+		ordinaryClaim   bool
+		withBindRequest bool
+	}{
+		{name: "CPU-only pod"},
+		{name: "ordinary claim", ordinaryClaim: true},
+		{name: "ordinary claim BindRequest", ordinaryClaim: true, withBindRequest: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			pod := lifecyclePod("ordinary")
+			pod.Spec.Containers[0].Resources.Requests = v1.ResourceList{v1.ResourceCPU: resource.MustParse("1")}
+			if scenario.ordinaryClaim {
+				pod.Spec.ResourceClaims = []v1.PodResourceClaim{{Name: "ref", ResourceClaimName: ptr.To("ordinary-claim")}}
+			}
+			allocation := lifecycleAllocation(false)
+			claim := &resourceapi.ResourceClaim{
+				ObjectMeta: metav1.ObjectMeta{Name: "ordinary-claim", Namespace: "test", UID: "ordinary-claim", ResourceVersion: "1"},
+				Status:     resourceapi.ResourceClaimStatus{Allocation: allocation},
+			}
+			options := pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{claim}}
+			if scenario.withBindRequest {
+				request := &schedulingv1alpha2.BindRequest{Spec: schedulingv1alpha2.BindRequestSpec{
+					ResourceClaimAllocations: []schedulingv1alpha2.ResourceClaimAllocation{{Name: "ref", Allocation: allocation.DeepCopy()}},
+				}}
+				options.BindRequest = bindrequest_info.NewBindRequestInfo(request)
+			}
+			task := pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap(), options)
+			plugin, ssn := lifecycleSession([]*resourceapi.ResourceClaim{claim}, task)
+			plugin.assumePendingClaims(ssn)
+			attachLifecycleStatement(t, plugin, ssn, task)
+
+			require.False(t, hasExtendedClaimHistory(task))
+			plugin.allocateHandlerFn(ssn)(&framework.Event{Task: task})
+			require.Nil(t, task.ExtendedResourceClaim)
+			require.Nil(t, task.ExtendedResourceClaimAllocation(), "ordinary pods must not gain an implicit claim allocation")
+			cached, err := plugin.manager.ResourceClaims().Get("test", "ordinary-claim")
+			require.NoError(t, err)
+			require.Equal(t, allocation, cached.Status.Allocation)
+			consumers := 0
+			if scenario.ordinaryClaim {
+				consumers = 1
+			}
+			require.Len(t, cached.Status.ReservedFor, consumers, "only ordinary claim users should gain a reservation")
+		})
 	}
 }
 
