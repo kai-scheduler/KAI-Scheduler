@@ -29,3 +29,28 @@ func TestLoadEmbeddedCRDsUnstructured(t *testing.T) {
 		assert.Equal(t, typed[i].Spec.Group, group)
 	}
 }
+
+func TestReadinessPrinterColumns(t *testing.T) {
+	crds, err := LoadEmbeddedCRDs()
+	require.NoError(t, err)
+
+	expected := map[string][]string{
+		"configs.kai.scheduler":          {"Ready", "Age"},
+		"schedulingshards.kai.scheduler": {"Ready", "Partition", "Age"},
+	}
+	for name, columns := range expected {
+		var found bool
+		for _, crd := range crds {
+			if crd.Name != name {
+				continue
+			}
+			found = true
+			var names []string
+			for _, col := range crd.Spec.Versions[0].AdditionalPrinterColumns {
+				names = append(names, col.Name)
+			}
+			assert.Equal(t, columns, names, name)
+		}
+		assert.True(t, found, "CRD %s not found", name)
+	}
+}
