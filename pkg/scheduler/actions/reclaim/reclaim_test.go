@@ -37,6 +37,67 @@ func TestHandleReclaim(t *testing.T) {
 	}
 }
 
+func TestReclaimEvictsVictimWithLeastRunningTime(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	controller := NewController(t)
+	defer controller.Finish()
+
+	runningJob := func(name string, ageInMinutes int) *jobs_fake.TestJobBasic {
+		return &jobs_fake.TestJobBasic{
+			Name:                name,
+			RequiredGPUsPerTask: 1,
+			Priority:            constants.PriorityTrainNumber,
+			QueueName:           "queue0",
+			JobAgeInMinutes:     ageInMinutes,
+			Tasks:               []*tasks_fake.TestTaskBasic{{NodeName: "node0", State: pod_status.Running}},
+		}
+	}
+	topology := test_utils.TestTopologyBasic{
+		Name: "victims tie on priority - reclaim the one that has run for less time",
+		Jobs: []*jobs_fake.TestJobBasic{
+			runningJob("waited_long_started_late", 30),
+			runningJob("started_early", 10),
+			{
+				Name:                "q1_pending_job",
+				RequiredGPUsPerTask: 1,
+				Priority:            constants.PriorityTrainNumber,
+				QueueName:           "queue1",
+				Tasks:               []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}},
+			},
+		},
+		Nodes: map[string]nodes_fake.TestNodeBasic{"node0": {GPUs: 2}},
+		Queues: []test_utils.TestQueueBasic{
+			{Name: "queue0", DeservedGPUs: 0, GPUOverQuotaWeight: 1},
+			{Name: "queue1", DeservedGPUs: 1, GPUOverQuotaWeight: 1},
+		},
+		JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+			"waited_long_started_late": {NodeName: "node0", GPUsRequired: 1, Status: pod_status.Releasing},
+			"started_early":            {NodeName: "node0", GPUsRequired: 1, Status: pod_status.Running},
+			"q1_pending_job":           {NodeName: "node0", GPUsRequired: 1, Status: pod_status.Pipelined},
+		},
+		Mocks: &test_utils.TestMock{
+			CacheRequirements: &test_utils.CacheMocking{
+				NumberOfCacheEvictions:  1,
+				NumberOfPipelineActions: 1,
+			},
+		},
+	}
+	ssn := test_utils.BuildSession(topology, controller)
+	startedAt := map[string]time.Time{
+		"waited_long_started_late": time.Now().Add(-1 * time.Minute),
+		"started_early":            time.Now().Add(-9 * time.Minute),
+	}
+	for _, job := range ssn.ClusterInfo.PodGroupInfos {
+		if start, found := startedAt[job.Name]; found {
+			job.LastStartTimestamp = &start
+		}
+	}
+
+	reclaim.New().Execute(ssn)
+
+	test_utils.MatchExpectedAndRealTasks(t, 0, topology, ssn)
+}
+
 func getTestsMetadata() []integration_tests_utils.TestTopologyMetadata {
 	return []integration_tests_utils.TestTopologyMetadata{
 		{

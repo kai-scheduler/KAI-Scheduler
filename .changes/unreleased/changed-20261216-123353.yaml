@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  Reclaim, preempt and consolidation evict the equally ranked victim with the least running time first
+custom:
+  Author: "GolfRider"
+  Issue: "3039"

@@ -14,11 +14,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
@@ -345,5 +347,71 @@ func TestVictimOrderFn_PreservesExistingJobOrderFnBehavior(t *testing.T) {
 					lp, rp, oldBehavior, newBehavior)
 			}
 		}
+	}
+}
+
+func TestVictimOrderFn_RunningTimeTieBreak(t *testing.T) {
+	at := func(minute int) time.Time {
+		return time.Date(2026, 1, 1, 10, minute, 0, 0, time.UTC)
+	}
+	job := func(name string, status pod_status.PodStatus, created int, started *time.Time) *podgroup_info.PodGroupInfo {
+		return &podgroup_info.PodGroupInfo{
+			UID:                common_info.PodGroupID(name),
+			CreationTimestamp:  metav1.NewTime(at(created)),
+			LastStartTimestamp: started,
+			PodStatusIndex: map[pod_status.PodStatus]pod_info.PodsMap{
+				status: {common_info.PodID(name): {UID: common_info.PodID(name), Status: status}},
+			},
+		}
+	}
+
+	tests := []struct {
+		name          string
+		first, second *podgroup_info.PodGroupInfo
+	}{
+		{
+			name:   "pipelined job goes before running job",
+			first:  job("pipelined", pod_status.Pipelined, 0, nil),
+			second: job("running", pod_status.Running, 5, ptr.To(at(6))),
+		},
+		{
+			name:   "binding job goes before running job",
+			first:  job("binding", pod_status.Binding, 0, ptr.To(at(20))),
+			second: job("running", pod_status.Running, 5, ptr.To(at(6))),
+		},
+		{
+			name:   "bound job goes before running job",
+			first:  job("bound", pod_status.Bound, 0, ptr.To(at(20))),
+			second: job("running", pod_status.Running, 5, ptr.To(at(6))),
+		},
+		{
+			name:   "running job that started last goes first",
+			first:  job("started-last", pod_status.Running, 0, ptr.To(at(20))),
+			second: job("started-first", pod_status.Running, 5, ptr.To(at(6))),
+		},
+		{
+			name:   "same start time falls back to newer creation",
+			first:  job("newer", pod_status.Running, 5, ptr.To(at(20))),
+			second: job("older", pod_status.Running, 0, ptr.To(at(20))),
+		},
+		{
+			// Comparing creation times for this pair would evict "unknown-start" first,
+			// which can contradict its order against jobs that have a start time.
+			name:   "unknown start time counts from creation",
+			first:  job("started-last", pod_status.Running, 0, ptr.To(at(20))),
+			second: job("unknown-start", pod_status.Running, 3, nil),
+		},
+		{
+			name:   "jobs not running yet fall back to newer creation",
+			first:  job("newer", pod_status.Pending, 5, nil),
+			second: job("older", pod_status.Pipelined, 0, nil),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ssn := &Session{}
+			assert.True(t, ssn.VictimOrderFn(tt.first, tt.second))
+			assert.False(t, ssn.VictimOrderFn(tt.second, tt.first))
+		})
 	}
 }
