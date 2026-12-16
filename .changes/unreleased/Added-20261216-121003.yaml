@@ -1,6 +1,0 @@
-kind: Added
-body: Add documentation page for the tainttoleration plugin, covering behaviour, score tiers, enabling, configuration and limitations
-time: 2026-12-16T12:10:03.000000000-05:00
-custom:
-    Issue: "3000"
-    Author: kaddynator
