@@ -1,0 +1,62 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+
+suite: test Grafana dashboards ConfigMap
+templates:
+  - grafana-dashboards.yaml
+tests:
+  - it: should not render the dashboards ConfigMap by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should not render the dashboards ConfigMap when explicitly disabled
+    set:
+      grafanaDashboards.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render one ConfigMap labeled for the Grafana sidecar when enabled
+    set:
+      grafanaDashboards.enabled: true
+    release:
+      namespace: custom-ns
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: metadata.name
+          value: kai-grafana-dashboards
+      - equal:
+          path: metadata.namespace
+          value: custom-ns
+      - equal:
+          path: metadata.labels.grafana_dashboard
+          value: "1"
+
+  - it: should include every example dashboard
+    set:
+      grafanaDashboards.enabled: true
+    asserts:
+      - exists:
+          path: data["kai-controller-runtime-workqueues.json"]
+      - exists:
+          path: data["kai-queues-allocation.json"]
+      - exists:
+          path: data["kai-scheduler-internals.json"]
+      - exists:
+          path: data["kai-service-resources.json"]
+      - exists:
+          path: data["kubernetes-apiserver-scale.json"]
+      - matchRegex:
+          path: data["kai-scheduler-internals.json"]
+          pattern: '"title": "KAI Scheduler Internals"'
+      - matchRegex:
+          path: data["kubernetes-apiserver-scale.json"]
+          pattern: '"title": "Kubernetes API Server - Scale Test"'
+      - matchRegex:
+          path: data["kai-service-resources.json"]
+          pattern: '"title": "KAI Service Resources"'
