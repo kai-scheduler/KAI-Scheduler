@@ -83,6 +83,8 @@ spec:
     tainttoleration: {}
 ```
 
+The [gpujoborder](../plugins/gpujoborder.md) plugin is also off by default. It breaks ties between equal-priority eviction candidates by their GPU count, and takes a `mode` argument.
+
 ## Default Actions
 
 | Action | Priority | Description |
