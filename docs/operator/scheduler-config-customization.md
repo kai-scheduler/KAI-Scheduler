@@ -67,7 +67,7 @@ This option is disabled by default.
 | snapshot | 400 | Cluster state snapshot |
 | gpupack / gpuspread | 300 | GPU device packing or spreading (based on `placementStrategy.gpu`) |
 | nodeplacement | 200 | Node-level placement strategy |
-| gpusharingorder | 100 | GPU sharing order (binpack only) |
+| [gpusharingorder](../plugins/gpusharingorder.md) | 100 | GPU sharing order (binpack only) |
 
 ## Optional Plugins
 
