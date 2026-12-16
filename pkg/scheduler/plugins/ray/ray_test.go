@@ -94,6 +94,32 @@ func TestTaskOrderFn(t *testing.T) {
 			want: 1,
 		},
 		{
+			name: "same ray job, head left worker right",
+			args: args{
+				l: &pod_info.PodInfo{
+					Pod: &v1.Pod{
+						ObjectMeta: metav1.ObjectMeta{
+							Labels: map[string]string{
+								"ray.io/cluster":   "A",
+								"ray.io/node-type": "head",
+							},
+						},
+					},
+				},
+				r: &pod_info.PodInfo{
+					Pod: &v1.Pod{
+						ObjectMeta: metav1.ObjectMeta{
+							Labels: map[string]string{
+								"ray.io/cluster":   "A",
+								"ray.io/node-type": "worker",
+							},
+						},
+					},
+				},
+			},
+			want: -1,
+		},
+		{
 			name: "same ray job, two workers",
 			args: args{
 				l: &pod_info.PodInfo{
@@ -127,6 +153,28 @@ func TestTaskOrderFn(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNew(t *testing.T) {
+	p := New(nil)
+	if p == nil {
+		t.Fatal("New() returned nil")
+	}
+	if _, ok := p.(*rayPlugin); !ok {
+		t.Fatalf("New() returned %T, want *rayPlugin", p)
+	}
+}
+
+func TestName(t *testing.T) {
+	p := &rayPlugin{}
+	if got := p.Name(); got != "ray" {
+		t.Errorf("Name() = %q, want %q", got, "ray")
+	}
+}
+
+func TestOnSessionClose(t *testing.T) {
+	p := &rayPlugin{}
+	p.OnSessionClose(nil)
 }
 
 func Test_rayPlugin_OnSessionOpen(t *testing.T) {

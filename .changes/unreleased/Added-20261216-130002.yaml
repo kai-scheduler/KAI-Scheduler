@@ -1,0 +1,6 @@
+kind: Added
+body: Add unit tests for the ray plugin, raising statement coverage from 78.6% to 100%
+time: 2026-12-16T13:00:02.000000000-05:00
+custom:
+    Issue: "3028"
+    Author: kaddynator
