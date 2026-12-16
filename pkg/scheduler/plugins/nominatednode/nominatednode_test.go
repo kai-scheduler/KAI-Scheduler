@@ -14,6 +14,7 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/scores"
 )
 
@@ -80,4 +81,33 @@ var _ = Describe("NominatedNode Scoring tests", func() {
 			}
 		})
 	}
+})
+
+var _ = Describe("NominatedNode plugin lifecycle", func() {
+	It("reports its name", func() {
+		Expect(New(nil).Name()).To(Equal("nominatednode"))
+	})
+
+	It("registers exactly one node order function on session open", func() {
+		ssn := &framework.Session{}
+		New(nil).OnSessionOpen(ssn)
+		Expect(ssn.NodeOrderFns).To(HaveLen(1))
+	})
+
+	It("scores the nominated node through the registered node order function", func() {
+		ssn := &framework.Session{}
+		New(nil).OnSessionOpen(ssn)
+
+		task := &pod_info.PodInfo{
+			Pod: &v1.Pod{Status: v1.PodStatus{NominatedNodeName: "worker-node"}},
+		}
+		score, err := ssn.NodeOrderFns[0](task, &node_info.NodeInfo{Name: "worker-node"})
+		Expect(err).To(BeNil())
+		Expect(score).To(Equal(float64(scores.NominatedNode)))
+	})
+
+	It("does nothing on session close", func() {
+		plugin := New(nil)
+		Expect(func() { plugin.OnSessionClose(&framework.Session{}) }).NotTo(Panic())
+	})
 })
