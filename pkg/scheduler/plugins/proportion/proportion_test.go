@@ -6,6 +6,7 @@ package proportion
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -836,6 +837,82 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 			})
 		}
 
+	})
+
+	Context("reclaim squatters", func() {
+		gpuTask := func(name string) *pod_info.PodInfo {
+			return &pod_info.PodInfo{
+				Name:                   name,
+				Status:                 pod_status.Running,
+				AcceptedResourceVector: resource_info.NewResourceVectorWithValues(0, 0, 1, testVectorMap),
+				VectorMap:              testVectorMap,
+			}
+		}
+		squatsOn := func(names ...string) func(*podgroup_info.PodGroupInfo, *pod_info.PodInfo) bool {
+			return func(_ *podgroup_info.PodGroupInfo, task *pod_info.PodInfo) bool {
+				return slices.Contains(names, task.Name)
+			}
+		}
+		queues := func(deserved, allocated float64) map[common_info.QueueID]*rs.QueueAttributes {
+			return map[common_info.QueueID]*rs.QueueAttributes{"q-a": {UID: "q-a", Name: "q-a",
+				QueueResourceShare: rs.QueueResourceShare{GPU: rs.ResourceShare{Deserved: deserved, FairShare: deserved + 4,
+					Allocated: allocated, MaxAllowed: commonconstants.UnlimitedResourceQuantity}}}}
+		}
+		reclaimer := &podgroup_info.PodGroupInfo{Name: "a-job", Queue: "q-a"}
+		reclaimerInfo := &rec.ReclaimerInfo{Queue: "q-a", IsPreemptable: true, VectorMap: testVectorMap,
+			RequiredResources: resource_info.NewResourceVectorWithValues(0, 0, 2, testVectorMap)}
+
+		It("has no squatters when no plugin marks any", func() {
+			plugin := &proportionPlugin{}
+			Expect(plugin.squatterPredicate(reclaimer, reclaimerInfo, queues(4, 1))).To(BeNil())
+		})
+
+		It("has squatters while the reclaimer fits its queue's deserved quota", func() {
+			plugin := &proportionPlugin{isReclaimSquatter: squatsOn("b-0"), hasReclaimSquatters: func() bool { return true }}
+			squatter := plugin.squatterPredicate(reclaimer, reclaimerInfo, queues(3, 1))
+			Expect(squatter).ToNot(BeNil())
+			Expect(squatter(gpuTask("b-0"))).To(BeTrue())
+			Expect(squatter(gpuTask("c-0"))).To(BeFalse())
+		})
+
+		It("has no squatters when the reclaimer would go over its queue's deserved quota", func() {
+			plugin := &proportionPlugin{isReclaimSquatter: squatsOn("b-0"), hasReclaimSquatters: func() bool { return true }}
+			Expect(plugin.squatterPredicate(reclaimer, reclaimerInfo, queues(2, 1))).To(BeNil())
+		})
+
+		It("has no squatters when the session has no squatter function registered", func() {
+			plugin := &proportionPlugin{isReclaimSquatter: squatsOn("b-0"), hasReclaimSquatters: func() bool { return false }}
+			Expect(plugin.squatterPredicate(reclaimer, reclaimerInfo, queues(4, 1))).To(BeNil())
+		})
+
+		It("splits a victim's resources: elastic squatters go, a core group squats only if all of it does", func() {
+			plugin := &proportionPlugin{}
+			victim := &api.VictimInfo{
+				Job: &podgroup_info.PodGroupInfo{
+					PodSets: map[string]*subgroup_info.PodSet{
+						podgroup_info.DefaultSubGroup: subgroup_info.NewPodSet(podgroup_info.DefaultSubGroup, 2, nil),
+					},
+				},
+				Tasks: []*pod_info.PodInfo{gpuTask("core-0"), gpuTask("core-1"), gpuTask("elastic-0")},
+			}
+			byName := func(names ...string) func(*pod_info.PodInfo) bool {
+				return func(task *pod_info.PodInfo) bool { return slices.Contains(names, task.Name) }
+			}
+
+			protected, squatting := plugin.splitVictimResources(victim, nil)
+			Expect(protected).To(HaveLen(2))
+			Expect(squatting).To(BeEmpty())
+
+			protected, squatting = plugin.splitVictimResources(victim, byName("elastic-0", "core-0"))
+			Expect(protected).To(HaveLen(1))
+			Expect(protected[0].Get(resource_info.GPUIndex)).To(Equal(2.0))
+			Expect(squatting).To(HaveLen(1))
+			Expect(squatting[0].Get(resource_info.GPUIndex)).To(Equal(1.0))
+
+			protected, squatting = plugin.splitVictimResources(victim, byName("elastic-0", "core-0", "core-1"))
+			Expect(protected).To(BeEmpty())
+			Expect(squatting).To(HaveLen(2))
+		})
 	})
 
 	Context("getVictimResources", func() {

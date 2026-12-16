@@ -4,6 +4,7 @@
 package nodeassignment_test
 
 import (
+	"strconv"
 	"testing"
 
 	. "go.uber.org/mock/gomock"
@@ -160,6 +161,112 @@ func TestNodeAssignmentEvictions(t *testing.T) {
 			integration_tests_utils.RunTest(t, testData, testNumber, controller)
 		})
 	}
+}
+
+// The cluster is full except for one free GPU on node-a and one on node-unassigned-2, too fragmented for a-job,
+// and nothing can be consolidated: the only way to fit a-job is to reclaim queue-b's in-quota preemptible pod.
+func TestNodeAssignmentReclaimInQuotaSquatters(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	integration_tests_utils.SetSchedulerActions()
+
+	squatterOnOwnedNode := func() []*jobs_fake.TestJobBasic {
+		return []*jobs_fake.TestJobBasic{
+			running("a-own", "queue-a", "node-unassigned-1", 1, nonPreemptible),
+			running("b-fixed", "queue-b", "node-unassigned-2", 1, nonPreemptible),
+			running("b-squatter", "queue-b", "node-a", 2, preemptible),
+			pending("a-job", "queue-a", 2, preemptible),
+		}
+	}
+	unchanged := map[string]test_utils.TestExpectedResultBasic{
+		"a-own":      {NodeName: "node-unassigned-1", GPUsRequired: 1, Status: pod_status.Running},
+		"b-fixed":    {NodeName: "node-unassigned-2", GPUsRequired: 1, Status: pod_status.Running},
+		"b-squatter": {NodeName: "node-a", GPUsRequired: 2, Status: pod_status.Running},
+		"a-job":      {GPUsRequired: 2, Status: pod_status.Pending},
+	}
+
+	for testNumber, testData := range []integration_tests_utils.TestTopologyMetadata{
+		{
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name:   "option on: owner within quota reclaims an in-quota squatter from its node",
+				Jobs:   squatterOnOwnedNode(),
+				Nodes:  threeNodes(),
+				Queues: []test_utils.TestQueueBasic{{Name: "queue-a", DeservedGPUs: 3}, {Name: "queue-b", DeservedGPUs: 3}},
+				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+					"a-own":      {NodeName: "node-unassigned-1", GPUsRequired: 1, Status: pod_status.Running},
+					"b-fixed":    {NodeName: "node-unassigned-2", GPUsRequired: 1, Status: pod_status.Running},
+					"b-squatter": {GPUsRequired: 2, Status: pod_status.Pending},
+					"a-job":      {NodeName: "node-a", GPUsRequired: 2, Status: pod_status.Running},
+				},
+				Mocks: mocksWithSquatterReclaim(true, 1, 1, 1),
+			},
+		},
+		{
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name:               "option off: an in-quota squatter keeps its node",
+				Jobs:               squatterOnOwnedNode(),
+				Nodes:              threeNodes(),
+				Queues:             []test_utils.TestQueueBasic{{Name: "queue-a", DeservedGPUs: 3}, {Name: "queue-b", DeservedGPUs: 3}},
+				JobExpectedResults: unchanged,
+				Mocks:              mocksWithSquatterReclaim(false, 0, 0, 0),
+			},
+		},
+		{
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name: "option on: the same in-quota pod on an unassigned node is not reclaimed",
+				Jobs: []*jobs_fake.TestJobBasic{
+					running("a-own", "queue-a", "node-a", 1, nonPreemptible),
+					running("b-fixed", "queue-b", "node-unassigned-2", 1, nonPreemptible),
+					running("b-pod", "queue-b", "node-unassigned-1", 2, preemptible),
+					pending("a-job", "queue-a", 2, preemptible),
+				},
+				Nodes:  threeNodes(),
+				Queues: []test_utils.TestQueueBasic{{Name: "queue-a", DeservedGPUs: 3}, {Name: "queue-b", DeservedGPUs: 3}},
+				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+					"a-own":   {NodeName: "node-a", GPUsRequired: 1, Status: pod_status.Running},
+					"b-fixed": {NodeName: "node-unassigned-2", GPUsRequired: 1, Status: pod_status.Running},
+					"b-pod":   {NodeName: "node-unassigned-1", GPUsRequired: 2, Status: pod_status.Running},
+					"a-job":   {GPUsRequired: 2, Status: pod_status.Pending},
+				},
+				Mocks: mocksWithSquatterReclaim(true, 0, 0, 0),
+			},
+		},
+		{
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				// queue-b uses 3 of its 4 deserved GPUs and queue-a has an over-quota weight, so queue-a's fair share
+				// is 3 and the usual reclaim gate passes; only the deserved-quota guard keeps the squatter.
+				Name:  "option on: owner that would go over its deserved quota does not reclaim an in-quota squatter",
+				Jobs:  squatterOnOwnedNode(),
+				Nodes: threeNodes(),
+				Queues: []test_utils.TestQueueBasic{
+					{Name: "queue-a", DeservedGPUs: 2, GPUOverQuotaWeight: 1},
+					{Name: "queue-b", DeservedGPUs: 4},
+				},
+				JobExpectedResults: unchanged,
+				Mocks:              mocksWithSquatterReclaim(true, 0, 0, 0),
+			},
+		},
+	} {
+		t.Run(testData.TestTopologyBasic.Name, func(t *testing.T) {
+			controller := NewController(t)
+			defer controller.Finish()
+			integration_tests_utils.RunTest(t, testData, testNumber, controller)
+		})
+	}
+}
+
+func threeNodes() map[string]nodes_fake.TestNodeBasic {
+	return map[string]nodes_fake.TestNodeBasic{
+		"node-a":            ownedNode("queue-a"),
+		"node-unassigned-1": {GPUs: 2},
+		"node-unassigned-2": {GPUs: 2},
+	}
+}
+
+func mocksWithSquatterReclaim(enabled bool, binds, evictions, pipelines int) *test_utils.TestMock {
+	m := mocks(binds, evictions, pipelines)
+	plugins := m.SchedulerConf.Tiers[0].Plugins
+	plugins[len(plugins)-1].Arguments = map[string]string{"reclaimInQuotaSquatters": strconv.FormatBool(enabled)}
+	return m
 }
 
 func twoNodes() map[string]nodes_fake.TestNodeBasic {

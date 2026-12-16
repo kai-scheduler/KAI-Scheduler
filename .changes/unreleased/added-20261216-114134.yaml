@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  nodeassignment: reclaimInQuotaSquatters argument lets the owning queue reclaim in-quota preemptible squatters from its assigned nodes
+custom:
+  Author: "ankitgala007"
+  Issue: "2933"

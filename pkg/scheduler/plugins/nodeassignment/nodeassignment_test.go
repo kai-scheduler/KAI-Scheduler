@@ -228,6 +228,87 @@ func TestOnSessionCloseClearsState(t *testing.T) {
 	require.Nil(t, plugin.ssn)
 }
 
+func TestReclaimSquatter(t *testing.T) {
+	enabled := framework.PluginArguments{reclaimInQuotaSquattersArg: "true"}
+	tests := []struct {
+		name           string
+		args           framework.PluginArguments
+		nodeLabel      map[string]string
+		victimQueue    common_info.QueueID
+		preemptibility v2alpha2.Preemptibility
+		wantRegistered bool
+		want           bool
+	}{
+		{
+			name:           "option off by default",
+			nodeLabel:      map[string]string{DefaultLabelKey: "team-a"},
+			victimQueue:    "team-b",
+			preemptibility: v2alpha2.Preemptible,
+		},
+		{
+			name:           "option set to an invalid value stays off",
+			args:           framework.PluginArguments{reclaimInQuotaSquattersArg: "yes please"},
+			nodeLabel:      map[string]string{DefaultLabelKey: "team-a"},
+			victimQueue:    "team-b",
+			preemptibility: v2alpha2.Preemptible,
+		},
+		{
+			name:           "preemptible pod of another queue on the reclaimer's node",
+			args:           enabled,
+			nodeLabel:      map[string]string{DefaultLabelKey: "team-a"},
+			victimQueue:    "team-b",
+			preemptibility: v2alpha2.Preemptible,
+			wantRegistered: true,
+			want:           true,
+		},
+		{
+			name:           "semi-preemptible pod is not a squatter",
+			args:           enabled,
+			nodeLabel:      map[string]string{DefaultLabelKey: "team-a"},
+			victimQueue:    "team-b",
+			preemptibility: v2alpha2.SemiPreemptible,
+			wantRegistered: true,
+		},
+		{
+			name:           "pod of the reclaimer's own queue is not a squatter",
+			args:           enabled,
+			nodeLabel:      map[string]string{DefaultLabelKey: "team-a"},
+			victimQueue:    "team-a",
+			preemptibility: v2alpha2.Preemptible,
+			wantRegistered: true,
+		},
+		{
+			name:           "pod on an unassigned node is not a squatter",
+			args:           enabled,
+			victimQueue:    "team-b",
+			preemptibility: v2alpha2.Preemptible,
+			wantRegistered: true,
+		},
+		{
+			name:           "pod on a node of another queue is not a squatter",
+			args:           enabled,
+			nodeLabel:      map[string]string{DefaultLabelKey: "team-b"},
+			victimQueue:    "team-b",
+			preemptibility: v2alpha2.Preemptible,
+			wantRegistered: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reclaimer := &podgroup_info.PodGroupInfo{UID: "reclaimer", Queue: "team-a"}
+			victimJob := &podgroup_info.PodGroupInfo{UID: "victim", Queue: tt.victimQueue, Preemptibility: tt.preemptibility}
+			ssn := newSession([]*node_info.NodeInfo{newNode("node-1", tt.nodeLabel)}, reclaimer, victimJob)
+
+			New(tt.args).OnSessionOpen(ssn)
+			require.Equal(t, tt.wantRegistered, len(ssn.ReclaimSquatterFns) == 1)
+
+			task := &pod_info.PodInfo{Name: "victim-0", Job: "victim", NodeName: "node-1"}
+			require.Equal(t, tt.want, ssn.IsReclaimSquatter(reclaimer, task))
+		})
+	}
+}
+
 func newSession(nodes []*node_info.NodeInfo, jobs ...*podgroup_info.PodGroupInfo) *framework.Session {
 	department := &queue_info.QueueInfo{UID: "department", ChildQueues: []common_info.QueueID{"team-a", "team-b"}}
 	clusterInfo := &api.ClusterInfo{

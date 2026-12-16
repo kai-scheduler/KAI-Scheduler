@@ -60,6 +60,10 @@ type VictimFilterFn func(pendingJob *podgroup_info.PodGroupInfo, victim *podgrou
 // ScenarioValidatorFn is a function which determines the validity of a scenario.
 type ScenarioValidatorFn func(scenario ScenarioInfo) bool
 
+// ReclaimSquatterFn reports whether a victim task squats on a node that belongs to the reclaimer, so reclaim may
+// evict it even when its queue is within its deserved quota.
+type ReclaimSquatterFn func(reclaimer *podgroup_info.PodGroupInfo, task *pod_info.PodInfo) bool
+
 // QueueResource is a function which returns the resource of a queue.
 type QueueResource func(*queue_info.QueueInfo) *resource_info.ResourceRequirements
 
