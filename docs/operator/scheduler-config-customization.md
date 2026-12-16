@@ -76,11 +76,13 @@ These plugins are off by default. Turn one on by adding it under `spec.plugins`.
 | Plugin | Description |
 |--------|-------------|
 | tainttoleration | Scores nodes lower when they have `PreferNoSchedule` taints the pod does not tolerate. Having any such taint outweighs GPU sharing, node availability and packing. Each extra taint adds a smaller penalty, up to a cap. Topology, pod affinity and node assignment still outweigh it. |
+| nodeaffinity | Scores nodes by the pod's `preferredDuringSchedulingIgnoredDuringExecution` node-affinity terms: the matched weight divided by the pod's total preferred weight. A full match outweighs node packing, resource type and NUMA, but not node availability, so a preferred term never makes a pod wait for a busy matching node. Without this plugin, preferred node affinity has no effect; required terms are always enforced by `predicates`. |
 
 ```yaml
 spec:
   plugins:
     tainttoleration: {}
+    nodeaffinity: {}
 ```
 
 ## Default Actions

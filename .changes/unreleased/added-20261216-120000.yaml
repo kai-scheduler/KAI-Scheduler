@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Opt-in nodeaffinity plugin scores nodes by the pod's preferred node-affinity terms, which were previously ignored
+custom:
+  Author: "tdbuin"
+  Issue: ""

@@ -32,8 +32,10 @@ type TestTaskBasic struct {
 	State             pod_status.PodStatus
 	NodeName          string // Relevant if job is running
 	NodeAffinityNames []string
-	Annotations       map[string]string
-	PodAffinityLabels map[string]string
+	// PreferredNodeAffinity is added to the pod's preferredDuringSchedulingIgnoredDuringExecution.
+	PreferredNodeAffinity []v1.PreferredSchedulingTerm
+	Annotations           map[string]string
+	PodAffinityLabels     map[string]string
 	// PodAffinityLabels are put on the pod and, by default, also select the pods it attracts and
 	// repels (a pod attracting/repelling its own kind). PodAntiAffinitySelector overrides only the
 	// required anti-affinity term's matchLabels and is never added to the pod's labels, so a task
@@ -139,6 +141,15 @@ func BuildPod(
 		}
 
 		pod.Spec.Affinity = &v1.Affinity{NodeAffinity: affinity}
+	}
+	if len(task.PreferredNodeAffinity) > 0 {
+		if pod.Spec.Affinity == nil {
+			pod.Spec.Affinity = &v1.Affinity{}
+		}
+		if pod.Spec.Affinity.NodeAffinity == nil {
+			pod.Spec.Affinity.NodeAffinity = &v1.NodeAffinity{}
+		}
+		pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution = task.PreferredNodeAffinity
 	}
 	pod.Spec.TopologySpreadConstraints = task.TopologySpreadConstraints
 	pod.Spec.Affinity = applyPodAffinityLabels(

@@ -55,6 +55,8 @@ type SessionScoreFns struct {
 	PodAffinity        ScorePredicate
 	PreTaintToleration PreScoreFn
 	TaintToleration    ScorePredicate
+	PreNodeAffinity    PreScoreFn
+	NodeAffinity       ScorePredicate
 }
 
 type SessionStateProvider interface {
