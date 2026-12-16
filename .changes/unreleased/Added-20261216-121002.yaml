@@ -1,0 +1,6 @@
+kind: Added
+body: Add unit tests for the nominatednode plugin, raising statement coverage from 60.0% to 90.0%
+time: 2026-12-16T12:10:02.000000000-05:00
+custom:
+    Issue: "3003"
+    Author: kaddynator
