@@ -60,7 +60,7 @@ This option is disabled by default.
 | ray | 1100 | Ray job support |
 | subgrouporder | 1000 | Subgroup ordering |
 | taskorder | 900 | Task ordering |
-| nominatednode | 800 | Nominated node preference |
+| [nominatednode](../plugins/nominatednode.md) | 800 | Nominated node preference |
 | dynamicresources | 700 | DRA resource handling |
 | minruntime | 600 | Minimum runtime protection |
 | topology | 500 | Topology-aware placement |
