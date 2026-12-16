@@ -74,6 +74,11 @@ the chart. After editing files in `grafana/`, run `make sync-grafana-dashboards`
 to update the copy; `make check-grafana-dashboards` (part of `make validate` and
 `make test-chart`) fails when the two differ.
 
+The KAI dashboards have a `Metrics prefix` variable that discovers whether
+the cluster exposes the `kai_*` metrics (default) or the `runai_*` metrics (for
+example when the components run with `--metrics-namespace=runai`), and switches
+all metric queries to the matching prefix.
+
 The Kubernetes API server dashboard requires your Prometheus installation to
 scrape kube-apiserver metrics. `kube-prometheus-stack` commonly configures that
 outside of KAI ServiceMonitors. If the API server dashboard is empty, verify the

@@ -60,3 +60,9 @@ tests:
       - matchRegex:
           path: data["kai-service-resources.json"]
           pattern: '"title": "KAI Service Resources"'
+      - matchRegex:
+          path: data["kai-scheduler-internals.json"]
+          pattern: '"name": "metrics_prefix"'
+      - matchRegex:
+          path: data["kai-queues-allocation.json"]
+          pattern: '"name": "metrics_prefix"'
