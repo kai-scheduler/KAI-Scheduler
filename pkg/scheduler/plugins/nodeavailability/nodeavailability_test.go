@@ -57,6 +57,17 @@ func TestNodeOrderFnDoesNotAllocateWhenVerboseLoggingIsDisabled(t *testing.T) {
 
 var _ = Describe("NodeAvailability", func() {
 	Describe("nodeAvailabilityPlugin", func() {
+		It("Name() returns nodeavailability", func() {
+			pp := nodeavailability.New(map[string]string{})
+			Expect(pp.Name()).To(Equal("nodeavailability"))
+		})
+
+		It("OnSessionClose() does not panic", func() {
+			pp := nodeavailability.New(map[string]string{})
+			ssn := framework.Session{}
+			Expect(func() { pp.OnSessionClose(&ssn) }).NotTo(Panic())
+		})
+
 		Describe("nodeOrderFn", func() {
 			var (
 				pp          framework.Plugin
@@ -87,6 +98,18 @@ var _ = Describe("NodeAvailability", func() {
 					node := createFakeNode("node-1", 1)
 					score, _ := nodeOrderFn(task, node)
 					Expect(score).To(Equal(0.0))
+				})
+
+				It("Returns no error for either scoring outcome", func() {
+					task := createFakeTask("task-1")
+					setTaskResources(task, 1)
+					node := createFakeNode("node-1", 1)
+					_, err := nodeOrderFn(task, node)
+					Expect(err).NotTo(HaveOccurred())
+
+					setTaskResources(task, 2)
+					_, err = nodeOrderFn(task, node)
+					Expect(err).NotTo(HaveOccurred())
 				})
 			})
 		})

@@ -1,0 +1,6 @@
+kind: Added
+body: Add unit tests for the nodeavailability plugin, raising statement coverage from 77.8% to 88.9%
+time: 2026-12-16T13:00:01.000000000-05:00
+custom:
+    Issue: "3027"
+    Author: kaddynator
