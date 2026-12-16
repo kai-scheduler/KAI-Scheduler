@@ -164,7 +164,7 @@ The operator must create a cluster-scoped `GpuFractioningConfig` named `default`
 kubectl get gpufractioningconfig default -o yaml
 ```
 
-GPU nodes must also have the node condition `gpu-fractioning.nvidia.com/Ready=True`. If the condition is missing or false, KAI reports a fit error that includes the condition status, reason, and message.
+GPU nodes must also have the node condition `gpu-fractioning.nvidia.com/Ready=True`. If the condition is missing or false, KAI reports a fit error that includes the condition status, reason, and message. See [GPU Sharing Node Validation](../plugins/gpusharingnodevalidation.md) for how the scheduler checks this.
 
 ### Admission controls
 
