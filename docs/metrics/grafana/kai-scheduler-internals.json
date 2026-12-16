@@ -832,7 +832,7 @@
           "refId": "StandardVariableQuery"
         },
         "refresh": 1,
-        "regex": "/^(.*)_' + suffix + '$/",
+        "regex": "/^(.*)_e2e_scheduling_latency_milliseconds$/",
         "sort": 1,
         "type": "query"
       },
