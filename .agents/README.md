@@ -29,3 +29,4 @@ Other agent harnesses should treat `.agents/skills/` as the source of truth and 
 
 - [`snapshots`](skills/snapshots/SKILL.md): capture KAI Scheduler snapshots, inspect archives, replay them with `snapshot-tool`, and compare behavior across refs.
 - [`kai-pending`](skills/kai-pending/SKILL.md): diagnose why a pod or PodGroup is stuck Pending
+- [`kai-audit-queue-quota`](skills/kai-audit-queue-quota/SKILL.md): audit the whole queue hierarchy for over-quota, borrowing and starved queues, and idle quota
