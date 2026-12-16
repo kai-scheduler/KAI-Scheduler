@@ -1,0 +1,6 @@
+kind: Added
+body: Add documentation page for the nominatednode plugin, covering behaviour, score value, enabling and limitations
+time: 2026-12-16T13:00:03.000000000-05:00
+custom:
+    Issue: "3032"
+    Author: kaddynator
