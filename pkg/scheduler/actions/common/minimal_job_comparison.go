@@ -4,7 +4,12 @@
 package common
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"reflect"
 	"sort"
+
+	resourceapi "k8s.io/api/resource/v1"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -73,6 +78,24 @@ func jobEasierToScheduleComparison(podGroup1, podGroup2 *podgroup_info.PodGroupI
 		}
 	}
 
+	draExactRequests1 := extractSortedDraExactRequests(pendingTasks1)
+	draExactRequests2 := extractSortedDraExactRequests(pendingTasks2)
+
+	for index := range draExactRequests1 {
+		if index >= len(draExactRequests2) {
+			// If we reached until this point, pg1 is harder to schedule then pg2
+			// for every pod in pg2, pg1 has at least one pod that is "not easier to schedule"
+			return false
+		}
+		if !bytes.Equal(draExactRequests1[index].taskDraSig, draExactRequests2[index].taskDraSig) {
+			return true
+		}
+		cmp := compareDraClaimsFor2Pods(draExactRequests1[index].requests, draExactRequests2[index].requests)
+		if cmp == draClaimsSmaller || cmp == draClaimsIncomparable {
+			return true
+		}
+	}
+
 	return false
 }
 
@@ -97,6 +120,19 @@ func isPodGroupFootprintSmaller(podGroup1, podGroup2 *podgroup_info.PodGroupInfo
 		}
 	}
 
+	draExactRequests1 := extractSortedDraExactRequests(pendingTasks1)
+	draExactRequests2 := extractSortedDraExactRequests(pendingTasks2)
+
+	for index := range draExactRequests1 {
+		if !bytes.Equal(draExactRequests1[index].taskDraSig, draExactRequests2[index].taskDraSig) {
+			return false
+		}
+		cmp := compareDraClaimsFor2Pods(draExactRequests1[index].requests, draExactRequests2[index].requests)
+		if cmp == draClaimsLarger || cmp == draClaimsIncomparable {
+			return false
+		}
+	}
+
 	return true
 }
 
@@ -109,4 +145,93 @@ func extractSortedResourceRequests(tasks []*pod_info.PodInfo) []resource_info.Re
 		return tasksResources[i].LessEqual(tasksResources[j])
 	})
 	return tasksResources
+}
+
+type draClaimsComparisonData struct {
+	hash     []byte
+	count    int64
+	capacity *resourceapi.CapacityRequirements
+}
+
+type taskDraRequests struct {
+	taskDraSig []byte
+	requests   []draClaimsComparisonData
+}
+
+func extractSortedDraExactRequests(tasks []*pod_info.PodInfo) []taskDraRequests {
+	tasksDraCmpData := make([]taskDraRequests, len(tasks))
+	for taskI, task := range tasks {
+		taskDraCmpData := make([]draClaimsComparisonData, 0)
+		for _, claim := range task.DraPodClaims {
+			// TODO: ignore gpu requests, they should be covered by resource vector?
+			for _, request := range claim.Spec.Devices.Requests {
+				if request.Exactly != nil {
+					claimSig := pod_info.GetDraRequestSignature(request.Exactly)
+					claimCmpData := draClaimsComparisonData{hash: []byte(claimSig), count: request.Exactly.Count, capacity: request.Exactly.Capacity}
+					taskDraCmpData = append(taskDraCmpData, claimCmpData)
+				}
+				if request.FirstAvailable != nil {
+					// TODO: not supported yet. Maybe after somehow sorting the list by deviceClassName?
+					continue
+				}
+			}
+		}
+		sort.Slice(taskDraCmpData, func(i, j int) bool {
+			return bytes.Compare(taskDraCmpData[i].hash, taskDraCmpData[j].hash) < 0
+		})
+
+		taskDraSig := sha256.New()
+		for _, req := range taskDraCmpData {
+			taskDraSig.Write(req.hash)
+		}
+		if len(taskDraCmpData) == 0 {
+			// Give a signature to an empty list of claims
+			taskDraSig.Write([]byte{0})
+		}
+		tasksDraCmpData[taskI] = taskDraRequests{
+			taskDraSig: taskDraSig.Sum(nil),
+			requests:   taskDraCmpData,
+		}
+	}
+
+	sort.Slice(tasksDraCmpData, func(i, j int) bool {
+		return bytes.Compare(tasksDraCmpData[i].taskDraSig, tasksDraCmpData[j].taskDraSig) < 0
+	})
+
+	return tasksDraCmpData
+}
+
+type draClaimsComparison int
+
+const (
+	draClaimsEqual draClaimsComparison = iota
+	draClaimsSmaller
+	draClaimsLarger
+	draClaimsIncomparable
+)
+
+func compareDraClaimsFor2Pods(claims1, claims2 []draClaimsComparisonData) draClaimsComparison {
+	hasSmaller, hasLarger := false, false
+	for i := range claims1 {
+		if !reflect.DeepEqual(claims1[i].capacity, claims2[i].capacity) {
+			return draClaimsIncomparable
+		}
+		if claims1[i].count < claims2[i].count {
+			hasSmaller = true
+		} else if claims1[i].count > claims2[i].count {
+			hasLarger = true
+		}
+		if hasSmaller && hasLarger {
+			return draClaimsIncomparable
+		}
+	}
+
+	switch {
+	case hasSmaller:
+		return draClaimsSmaller
+	case hasLarger:
+		return draClaimsLarger
+	default:
+		return draClaimsEqual
+	}
 }

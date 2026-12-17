@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	v1 "k8s.io/api/core/v1"
+	resourceapi "k8s.io/api/resource/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 
@@ -138,4 +139,27 @@ type tolerationRepresentation struct {
 	Value             string                `json:"value,omitempty" protobuf:"bytes,3,opt,name=value"`
 	Effect            v1.TaintEffect        `json:"effect,omitempty" protobuf:"bytes,4,opt,name=effect,casttype=TaintEffect"`
 	TolerationSeconds *int64                `json:"tolerationSeconds,omitempty" protobuf:"varint,5,opt,name=tolerationSeconds"`
+}
+
+func GetDraRequestSignature(request *resourceapi.ExactDeviceRequest) common_info.SchedulingConstraintsSignature {
+	claimSig := sha256.New()
+	claimSig.Write([]byte(request.DeviceClassName))
+	for _, selector := range request.Selectors {
+		if selector.CEL != nil {
+			claimSig.Write([]byte(selector.CEL.Expression))
+		}
+	}
+	if request.AdminAccess != nil {
+		adminAccess := *request.AdminAccess
+		claimSig.Write(fmt.Appendf(nil, "%t", adminAccess))
+	}
+	claimSig.Write([]byte(request.AllocationMode))
+	for _, toleration := range request.Tolerations {
+		claimSig.Write([]byte(toleration.Key))
+		claimSig.Write([]byte(toleration.Operator))
+		claimSig.Write([]byte(toleration.Value))
+		claimSig.Write([]byte(toleration.Effect))
+	}
+	// The request's count and capacity are not part of the signature, and should be checked separately, like the resource vector
+	return common_info.SchedulingConstraintsSignature(fmt.Sprintf("%x", claimSig.Sum(nil)))
 }
