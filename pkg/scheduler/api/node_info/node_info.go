@@ -804,13 +804,20 @@ func (ni *NodeInfo) GetMigStrategy() MigStrategy {
 	return MigStrategy(migStrategy)
 }
 
+// GetRequiredInitQuota returns the quota the pod takes when placed on this node. Its GPUs include
+// the DRA GPU devices it gets on this node, which for an "All" request is every matching device on it.
 func (ni *NodeInfo) GetRequiredInitQuota(pi *pod_info.PodInfo) resource_info.ResourceVector {
 	result := pi.ResReqVector.Clone()
+	var gpus float64
 	if len(pi.GpuRequirement.MigResources()) != 0 {
-		result.Set(resource_info.GPUIndex, pi.GpuRequirement.GetGpusQuota())
+		gpus = pi.GpuRequirement.GetGpusQuota() - float64(pi.GpuRequirement.GetDraGpusCount())
 	} else {
-		result.Set(resource_info.GPUIndex, float64(pi.GpuRequirement.GetNumOfGpuDevices())*ni.getGpuMemoryFractionalOnNode(ni.GetResourceGpuMemory(&pi.GpuRequirement)))
+		gpus = float64(pi.GpuRequirement.GetNumOfGpuDevices()) * ni.getGpuMemoryFractionalOnNode(ni.GetResourceGpuMemory(&pi.GpuRequirement))
 	}
+	for _, count := range pi.DraGpusOnNode(ni.Name) {
+		gpus += float64(count)
+	}
+	result.Set(resource_info.GPUIndex, gpus)
 	return result
 }
 
@@ -832,8 +839,15 @@ func (ni *NodeInfo) setAcceptedResources(pi *pod_info.PodInfo) {
 		pi.AcceptedGpuRequirement = *resource_info.NewGpuResourceRequirementWithGpus(
 			pi.GpuRequirement.GPUs(), 0)
 
-		// TODO: improve by getting claims actual status. This approach doesn't support FirstAvailable requests.
-		pi.AcceptedGpuRequirement.SetDraGpus(pi.GpuRequirement.DraGpuCounts())
+		// A pod placed on this node in this session gets the DRA GPUs recorded for this node: for an
+		// "All" request, every matching device on it. For other pods GpuRequirement already counts the
+		// devices their claims were allocated.
+		// TODO: FirstAvailable requests are not counted.
+		draGpus := pi.GpuRequirement.DraGpuCounts()
+		if pi.Status == pod_status.Allocated || pi.Status == pod_status.Pipelined {
+			draGpus = pi.DraGpusOnNode(ni.Name)
+		}
+		pi.AcceptedGpuRequirement.SetDraGpus(draGpus)
 	}
 	// AcceptedResourceVector starts from ResReqVector (same base resources) with GPU set from accepted
 	pi.AcceptedResourceVector = pi.ResReqVector.Clone()
