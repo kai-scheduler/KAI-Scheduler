@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -49,6 +51,65 @@ const (
 func TestBindRequest(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Binder Controller Suite")
+}
+
+func TestReconcilePodCacheMiss(t *testing.T) {
+	for _, becomesVisible := range []bool{true, false} {
+		t.Run(fmt.Sprintf("becomesVisible=%t", becomesVisible), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				scheme := runtime.NewScheme()
+				require.NoError(t, v1.AddToScheme(scheme))
+				require.NoError(t, kubeaischedulerscheme.AddToScheme(scheme))
+				live := fake.NewClientBuilder().WithScheme(scheme).
+					WithStatusSubresource(&schedulingv1alpha2.BindRequest{}).Build()
+				pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: "default"}}
+				node := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node"}}
+				br := baseRequest.DeepCopy()
+				br.CreationTimestamp = metav1.Now()
+				br.Spec.PodName, br.Spec.SelectedNode = pod.Name, node.Name
+				for _, obj := range []client.Object{pod, node, br} {
+					require.NoError(t, live.Create(ctx, obj))
+				}
+				visible := false
+				cached := interceptor.NewClient(live, interceptor.Funcs{
+					Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+						if _, ok := obj.(*v1.Pod); ok && key == client.ObjectKeyFromObject(pod) && !visible {
+							return kerrors.NewNotFound(v1.Resource("pods"), key.Name)
+						}
+						return c.Get(ctx, key, obj, opts...)
+					},
+				})
+				binder := mock_binder.NewMockInterface(gomock.NewController(t))
+				recorder := record.NewFakeRecorder(10)
+				r := NewBindRequestReconciler(cached, scheme, recorder, &ReconcilerParams{}, binder, nil)
+				req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(br)}
+				for _, delay := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second} {
+					result, err := r.Reconcile(ctx, req)
+					require.NoError(t, live.Get(ctx, req.NamespacedName, br))
+					require.Falsef(t, errors.Is(err, reconcile.TerminalError(nil)), "phase=%s result=%+v err=%v", br.Status.Phase, result, err)
+					require.True(t, kerrors.IsNotFound(err))
+					require.Equal(t, schedulingv1alpha2.BindRequestPhasePending, br.Status.Phase)
+					require.Empty(t, recorder.Events)
+					time.Sleep(delay)
+					if becomesVisible {
+						visible = true
+						binder.EXPECT().Bind(ctx, gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+						break
+					}
+				}
+				_, err := r.Reconcile(ctx, req)
+				require.NoError(t, live.Get(ctx, req.NamespacedName, br))
+				if becomesVisible {
+					require.NoError(t, err)
+					require.Equal(t, schedulingv1alpha2.BindRequestPhaseSucceeded, br.Status.Phase)
+				} else {
+					require.ErrorIs(t, err, reconcile.TerminalError(nil))
+					require.Equal(t, schedulingv1alpha2.BindRequestPhaseFailed, br.Status.Phase)
+				}
+			})
+		})
+	}
 }
 
 var baseRequest *schedulingv1alpha2.BindRequest = &schedulingv1alpha2.BindRequest{
