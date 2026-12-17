@@ -26,6 +26,207 @@
         "type": "prometheus",
         "uid": "$datasource"
       },
+      "description": "Total allocatable GPUs across all cluster nodes (kube-state-metrics).",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "sum(kube_node_status_allocatable{resource=\"nvidia_com_gpu\"})",
+          "instant": true,
+          "legendFormat": "Allocatable GPUs",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "GPU Allocatable",
+      "type": "stat",
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "description": "GPUs currently allocated across all KAI queues.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "id": 2,
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "sum(${metrics_prefix}_queue_allocated_gpus{namespace=~\"$namespace\"})",
+          "instant": true,
+          "legendFormat": "KAI allocated GPUs",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "GPU Allocated by KAI",
+      "type": "stat",
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "description": "KAI-allocated GPUs as a percentage of cluster allocatable GPUs.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "id": 3,
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "100 * sum(${metrics_prefix}_queue_allocated_gpus{namespace=~\"$namespace\"}) / clamp_min(sum(kube_node_status_allocatable{resource=\"nvidia_com_gpu\"}), 1)",
+          "instant": true,
+          "legendFormat": "Allocated / allocatable %",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "GPU Allocation %",
+      "type": "stat",
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "description": "Number of nodes reporting Ready=True.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "id": 4,
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "sum(kube_node_status_condition{condition=\"Ready\",status=\"true\"})",
+          "instant": true,
+          "legendFormat": "Ready nodes",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Nodes Ready",
+      "type": "stat",
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "description": "Cluster GPU capacity and allocatable GPUs compared with KAI-allocated GPUs over time.",
       "fieldConfig": {
         "defaults": {
           "unit": "none"
@@ -36,20 +237,9 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 0
+        "y": 5
       },
-      "id": 1,
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
+      "id": 5,
       "targets": [
         {
           "datasource": {
@@ -58,6 +248,7 @@
           },
           "editorMode": "code",
           "expr": "sum(kube_node_status_allocatable{resource=\"nvidia_com_gpu\"})",
+          "instant": false,
           "legendFormat": "Allocatable GPUs",
           "range": true,
           "refId": "A"
@@ -69,6 +260,7 @@
           },
           "editorMode": "code",
           "expr": "sum(kube_node_status_capacity{resource=\"nvidia_com_gpu\"})",
+          "instant": false,
           "legendFormat": "Capacity GPUs",
           "range": true,
           "refId": "B"
@@ -80,32 +272,14 @@
           },
           "editorMode": "code",
           "expr": "sum(${metrics_prefix}_queue_allocated_gpus{namespace=~\"$namespace\"})",
+          "instant": false,
           "legendFormat": "KAI allocated GPUs",
           "range": true,
           "refId": "C"
         }
       ],
       "title": "Cluster GPU Capacity vs Allocated",
-      "type": "timeseries"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$datasource"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 0
-      },
-      "id": 2,
+      "type": "timeseries",
       "options": {
         "legend": {
           "displayMode": "list",
@@ -116,7 +290,27 @@
           "mode": "multi",
           "sort": "none"
         }
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
       },
+      "description": "Cluster allocatable CPU cores compared with KAI-allocated CPU cores over time.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 5
+      },
+      "id": 6,
       "targets": [
         {
           "datasource": {
@@ -125,6 +319,7 @@
           },
           "editorMode": "code",
           "expr": "sum(kube_node_status_allocatable{resource=\"cpu\"})",
+          "instant": false,
           "legendFormat": "Allocatable CPUs",
           "range": true,
           "refId": "A"
@@ -136,32 +331,14 @@
           },
           "editorMode": "code",
           "expr": "sum(${metrics_prefix}_queue_allocated_cpu_cores{namespace=~\"$namespace\"})",
+          "instant": false,
           "legendFormat": "KAI allocated CPUs",
           "range": true,
           "refId": "B"
         }
       ],
       "title": "Cluster CPU Capacity vs Allocated",
-      "type": "timeseries"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$datasource"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 8
-      },
-      "id": 3,
+      "type": "timeseries",
       "options": {
         "legend": {
           "displayMode": "list",
@@ -172,7 +349,27 @@
           "mode": "multi",
           "sort": "none"
         }
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
       },
+      "description": "Cluster allocatable memory compared with KAI-allocated memory over time.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 13
+      },
+      "id": 7,
       "targets": [
         {
           "datasource": {
@@ -181,6 +378,7 @@
           },
           "editorMode": "code",
           "expr": "sum(kube_node_status_allocatable{resource=\"memory\"})",
+          "instant": false,
           "legendFormat": "Allocatable memory",
           "range": true,
           "refId": "A"
@@ -192,32 +390,14 @@
           },
           "editorMode": "code",
           "expr": "sum(${metrics_prefix}_queue_allocated_memory_bytes{namespace=~\"$namespace\"})",
+          "instant": false,
           "legendFormat": "KAI allocated memory",
           "range": true,
           "refId": "B"
         }
       ],
       "title": "Cluster Memory Capacity vs Allocated",
-      "type": "timeseries"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$datasource"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 8
-      },
-      "id": 4,
+      "type": "timeseries",
       "options": {
         "legend": {
           "displayMode": "list",
@@ -228,28 +408,14 @@
           "mode": "multi",
           "sort": "none"
         }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "$datasource"
-          },
-          "editorMode": "code",
-          "expr": "100 * sum(${metrics_prefix}_queue_allocated_gpus{namespace=~\"$namespace\"}) / clamp_min(sum(kube_node_status_allocatable{resource=\"nvidia_com_gpu\"}), 1)",
-          "legendFormat": "Allocated / allocatable %",
-          "range": true,
-          "refId": "A"
-        }
-      ],
-      "title": "GPU Allocation Ratio",
-      "type": "timeseries"
+      }
     },
     {
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
       },
+      "description": "KAI-allocated GPUs per queue.",
       "fieldConfig": {
         "defaults": {
           "unit": "none"
@@ -259,10 +425,26 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 0,
-        "y": 16
+        "x": 12,
+        "y": 13
       },
-      "id": 5,
+      "id": 8,
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "sum by (queue_name) (${metrics_prefix}_queue_allocated_gpus{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "instant": false,
+          "legendFormat": "{{queue_name}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Allocated GPUs by Queue",
+      "type": "timeseries",
       "options": {
         "legend": {
           "displayMode": "list",
@@ -273,7 +455,74 @@
           "mode": "multi",
           "sort": "none"
         }
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
       },
+      "description": "KAI-allocated GPUs as a percentage of cluster allocatable GPUs over time.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 21
+      },
+      "id": 9,
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "100 * sum(${metrics_prefix}_queue_allocated_gpus{namespace=~\"$namespace\"}) / clamp_min(sum(kube_node_status_allocatable{resource=\"nvidia_com_gpu\"}), 1)",
+          "instant": false,
+          "legendFormat": "Allocated / allocatable %",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "GPU Allocation Ratio",
+      "type": "timeseries",
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "description": "Ready nodes compared with total nodes registered in the cluster.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 21
+      },
+      "id": 10,
       "targets": [
         {
           "datasource": {
@@ -282,6 +531,7 @@
           },
           "editorMode": "code",
           "expr": "sum(kube_node_status_condition{condition=\"Ready\",status=\"true\"})",
+          "instant": false,
           "legendFormat": "Ready nodes",
           "range": true,
           "refId": "A"
@@ -293,32 +543,14 @@
           },
           "editorMode": "code",
           "expr": "count(kube_node_info)",
+          "instant": false,
           "legendFormat": "Total nodes",
           "range": true,
           "refId": "B"
         }
       ],
       "title": "Cluster Nodes Ready",
-      "type": "timeseries"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$datasource"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 16
-      },
-      "id": 6,
+      "type": "timeseries",
       "options": {
         "legend": {
           "displayMode": "list",
@@ -329,22 +561,7 @@
           "mode": "multi",
           "sort": "none"
         }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "$datasource"
-          },
-          "editorMode": "code",
-          "expr": "sum by (queue_name) (${metrics_prefix}_queue_allocated_gpus{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
-          "legendFormat": "{{queue_name}}",
-          "range": true,
-          "refId": "A"
-        }
-      ],
-      "title": "Allocated GPUs by Queue",
-      "type": "timeseries"
+      }
     }
   ],
   "refresh": "",

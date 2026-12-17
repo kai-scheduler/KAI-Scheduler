@@ -26,6 +26,7 @@
         "type": "prometheus",
         "uid": "$datasource"
       },
+      "description": "PodGroups in all KAI queues with allocated resources.",
       "fieldConfig": {
         "defaults": {
           "unit": "none"
@@ -33,113 +34,12 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 8,
+        "h": 5,
         "w": 12,
         "x": 0,
         "y": 0
       },
       "id": 1,
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "$datasource"
-          },
-          "editorMode": "code",
-          "expr": "sum by (queue_name) (${metrics_prefix}_queue_running_podgroups{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
-          "legendFormat": "{{queue_name}}",
-          "range": true,
-          "refId": "A"
-        }
-      ],
-      "title": "Running PodGroups by Queue",
-      "type": "timeseries"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$datasource"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 0
-      },
-      "id": 2,
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "$datasource"
-          },
-          "editorMode": "code",
-          "expr": "sum by (queue_name) (${metrics_prefix}_queue_pending_podgroups{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
-          "legendFormat": "{{queue_name}}",
-          "range": true,
-          "refId": "A"
-        }
-      ],
-      "title": "Pending PodGroups by Queue",
-      "type": "timeseries"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$datasource"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 0,
-        "y": 8
-      },
-      "id": 3,
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
       "targets": [
         {
           "datasource": {
@@ -148,19 +48,85 @@
           },
           "editorMode": "code",
           "expr": "sum(${metrics_prefix}_queue_running_podgroups{namespace=~\"$namespace\"})",
+          "instant": true,
           "legendFormat": "Running PodGroups",
-          "range": true,
+          "range": false,
           "refId": "A"
         }
       ],
       "title": "Running PodGroups Total",
-      "type": "stat"
+      "type": "stat",
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
     },
     {
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
       },
+      "description": "PodGroups in all KAI queues without allocated resources.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "id": 2,
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "sum(${metrics_prefix}_queue_pending_podgroups{namespace=~\"$namespace\"})",
+          "instant": true,
+          "legendFormat": "Pending PodGroups",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Pending PodGroups Total",
+      "type": "stat",
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "description": "Running PodGroups per queue over time.",
       "fieldConfig": {
         "defaults": {
           "unit": "none"
@@ -169,11 +135,27 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 6,
-        "x": 6,
-        "y": 8
+        "w": 12,
+        "x": 0,
+        "y": 5
       },
-      "id": 4,
+      "id": 3,
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "sum by (queue_name) (${metrics_prefix}_queue_running_podgroups{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "instant": false,
+          "legendFormat": "{{queue_name}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Running PodGroups by Queue",
+      "type": "timeseries",
       "options": {
         "legend": {
           "displayMode": "list",
@@ -184,28 +166,14 @@
           "mode": "multi",
           "sort": "none"
         }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "$datasource"
-          },
-          "editorMode": "code",
-          "expr": "sum(${metrics_prefix}_queue_pending_podgroups{namespace=~\"$namespace\"})",
-          "legendFormat": "Pending PodGroups",
-          "range": true,
-          "refId": "A"
-        }
-      ],
-      "title": "Pending PodGroups Total",
-      "type": "stat"
+      }
     },
     {
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
       },
+      "description": "Pending PodGroups per queue over time.",
       "fieldConfig": {
         "defaults": {
           "unit": "none"
@@ -216,9 +184,25 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 8
+        "y": 5
       },
-      "id": 5,
+      "id": 4,
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "sum by (queue_name) (${metrics_prefix}_queue_pending_podgroups{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "instant": false,
+          "legendFormat": "{{queue_name}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Pending PodGroups by Queue",
+      "type": "timeseries",
       "options": {
         "legend": {
           "displayMode": "list",
@@ -229,7 +213,27 @@
           "mode": "multi",
           "sort": "none"
         }
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
       },
+      "description": "Rate of PodGroups considered and successfully scheduled by scheduling action.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 13
+      },
+      "id": 5,
       "targets": [
         {
           "datasource": {
@@ -238,6 +242,7 @@
           },
           "editorMode": "code",
           "expr": "sum by (action) (rate(${metrics_prefix}_podgroups_acted_on_by_action{namespace=~\"$namespace\"}[$__rate_interval]))",
+          "instant": false,
           "legendFormat": "acted on {{action}}",
           "range": true,
           "refId": "A"
@@ -249,13 +254,25 @@
           },
           "editorMode": "code",
           "expr": "sum by (action) (rate(${metrics_prefix}_podgroups_scheduled_by_action{namespace=~\"$namespace\"}[$__rate_interval]))",
+          "instant": false,
           "legendFormat": "scheduled {{action}}",
           "range": true,
           "refId": "B"
         }
       ],
       "title": "PodGroups Acted On vs Scheduled",
-      "type": "timeseries"
+      "type": "timeseries",
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
     }
   ],
   "refresh": "",
