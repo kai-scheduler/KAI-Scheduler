@@ -23,9 +23,9 @@ func TestDRAJobComparisons(t *testing.T) {
 		}}
 	}
 	gpu := request("gpu", 2)
-	//smaller := request("gpu", 1)
-	//larger := request("gpu", 3)
-	//nic := request("nic", 2)
+	smaller := request("gpu", 1)
+	larger := request("gpu", 3)
+	nic := request("nic", 2)
 	capacity := gpu.DeepCopy()
 	capacity.Exactly.Capacity = &resourceapi.CapacityRequirements{
 		Requests: map[resourceapi.QualifiedName]resource.Quantity{"memory": resource.MustParse("1Gi")},
@@ -48,7 +48,7 @@ func TestDRAJobComparisons(t *testing.T) {
 		first, second          [][]resourceapi.DeviceRequest
 		easier, smallerOrEqual bool
 	}{
-		/*{
+		{
 			"equal requests",
 			[][]resourceapi.DeviceRequest{{gpu}},
 			[][]resourceapi.DeviceRequest{{gpu}},
@@ -185,7 +185,7 @@ func TestDRAJobComparisons(t *testing.T) {
 			[][]resourceapi.DeviceRequest{{gpu}},
 			[][]resourceapi.DeviceRequest{{}},
 			false, false,
-		},*/
+		},
 		{
 			"no DRA versus DRA",
 			[][]resourceapi.DeviceRequest{{}},
