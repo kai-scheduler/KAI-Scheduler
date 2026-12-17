@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Account for DRA device requirements when comparing job scheduling footprints and selecting failed-job representatives.
+custom:
+  Author: "davidLif"
+  Issue: "2549"
