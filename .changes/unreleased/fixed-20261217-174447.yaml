@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Account for the bound GPU memory limit when placing gpu-memory requests on shared devices.
+custom:
+  Author: "Re1lya"
+  Issue: "3054"
