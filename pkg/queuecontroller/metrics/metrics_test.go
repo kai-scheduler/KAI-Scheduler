@@ -94,6 +94,27 @@ var _ = Describe("Queue Metrics", Ordered, func() {
 		expectMetricValue(queueLimitMemory, labels, 16000000)
 	})
 
+	It("should set running and pending PodGroup counts", func() {
+		queue = &v2.Queue{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "test-queue",
+				Labels: map[string]string{"priority": "high"},
+			},
+		}
+		SetQueuePodGroupMetrics(queue, 3, 2)
+
+		labels := prometheus.Labels{
+			queueNameLabel:         "test-queue",
+			queueMetadataNameLabel: "test-queue",
+			queueDisplayNameLabel:  "",
+			"queue_priority":       "high",
+			"some_other_label":     "",
+		}
+
+		expectMetricValue(queueRunningPodGroups, labels, 3)
+		expectMetricValue(queuePendingPodGroups, labels, 2)
+	})
+
 	It("should report unlimited limits as -1", func() {
 		queue = &v2.Queue{
 			ObjectMeta: metav1.ObjectMeta{
