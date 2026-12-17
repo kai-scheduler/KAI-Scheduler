@@ -76,6 +76,7 @@ These plugins are off by default. Turn one on by adding it under `spec.plugins`.
 | Plugin | Description |
 |--------|-------------|
 | tainttoleration | Scores nodes lower when they have `PreferNoSchedule` taints the pod does not tolerate. Having any such taint outweighs GPU sharing, node availability and packing. Each extra taint adds a smaller penalty, up to a cap. Topology, pod affinity and node assignment still outweigh it. |
+| [nodeassignment](../plugins/nodeassignment.md) | Assigns nodes to leaf queues with a node label. Pods prefer nodes of their own queue, then unassigned nodes, then nodes of other queues. Non-preemptible pods of other queues can't use assigned nodes. |
 
 ```yaml
 spec:
