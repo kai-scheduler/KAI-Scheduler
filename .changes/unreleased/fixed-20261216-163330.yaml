@@ -3,4 +3,4 @@ body: |-
   Retry recent BindRequests when the binder cache has not yet observed their pod.
 custom:
   Author: "pingsutw"
-  Issue: "3007"
+  Issue: "3046"
