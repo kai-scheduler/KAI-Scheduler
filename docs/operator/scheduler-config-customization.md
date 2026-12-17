@@ -54,7 +54,7 @@ This option is disabled by default.
 | priority | 1700 | Job priority scoring |
 | nodeavailability | 1600 | Node availability filtering |
 | resourcetype | 1500 | Resource type matching |
-| podaffinity | 1400 | Pod affinity/anti-affinity |
+| [podaffinity](../plugins/podaffinity.md) | 1400 | Preferred pod affinity/anti-affinity scoring |
 | elastic | 1300 | Elastic job support |
 | kubeflow | 1200 | Kubeflow job support |
 | ray | 1100 | Ray job support |
