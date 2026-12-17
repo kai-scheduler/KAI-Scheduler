@@ -58,7 +58,7 @@ This option is disabled by default.
 | elastic | 1300 | Elastic job support |
 | kubeflow | 1200 | Kubeflow job support |
 | ray | 1100 | Ray job support |
-| subgrouporder | 1000 | Subgroup ordering |
+| [subgrouporder](../plugins/subgrouporder.md) | 1000 | Subgroup ordering |
 | taskorder | 900 | Task ordering |
 | nominatednode | 800 | Nominated node preference |
 | dynamicresources | 700 | DRA resource handling |
