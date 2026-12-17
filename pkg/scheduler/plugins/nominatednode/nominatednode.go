@@ -23,7 +23,9 @@ func (nnp *nominatedNodeNamePlugin) Name() string {
 }
 
 func (nnp *nominatedNodeNamePlugin) OnSessionOpen(ssn *framework.Session) {
-	ssn.AddNodeOrderFn(nnp.nodeOrderFn())
+	ssn.AddSharedNodeOrderFn(nnp.nodeOrderFn(), func(task *pod_info.PodInfo) (any, bool) {
+		return task.Pod.Status.NominatedNodeName, true
+	})
 }
 
 func (nnp *nominatedNodeNamePlugin) nodeOrderFn() api.NodeOrderFn {

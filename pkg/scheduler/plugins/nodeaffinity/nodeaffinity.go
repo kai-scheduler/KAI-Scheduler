@@ -48,7 +48,7 @@ func (pp *nodeAffinityPlugin) OnSessionOpen(ssn *framework.Session) {
 	k8sPluginScorers := predicates.NewSessionScorePredicates(ssn)
 
 	ssn.AddNodePreOrderFn(pp.nodePreOrderFn(k8sPluginScorers))
-	ssn.AddNodeOrderFn(pp.nodeOrderFn(k8sPluginScorers))
+	ssn.AddSharedNodeOrderFn(pp.nodeOrderFn(k8sPluginScorers), nil)
 	pp.skipOrderFn = make(skipOrderFn)
 }
 

@@ -23,7 +23,9 @@ func (g *gpuSharingOrderPlugin) Name() string {
 }
 
 func (g *gpuSharingOrderPlugin) OnSessionOpen(ssn *framework.Session) {
-	ssn.AddNodeOrderFn(g.nodeOrderFn)
+	ssn.AddSharedNodeOrderFn(g.nodeOrderFn, func(task *pod_info.PodInfo) (any, bool) {
+		return nil, !task.IsSharedGPURequest()
+	})
 }
 
 func (g *gpuSharingOrderPlugin) nodeOrderFn(pod *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {

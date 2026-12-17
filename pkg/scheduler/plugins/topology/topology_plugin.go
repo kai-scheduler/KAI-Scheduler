@@ -7,6 +7,7 @@ import (
 	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
@@ -46,7 +47,11 @@ func (t *topologyPlugin) OnSessionOpen(ssn *framework.Session) {
 	t.initializeTopologyTree(ssn.ClusterInfo.Topologies, ssn.ClusterInfo.Nodes)
 
 	ssn.AddSubsetNodesFn(t.subSetNodesFn)
-	ssn.AddNodeOrderFn(t.nodeOrderFn)
+	ssn.AddSharedNodeOrderFn(t.nodeOrderFn, func(task *pod_info.PodInfo) (any, bool) {
+		// A row from another job must not hide a missing subgroup error.
+		_, err := t.getTaskSubGroupInfo(task)
+		return nil, err == nil && len(t.subGroupNodeScores) == 0
+	})
 	ssn.AddPreJobAllocationFn(t.preJobAllocationFn)
 }
 
