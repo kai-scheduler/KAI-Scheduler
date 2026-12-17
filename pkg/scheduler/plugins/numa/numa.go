@@ -97,7 +97,9 @@ func (pp *numaPlugin) OnSessionOpen(ssn *framework.Session) {
 	ssn.AddPredicateFn(pp.predicate)
 	ssn.AddNumaPlacementFn(pp.evaluate)
 	ssn.AddNodePreOrderFn(pp.nodePreOrder)
-	ssn.AddNodeOrderFn(pp.nodeScore)
+	ssn.AddSharedNodeOrderFn(pp.nodeScore, func(task *pod_info.PodInfo) (any, bool) {
+		return nil, pp.maxZones == 0 || !pp.wantsNuma(task)
+	})
 	ssn.AddEventHandler(&framework.EventHandler{
 		AllocateFunc:   pp.allocate,
 		DeallocateFunc: pp.deallocate,

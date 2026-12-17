@@ -53,7 +53,13 @@ func (p *nodeAssignmentPlugin) Name() string {
 func (p *nodeAssignmentPlugin) OnSessionOpen(ssn *framework.Session) {
 	p.ssn = ssn
 	p.owners = p.buildOwners(ssn)
-	ssn.AddNodeOrderFn(p.nodeOrderFn)
+	ssn.AddSharedNodeOrderFn(p.nodeOrderFn, func(task *pod_info.PodInfo) (any, bool) {
+		job := ssn.ClusterInfo.PodGroupInfos[task.Job]
+		if job == nil {
+			return nil, false
+		}
+		return job.Queue, true
+	})
 	ssn.AddPredicateFn(p.predicateFn)
 }
 

@@ -98,12 +98,14 @@ func (s *Statement) Evict(reclaimeeTask *pod_info.PodInfo, message string,
 	// out of its inter-pod affinity index (see node_info.excludedFromPodAffinity).
 	reclaimeeTask.IsVirtualStatus = true
 	if err := node.UpdateTask(reclaimeeTask); err != nil {
+		s.ssn.invalidateNode(node)
 		reclaimeeTask.IsVirtualStatus = previousIsVirtualStatus
 		log.InfraLogger.Errorf("Failed to update task <%v/%v> status to %v in Session <%v>: %v",
 			reclaimeeTask.Namespace, reclaimeeTask.Name, pod_status.Releasing, s.sessionID, err)
 		return fmt.Errorf("failed to update task <%v/%v>", reclaimeeTask.Namespace, reclaimeeTask.Name)
 	}
 
+	s.ssn.recordNodeChange(node, reclaimeeTask, evict, false)
 	s.ssn.notifyTaskDeallocated(reclaimeeTask, previousStatus)
 
 	s.operations = append(s.operations,
@@ -175,16 +177,19 @@ func (s *Statement) unevict(
 		key := pod_info.PodKey(reclaimee.Pod)
 		if _, found := node.PodInfos[key]; found {
 			if err := node.UpdateTask(reclaimee); err != nil {
+				s.ssn.invalidateNode(node)
 				log.InfraLogger.Errorf("Failed to update task <%v/%v> status to %v in Session <%v>: %v",
 					reclaimee.Namespace, reclaimee.Name, pod_status.Releasing, s.sessionID, err)
 			}
 		} else if err := node.AddTask(reclaimee); err != nil {
+			s.ssn.invalidateNode(node)
 			// This can happen if job was 1st evicted, then pipelined -> it will cause the job to not be in the node
 			log.InfraLogger.Errorf("Failed to add task <%v/%v> status to %v in Session <%v>: %v",
 				reclaimee.Namespace, reclaimee.Name, pod_status.Releasing, s.sessionID, err)
 		}
 	}
 
+	s.ssn.recordNodeChange(node, reclaimee, evict, true)
 	for _, eh := range s.ssn.eventHandlers {
 		if eh.AllocateFunc != nil {
 			eh.AllocateFunc(&Event{
@@ -265,6 +270,7 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 		})
 		previousFractionalGpuGroups = cloneFractionalGpuGroups(taskOnNode.FractionalGpuGroups)
 		if err := node.ConsolidateSharedPodInfoToDifferentGPU(task); err != nil {
+			s.ssn.invalidateNode(node)
 			log.InfraLogger.Errorf("Failed to unevict task <%v/%v> to node <%v> in Session <%v>: %v",
 				task.Namespace, task.Name, hostname, s.sessionID, err)
 			return err
@@ -275,6 +281,7 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 				task.Namespace, task.Name, hostname, s.sessionID, err)
 		}
 	} else if err := node.AddTask(task); err != nil {
+		s.ssn.invalidateNode(node)
 		log.InfraLogger.Errorf("Failed to pipeline task <%v/%v> to node <%v> in Session <%v>: %v",
 			task.Namespace, task.Name, hostname, s.sessionID, err)
 		return err
@@ -285,6 +292,12 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 			task.Namespace, task.Name, node.Name, node.IdleVector, node.UsedVector, node.ReleasingVector)
 	})
 
+	if foundOnNode {
+		// Replacing an existing record can also change its device placement.
+		s.ssn.invalidateNode(node)
+	} else {
+		s.ssn.recordNodeChange(node, task, pipeline, false)
+	}
 	for _, eh := range s.ssn.eventHandlers {
 		if eh.AllocateFunc != nil {
 			eh.AllocateFunc(&Event{
@@ -340,6 +353,7 @@ func (s *Statement) Allocate(task *pod_info.PodInfo, hostname string) error {
 
 	if node, found := s.ssn.ClusterInfo.Nodes[hostname]; found {
 		if err := node.AddTask(task); err != nil {
+			s.ssn.invalidateNode(node)
 			log.InfraLogger.Errorf("Failed to add task <%v/%v> to node <%v> in Session <%v>: %v",
 				task.Namespace, task.Name, hostname, s.sessionID, err)
 			return err
@@ -360,6 +374,7 @@ func (s *Statement) Allocate(task *pod_info.PodInfo, hostname string) error {
 	previousNumaPlacement := task.NUMAPlacement.Clone()
 
 	// Callbacks
+	s.ssn.recordNodeChange(node, task, allocate, false)
 	for _, eh := range s.ssn.eventHandlers {
 		if eh.AllocateFunc != nil {
 			eh.AllocateFunc(&Event{
@@ -441,8 +456,10 @@ func (s *Statement) unallocate(task *pod_info.PodInfo, previousNodeName string,
 		log.InfraLogger.V(6).Do(func() {
 			log.InfraLogger.Infof("Remove Task <%v> from node <%v>", task.Name, task.NodeName)
 		})
+		s.ssn.recordNodeChange(node, task, allocate, true)
 		err := node.RemoveTask(task)
 		if err != nil {
+			s.ssn.invalidateNode(node)
 			log.InfraLogger.Errorf("Failed to remove Task <%v> on node <%v>: %s", task.Name, task.NodeName, err.Error())
 		}
 	} else {
@@ -489,7 +506,9 @@ func (s *Statement) unpipeline(
 	task.IsVirtualStatus = previousIsVirtualStatus
 
 	if node, found := s.ssn.ClusterInfo.Nodes[hostname]; found {
+		s.ssn.recordNodeChange(node, task, pipeline, true)
 		if err := node.RemoveTask(task); err != nil {
+			s.ssn.invalidateNode(node)
 			log.InfraLogger.Errorf("Failed to unpipeline task <%v/%v> from node <%v> in Session <%v>: %v",
 				task.Namespace, task.Name, hostname, s.sessionID, err)
 		}
