@@ -1,0 +1,6 @@
+kind: Performance
+body: |-
+  Skip NodeLocalGreedy scenarios on nodes with insufficient post-eviction GPU capacity
+custom:
+  Author: "davidLif"
+  Issue: "2826"
