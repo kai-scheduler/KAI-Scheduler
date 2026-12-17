@@ -85,3 +85,9 @@ export function preorderRows<Q extends QueueLike>(h: Hierarchy<Q>): TreeRow<Q>[]
   }
   return rows;
 }
+
+export function warningText(w: TreeWarning): string {
+  return w.kind === 'cycle'
+    ? 'Invalid parent: cycle'
+    : `Invalid parent: queue "${w.parent}" not found`;
+}
