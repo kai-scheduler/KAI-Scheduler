@@ -1,7 +1,7 @@
 // Copyright 2026 NVIDIA CORPORATION
 // SPDX-License-Identifier: Apache-2.0
 
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -76,6 +76,25 @@ describe('QueueList states', () => {
       'error with cached items',
       { items: [q('only')], errors: [forbidden] },
       ['only', `Showing last loaded data: ${forbidden.message}`],
+      [],
+    ],
+    // An error without a message is still an error.
+    [
+      'blank error, not loaded',
+      { items: null, errors: [{ message: '' }] },
+      ['Failed to load queues'],
+      [],
+    ],
+    [
+      'blank error with nothing cached',
+      { items: [], errors: [{ message: ' ' }] },
+      ['Failed to load queues'],
+      ['No queues in this cluster'],
+    ],
+    [
+      'blank error with cached items',
+      { items: [q('only')], errors: [{ message: '' }] },
+      ['only', 'Showing last loaded data: Failed to load queues'],
       [],
     ],
   ])('%s', (_label, result, present, absent) => {
@@ -185,5 +204,16 @@ describe('QueueList cells', () => {
   ])('%s / %s = %s', (row, column, expected) => {
     renderList({ items, errors: null });
     expect(cellText(row, column)).toBe(expected);
+  });
+
+  // Exceptional values carry an explanation that keyboard users can reach.
+  it.each<[string, string]>([
+    ['unreported', 'No allocation status reported.'],
+    ['mig', 'Partial total. Not converted: nvidia.com/mig-1g.5gb: 1'],
+  ])('%s explains its allocation', (row, explanation) => {
+    renderList({ items, errors: null });
+    const tr = screen.getByText(row).closest('tr')!;
+    const explained = within(tr).getAllByLabelText(explanation);
+    for (const el of explained) expect(el.tabIndex).toBe(0);
   });
 });

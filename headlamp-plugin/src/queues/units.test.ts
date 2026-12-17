@@ -119,6 +119,10 @@ describe('formatCells', () => {
     ['memory below step', 'memory', [v(0.004), v(2000)], ['<0.01 GB', '2 GB']],
     ['NaN', 'gpu', [v(NaN)], ['—']],
     ['weight', 'weight', [v(0.75)], ['0.75']],
+    // Weights are shown as configured, never rounded like a resource amount.
+    ['zero weight', 'weight', [v(0)], ['0']],
+    ['fractional weight', 'weight', [v(0.123456)], ['0.123456']],
+    ['tiny weight', 'weight', [v(0.00001)], ['0.00001']],
     [
       'partial GPU total',
       'gpu',

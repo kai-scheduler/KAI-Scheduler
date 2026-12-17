@@ -28,7 +28,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib/CommonComponents', async importOriginal =>
 
 import { K8s } from '@kinvolk/headlamp-plugin/lib';
 import { Queue } from './queue';
-import { DISAGREE_TEXT, queueInfo, queueSections } from './QueueDetail';
+import { queueInfo, queueSections } from './QueueDetail';
 import { cellText, distinctQueue, queueJson, renderWithTheme } from './testRender';
 
 type List = Parameters<typeof queueInfo>[0];
@@ -102,6 +102,24 @@ it('shows unknown allocation when the queue has no status', () => {
   renderDetail(q('fresh', { resources: { cpu: { quota: 1000 } } }), list([q('fresh')]));
   expect(cellText('CPU', 'Allocated')).toBe('—');
   expect(info('Priority')).toBe('100');
+  // The explanation is reachable by keyboard, not only by hovering.
+  const explained = screen.getAllByLabelText('No allocation status reported.');
+  expect(explained).toHaveLength(6);
+  for (const el of explained) expect(el.tabIndex).toBe(0);
+});
+
+// DetailsGrid calls both callbacks with null while the GET loads or after it fails.
+describe.each<[string, (l: List) => (item: Item | null) => unknown]>([
+  ['queueInfo', queueInfo],
+  ['queueSections', queueSections],
+])('%s without an item', (_label, callback) => {
+  it.each<[string, List]>([
+    ['list loading', list(null)],
+    ['list loaded', list([q('team')])],
+    ['list failed', list(null, { errors: [{ message: 'forbidden' }] as never })],
+  ])('%s: renders nothing', (_l, l) => {
+    expect(callback(l)(null)).toEqual([]);
+  });
 });
 
 const team = () => q('team', { parentQueue: 'org' });
@@ -153,29 +171,66 @@ describe('relationships', () => {
   });
 });
 
-describe('when details and list disagree', () => {
-  // GET newer: the list has not caught up with a new queue. LIST newer: the queue was recreated.
-  it.each<[string, Item, List]>([
-    ['GET first', team(), list([org()])],
-    ['LIST first', team(), list([org(), q('team', { parentQueue: 'org' }, undefined, 'uid-new')])],
-  ])('%s: says so, hides allocation and links, then recovers', (_label, item, stale) => {
+// Asserted as written, not imported, so a wording change shows up here.
+const DISAGREE = 'Queue details and the queue list disagree. Refresh to confirm the current state.';
+const gpu = (amount: string) => ({ allocated: { 'nvidia.com/gpu': amount } });
+// Same name, different objects: A under org with 1.5 GPUs, B under dept with 2.5.
+const A = () => q('team', { parentQueue: 'org' }, gpu('1500m'), 'uid-a');
+const B = () => q('team', { parentQueue: 'dept' }, gpu('2500m'), 'uid-b');
+const aInDept = () => q('team', { parentQueue: 'dept' }, gpu('1500m'), 'uid-a');
+const roots = () => [q('org'), q('dept')];
+const allocation = () => screen.queryByText(/^[12]\.5$/);
+
+describe('when details and list describe different queues', () => {
+  it.each<[string, Item, List, Item]>([
+    ['GET advances to the replacement', A(), list([...roots(), B()]), B()],
+    ['LIST advances to the replacement', B(), list([...roots(), A()]), B()],
+    ['LIST adds the new queue', B(), list(roots()), B()],
+  ])('%s: hides allocation and links, then shows the new queue', (_label, item, stale, next) => {
     const view = renderDetail(item, stale);
-    expect(info('Status')).toBe(DISAGREE_TEXT);
-    expect(screen.getAllByText(DISAGREE_TEXT)).toHaveLength(2);
+    expect(info('Status')).toBe(DISAGREE);
+    expect(screen.getAllByText(DISAGREE)).toHaveLength(2);
+    expect(screen.queryByText('Parent')).toBeNull();
     expect(links()).toEqual([]);
     expect(hasResourceTable()).toBe(false);
-    expect(screen.queryByText('Parent')).toBeNull();
+    expect(allocation()).toBeNull();
 
     view.rerender(<Detail item={item} l={{ ...stale, isFetching: true }} />);
     expect(info('Status')).toBe('Updating');
-    expect(screen.queryByText(DISAGREE_TEXT)).toBeNull();
+    expect(screen.queryByText(DISAGREE)).toBeNull();
     expect(links()).toEqual([]);
     expect(hasResourceTable()).toBe(false);
+    expect(allocation()).toBeNull();
 
-    view.rerender(<Detail item={item} l={list([org(), team()])} />);
-    expect(screen.queryByText(DISAGREE_TEXT)).toBeNull();
+    view.rerender(<Detail item={next} l={list([...roots(), B()])} />);
+    expect(screen.queryByText(DISAGREE)).toBeNull();
     expect(screen.queryByText('Updating')).toBeNull();
-    expect(links()).toEqual(['org']);
-    expect(hasResourceTable()).toBe(true);
+    expect(info('Parent')).toBe('dept');
+    expect(links()).toEqual(['dept']);
+    expect(cellText('GPU', 'Allocated')).toBe('2.5');
+    expect(screen.queryByText('1.5')).toBeNull();
+    expect(screen.queryByText('org')).toBeNull();
+  });
+});
+
+describe('when the queue is being reparented', () => {
+  it.each<[string, Item, List]>([
+    ['LIST first', A(), list([...roots(), aInDept()])],
+    ['GET first', aInDept(), list([...roots(), A()])],
+    ['LIST first, refreshing', A(), list([...roots(), aInDept()], { isFetching: true })],
+    ['GET first, refreshing', aInDept(), list([...roots(), A()], { isFetching: true })],
+  ])('%s: keeps allocation, relationships update, then converge', (_label, item, skewed) => {
+    const view = renderDetail(item, skewed);
+    expect(info('Parent')).toBe('Updating');
+    expect(info('Children')).toBe('Updating');
+    expect(screen.queryByText('Status')).toBeNull();
+    expect(links()).toEqual([]);
+    expect(cellText('GPU', 'Allocated')).toBe('1.5');
+
+    view.rerender(<Detail item={aInDept()} l={list([...roots(), aInDept()])} />);
+    expect(screen.queryByText('Updating')).toBeNull();
+    expect(info('Parent')).toBe('dept');
+    expect(links()).toEqual(['dept']);
+    expect(cellText('GPU', 'Allocated')).toBe('1.5');
   });
 });

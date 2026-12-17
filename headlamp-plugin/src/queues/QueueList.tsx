@@ -12,10 +12,12 @@ import Box from '@mui/material/Box';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
+import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useMemo } from 'react';
+import { FormattedText } from './FormattedText';
 import { Queue } from './queue';
 import { analyzeHierarchy, preorderRows, warningText } from './tree';
 import { formatCells, Formatted, resourceRows } from './units';
@@ -40,9 +42,9 @@ function pair(cells: Formatted[]) {
   const [alloc, quota] = cells;
   return (
     <>
-      <span title={alloc.title}>{alloc.text}</span>
+      <FormattedText cell={alloc} />
       {' / '}
-      <span title={quota.title}>{quota.text}</span>
+      <FormattedText cell={quota} />
     </>
   );
 }
@@ -51,7 +53,9 @@ export function QueueList() {
   const cluster = K8s.useCluster() ?? undefined;
   const { items, errors } = Queue.useList({ cluster });
   const rows = useMemo(() => preorderRows(analyzeHierarchy(items ?? [])), [items]);
-  const errorText = errors?.map(e => e.message).join('; ');
+  const errorText = errors?.length
+    ? errors.map(e => e.message?.trim() || 'Failed to load queues').join('; ')
+    : '';
 
   let body;
   if (errorText && !items?.length) {
@@ -68,44 +72,46 @@ export function QueueList() {
             {`Showing last loaded data: ${errorText}`}
           </Typography>
         )}
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              <TableCell>Name</TableCell>
-              <TableCell align="right">Priority</TableCell>
-              {COLUMNS.map(c => (
-                <TableCell key={c} align="right">
-                  {c}
-                </TableCell>
-              ))}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rows.map(({ queue, depth, warning }) => (
-              <TableRow key={queue.metadata.uid ?? queue.metadata.name}>
-                <TableCell component="th" scope="row" sx={{ wordBreak: 'break-word' }}>
-                  <Box pl={Math.min(depth, MAX_INDENT) * 2}>
-                    <Link routeName="kai-queue-detail" params={{ name: queue.metadata.name }}>
-                      {queue.metadata.name}
-                    </Link>
-                    {depth > 0 && <span style={visuallyHidden}>{`level ${depth + 1}`}</span>}
-                    {warning && (
-                      <Typography component="div" variant="caption" color="warning.main">
-                        {warningText(warning)}
-                      </Typography>
-                    )}
-                  </Box>
-                </TableCell>
-                <TableCell align="right">{queue.priority}</TableCell>
-                {resourceRows(queue).map(r => (
-                  <TableCell key={r.resource} align="right">
-                    {pair(formatCells(r.resource, [r.allocated, r.quota]))}
+        <TableContainer>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>Name</TableCell>
+                <TableCell align="right">Priority</TableCell>
+                {COLUMNS.map(c => (
+                  <TableCell key={c} align="right">
+                    {c}
                   </TableCell>
                 ))}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHead>
+            <TableBody>
+              {rows.map(({ queue, depth, warning }) => (
+                <TableRow key={queue.metadata.uid ?? queue.metadata.name}>
+                  <TableCell component="th" scope="row" sx={{ wordBreak: 'break-word' }}>
+                    <Box pl={Math.min(depth, MAX_INDENT) * 2}>
+                      <Link routeName="kai-queue-detail" params={{ name: queue.metadata.name }}>
+                        {queue.metadata.name}
+                      </Link>
+                      {depth > 0 && <span style={visuallyHidden}>{`level ${depth + 1}`}</span>}
+                      {warning && (
+                        <Typography component="div" variant="caption" color="warning.main">
+                          {warningText(warning)}
+                        </Typography>
+                      )}
+                    </Box>
+                  </TableCell>
+                  <TableCell align="right">{queue.priority}</TableCell>
+                  {resourceRows(queue).map(r => (
+                    <TableCell key={r.resource} align="right">
+                      {pair(formatCells(r.resource, [r.allocated, r.quota]))}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       </>
     );
   }

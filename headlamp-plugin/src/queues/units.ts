@@ -100,7 +100,7 @@ export function specValue(
   return { kind: 'value', value: res === 'cpu' ? raw / 1000 : raw };
 }
 
-const DECIMALS = { gpu: 4, cpu: 3, weight: 4, GB: 2, MB: 0 };
+const DECIMALS = { gpu: 4, cpu: 3, GB: 2, MB: 0 };
 
 function formatNumber(value: number, decimals: number, unit: string): string {
   if (value === 0) return '0';
@@ -133,6 +133,11 @@ function formatCell(cell: Cell, decimals: number, unit: string, scale: number): 
 // Formats cells that share one unit: memory switches to GB for all of them when the largest
 // finite value is at least 1000 MB.
 export function formatCells(res: ResourceName | 'weight', cells: Cell[]): Formatted[] {
+  // Weights are shown as configured, without resource rounding.
+  if (res === 'weight')
+    return cells.map(c =>
+      c.kind === 'value' ? { text: String(c.value) } : formatCell(c, 0, '', 1)
+    );
   if (res !== 'memory') return cells.map(c => formatCell(c, DECIMALS[res], '', 1));
   const values = cells.flatMap(c =>
     c.kind === 'value' && Number.isFinite(c.value) ? [c.value] : []

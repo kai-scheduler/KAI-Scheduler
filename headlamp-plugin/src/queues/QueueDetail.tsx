@@ -11,20 +11,23 @@ import {
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
+import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
-import { ReactNode } from 'react';
+import { ReactNode, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import { detailState } from './detail';
+import { FormattedText } from './FormattedText';
 import { KaiQueue, Queue } from './queue';
-import { warningText } from './tree';
+import { analyzeHierarchy, Hierarchy, warningText } from './tree';
 import { formatCells, resourceRows } from './units';
 
 type KubeObject = InstanceType<typeof K8s.cluster.KubeObject>;
 type List = { items: KubeObject[] | null; errors: unknown[] | null; isFetching?: boolean };
+type Tree = Hierarchy<KubeObject> | null;
 
-export const DISAGREE_TEXT =
+const DISAGREE_TEXT =
   'Queue details and the queue list disagree. Refresh to confirm the current state.';
 
 // DetailsGrid may hand over a generic custom resource; read it as a Queue either way.
@@ -41,61 +44,68 @@ const COLUMNS = ['Quota', 'Limit', 'Over-quota weight', 'Allocated', 'Allocated 
 
 function ResourcesTable({ queue }: { queue: Queue }) {
   return (
-    <Table size="small">
-      <TableHead>
-        <TableRow>
-          <TableCell>Resource</TableCell>
-          {COLUMNS.map(c => (
-            <TableCell key={c} align="right">
-              {c}
-            </TableCell>
-          ))}
-        </TableRow>
-      </TableHead>
-      <TableBody>
-        {resourceRows(queue).map(r => {
-          // One unit per row, so quota, limit and allocation compare at a glance.
-          const [quota, limit, allocated, nonPreemptible] = formatCells(r.resource, [
-            r.quota,
-            r.limit,
-            r.allocated,
-            r.nonPreemptible,
-          ]);
-          const [weight] = formatCells('weight', [r.weight]);
-          return (
-            <TableRow key={r.resource}>
-              <TableCell component="th" scope="row">
-                {r.label}
+    <TableContainer>
+      <Table size="small">
+        <TableHead>
+          <TableRow>
+            <TableCell>Resource</TableCell>
+            {COLUMNS.map(c => (
+              <TableCell key={c} align="right">
+                {c}
               </TableCell>
-              {[quota, limit, weight, allocated, nonPreemptible].map((cell, i) => (
-                <TableCell key={COLUMNS[i]} align="right" title={cell.title}>
-                  {cell.text}
+            ))}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {resourceRows(queue).map(r => {
+            // One unit per row, so quota, limit and allocation compare at a glance.
+            const [quota, limit, allocated, nonPreemptible] = formatCells(r.resource, [
+              r.quota,
+              r.limit,
+              r.allocated,
+              r.nonPreemptible,
+            ]);
+            const [weight] = formatCells('weight', [r.weight]);
+            return (
+              <TableRow key={r.resource}>
+                <TableCell component="th" scope="row">
+                  {r.label}
                 </TableCell>
-              ))}
-            </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
+                {[quota, limit, weight, allocated, nonPreemptible].map((cell, i) => (
+                  <TableCell key={COLUMNS[i]} align="right">
+                    <FormattedText cell={cell} />
+                  </TableCell>
+                ))}
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }
 
-export function queueInfo(list: List) {
+const RELATION_TEXT = {
+  'list-loading': 'Loading',
+  'list-unavailable': 'Unavailable',
+  updating: 'Updating',
+};
+
+export function queueInfo(list: List, tree?: Tree) {
   return (item: KubeObject | null): NameValueTableRow[] => {
     if (!item) return [];
     const queue = asQueue(item);
     const rows: NameValueTableRow[] = [{ name: 'Priority', value: queue.priority }];
-    const state = detailState(queue, list);
+    const state = detailState(queue, list, tree);
     switch (state.kind) {
       case 'list-loading':
-      case 'list-unavailable': {
-        const text = state.kind === 'list-loading' ? 'Loading' : 'Unavailable';
+      case 'list-unavailable':
+      case 'updating': {
+        const text = RELATION_TEXT[state.kind];
         return [...rows, { name: 'Parent', value: text }, { name: 'Children', value: text }];
       }
-      case 'disagree':
-        return [...rows, { name: 'Status', value: DISAGREE_TEXT }];
-      case 'updating':
-        return [...rows, { name: 'Status', value: 'Updating' }];
+      case 'mismatch':
+        return [...rows, { name: 'Status', value: state.refreshing ? 'Updating' : DISAGREE_TEXT }];
       case 'ok': {
         const { parent, children } = state;
         return [
@@ -133,16 +143,15 @@ export function queueInfo(list: List) {
   };
 }
 
-export function queueSections(list: List) {
-  return (item: KubeObject): ReactNode[] => {
+export function queueSections(list: List, tree?: Tree) {
+  return (item: KubeObject | null): ReactNode[] => {
+    if (!item) return [];
     const queue = asQueue(item);
-    const { kind } = detailState(queue, list);
-    // Allocation is hidden while the two reads disagree: it may describe a different object.
+    const state = detailState(queue, list, tree);
+    // Allocation is hidden while the LIST holds another object: the GET may be the stale one.
     const body =
-      kind === 'disagree' ? (
-        <Typography>{DISAGREE_TEXT}</Typography>
-      ) : kind === 'updating' ? (
-        <Typography>Updating</Typography>
+      state.kind === 'mismatch' ? (
+        <Typography>{state.refreshing ? 'Updating' : DISAGREE_TEXT}</Typography>
       ) : (
         <ResourcesTable queue={queue} />
       );
@@ -158,6 +167,7 @@ export function QueueDetail() {
   const { name } = useParams<{ name: string }>();
   const cluster = K8s.useCluster() ?? undefined;
   const list = Queue.useList({ cluster });
+  const tree = useMemo(() => list.items && analyzeHierarchy(list.items), [list.items]);
   return (
     <DetailsGrid
       key={name}
@@ -165,8 +175,8 @@ export function QueueDetail() {
       name={name}
       noDefaultActions
       backLink={Router.createRouteURL('kai-queues')}
-      extraInfo={queueInfo(list)}
-      extraSections={queueSections(list)}
+      extraInfo={queueInfo(list, tree)}
+      extraSections={queueSections(list, tree)}
     />
   );
 }

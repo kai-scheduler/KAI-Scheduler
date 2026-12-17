@@ -17,6 +17,10 @@ const list = (
 
 const team = queueJson('team', { parentQueue: 'org' });
 const org = queueJson('org');
+const dept = queueJson('dept');
+const A = queueJson('team', { parentQueue: 'org' }, undefined, 'uid-a');
+const B = queueJson('team', { parentQueue: 'dept' }, undefined, 'uid-b');
+const aInDept = queueJson('team', { parentQueue: 'dept' }, undefined, 'uid-a');
 
 describe('detailState', () => {
   it.each<[string, Json, ReturnType<typeof list>, DetailState]>([
@@ -33,27 +37,49 @@ describe('detailState', () => {
       list([org, team], { errors: [{ message: 'forbidden' }] }),
       { kind: 'list-unavailable' },
     ],
-    // GET arrived first: the list has not seen the queue yet, or still has its old parent.
-    ['GET newer, queue not yet listed', team, list([org]), { kind: 'disagree' }],
+    // A and B share a name but are different objects (deleted and recreated, under another parent).
+    ['deleted', A, list([org, dept]), { kind: 'mismatch', refreshing: false }],
+    ['replaced, GET older', A, list([org, dept, B]), { kind: 'mismatch', refreshing: false }],
     [
-      'GET newer, parent changed',
-      team,
-      list([org, queueJson('team', { parentQueue: 'other' })]),
-      { kind: 'disagree' },
-    ],
-    // LIST arrived first: the queue was deleted, or deleted and recreated under the same name.
-    ['LIST newer, queue deleted', team, list([org]), { kind: 'disagree' }],
-    [
-      'LIST newer, queue recreated',
-      team,
-      list([org, queueJson('team', { parentQueue: 'org' }, undefined, 'uid-new')]),
-      { kind: 'disagree' },
+      'deleted while refreshing',
+      A,
+      list([org, dept], { isFetching: true }),
+      { kind: 'mismatch', refreshing: true },
     ],
     [
-      'disagreement during a refresh',
-      team,
-      list([org], { isFetching: true }),
+      'replaced while refreshing',
+      A,
+      list([org, dept, B], { isFetching: true }),
+      { kind: 'mismatch', refreshing: true },
+    ],
+    [
+      'GET caught up after replacement',
+      B,
+      list([org, dept, B]),
+      { kind: 'ok', parent: { name: 'dept' }, children: [] },
+    ],
+    ['new queue, LIST older', B, list([org, dept]), { kind: 'mismatch', refreshing: false }],
+    ['replacement, LIST older', B, list([org, dept, A]), { kind: 'mismatch', refreshing: false }],
+    [
+      'new queue, LIST caught up',
+      B,
+      list([org, dept, B]),
+      { kind: 'ok', parent: { name: 'dept' }, children: [] },
+    ],
+    // Same object, reparented: only the relationships are in flux.
+    ['reparented, LIST first', A, list([org, dept, aInDept]), { kind: 'updating' }],
+    ['reparented, GET first', aInDept, list([org, dept, A]), { kind: 'updating' }],
+    [
+      'reparented while refreshing',
+      A,
+      list([org, dept, aInDept], { isFetching: true }),
       { kind: 'updating' },
+    ],
+    [
+      'reparented, snapshots agree',
+      aInDept,
+      list([org, dept, aInDept]),
+      { kind: 'ok', parent: { name: 'dept' }, children: [] },
     ],
     // Recovery: once both agree the relationships come back.
     ['agree', team, list([org, team]), { kind: 'ok', parent: { name: 'org' }, children: [] }],
