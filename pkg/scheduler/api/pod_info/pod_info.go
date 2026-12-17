@@ -112,6 +112,7 @@ type PodInfo struct {
 
 	BindRequest *bindrequest_info.BindRequestInfo
 
+	DraPodClaims      []*resourceapi.ResourceClaim
 	ResourceClaimInfo bindrequest_info.ResourceClaimInfo
 
 	ExtendedResourceClaim *ExtendedResourceClaim
@@ -561,6 +562,7 @@ func (pi *PodInfo) updatePodAdditionalFields(bindRequest *bindrequest_info.BindR
 	}
 
 	pi.HasDRAGPUClaim = slices.ContainsFunc(draPodClaims, resources.IsGpuResourceClaim)
+	pi.DraPodClaims = draPodClaims
 	if len(draPodClaims) > 0 {
 		draGpus := resources.ExtractDRAGPUResourcesFromClaims(draPodClaims)
 		pi.GpuRequirement.SetDraGpus(draGpus)
