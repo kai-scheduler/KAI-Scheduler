@@ -1,0 +1,6 @@
+kind: Performance
+body: |-
+  Reuse node scores and predicate results across scheduler simulations to reduce reclaim and preemption time.
+custom:
+  Author: "davidLif"
+  Issue: "3066"
