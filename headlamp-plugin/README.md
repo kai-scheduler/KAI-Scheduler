@@ -15,8 +15,7 @@ repository, so it can later move to a repository of its own (for example with
 
 ## Status
 
-This is a scaffold: the sidebar section and an empty landing page, with no
-resource views yet.
+- Queues: hierarchy and detail pages for the active cluster.
 
 ## Adding a view
 
