@@ -1,0 +1,172 @@
+// Copyright 2026 NVIDIA CORPORATION
+// SPDX-License-Identifier: Apache-2.0
+
+import { K8s, Router } from '@kinvolk/headlamp-plugin/lib';
+import {
+  DetailsGrid,
+  Link,
+  NameValueTableRow,
+  SectionBox,
+} from '@kinvolk/headlamp-plugin/lib/CommonComponents';
+import Table from '@mui/material/Table';
+import TableBody from '@mui/material/TableBody';
+import TableCell from '@mui/material/TableCell';
+import TableHead from '@mui/material/TableHead';
+import TableRow from '@mui/material/TableRow';
+import Typography from '@mui/material/Typography';
+import { ReactNode } from 'react';
+import { useParams } from 'react-router-dom';
+import { detailState } from './detail';
+import { KaiQueue, Queue } from './queue';
+import { warningText } from './tree';
+import { formatCells, resourceRows } from './units';
+
+type KubeObject = InstanceType<typeof K8s.cluster.KubeObject>;
+type List = { items: KubeObject[] | null; errors: unknown[] | null; isFetching?: boolean };
+
+export const DISAGREE_TEXT =
+  'Queue details and the queue list disagree. Refresh to confirm the current state.';
+
+// DetailsGrid may hand over a generic custom resource; read it as a Queue either way.
+const asQueue = (item: KubeObject) =>
+  item instanceof Queue ? item : new Queue(item.jsonData as KaiQueue, item.cluster);
+
+const queueLink = (name: string) => (
+  <Link routeName="kai-queue-detail" params={{ name }}>
+    {name}
+  </Link>
+);
+
+const COLUMNS = ['Quota', 'Limit', 'Over-quota weight', 'Allocated', 'Allocated (non-preemptible)'];
+
+function ResourcesTable({ queue }: { queue: Queue }) {
+  return (
+    <Table size="small">
+      <TableHead>
+        <TableRow>
+          <TableCell>Resource</TableCell>
+          {COLUMNS.map(c => (
+            <TableCell key={c} align="right">
+              {c}
+            </TableCell>
+          ))}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {resourceRows(queue).map(r => {
+          // One unit per row, so quota, limit and allocation compare at a glance.
+          const [quota, limit, allocated, nonPreemptible] = formatCells(r.resource, [
+            r.quota,
+            r.limit,
+            r.allocated,
+            r.nonPreemptible,
+          ]);
+          const [weight] = formatCells('weight', [r.weight]);
+          return (
+            <TableRow key={r.resource}>
+              <TableCell component="th" scope="row">
+                {r.label}
+              </TableCell>
+              {[quota, limit, weight, allocated, nonPreemptible].map((cell, i) => (
+                <TableCell key={COLUMNS[i]} align="right" title={cell.title}>
+                  {cell.text}
+                </TableCell>
+              ))}
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
+  );
+}
+
+export function queueInfo(list: List) {
+  return (item: KubeObject | null): NameValueTableRow[] => {
+    if (!item) return [];
+    const queue = asQueue(item);
+    const rows: NameValueTableRow[] = [{ name: 'Priority', value: queue.priority }];
+    const state = detailState(queue, list);
+    switch (state.kind) {
+      case 'list-loading':
+      case 'list-unavailable': {
+        const text = state.kind === 'list-loading' ? 'Loading' : 'Unavailable';
+        return [...rows, { name: 'Parent', value: text }, { name: 'Children', value: text }];
+      }
+      case 'disagree':
+        return [...rows, { name: 'Status', value: DISAGREE_TEXT }];
+      case 'updating':
+        return [...rows, { name: 'Status', value: 'Updating' }];
+      case 'ok': {
+        const { parent, children } = state;
+        return [
+          ...rows,
+          {
+            name: 'Parent',
+            value: !parent ? (
+              'None'
+            ) : (
+              <>
+                {/* A missing parent has no page to link to. */}
+                {parent.warning?.kind === 'missing-parent' ? parent.name : queueLink(parent.name)}
+                {parent.warning && (
+                  <Typography component="div" variant="caption" color="warning.main">
+                    {warningText(parent.warning)}
+                  </Typography>
+                )}
+              </>
+            ),
+          },
+          {
+            name: 'Children',
+            value: children.length
+              ? children.map((c, i) => (
+                  <span key={c}>
+                    {i > 0 && ', '}
+                    {queueLink(c)}
+                  </span>
+                ))
+              : 'None',
+          },
+        ];
+      }
+    }
+  };
+}
+
+export function queueSections(list: List) {
+  return (item: KubeObject): ReactNode[] => {
+    const queue = asQueue(item);
+    const { kind } = detailState(queue, list);
+    // Allocation is hidden while the two reads disagree: it may describe a different object.
+    const body =
+      kind === 'disagree' ? (
+        <Typography>{DISAGREE_TEXT}</Typography>
+      ) : kind === 'updating' ? (
+        <Typography>Updating</Typography>
+      ) : (
+        <ResourcesTable queue={queue} />
+      );
+    return [
+      <SectionBox key="resources" title="Resources">
+        {body}
+      </SectionBox>,
+    ];
+  };
+}
+
+export function QueueDetail() {
+  const { name } = useParams<{ name: string }>();
+  const cluster = K8s.useCluster() ?? undefined;
+  const list = Queue.useList({ cluster });
+  return (
+    <DetailsGrid
+      key={name}
+      resourceType={Queue}
+      name={name}
+      noDefaultActions
+      backLink={Router.createRouteURL('kai-queues')}
+      extraInfo={queueInfo(list)}
+      extraSections={queueSections(list)}
+    />
+  );
+}

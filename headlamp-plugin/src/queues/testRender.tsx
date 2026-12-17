@@ -6,11 +6,14 @@
 import { theme } from '@kinvolk/headlamp-plugin/lib/components/TestHelpers/theme';
 import { ThemeProvider } from '@mui/material/styles';
 import { render, screen, within } from '@testing-library/react';
-import { ReactElement } from 'react';
+import { ReactElement, ReactNode } from 'react';
 
 // SectionBox reads Headlamp's theme extensions and crashes under the default MUI theme.
-export const renderWithTheme = (ui: ReactElement) =>
-  render(<ThemeProvider theme={theme}>{ui}</ThemeProvider>);
+// The theme is a wrapper so it survives rerender().
+const Themed = ({ children }: { children: ReactNode }) => (
+  <ThemeProvider theme={theme}>{children}</ThemeProvider>
+);
+export const renderWithTheme = (ui: ReactElement) => render(ui, { wrapper: Themed });
 
 // Text of the cell in the table row that holds `rowText`, under the column header `column`.
 export function cellText(rowText: string, column: string): string {
