@@ -50,6 +50,10 @@ tests:
       - exists:
           path: data["kai-service-resources.json"]
       - exists:
+          path: data["kai-cluster-resources.json"]
+      - exists:
+          path: data["kai-podgroups.json"]
+      - exists:
           path: data["kubernetes-apiserver-scale.json"]
       - matchRegex:
           path: data["kai-scheduler-internals.json"]
@@ -66,3 +70,12 @@ tests:
       - matchRegex:
           path: data["kai-queues-allocation.json"]
           pattern: '"name": "metrics_prefix"'
+      - matchRegex:
+          path: data["kai-cluster-resources.json"]
+          pattern: '"title": "KAI Cluster Resources"'
+      - matchRegex:
+          path: data["kai-podgroups.json"]
+          pattern: '"title": "KAI PodGroups"'
+      - matchRegex:
+          path: data["kai-podgroups.json"]
+          pattern: '\$\{metrics_prefix\}_queue_running_podgroups'

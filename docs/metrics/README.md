@@ -40,6 +40,11 @@ dives:
   network, and process metrics for KAI pods.
 - `kai-controller-runtime-workqueues.json`: controller-runtime reconciliation
   and workqueue latency/backlog metrics.
+- `kai-cluster-resources.json`: cluster node GPU/CPU/memory capacity and
+  allocatable resources, KAI-allocated resources, allocation ratio, node
+  readiness, and allocated GPUs by queue.
+- `kai-podgroups.json`: running and pending PodGroups by queue and total, plus
+  PodGroups acted on vs scheduled by action.
 - `kubernetes-apiserver-scale.json`: Kubernetes API server request rate,
   latency, errors, in-flight requests, API Priority and Fairness, and
   storage/etcd signals during scale tests.
