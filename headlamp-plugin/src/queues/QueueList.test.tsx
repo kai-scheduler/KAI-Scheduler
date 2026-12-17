@@ -207,13 +207,16 @@ describe('QueueList cells', () => {
   });
 
   // Exceptional values carry an explanation that keyboard users can reach.
-  it.each<[string, string]>([
-    ['unreported', 'No allocation status reported.'],
-    ['mig', 'Partial total. Not converted: nvidia.com/mig-1g.5gb: 1'],
-  ])('%s explains its allocation', (row, explanation) => {
+  // The visible value stays the cell's name; the explanation is its description.
+  it.each<[string, string, string, string]>([
+    ['unreported', CPU, '— / 2', 'No allocation status reported.'],
+    ['mig', GPU, '0 +1 unconverted / 2', 'Partial total. Not converted: nvidia.com/mig-1g.5gb: 1'],
+  ])('%s / %s = %s explains its allocation', (row, column, name, explanation) => {
     renderList({ items, errors: null });
+    expect(cellText(row, column)).toBe(name);
     const tr = screen.getByText(row).closest('tr')!;
-    const explained = within(tr).getAllByLabelText(explanation);
-    for (const el of explained) expect(el.tabIndex).toBe(0);
+    const cell = within(tr).getByRole('cell', { name });
+    const explained = within(cell).getAllByRole('generic', { description: explanation });
+    expect(explained.map(el => [el.textContent, el.tabIndex])).toEqual([[name.split(' / ')[0], 0]]);
   });
 });

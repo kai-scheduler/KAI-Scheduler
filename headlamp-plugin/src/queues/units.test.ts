@@ -151,6 +151,34 @@ describe('formatCells', () => {
   });
 });
 
+// One bad whole-GPU quantity makes the total unknown, but the explanation still names only the
+// bad key and keeps the unconverted MIG/DRA entries.
+describe.each<['allocated' | 'allocatedNonPreemptible', 'allocated' | 'nonPreemptible']>([
+  ['allocated', 'allocated'],
+  ['allocatedNonPreemptible', 'nonPreemptible'],
+])('an invalid GPU quantity in %s', (field, column) => {
+  it.each<[string, QuantityMap, string]>([
+    [
+      'beside a valid GPU and a MIG slice',
+      { 'nvidia.com/gpu': '1e999', 'amd.com/gpu': '2', 'nvidia.com/mig-1g.5gb': '1' },
+      'Unparsable value `nvidia.com/gpu: 1e999`. Not converted: nvidia.com/mig-1g.5gb: 1',
+    ],
+    [
+      'beside a DRA class',
+      { 'amd.com/gpu': 'lots', 'gpu.nvidia.com': '2' },
+      'Unparsable value `amd.com/gpu: lots`. Not converted: gpu.nvidia.com: 2',
+    ],
+    [
+      'in both whole-GPU keys',
+      { 'nvidia.com/gpu': 'x', 'amd.com/gpu': 'y' },
+      'Unparsable value `nvidia.com/gpu: x, amd.com/gpu: y`',
+    ],
+  ])('%s', (_label, map, title) => {
+    const gpu = resourceRows({ status: { [field]: map } })[0];
+    expect(formatCells('gpu', [gpu[column]])).toEqual([{ text: '—', title }]);
+  });
+});
+
 describe('resourceRows', () => {
   const spec: QueueSpec = { resources: { gpu: { quota: 4 }, cpu: { quota: 2000 } } };
   const byResource = (status: Parameters<typeof resourceRows>[0]['status']) =>

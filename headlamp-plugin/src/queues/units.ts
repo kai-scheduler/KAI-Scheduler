@@ -15,7 +15,7 @@ export type Cell =
   | { kind: 'unlimited' }
   | { kind: 'unset' }
   | { kind: 'unknown' }
-  | { kind: 'invalid'; raw: string }
+  | { kind: 'invalid'; raw: string; unconverted?: Array<[string, string]> }
   | { kind: 'value'; value: number; unconverted?: Array<[string, string]> };
 
 export type ResourceRow = {
@@ -109,6 +109,9 @@ function formatNumber(value: number, decimals: number, unit: string): string {
   return unit ? `${text} ${unit}` : text;
 }
 
+const notConverted = (entries: Array<[string, string]>) =>
+  `Not converted: ${entries.map(([k, v]) => `${k}: ${v}`).join(', ')}`;
+
 function formatCell(cell: Cell, decimals: number, unit: string, scale: number): Formatted {
   switch (cell.kind) {
     case 'unlimited':
@@ -117,8 +120,13 @@ function formatCell(cell: Cell, decimals: number, unit: string, scale: number): 
       return { text: '0 (not set)' };
     case 'unknown':
       return { text: '—', title: 'No allocation status reported.' };
-    case 'invalid':
-      return { text: '—', title: `Unparsable value \`${cell.raw}\`` };
+    case 'invalid': {
+      const title = `Unparsable value \`${cell.raw}\``;
+      return {
+        text: '—',
+        title: cell.unconverted ? `${title}. ${notConverted(cell.unconverted)}` : title,
+      };
+    }
   }
   if (Number.isNaN(cell.value)) return { text: '—', title: 'Unparsable value' };
   const text = formatNumber(cell.value / scale, decimals, unit);
@@ -126,7 +134,7 @@ function formatCell(cell: Cell, decimals: number, unit: string, scale: number): 
   if (extra.length === 0) return { text };
   return {
     text: `${text} +${extra.length} unconverted`,
-    title: `Partial total. Not converted: ${extra.map(([k, v]) => `${k}: ${v}`).join(', ')}`,
+    title: `Partial total. ${notConverted(extra)}`,
   };
 }
 
@@ -157,13 +165,15 @@ function statusCell(
   const map = status[field];
   if (res === 'gpu') {
     const { units, unconverted } = gpuStatus(map);
+    const extra = unconverted.length ? { unconverted } : {};
     if (Number.isNaN(units)) {
-      const raw = WHOLE_GPU_KEYS.filter(k => map?.[k] !== undefined).map(k => String(map?.[k]));
-      return { kind: 'invalid', raw: raw.join(', ') };
+      // Name only the quantities that failed; valid ones need no diagnosis.
+      const bad = WHOLE_GPU_KEYS.flatMap(k =>
+        map?.[k] !== undefined && Number.isNaN(parseQuantity(map[k])) ? [`${k}: ${map[k]}`] : []
+      );
+      return { kind: 'invalid', raw: bad.join(', '), ...extra };
     }
-    return unconverted.length
-      ? { kind: 'value', value: units, unconverted }
-      : { kind: 'value', value: units };
+    return { kind: 'value', value: units, ...extra };
   }
   const value = res === 'cpu' ? cpuCores(map) : memoryMB(map);
   return Number.isNaN(value)

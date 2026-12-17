@@ -1,7 +1,8 @@
 // Copyright 2026 NVIDIA CORPORATION
 // SPDX-License-Identifier: Apache-2.0
 
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -75,10 +76,30 @@ const GenericQueue = K8s.crd.makeCustomResourceClass({
   isNamespaced: false,
 });
 
+// The distinct queue under `org`, with one child, so the relationships render too.
+const familyJson = () => {
+  const json = distinctQueue();
+  return { ...json, spec: { ...json.spec, parentQueue: 'org' } };
+};
+const family = () =>
+  list([
+    new Queue(queueJson('org')),
+    new Queue(familyJson()),
+    q('kid', { parentQueue: 'distinct' }),
+  ]);
+
 describe.each<[string, () => Item]>([
-  ['Queue', () => new Queue(distinctQueue())],
-  ['generic custom resource', () => new GenericQueue(distinctQueue() as never)],
+  ['Queue', () => new Queue(familyJson())],
+  ['generic custom resource', () => new GenericQueue(familyJson() as never)],
 ])('resources of a %s item', (_label, item) => {
+  it('links its parent and children', () => {
+    renderDetail(item(), family());
+    expect(info('Priority')).toBe('0');
+    expect(info('Parent')).toBe('org');
+    expect(info('Children')).toBe('kid');
+    expect(links()).toEqual(['org', 'kid']);
+  });
+
   it.each<[string, string, string]>([
     ['GPU', 'Quota', '4'],
     ['GPU', 'Limit', '0 (not set)'],
@@ -92,20 +113,31 @@ describe.each<[string, () => Item]>([
     ['Memory', 'Limit', '0'],
     ['Memory', 'Allocated', '4.29 GB'],
   ])('%s / %s = %s', (row, column, expected) => {
-    renderDetail(item(), list([new Queue(distinctQueue())]));
+    renderDetail(item(), family());
     expect(cellText(row, column)).toBe(expected);
-    expect(info('Priority')).toBe('0');
   });
 });
 
-it('shows unknown allocation when the queue has no status', () => {
+it('shows unknown allocation when the queue has no status', async () => {
+  const user = userEvent.setup();
   renderDetail(q('fresh', { resources: { cpu: { quota: 1000 } } }), list([q('fresh')]));
   expect(cellText('CPU', 'Allocated')).toBe('—');
   expect(info('Priority')).toBe('100');
-  // The explanation is reachable by keyboard, not only by hovering.
-  const explained = screen.getAllByLabelText('No allocation status reported.');
-  expect(explained).toHaveLength(6);
-  for (const el of explained) expect(el.tabIndex).toBe(0);
+  // The visible value names the cell; the explanation describes it.
+  expect(screen.getAllByRole('cell', { name: '—' })).toHaveLength(6);
+  const explained = screen.getAllByRole('generic', {
+    description: 'No allocation status reported.',
+  });
+  expect(explained.map(el => el.textContent)).toEqual(Array(6).fill('—'));
+
+  // Keyboard focus opens the explanation; Escape closes it.
+  await user.tab();
+  expect(document.activeElement).toBe(explained[0]);
+  const tooltip = await screen.findByRole('tooltip');
+  expect(tooltip.textContent).toBe('No allocation status reported.');
+  expect(explained[0].getAttribute('aria-describedby')).toBe(tooltip.id);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
 });
 
 // DetailsGrid calls both callbacks with null while the GET loads or after it fails.
@@ -139,14 +171,14 @@ describe('relationships', () => {
       'parent and no children',
       team(),
       list([org(), team()]),
-      { Parent: 'org', Children: 'None' },
+      { Parent: 'org', Children: '-' },
       ['org'],
     ],
     [
       'root with children',
       org(),
       list([q('b', { parentQueue: 'org' }), org(), q('a', { parentQueue: 'org' })]),
-      { Parent: 'None', Children: 'a, b' },
+      { Parent: '-', Children: 'a, b' },
       ['a', 'b'],
     ],
     [
@@ -177,15 +209,19 @@ const gpu = (amount: string) => ({ allocated: { 'nvidia.com/gpu': amount } });
 // Same name, different objects: A under org with 1.5 GPUs, B under dept with 2.5.
 const A = () => q('team', { parentQueue: 'org' }, gpu('1500m'), 'uid-a');
 const B = () => q('team', { parentQueue: 'dept' }, gpu('2500m'), 'uid-b');
+// C replaces A under the same parent: only the uid tells them apart.
+const C = () => q('team', { parentQueue: 'org' }, gpu('2500m'), 'uid-c');
 const aInDept = () => q('team', { parentQueue: 'dept' }, gpu('1500m'), 'uid-a');
 const roots = () => [q('org'), q('dept')];
 const allocation = () => screen.queryByText(/^[12]\.5$/);
 
 describe('when details and list describe different queues', () => {
-  it.each<[string, Item, List, Item]>([
-    ['GET advances to the replacement', A(), list([...roots(), B()]), B()],
-    ['LIST advances to the replacement', B(), list([...roots(), A()]), B()],
-    ['LIST adds the new queue', B(), list(roots()), B()],
+  it.each<[string, Item, List, () => Queue]>([
+    ['GET advances to the replacement', A(), list([...roots(), B()]), B],
+    ['LIST advances to the replacement', B(), list([...roots(), A()]), B],
+    ['LIST adds the new queue', B(), list(roots()), B],
+    ['same parent, GET advances to the replacement', A(), list([...roots(), C()]), C],
+    ['same parent, LIST advances to the replacement', C(), list([...roots(), A()]), C],
   ])('%s: hides allocation and links, then shows the new queue', (_label, item, stale, next) => {
     const view = renderDetail(item, stale);
     expect(info('Status')).toBe(DISAGREE);
@@ -202,23 +238,25 @@ describe('when details and list describe different queues', () => {
     expect(hasResourceTable()).toBe(false);
     expect(allocation()).toBeNull();
 
-    view.rerender(<Detail item={next} l={list([...roots(), B()])} />);
+    const parent = next().spec.parentQueue;
+    view.rerender(<Detail item={next()} l={list([...roots(), next()])} />);
     expect(screen.queryByText(DISAGREE)).toBeNull();
     expect(screen.queryByText('Updating')).toBeNull();
-    expect(info('Parent')).toBe('dept');
-    expect(links()).toEqual(['dept']);
+    expect(info('Parent')).toBe(parent);
+    expect(links()).toEqual([parent]);
     expect(cellText('GPU', 'Allocated')).toBe('2.5');
     expect(screen.queryByText('1.5')).toBeNull();
-    expect(screen.queryByText('org')).toBeNull();
   });
 });
 
 describe('when the queue is being reparented', () => {
+  // The LIST copy of A carries another allocation, so a value read from it would show 2.5.
+  const listedA = (parentQueue: string) => q('team', { parentQueue }, gpu('2500m'), 'uid-a');
   it.each<[string, Item, List]>([
-    ['LIST first', A(), list([...roots(), aInDept()])],
-    ['GET first', aInDept(), list([...roots(), A()])],
-    ['LIST first, refreshing', A(), list([...roots(), aInDept()], { isFetching: true })],
-    ['GET first, refreshing', aInDept(), list([...roots(), A()], { isFetching: true })],
+    ['LIST first', A(), list([...roots(), listedA('dept')])],
+    ['GET first', aInDept(), list([...roots(), listedA('org')])],
+    ['LIST first, refreshing', A(), list([...roots(), listedA('dept')], { isFetching: true })],
+    ['GET first, refreshing', aInDept(), list([...roots(), listedA('org')], { isFetching: true })],
   ])('%s: keeps allocation, relationships update, then converge', (_label, item, skewed) => {
     const view = renderDetail(item, skewed);
     expect(info('Parent')).toBe('Updating');
@@ -231,6 +269,24 @@ describe('when the queue is being reparented', () => {
     expect(screen.queryByText('Updating')).toBeNull();
     expect(info('Parent')).toBe('dept');
     expect(links()).toEqual(['dept']);
+    expect(cellText('GPU', 'Allocated')).toBe('1.5');
+  });
+});
+
+describe('when the LIST is denied after a load', () => {
+  it('keeps the allocation, drops cached links, then recovers', () => {
+    const cached = [...roots(), A(), q('kid', { parentQueue: 'team' })];
+    const forbidden = { errors: [{ message: 'forbidden' }] as never };
+    const view = renderDetail(A(), list(cached, forbidden));
+    expect(info('Parent')).toBe('Unavailable');
+    expect(info('Children')).toBe('Unavailable');
+    expect(links()).toEqual([]);
+    expect(cellText('GPU', 'Allocated')).toBe('1.5');
+
+    view.rerender(<Detail item={A()} l={list(cached)} />);
+    expect(info('Parent')).toBe('org');
+    expect(info('Children')).toBe('kid');
+    expect(links()).toEqual(['org', 'kid']);
     expect(cellText('GPU', 'Allocated')).toBe('1.5');
   });
 });

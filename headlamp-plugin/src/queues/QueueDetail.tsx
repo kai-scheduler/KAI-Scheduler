@@ -113,7 +113,7 @@ export function queueInfo(list: List, tree?: Tree) {
           {
             name: 'Parent',
             value: !parent ? (
-              'None'
+              '-'
             ) : (
               <>
                 {/* A missing parent has no page to link to. */}
@@ -135,7 +135,7 @@ export function queueInfo(list: List, tree?: Tree) {
                     {queueLink(c)}
                   </span>
                 ))
-              : 'None',
+              : '-',
           },
         ];
       }
