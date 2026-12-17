@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.18.11] - 2026-12-17
+
+### Fixed
+- Binder plugins exchange fractional GPU data as an object; configmaps created after all pre-binds
+- Accept equivalent GPU memory quantities in NvFractions mutation [#2868](https://github.com/kai-scheduler/KAI-Scheduler/issues/2868) [gaoyk19](https://github.com/gaoyk19)
+- Scheduler rejects per-device GPU memory requests that exceed the capacity of a single GPU [#2876](https://github.com/kai-scheduler/KAI-Scheduler/issues/2876) [gaoyk19](https://github.com/gaoyk19)
+- Shared DRA ResourceClaims keep their live allocation when a pod is re-allocated after a statement rollback [#2924](https://github.com/kai-scheduler/KAI-Scheduler/issues/2924) [amitaekbote](https://github.com/amitaekbote)
+- Ray pod grouper now skips worker groups with suspend set (it read a non-existent suspended field), so a RayJob that deletes its workers no longer keeps them in the PodGroup minMember [#2669](https://github.com/kai-scheduler/KAI-Scheduler/issues/2669) [dundysm](https://github.com/dundysm)
+
 ## [v0.18.10] - 2026-12-10
 
 ### Changed
