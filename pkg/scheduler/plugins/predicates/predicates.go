@@ -107,6 +107,7 @@ type prePredicateCacheKey struct {
 type predicatesPlugin struct {
 	storageSchedulingEnabled bool
 
+	localFilters      k8s_internal.SessionPredicates
 	skipPredicates    SkipPredicates
 	prePredicateCache map[prePredicateCacheKey]cachedPrePredicateResult
 	ssn               *framework.Session
@@ -141,8 +142,22 @@ func (pp *predicatesPlugin) OnSessionOpen(ssn *framework.Session) {
 	ssn.AddPreemptScenarioValidatorFn(topologySpreadValidator)
 	ssn.AddConsolidationScenarioValidatorFn(topologySpreadValidator)
 
+	// Keep the complete set for prefilters and scenario validation. Only these
+	// filters depend solely on the pod and the current candidate node. In
+	// particular, an existing pod on another node can impose anti-affinity.
+	pp.localFilters = k8s_internal.SessionPredicates{}
+	otherFilters := k8s_internal.SessionPredicates{}
+	for name, predicate := range k8sPredicates {
+		switch name {
+		case predicates.PodFitsHostPorts, predicates.PodToleratesNodeTaints, predicates.NodeAffinity:
+			pp.localFilters[name] = predicate
+		default:
+			otherFilters[name] = predicate
+		}
+	}
+
 	ssn.AddPredicateFn(func(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
-		return pp.evaluateTaskOnPredicates(task, job, node, k8sPredicates,
+		return pp.evaluateTaskOnPredicates(task, job, node, otherFilters,
 			ssn.IsTaskAllocationOnNodeOverCapacityFn, ssn.IsRestrictNodeSchedulingEnabled, pp.skipPredicates)
 	})
 }
@@ -320,14 +335,47 @@ func (pp *predicatesPlugin) evaluateTaskOnPredicates(
 		task.NodeName = originalPodInfoNodeName
 	}()
 
-	k8sNodeInfo := node.PodAffinityInfo.(*cluster_info.K8sNodePodAffinityInfo).NodeInfo
-
 	if result := isTaskAllocationOnNodeOverCapacityFn(task, job, node); !result.IsSchedulable {
 		return common_info.NewFitError(task.Name, task.Namespace, node.Name,
 			fmt.Sprintf("node does not have enough capacity. Reason: %s, Details: %s",
 				result.Reason, result.Message))
 	}
 
+	if err := pp.ssn.CachedNodePredicate(predicatePluginName, task, node, func() error {
+		return pp.checkNode(task, node, skipPredicates)
+	}); err != nil {
+		return err
+	}
+	if err := runFilters(task, node, k8sPredicates, skipPredicates); err != nil {
+		return err
+	}
+
+	if isRestrictNodeSchedulingEnabled() {
+		gpuWorkerLabelKey := conf.GetConfig().GPUWorkerNodeLabelKey
+		cpuWorkerLabelKey := conf.GetConfig().CPUWorkerNodeLabelKey
+		if task.RequiresGPUNode() {
+			if _, found := node.Node.Labels[gpuWorkerLabelKey]; !found {
+				log.InfraLogger.V(6).Do(func() {
+					log.InfraLogger.Infof("Task <%s/%s> is a GPU job and will not be allocated to a non GPU <%s>",
+						task.Namespace, task.Name, node.Name)
+				})
+				return fmt.Errorf("gpu task: <%v/%v> can't run on non gpu nodes, node: <%v>", task.Namespace, task.Name, node.Name)
+			}
+		} else {
+			if _, found := node.Node.Labels[cpuWorkerLabelKey]; !found {
+				log.InfraLogger.V(6).Do(func() {
+					log.InfraLogger.Infof("Task <%s/%s> is a CPU job and will not be allocated to a GPU node <%s>",
+						task.Namespace, task.Name, node.Name)
+				})
+				return fmt.Errorf("cpu task: <%v/%v> can't run on non cpu nodes, node: <%v>", task.Namespace, task.Name, node.Name)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (pp *predicatesPlugin) checkNode(task *pod_info.PodInfo, node *node_info.NodeInfo, skipPredicates SkipPredicates) error {
 	fitError := node.PredicateByNodeResourcesType(task)
 	if fitError != nil {
 		return fitError
@@ -353,6 +401,13 @@ func (pp *predicatesPlugin) evaluateTaskOnPredicates(
 		return common_info.NewFitErrorByReasons(task.Name, task.Namespace, node.Name, err, reasons...)
 	}
 
+	return runFilters(task, node, pp.localFilters, skipPredicates)
+}
+
+func runFilters(task *pod_info.PodInfo, node *node_info.NodeInfo, k8sPredicates k8s_internal.SessionPredicates,
+	skipPredicates SkipPredicates) error {
+	k8sNodeInfo := node.PodAffinityInfo.(*cluster_info.K8sNodePodAffinityInfo).NodeInfo
+
 	for name, predicate := range k8sPredicates {
 		if !predicate.IsFilterRequired(task.Pod) {
 			log.InfraLogger.V(6).Do(func() {
@@ -375,28 +430,6 @@ func (pp *predicatesPlugin) evaluateTaskOnPredicates(
 
 		if !fit {
 			return common_info.NewFitErrorByReasons(task.Name, task.Namespace, node.Name, err, reasons...)
-		}
-	}
-
-	if isRestrictNodeSchedulingEnabled() {
-		gpuWorkerLabelKey := conf.GetConfig().GPUWorkerNodeLabelKey
-		cpuWorkerLabelKey := conf.GetConfig().CPUWorkerNodeLabelKey
-		if task.RequiresGPUNode() {
-			if _, found := node.Node.Labels[gpuWorkerLabelKey]; !found {
-				log.InfraLogger.V(6).Do(func() {
-					log.InfraLogger.Infof("Task <%s/%s> is a GPU job and will not be allocated to a non GPU <%s>",
-						task.Namespace, task.Name, node.Name)
-				})
-				return fmt.Errorf("gpu task: <%v/%v> can't run on non gpu nodes, node: <%v>", task.Namespace, task.Name, node.Name)
-			}
-		} else {
-			if _, found := node.Node.Labels[cpuWorkerLabelKey]; !found {
-				log.InfraLogger.V(6).Do(func() {
-					log.InfraLogger.Infof("Task <%s/%s> is a CPU job and will not be allocated to a GPU node <%s>",
-						task.Namespace, task.Name, node.Name)
-				})
-				return fmt.Errorf("cpu task: <%v/%v> can't run on non cpu nodes, node: <%v>", task.Namespace, task.Name, node.Name)
-			}
 		}
 	}
 

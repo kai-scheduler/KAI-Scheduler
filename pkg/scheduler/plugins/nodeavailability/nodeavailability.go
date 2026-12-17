@@ -24,7 +24,11 @@ func (pp *nodeAvailabilityPlugin) Name() string {
 }
 
 func (pp *nodeAvailabilityPlugin) OnSessionOpen(ssn *framework.Session) {
-	ssn.AddNodeOrderFn(pp.nodeOrderFn)
+	ssn.AddSharedNodeOrderFn(pp.nodeOrderFn, func(task *pod_info.PodInfo) (any, bool) {
+		// Shared GPUs, DRA devices and storage can have additional placement state.
+		return nil, (task.IsRegularGPURequest() || task.IsMigProfileRequest()) &&
+			len(task.ResourceClaimInfo) == 0 && len(task.GetAllStorageClaims()) == 0
+	})
 }
 
 func (pp *nodeAvailabilityPlugin) nodeOrderFn(task *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {
