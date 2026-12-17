@@ -66,6 +66,8 @@ This option is disabled by default.
 | topology | 500 | Topology-aware placement |
 | snapshot | 400 | Cluster state snapshot |
 | [sg-multinodegang](../plugins/multinodegang.md) | 350 | Scenario generator for reclaim, preempt and consolidation: victim sets that span several nodes |
+
+| [sg-nodelocalgreedy](../plugins/nodelocalgreedy.md) | 360 | Scenario generator for reclaim, preempt and consolidation: victims from one node at a time |
 | gpupack / gpuspread | 300 | GPU device packing or spreading (based on `placementStrategy.gpu`) |
 | nodeplacement | 200 | Node-level placement strategy |
 | gpusharingorder | 100 | GPU sharing order (binpack only) |
