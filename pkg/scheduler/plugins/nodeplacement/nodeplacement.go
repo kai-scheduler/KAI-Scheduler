@@ -69,7 +69,10 @@ func (pp *nodePlacementPlugin) OnSessionOpen(ssn *framework.Session) {
 	}
 
 	ssn.AddNodePreOrderFn(pp.nodePreOrderFn)
-	ssn.AddNodeOrderFn(pp.nodeOrderFn)
+	ssn.AddSharedNodeOrderFn(pp.nodeOrderFn, func(task *pod_info.PodInfo) (any, bool) {
+		// A change on another node can renormalize every binpack score.
+		return pp.podAllocatableRange[string(task.UID)], true
+	})
 }
 
 func (pp *nodePlacementPlugin) nodeOrderFn(task *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {
