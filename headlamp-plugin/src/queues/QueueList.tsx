@@ -73,7 +73,7 @@ export function QueueList() {
           </Typography>
         )}
         <TableContainer>
-          <Table size="small">
+          <Table size="small" sx={{ '& td, & th': { whiteSpace: 'nowrap' } }}>
             <TableHead>
               <TableRow>
                 <TableCell>Name</TableCell>
@@ -88,7 +88,7 @@ export function QueueList() {
             <TableBody>
               {rows.map(({ queue, depth, warning }) => (
                 <TableRow key={queue.metadata.uid ?? queue.metadata.name}>
-                  <TableCell component="th" scope="row" sx={{ wordBreak: 'break-word' }}>
+                  <TableCell component="th" scope="row">
                     <Box pl={Math.min(depth, MAX_INDENT) * 2}>
                       <Link routeName="kai-queue-detail" params={{ name: queue.metadata.name }}>
                         {queue.metadata.name}

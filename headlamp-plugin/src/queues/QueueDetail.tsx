@@ -45,7 +45,7 @@ const COLUMNS = ['Quota', 'Limit', 'Over-quota weight', 'Allocated', 'Allocated 
 function ResourcesTable({ queue }: { queue: Queue }) {
   return (
     <TableContainer>
-      <Table size="small">
+      <Table size="small" sx={{ '& td, & th': { whiteSpace: 'nowrap' } }}>
         <TableHead>
           <TableRow>
             <TableCell>Resource</TableCell>
