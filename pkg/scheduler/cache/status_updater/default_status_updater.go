@@ -179,6 +179,13 @@ func (su *defaultStatusUpdater) PreBind(pod *v1.Pod) {
 func (su *defaultStatusUpdater) Pipelined(pod *v1.Pod, podGroup *enginev2alpha2.PodGroup, message string) {
 	su.recorder.Eventf(pod, v1.EventTypeNormal, PodReasonPipelined, message)
 
+	// Only an unbound pod waits to bind to the node it was pipelined to. A bound pod is pipelined
+	// when consolidation, preempt or reclaim relocate a victim: it is evicted and replaced, never
+	// bound to the new node, so its PodScheduled condition must stay as it is.
+	if pod.Spec.NodeName != "" {
+		return
+	}
+
 	// Pod groups that opt out of MarkUnschedulable get no PodScheduled updates from the scheduler,
 	// so it must not write one here either: nothing would set it back if the pipeline is dropped.
 	var markUnschedulable *bool
