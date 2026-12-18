@@ -426,8 +426,12 @@ func (ni *NodeInfo) getSumOfReleasingSharedGPUs() (float64, int64) {
 }
 
 func (ni *NodeInfo) getGpuMemoryFractionalOnNode(memory int64) float64 {
-	exactFraction := float64(memory) / float64(ni.MemoryOfEveryGpuOnNode)
-	return math.Ceil(exactFraction*100) / 100
+	total := ni.MemoryOfEveryGpuOnNode
+	if total <= 0 {
+		return math.Ceil(float64(memory)/float64(total)*100) / 100
+	}
+	// Integer ceiling avoids float error such as 0.55*100 == 55.00000000000001.
+	return float64((memory*100+total-1)/total) / 100
 }
 
 func (ni *NodeInfo) fractionTaskGpusAllocatableDeviceCount(pod *pod_info.PodInfo) int64 {
