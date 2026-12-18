@@ -350,10 +350,14 @@ func (drap *draPlugin) allocateResourceClaim(task *pod_info.PodInfo, podClaim *v
 	resources.UpsertReservedFor(claim, task.Pod)
 
 	// If the claim info has already been allocated in the past (the deallocation was virtual), recover previous allocation data
+	// A live allocation wins: another consumer of a shared claim may have allocated it since.
 	allocatedFromMemory := false
-	if claimAllocationInfo, ok := task.ResourceClaimInfo[podClaim.Name]; ok && claimAllocationInfo.Allocation != nil {
-		claim.Status.Allocation = claimAllocationInfo.Allocation.DeepCopy()
-		allocatedFromMemory = true
+	if claim.Status.Allocation == nil {
+		claimAllocationInfo, ok := task.ResourceClaimInfo[podClaim.Name]
+		if ok && claimAllocationInfo.Allocation != nil && allocationMatchesNode(claimAllocationInfo.Allocation, node) {
+			claim.Status.Allocation = claimAllocationInfo.Allocation.DeepCopy()
+			allocatedFromMemory = true
+		}
 	}
 
 	if claim.Status.Allocation == nil {
@@ -404,6 +408,14 @@ func (drap *draPlugin) allocateResourceClaim(task *pod_info.PodInfo, podClaim *v
 	}
 
 	return nil
+}
+
+func allocationMatchesNode(allocation *resourceapi.AllocationResult, node *v1.Node) bool {
+	if allocation.NodeSelector == nil {
+		return true
+	}
+	ns, err := nodeaffinity.NewNodeSelector(allocation.NodeSelector)
+	return err == nil && ns.Match(node)
 }
 
 func (drap *draPlugin) deallocateResourceClaim(task *pod_info.PodInfo, podClaim *v1.PodResourceClaim) error {
