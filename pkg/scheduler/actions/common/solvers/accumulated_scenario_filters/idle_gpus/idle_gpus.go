@@ -175,7 +175,6 @@ func (ig *AccumulatedIdleGpus) updateWithVictim(task *pod_info.PodInfo, minIdleG
 	if len(ig.nodesNameToIdleGpus) == 0 {
 		return ""
 	}
-	// Like the topology-aware filter, ignore a victim on a node the filter was not given.
 	if _, found := ig.nodesNameToIdleGpus[task.NodeName]; !found {
 		return minIdleGpusRelevant
 	}

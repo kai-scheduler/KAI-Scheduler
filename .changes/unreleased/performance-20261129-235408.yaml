@@ -1,4 +1,4 @@
-kind: Fixed
+kind: Performance
 body: |-
   Reclaim, preempt and consolidation ignore idle GPUs on cordoned and NotReady nodes when filtering scenarios
 custom:
