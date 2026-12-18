@@ -4,11 +4,16 @@
 
 ## Decision requested
 
-Should KAI identify opportunities to free whole GPU nodes before a workload
-is waiting, using the existing `consolidation` action? We propose a read-only
-report that operators can enable per scheduling shard. It would show how
-often useful placements exist, which workloads would have to move and
-which policies prevent a move. Enabling reports would never authorize disruption.
+Should KAI report GPU fragmentation before a workload is waiting, even
+when no running workload can move? We propose a read-only scan in the
+existing `consolidation` action, enabled per scheduling shard. Each report
+answers two questions.
+
+1. Does a group of matching nodes have enough free GPUs in total to fill
+   one node, yet no single node with all its GPUs free?
+2. Could direct moves free all GPUs on one more node under the checks below?
+
+Enabling reports never authorizes disruption.
 
 This PR proposes a design only. The first implementation would add the
 reporting pass. Execution, richer cost policies and topology objectives
@@ -16,16 +21,20 @@ each need a separate review.
 
 ## Who benefits?
 
-Consider two nodes with two identical GPUs each. A one-GPU workload runs
-on each node. A new two-GPU Pod cannot use the two free devices together.
+In [#1311](https://github.com/kai-scheduler/KAI-Scheduler/issues/1311#issuecomment-4155150284),
+an inference fleet scales down unevenly. Suppose replicas A and B each
+occupy four GPUs on different eight-GPU nodes of the same model. Eight
+GPUs are free in total, but a new replica needs all eight on one node.
 
-| Placement | Node 1 | Node 2 | Free GPUs | Nodes with all GPUs free |
-| --- | --- | --- | ---: | ---: |
-| Current | A, free | B, free | 2 | 0 |
-| Projected if A moves | free, free | B, A | 2 | 1 |
+| Example after scale-in | Free GPUs by node | Full-node capacity split? | Relocation result |
+| --- | --- | --- | --- |
+| Both replicas protected | 4 + 4 | Yes | Neither replica can move under the policy |
+| A eligible, B protected | 4 + 4 | Yes | A can join B if the destination checks pass |
+| Both replicas on one node | 8 + 0 | No | One node already has all GPUs free |
+| A third Pod uses one GPU alongside A | 3 + 4 | No | Fewer than eight GPUs free in total |
 
-An operator can use the report to decide whether reclaiming a whole node
-justifies restarting A. The total number of free GPUs stays constant.
+The first two rows have identical GPU usage. Changing the protection policy
+changes the relocation result alone. The policies are illustrative.
 
 | Use case | Desired outcome | Evidence needed |
 | --- | --- | --- |
@@ -33,22 +42,22 @@ justifies restarting A. The total number of free GPUs stays constant.
 | A team expects a full-node training job | Prepare a node of the requested GPU model | All GPUs free on one node plus enough CPU and memory for the job |
 | A distributed job needs two nodes in one rack | Increase the number of racks that can host that job | Complete topology data and a feasible group placement |
 
-Phase 1 answers only the GPU-capacity part of the second case. A node
-with every allocatable GPU free of allocations and reservations can still
-host CPU workloads. Such a node may lack host memory for a training job or
-be ineligible for scale-down. A report makes no reservation for future jobs.
+Phase 1 covers GPU capacity for the first two cases. A GPU-empty node has
+no GPU allocations or reservations. It can still host CPU workloads, lack
+memory for a training job or be ineligible for scale-down. A report makes
+no reservation for future jobs.
 
 ## Policy and rollout
 
 | Phase | Operator decision | KAI behavior |
 | --- | --- | --- |
-| 1. Observe | Enable reports on a scheduling shard | Estimate direct moves and emit one summary per attempted scan |
+| 1. Observe | Enable reports on a scheduling shard | Measure free GPUs by node class, then search for direct moves |
 | 2. Execute under explicit policy | Select supported controllers, queues, maintenance windows and disruption limits | Recompute a plan, validate every step and stop safely on change |
 | 3. Compare costs | Choose a target workload shape and acceptable restart costs | Rank feasible plans by useful capacity and disruption |
 | 4. Include topology | Specify a topology level and required group size | Compare placements across complete domains, such as racks |
 
-Operators enable reporting per shard. Phase 1 uses the same PodGroup
-preemptibility and disruption checks as reactive consolidation. An effective
+Phase 1 applies the two PodGroup checks for preemptibility and disruption
+only when selecting movers. An effective
 [`kai.scheduler/safe-to-disrupt: "false"`](https://github.com/kai-scheduler/KAI-Scheduler/blob/9bf18ac152813ecf35ff95621680c69955a1f12c/docs/safe-to-disrupt/README.md)
 always wins. A fixed GPU resident prevents evacuating its node and still
 consumes capacity when that node is a destination.
@@ -62,10 +71,9 @@ consumes capacity when that node is a destination.
 | Batch Job | Owner permits restart, duplicate work is safe and lost progress is bounded |
 | Distributed training | Coordinate the PodGroup, account for every affected Pod and verify checkpoint and topology requirements |
 
-These are future admission requirements. A controller kind alone gives no
-guarantee of safe relocation. Phase 1 uses one narrow, reproducible workload
-profile to test the resource model. It makes no claim about a controller's
-ability to move a live workload.
+These are future admission requirements. Phase 1 counts all residents on
+the nodes in scope but estimates moves for a narrow workload profile.
+Resource fit alone cannot establish whether a live workload can move safely.
 
 ## How to compare plans
 
@@ -117,10 +125,11 @@ hard limit and cannot be inferred from that sum.
 
 [Current consolidation](https://github.com/kai-scheduler/KAI-Scheduler/blob/9bf18ac152813ecf35ff95621680c69955a1f12c/pkg/scheduler/actions/consolidation/consolidation.go)
 tries to place a pending PodGroup by reallocating victims. The proposed
-pass starts from a partially occupied node after that work finishes. Reusing
-the action gives reactive work priority and shares its session and deadline.
-A separate action would allow independent ordering and budgets. An external
-planner would have to reconstruct running and in-flight placements.
+pass measures free capacity after that work finishes, then looks for moves
+on the same snapshot. Reusing the action gives reactive work priority and
+shares its session and deadline. A separate action would allow independent
+ordering and budgets. An external planner would have to reconstruct running
+and in-flight placements.
 
 The following `SchedulingShard` fragment illustrates a **proposed** flag.
 Both the operator and scheduler must recognize it before the example works.
@@ -148,12 +157,58 @@ zone could open a maintenance window. Recheck the window before each disruption,
 skip missed windows and prevent overlapping runs. Phase 1 has no timer or cron
 dependency.
 
-### Workload eligibility and exclusions
+### Snapshot consistency
 
-Phase 1 requires no additional Pod annotation. On the copied PodGroup
-state, require both `IsPreemptibleJob()` and `IsSafeToDisrupt()` to pass.
-The latter defaults to true when `safe-to-disrupt` is absent. Non-preemptible
-and semi-preemptible groups remain fixed.
+The [default order](https://github.com/kai-scheduler/KAI-Scheduler/blob/9bf18ac152813ecf35ff95621680c69955a1f12c/pkg/scheduler/conf_util/scheduler_conf_util.go)
+runs `allocate` before `consolidation`. A newly assigned Pod can be
+[`Binding` in the current session](https://github.com/kai-scheduler/KAI-Scheduler/blob/9bf18ac152813ecf35ff95621680c69955a1f12c/pkg/scheduler/framework/session.go)
+while the [BindRequest becomes visible in the next snapshot](https://github.com/kai-scheduler/KAI-Scheduler/blob/9bf18ac152813ecf35ff95621680c69955a1f12c/pkg/scheduler/cache/cache.go).
+Check both views.
+
+1. Do not start if consolidation is disabled, its reactive pass tried a
+   commit (even a failed one), returned early or exhausted its budget.
+2. When due, copy shard-local node and resident state from the current
+   session, including reservations and earlier actions. Use no fresh cache
+   snapshot or API calls. Skip incomplete state, unconfirmed placements or
+   releases, and unresolved BindRequests. Match the Pod UID in a successful
+   request's owner reference and the selected node to an observed running
+   Pod. Handle terminal failures separately and skip if their allocation
+   state is uncertain. An empty request map alone is insufficient.
+3. Complete the capacity observation before selecting movers. Use the same
+   immutable input for both results and a private copy for projected moves.
+
+### Observing full-node fragmentation
+
+Group nodes in the shard by the exact value of the operator-maintained
+`nvidia.com/gpu.product` label and a positive allocatable count of scalar
+whole GPUs. Exclude nodes with missing, conflicting or mixed GPU model
+information, DRA, MIG, fractional devices, unknown GPU accounting, taints,
+unhealthy state or disabled scheduling. Count node exclusions by reason.
+Both observation and search cover only the remaining nodes. A split can
+therefore be reported even if a tainted node in the same shard has all
+its GPUs free. If every node is excluded, report both results as
+`skipped` with the exclusion counts and omit the split flag.
+
+For each group, count free GPUs on every node after allocations and
+reservations. Include fully occupied and GPU-empty nodes. Charge every
+resident regardless of controller, queue, volume or preemption policy.
+This includes Deployment and ReplicaSet Pods, protected serving replicas
+and Pods with volumes such as `emptyDir`.
+
+Report total free GPUs, the maximum free on any one node and the number of
+GPU-empty nodes. For a group with `C` allocatable GPUs per node, set
+`fullNodeCapacitySplit` when `totalFreeGPUs >= C` and
+`maxFreeGPUsPerNode < C`. This measures whether the group lacks a single
+node with all GPUs free despite having enough in aggregate. It says nothing
+about demand, host resources or whether a move would succeed.
+
+### Relocation eligibility and exclusions
+
+Apply these checks only when choosing movers. Phase 1 requires no additional
+Pod annotation. On the copied PodGroup state, require both
+`IsPreemptibleJob()` and `IsSafeToDisrupt()` to pass. The latter defaults
+to true when `safe-to-disrupt` is absent. Non-preemptible and semi-preemptible
+groups remain fixed.
 
 For example, the following StatefulSet fragment describes a test workload
 that needs no Kubernetes API credentials.
@@ -176,46 +231,23 @@ so reviewers can assess support for projected credentials.
   residents can belong to other queues.
 - Report the controller's desired replica count and restart safety as
   unevaluated. A single observed Pod in a PodGroup cannot establish either.
-- Use scalar whole GPUs of the same model and allocatable count. For the
-  first trial, require an operator-maintained `nvidia.com/gpu.product` node
-  label that identifies a single model on the node. Compare values exactly.
-  Exclude missing, conflicting or mixed model information, DRA, MIG and
-  fractional devices. Exclude nodes with taints, unknown GPU accounting,
-  unhealthy state or disabled scheduling.
 - Treat movers with volumes, host ports, unsupported resource requests,
   gang dependencies, required NUMA or topology placement as fixed. Charge
   every resident's resources even when it cannot move.
 
-### Snapshot consistency
+### Bounded relocation search
 
-The [default order](https://github.com/kai-scheduler/KAI-Scheduler/blob/9bf18ac152813ecf35ff95621680c69955a1f12c/pkg/scheduler/conf_util/scheduler_conf_util.go)
-runs `allocate` before `consolidation`. A newly assigned Pod can be
-[`Binding` in the current session](https://github.com/kai-scheduler/KAI-Scheduler/blob/9bf18ac152813ecf35ff95621680c69955a1f12c/pkg/scheduler/framework/session.go)
-while the [BindRequest becomes visible in the next snapshot](https://github.com/kai-scheduler/KAI-Scheduler/blob/9bf18ac152813ecf35ff95621680c69955a1f12c/pkg/scheduler/cache/cache.go).
-Check both views.
+If any resident has required inter-Pod affinity, required anti-affinity or
+hard topology spread, skip relocation for the shard and keep the completed
+observation. A third node can constrain a proposed move.
 
-1. Do not start if consolidation is disabled, its reactive pass tried a
-   commit (even a failed one), returned early or exhausted its budget.
-2. When due, copy shard-local node and resident state from the current
-   session, including reservations and earlier actions. Use no fresh cache
-   snapshot or API calls. Skip incomplete state, unconfirmed placements or
-   releases, and unresolved BindRequests. Match the Pod UID in a successful
-   request's owner reference and the selected node to an observed running
-   Pod. Handle terminal failures separately and skip if their allocation
-   state is uncertain. An empty request map alone is insufficient.
-3. For the first implementation, skip the entire scan if any resident has
-   required inter-Pod affinity, required anti-affinity or hard topology spread.
-   A third node can constrain the proposed placement. Measure skipped scans
-   by reason. If this prevents useful coverage, evaluate dependency tracking
-   before widening the scope.
-
-### Bounded search
-
-Group eligible nodes by GPU model and capacity. Ignore groups without enough
-combined free GPUs to free one node. Sort all partially occupied sources by
-mover count and then node name. Reject sources with fixed GPU allocations or
-reservations. The first feasible source minimizes mover count under these
-limits because every GPU Pod on that source moves exactly once.
+Search groups with at least one node's worth of free GPUs among partially
+occupied nodes. A group with `8 + 4 + 4` free on eight-GPU nodes already
+has one GPU-empty node, so the split flag is false. A move could still free
+a second node. Sort partially occupied sources across groups by mover count
+and then node name. Reject sources with fixed GPU allocations or reservations.
+The first feasible source minimizes mover count under these limits because
+every GPU Pod on that source moves exactly once.
 
 For each source, try direct destinations on already occupied nodes in the
 same group. Visit Pods and destinations in stable order. Check node selectors,
@@ -230,47 +262,82 @@ Proposed starting bounds need replay measurements.
 | --- | --- |
 | `--max-consolidation-preemptees` | Zero disables consolidation. In addition to reactive victim filtering, we propose capping movers at the smaller of four and a positive setting. With `-1` the planner still caps movers at four. |
 | 128 nodes or 4,096 Pods | Skip an oversized snapshot in full. |
-| 10,000 source, Pod and destination visits | Stop on exhaustion and discard partial work. |
-| 25 ms or remaining action time, whichever is smaller | Include snapshot construction and check cancellation during copying and branching. |
+| 10,000 source, Pod and destination visits | Stop the search and discard partial plans on exhaustion. |
+| 25 ms or remaining action time, whichever is smaller | Share one deadline across snapshot construction, observation and search. Check cancellation throughout. |
 
 ### Report and side effects
 
-Emit one structured log summary per attempt. The following example shows a
-resource-fit estimate. Existing victim filters and scenario validators can
-depend on a pending preemptor or a complete scenario. Keep them on the reactive
-path and identify missing checks in the report.
+Emit one structured log summary per attempt. Report every measured group
+and at most one candidate across the shard. Identify its group by model and
+capacity. The capacity counts always describe the original snapshot.
+The search stops at the first complete plan. When it returns a candidate,
+the report leaves relocation feasibility for every other group unspecified.
 
 ```json
 {
   "mode": "plan_only",
-  "status": "candidate",
-  "validation": "resource_model",
-  "gpuModel": "example-model",
-  "gpusPerNode": 2,
-  "source": "node-1",
-  "moves": [
-    {"pod": "batch/a-0", "podUID": "uid-a", "podGroup": "batch/a", "from": "node-1", "to": "node-2"}
-  ],
-  "affectedPodGroups": 1,
-  "affectedPods": 1,
-  "expectedEmptyNodeGain": 1,
-  "unevaluated": [
-    "ConsolidationVictimFilter", "ConsolidationScenarioValidator",
-    "disruptionBudget", "replacementAdmission", "controllerReadiness",
-    "desiredReplicaCount", "restartSafety"
-  ],
+  "capacity": {
+    "status": "measured",
+    "groups": [
+      {
+        "gpuModel": "example-model", "gpusPerNode": 8,
+        "totalFreeGPUs": 8, "maxFreeGPUsPerNode": 4,
+        "gpuEmptyNodes": 0, "fullNodeCapacitySplit": true
+      }
+    ],
+    "excludedNodes": {}
+  },
+  "relocation": {
+    "status": "candidate",
+    "validation": "resource_model",
+    "gpuModel": "example-model", "gpusPerNode": 8,
+    "source": "node-1",
+    "moves": [
+      {"pod": "serve/a-0", "podUID": "uid-a", "podGroup": "serve/a", "from": "node-1", "to": "node-2"}
+    ],
+    "affectedPodGroups": 1,
+    "affectedPods": 1,
+    "expectedEmptyNodeGain": 1,
+    "excluded": {"non_preemptible": 1},
+    "unevaluated": [
+      "ConsolidationVictimFilter", "ConsolidationScenarioValidator",
+      "disruptionBudget", "replacementAdmission", "controllerReadiness",
+      "desiredReplicaCount", "restartSafety"
+    ]
+  },
   "visits": 3,
-  "elapsedMs": 2,
-  "excluded": {"fixed_workload": 1}
+  "elapsedMs": 2
 }
 ```
 
-Use `skipped` with a reason for unsupported snapshots, `budget_exhausted`
-for interrupted scans and `no_plan_within_limits` for completed misses.
-None proves global infeasibility. Discard the search state. Never commit a
-statement, evict, bind, reserve, modify a claim or mutate shared placement
-state, including lazy caches. Later actions in the same cycle may immediately
-invalidate a report.
+If A is also non-preemptible, the same `capacity` object still applies.
+Only the `relocation` result changes.
+
+```json
+{
+  "status": "no_plan_within_limits",
+  "excluded": {"non_preemptible": 2}
+}
+```
+
+During mover selection, count each excluded GPU Pod once per applicable
+reason, including policy, unsupported controller and volume type. Counts can
+overlap. Existing victim filters and scenario validators can depend on a
+pending preemptor or a complete scenario. Keep them on the reactive path
+and identify missing checks as above.
+
+- If the snapshot is inconsistent, oversized or has no supported nodes,
+  mark both results `skipped` with a reason. If time runs out during copying
+  or counting, mark capacity `budget_exhausted` and relocation `skipped`.
+  Omit group measurements in either case. Missing observations are unknown.
+- Once measured, retain capacity even if relocation is `skipped` with a
+  reason or `budget_exhausted`. Discard partial plans. Use
+  `no_plan_within_limits` only for a completed search without a candidate.
+  None of these outcomes establishes global infeasibility.
+
+Discard the search state. Never commit a statement, evict, bind, reserve,
+modify a claim or mutate shared placement state, including lazy caches.
+Later actions in the same cycle may immediately invalidate a report.
 
 ## Execution contract for a later proposal
 
@@ -341,8 +408,10 @@ workloads marked restartable. The table records that earlier behavior.
 
 Reporting identified the same move in 20/20 eligible idle sessions and
 left four GPUs free on each node. Reactive consolidation selected the same
-move with and without the annotation. Repeat this comparison under the
-revised Phase 1 policy to verify that both cases yield the same candidate.
+move with and without the annotation. The prototype did not report a
+separate capacity observation. In a replay of the revised design, expect
+the same split in all four idle cases and the same candidate with or
+without the annotation when A is otherwise eligible.
 
 In a separate replay initialized **as if** the move had completed, KAI
 requested a bind in 20/20 cases, matching the already-packed control.
@@ -361,7 +430,14 @@ snapshot consistency check must skip that scan.
 | Interval `0s` on consecutive eligible cycles | Attempt a scan on each cycle. |
 | Positive interval | Scan on the first eligible cycle and wait at least the configured interval between attempts. |
 | Consolidation disabled, reactive commit attempted or budget exhausted | Skip the scan even with `0s`. |
-| Two half-full scalar nodes, one eligible mover, no pending job | One candidate with gain one. Replay returns the same move given sufficient budget. |
+| Two eight-GPU nodes with 4 + 4 free, both serving replicas protected, no pending job | Report eight free, maximum four, zero GPU-empty nodes and a split. Report both exclusions and no plan. |
+| Same placement with A eligible and able to join B | Preserve the capacity result. Report one deterministic candidate with gain one. |
+| Same 4 + 4 with a Deployment or a model cache on `emptyDir` as the only potential mover | Preserve the split. Count the controller or volume exclusion and return no plan. |
+| 3 + 4, 8 + 0 and 8 + 4 + 4 free on eight-GPU nodes | No split in any case. Only the last can gain another GPU-empty node. |
+| Four GPUs free in each of two different eight-GPU model groups or shards | Never combine them to report a split. |
+| Two matching nodes with 4 + 4 free and a third, tainted node with all eight GPUs free | Count one node excluded by taint. Report a split for the two observed nodes. |
+| All nodes in the shard have taints | Mark both results `skipped`, count the excluded nodes and omit all split flags. |
+| Two GPU model groups each have a feasible move | Report capacity for both and one candidate for its group. Leave the other group's relocation feasibility unspecified. |
 | Earlier `allocate` leaves a Pod `Binding` with no BindRequest in the snapshot | Skip. A successful request with a different Pod UID also fails the check. |
 | Otherwise eligible preemptible PodGroup with `safe-to-disrupt` unset or true | Report the same candidate in both cases without a per-Pod opt-in. |
 | Effective `safe-to-disrupt: "false"`, non-preemptible group or semi-preemptible group | Keep the workload fixed and report the exclusion reason. |
@@ -369,8 +445,10 @@ snapshot consistency check must skip that scan.
 | A fixed CPU-only Pod remains on the source | Preserve that Pod and count the node as GPU-empty after the projected move. |
 | Equal GPU counts with a missing or ambiguous model label | Exclude the affected node even if resource counts match. |
 | Mismatched GPU class, insufficient CPU, two movers sharing one final slot or use of an empty destination | Reject the branch without returning a partial plan. |
-| Hard anti-affinity on a third node, oversized input, deadline or visit exhaustion | Distinguish skipped scans from interrupted searches. Preserve the session and its caches. |
-| Replay representative idle and busy snapshots with reporting on and off | Compare cycle p50/p99, memory allocations, candidate rate and skip reasons. Verify zero additional API writes and identical scheduling decisions for frozen inputs. |
+| Hard anti-affinity on a third node | Keep the measured groups and skip relocation with a reason. |
+| Oversized or inconsistent snapshot, or timeout during counting | Publish no group counts or split flags. Identify the reason and skip relocation. |
+| Deadline or visit limit reached during search | Retain the complete observation. Report `budget_exhausted` without partial moves. |
+| Replay representative idle and busy snapshots with reporting on and off | Compare cycle p50/p99 and memory allocations. Record splits per measured group, candidates per completed search and skip reasons. Verify zero additional API writes and identical scheduling decisions for frozen inputs. |
 
 Repeat the replay on the target revision and a live scalar-GPU cluster.
 Publish the fixtures, manifests and exclusion counts with the implementation.
@@ -381,6 +459,7 @@ work and failures.
 ## Questions for reviewers
 
 1. Should the reporting pass share the consolidation budget or have its own action?
-2. Is gaining one GPU-empty node useful without a requested workload shape?
+2. Does the split signal help operators when every replica is protected?
+   Is gaining one GPU-empty node useful without a requested workload shape?
 3. Which first workload profile best represents your cluster? Would excluding
    injected service account volumes or DRA destinations prevent a useful trial?
