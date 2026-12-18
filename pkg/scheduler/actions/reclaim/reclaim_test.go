@@ -14,6 +14,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/integration_tests_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
@@ -4305,5 +4306,54 @@ func getTestsMetadata() []integration_tests_utils.TestTopologyMetadata {
 				},
 			},
 		},
+	}
+}
+
+func TestReclaimRepairsVictimQueues(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	controller := NewController(t)
+	defer controller.Finish()
+	defer gock.Off()
+	high := 100
+	top := test_utils.TestTopologyBasic{
+		Nodes:  map[string]nodes_fake.TestNodeBasic{"nd": {GPUs: 7}, "ne": {GPUs: 7}, "other": {GPUs: 4}},
+		Queues: []test_utils.TestQueueBasic{{Name: "a", DeservedGPUs: 8, Priority: &high}},
+		Mocks:  &test_utils.TestMock{CacheRequirements: &test_utils.CacheMocking{NumberOfCacheEvictions: 8, NumberOfPipelineActions: 16}},
+	}
+	add := func(q, name, node string, gpus float64, count int) {
+		job := &jobs_fake.TestJobBasic{Name: name, QueueName: q, Priority: constants.PriorityTrainNumber, RequiredGPUsPerTask: gpus}
+		for i := 0; i < count; i++ {
+			task := &tasks_fake.TestTaskBasic{State: pod_status.Pending}
+			if node != "" {
+				task.State = pod_status.Running
+				task.NodeName = node
+			}
+			job.Tasks = append(job.Tasks, task)
+		}
+		top.Jobs = append(top.Jobs, job)
+	}
+	// Two four-GPU tasks force evictions on both seven-GPU nodes.
+	add("a", "request", "", 4, 2)
+	for _, q := range []string{"b", "c", "f", "g", "d", "e"} {
+		quota := 2.0
+		if q == "d" || q == "e" {
+			quota = 1
+			add(q, "run"+q, "n"+q, 7, 1)
+		} else {
+			add(q, "run"+q, "other", 1, 1)
+		}
+		top.Queues = append(top.Queues, test_utils.TestQueueBasic{Name: q, DeservedGPUs: quota})
+		add(q, "wait"+q, "", 1, 1)
+	}
+	ssn := test_utils.BuildSession(top, controller)
+	canReclaim := ssn.CanReclaimResourcesFns[0]
+	var order []string
+	ssn.CanReclaimResourcesFns[0] = func(job *podgroup_info.PodGroupInfo) bool {
+		order = append(order, job.Name)
+		return canReclaim(job)
+	}
+	reclaim.New().Execute(ssn)
+	if len(order) < 3 || order[0] != "request" || order[1] != "waitd" || order[2] != "waite" {
+		t.Fatalf("expected both victim queues first after reclaim, got %v", order)
 	}
 }

@@ -16,11 +16,11 @@ import (
 // Each node contains either child queue nodes (for non-leaf queues) or jobs (for leaf queues).
 // This structure supports n-level queue hierarchies.
 type queueNode struct {
-	queue        *queue_info.QueueInfo
-	children     *scheduler_util.PriorityQueue // Contains *queueNode (for non-leaf) or *PodGroupInfo (for leaf)
-	needsReorder bool
-	parent       *queueNode // nil for root-level nodes
-	isLeaf       bool       // true if children contains jobs, false if it contains queue nodes
+	queue    *queue_info.QueueInfo
+	children *scheduler_util.PriorityQueue // Contains *queueNode (for non-leaf) or *PodGroupInfo (for leaf)
+	index    int
+	parent   *queueNode // nil for root-level nodes
+	isLeaf   bool       // true if children contains jobs, false if it contains queue nodes
 }
 
 // JobsOrderByQueues manages job ordering across an n-level queue hierarchy.
@@ -32,6 +32,7 @@ type JobsOrderByQueues struct {
 	rootNodes  *scheduler_util.PriorityQueue      // Top-level queue nodes (nodes with no parent)
 	queueNodes map[common_info.QueueID]*queueNode // All queue nodes by ID for quick lookup
 
+	pendingReorder    *queueNode
 	poppedJobsByQueue map[common_info.QueueID][]*podgroup_info.PodGroupInfo
 }
 
@@ -71,6 +72,8 @@ func (jo *JobsOrderByQueues) PopNextJob() *podgroup_info.PodGroupInfo {
 			jo.rootNodes.Len(), len(jo.queueNodes))
 	})
 
+	jo.repairPendingOrder()
+
 	// Traverse down the tree to find the best leaf node
 	leafNode := jo.traverseToLeaf(jo.rootNodes)
 	if leafNode == nil {
@@ -87,7 +90,6 @@ func (jo *JobsOrderByQueues) PopNextJob() *podgroup_info.PodGroupInfo {
 		jo.poppedJobsByQueue[leafNode.queue.UID] = append(jo.poppedJobsByQueue[leafNode.queue.UID], job)
 	}
 
-	// Handle cleanup and bubble up needsReorder
 	jo.handlePopFromNode(leafNode)
 
 	log.InfraLogger.V(7).Do(func() {
@@ -106,6 +108,8 @@ func (jo *JobsOrderByQueues) PushJob(job *podgroup_info.PodGroupInfo) {
 		return
 	}
 
+	jo.repairPendingOrder()
+
 	// Check if leaf node already exists
 	leafNode, found := jo.queueNodes[job.Queue]
 	needsLinking := !found
@@ -123,8 +127,7 @@ func (jo *JobsOrderByQueues) PushJob(job *podgroup_info.PodGroupInfo) {
 		jo.ensureAncestorChainForPush(leafNode, leafQueueInfo)
 	}
 
-	// Mark ancestors for reordering
-	jo.markAncestorsForReorder(leafNode)
+	jo.fixAncestors(leafNode)
 
 	log.InfraLogger.V(7).Do(func() {
 		log.InfraLogger.Infof("Pushed job: %v for queue %v", job.Name, leafQueueInfo.Name)
@@ -139,9 +142,9 @@ func (jo *JobsOrderByQueues) isRootQueue(queue *queue_info.QueueInfo) bool {
 // ensureRootNodesInitialized ensures the rootNodes priority queue is initialized.
 func (jo *JobsOrderByQueues) ensureRootNodesInitialized() {
 	if jo.rootNodes == nil {
-		jo.rootNodes = scheduler_util.NewPriorityQueue(
+		jo.rootNodes = scheduler_util.NewPriorityQueueWithIndex(
 			jo.buildNodeOrderFn(jo.options.VictimQueue),
-			scheduler_util.QueueCapacityInfinite)
+			scheduler_util.QueueCapacityInfinite, setQueueNodeIndex)
 	}
 }
 
@@ -204,19 +207,63 @@ func (jo *JobsOrderByQueues) traverseToLeaf(pq *scheduler_util.PriorityQueue) *q
 	return jo.traverseToLeaf(node.children)
 }
 
-// getNextNode retrieves the next node from a priority queue, handling reordering as needed.
+func setQueueNodeIndex(item interface{}, index int) {
+	item.(*queueNode).index = index
+}
+
+// RepairQueues repairs the pending Pop and all affected Reclaim paths together.
+func (jo *JobsOrderByQueues) RepairQueues(changedQueueIDs []common_info.QueueID) {
+	if jo.pendingReorder != nil {
+		changedQueueIDs = append(changedQueueIDs, jo.pendingReorder.queue.UID)
+	}
+
+	queuesToReorder := make(map[common_info.QueueID]struct{})
+	for _, id := range changedQueueIDs {
+		for queue := jo.ssn.ClusterInfo.Queues[id]; queue != nil; queue = jo.ssn.ClusterInfo.Queues[queue.ParentQueue] {
+			if _, found := queuesToReorder[queue.UID]; found {
+				break
+			}
+			queuesToReorder[queue.UID] = struct{}{}
+		}
+	}
+
+	for id := range queuesToReorder {
+		node := jo.queueNodes[id]
+		if node != nil && node.parent == nil {
+			jo.rebuildQueueHeaps(node, queuesToReorder)
+		}
+	}
+	if len(queuesToReorder) > 0 && jo.rootNodes != nil {
+		jo.rootNodes.Init()
+	}
+	jo.pendingReorder = nil
+}
+
+func (jo *JobsOrderByQueues) rebuildQueueHeaps(node *queueNode, queuesToReorder map[common_info.QueueID]struct{}) {
+	if node == nil || node.isLeaf {
+		return
+	}
+	for _, id := range node.queue.ChildQueues {
+		if _, needsReorder := queuesToReorder[id]; needsReorder {
+			jo.rebuildQueueHeaps(jo.queueNodes[id], queuesToReorder)
+		}
+	}
+	node.children.Init()
+}
+
+func (jo *JobsOrderByQueues) priorityQueueForNode(node *queueNode) *scheduler_util.PriorityQueue {
+	if node.parent == nil {
+		return jo.rootNodes
+	}
+	return node.parent.children
+}
+
 func (jo *JobsOrderByQueues) getNextNode(pq *scheduler_util.PriorityQueue) *queueNode {
 	if pq.Empty() {
 		return nil
 	}
 
 	node := pq.Peek().(*queueNode)
-
-	if node.needsReorder {
-		pq.Fix(0)
-		node.needsReorder = false
-		return jo.getNextNode(pq)
-	}
 
 	if node.children.Empty() {
 		// This should never happen as we prune empty nodes from the tree on handlePopFromNode.
@@ -233,7 +280,7 @@ func (jo *JobsOrderByQueues) getNextNode(pq *scheduler_util.PriorityQueue) *queu
 }
 
 // handlePopFromNode handles cleanup after popping a job from a leaf node.
-// If the node becomes empty, it's removed from its parent. Otherwise, ancestors are marked for reorder.
+// Defer the surviving path until the action has updated resource usage.
 func (jo *JobsOrderByQueues) handlePopFromNode(node *queueNode) {
 	if node.children.Len() == 0 {
 		// Remove this node from its parent
@@ -247,7 +294,7 @@ func (jo *JobsOrderByQueues) handlePopFromNode(node *queueNode) {
 		return
 	}
 
-	jo.markAncestorsForReorder(node)
+	jo.pendingReorder = node
 }
 
 // removeNodeFromParent removes a node from its parent's children priority queue.
@@ -260,10 +307,16 @@ func (jo *JobsOrderByQueues) removeNodeFromParent(node *queueNode) {
 	}
 }
 
-// markAncestorsForReorder marks all ancestors of a node (including itself) as needing reorder.
-func (jo *JobsOrderByQueues) markAncestorsForReorder(node *queueNode) {
-	for current := node; current != nil; current = current.parent {
-		current.needsReorder = true
+func (jo *JobsOrderByQueues) fixAncestors(node *queueNode) {
+	for ; node != nil && node.index >= 0; node = node.parent {
+		jo.priorityQueueForNode(node).Fix(node.index)
+	}
+}
+
+func (jo *JobsOrderByQueues) repairPendingOrder() {
+	if jo.pendingReorder != nil {
+		jo.fixAncestors(jo.pendingReorder)
+		jo.pendingReorder = nil
 	}
 }
 
@@ -271,6 +324,7 @@ func (jo *JobsOrderByQueues) markAncestorsForReorder(node *queueNode) {
 func (jo *JobsOrderByQueues) createLeafNode(queue *queue_info.QueueInfo) *queueNode {
 	return &queueNode{
 		queue: queue,
+		index: -1,
 		children: scheduler_util.NewPriorityQueue(func(l, r interface{}) bool {
 			if jo.options.VictimQueue {
 				return jo.ssn.VictimOrderFn(l, r)
@@ -285,9 +339,10 @@ func (jo *JobsOrderByQueues) createLeafNode(queue *queue_info.QueueInfo) *queueN
 func (jo *JobsOrderByQueues) createNonLeafNode(queue *queue_info.QueueInfo) *queueNode {
 	return &queueNode{
 		queue: queue,
-		children: scheduler_util.NewPriorityQueue(
+		index: -1,
+		children: scheduler_util.NewPriorityQueueWithIndex(
 			jo.buildNodeOrderFn(jo.options.VictimQueue),
-			scheduler_util.QueueCapacityInfinite,
+			scheduler_util.QueueCapacityInfinite, setQueueNodeIndex,
 		),
 		isLeaf: false,
 	}

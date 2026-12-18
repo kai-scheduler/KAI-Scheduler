@@ -33,15 +33,22 @@ type PriorityQueue struct {
 }
 
 type priorityQueue struct {
-	items  []interface{}
-	lessFn common_info.LessFn
+	items    []interface{}
+	lessFn   common_info.LessFn
+	setIndex func(interface{}, int)
 }
 
 func NewPriorityQueue(lessFn common_info.LessFn, maxQueueSize int) *PriorityQueue {
+	return NewPriorityQueueWithIndex(lessFn, maxQueueSize, nil)
+}
+
+func NewPriorityQueueWithIndex(lessFn common_info.LessFn, maxQueueSize int,
+	setIndex func(interface{}, int)) *PriorityQueue {
 	return &PriorityQueue{
 		queue: priorityQueue{
-			items:  make([]interface{}, 0),
-			lessFn: lessFn,
+			items:    make([]interface{}, 0),
+			lessFn:   lessFn,
+			setIndex: setIndex,
 		},
 		maxQueueSize: maxQueueSize,
 	}
@@ -74,6 +81,10 @@ func (q *PriorityQueue) Fix(index int) {
 	heap.Fix(&q.queue, index)
 }
 
+func (q *PriorityQueue) Init() {
+	heap.Init(&q.queue)
+}
+
 func (q *PriorityQueue) Empty() bool {
 	return q.queue.Len() == 0
 }
@@ -95,16 +106,26 @@ func (pq *priorityQueue) Less(i, j int) bool {
 
 func (pq priorityQueue) Swap(i, j int) {
 	pq.items[i], pq.items[j] = pq.items[j], pq.items[i]
+	if pq.setIndex != nil {
+		pq.setIndex(pq.items[i], i)
+		pq.setIndex(pq.items[j], j)
+	}
 }
 
 func (pq *priorityQueue) Push(x interface{}) {
 	(*pq).items = append((*pq).items, x)
+	if pq.setIndex != nil {
+		pq.setIndex(x, len(pq.items)-1)
+	}
 }
 
 func (pq *priorityQueue) Pop() interface{} {
 	old := (*pq).items
 	n := len(old)
 	item := old[n-1]
+	if pq.setIndex != nil {
+		pq.setIndex(item, -1)
+	}
 	(*pq).items = old[0 : n-1]
 	return item
 }
