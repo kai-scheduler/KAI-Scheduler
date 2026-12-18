@@ -5,7 +5,6 @@ package node_info
 
 import (
 	"fmt"
-	"math"
 	"strings"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -428,9 +427,11 @@ func (ni *NodeInfo) getSumOfReleasingSharedGPUs() (float64, int64) {
 func (ni *NodeInfo) getGpuMemoryFractionalOnNode(memory int64) float64 {
 	total := ni.MemoryOfEveryGpuOnNode
 	if total <= 0 {
-		return math.Ceil(float64(memory)/float64(total)*100) / 100
+		// GPU memory is unknown, so no fraction can be derived.
+		return 0
 	}
-	// Integer ceiling avoids float error such as 0.55*100 == 55.00000000000001.
+	// Integer ceiling (memory in MiB) avoids float error such as
+	// 0.55*100 == 55.00000000000001; memory*100 cannot overflow for MiB values.
 	return float64((memory*100+total-1)/total) / 100
 }
 

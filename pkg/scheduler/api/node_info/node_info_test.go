@@ -2035,7 +2035,29 @@ func TestNodeInfo_GetRequiredInitQuotaFractionIsNotRoundedUp(t *testing.T) {
 			}, vectorMap)
 
 			quota := node.GetRequiredInitQuota(pod)
-			assert.InDelta(t, 0.55, quota.Get(resource_info.GPUIndex), 1e-9)
+			assert.Equal(t, 0.55, quota.Get(resource_info.GPUIndex))
+		})
+	}
+}
+
+func TestNodeInfo_GetGpuMemoryFractionalOnNode(t *testing.T) {
+	tests := []struct {
+		name     string
+		total    int64
+		memory   int64
+		expected float64
+	}{
+		{"exact 55% of 80GiB", 81920, 45056, 0.55},
+		{"exact 55% of 40GiB", 40960, 22528, 0.55},
+		{"exact 55% of 16380MiB", 16380, 9009, 0.55},
+		{"non-exact value rounds up", 100000, 55100, 0.56},
+		{"full GPU", 81920, 81920, 1},
+		{"unknown GPU memory", 0, 1024, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			node := &NodeInfo{MemoryOfEveryGpuOnNode: tt.total}
+			assert.Equal(t, tt.expected, node.getGpuMemoryFractionalOnNode(tt.memory))
 		})
 	}
 }
