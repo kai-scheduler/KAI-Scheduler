@@ -173,6 +173,23 @@ func TestPipelinedSetsPodScheduledReason(t *testing.T) {
 	}
 }
 
+// Consolidation, preempt and reclaim pipeline a relocated victim to its new node, but the victim
+// is a bound pod that is evicted and replaced, so its PodScheduled condition must not change.
+func TestPipelinedLeavesBoundPodCondition(t *testing.T) {
+	su, recorder := newQueueOnlyStatusUpdater()
+	scheduled := v1.PodCondition{Type: v1.PodScheduled, Status: v1.ConditionTrue}
+	pod := newPendingPod(scheduled)
+	pod.Spec.NodeName = "node-old"
+	pod.Status.Phase = v1.PodRunning
+
+	su.Pipelined(pod, &enginev2alpha2.PodGroup{}, pipelinedMessage)
+
+	require.Len(t, recorder.Events, 1)
+	assert.Equal(t, "Normal Pipelined "+pipelinedMessage, <-recorder.Events)
+	assert.Equal(t, []v1.PodCondition{scheduled}, pod.Status.Conditions)
+	assert.Nil(t, queuedPodStatusPatch(t, su, pod))
+}
+
 func TestPipelinedPodReturnsToUnschedulable(t *testing.T) {
 	su, _ := newQueueOnlyStatusUpdater()
 	pod := newPendingPod(v1.PodCondition{
@@ -217,6 +234,8 @@ func TestRecordJobStatusEventKeepsPipelinedReason(t *testing.T) {
 	}
 	require.NotNil(t, pipelinedPod)
 	require.NotNil(t, pendingPod)
+	// The fake sets spec.nodeName from the task's node; a pipelined pod is not bound yet.
+	pipelinedPod.Spec.NodeName = ""
 
 	su, _ := newQueueOnlyStatusUpdater()
 	su.Pipelined(pipelinedPod, job.PodGroup, pipelinedMessage)
