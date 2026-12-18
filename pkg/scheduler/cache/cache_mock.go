@@ -202,15 +202,15 @@ func (mr *MockCacheMockRecorder) SnapshotSharedLister() *gomock.Call {
 }
 
 // TaskPipelined mocks base method.
-func (m *MockCache) TaskPipelined(task *pod_info.PodInfo, message string) {
+func (m *MockCache) TaskPipelined(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo, message string) {
 	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "TaskPipelined", task, message)
+	m.ctrl.Call(m, "TaskPipelined", task, job, message)
 }
 
 // TaskPipelined indicates an expected call of TaskPipelined.
-func (mr *MockCacheMockRecorder) TaskPipelined(task, message any) *gomock.Call {
+func (mr *MockCacheMockRecorder) TaskPipelined(task, job, message any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TaskPipelined", reflect.TypeOf((*MockCache)(nil).TaskPipelined), task, message)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TaskPipelined", reflect.TypeOf((*MockCache)(nil).TaskPipelined), task, job, message)
 }
 
 // WaitForCacheSync mocks base method.

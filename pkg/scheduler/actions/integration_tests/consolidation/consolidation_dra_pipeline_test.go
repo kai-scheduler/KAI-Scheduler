@@ -75,8 +75,8 @@ func TestConsolidationDoesNotReuseExclusiveDRAVictimDestination(t *testing.T) {
 	var evictions []string
 	var pipelines int
 	mockCache := session.Cache.(*cache.MockCache)
-	mockCache.EXPECT().TaskPipelined(gomock.Any(), gomock.Any()).
-		Do(func(_ *pod_info.PodInfo, _ string) { pipelines++ }).AnyTimes()
+	mockCache.EXPECT().TaskPipelined(gomock.Any(), gomock.Any(), gomock.Any()).
+		Do(func(_ *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, _ string) { pipelines++ }).AnyTimes()
 	mockCache.EXPECT().Evict(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(pod *v1.Pod, _ *podgroup_info.PodGroupInfo, _ eviction_info.EvictionMetadata, _ string) error {
 			evictions = append(evictions, pod.Name)
