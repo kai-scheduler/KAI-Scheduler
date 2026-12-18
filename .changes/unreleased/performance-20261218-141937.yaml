@@ -1,0 +1,6 @@
+kind: Performance
+body: |-
+  Speed up reclaim and consolidation by reusing node affinity matches and processing only newly added victims.
+custom:
+  Author: "davidLif"
+  Issue: "3070"
