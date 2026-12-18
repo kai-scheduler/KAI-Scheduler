@@ -97,7 +97,7 @@ func TestStatementCommitRestoresRunningPodWhenRelocationEvictionFails(t *testing
 	cache := schedulercache.NewMockCache(gomock.NewController(t))
 	cache.EXPECT().Evict(task.Pod, job, gomock.Any(), gomock.Any()).Return(evictionError)
 	var publishedPipeline bool
-	cache.EXPECT().TaskPipelined(task, gomock.Any()).Do(func(*pod_info.PodInfo, string) {
+	cache.EXPECT().TaskPipelined(task, job, gomock.Any()).Do(func(*pod_info.PodInfo, *podgroup_info.PodGroupInfo, string) {
 		publishedPipeline = true
 	}).MaxTimes(1)
 

@@ -457,7 +457,7 @@ func GetTestCacheMock(
 	}
 
 	if cacheRequirements.NumberOfPipelineActions != 0 {
-		cacheMock.EXPECT().TaskPipelined(Any(), Any()).
+		cacheMock.EXPECT().TaskPipelined(Any(), Any(), Any()).
 			MaxTimes(cacheRequirements.NumberOfPipelineActions)
 	}
 

@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  Pipelined pods report PodScheduled reason Pipelined, naming the node, instead of Unschedulable
+custom:
+  Author: "chia1wei"
+  Issue: "3067"

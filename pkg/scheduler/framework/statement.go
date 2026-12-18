@@ -471,7 +471,7 @@ func (s *Statement) unallocate(task *pod_info.PodInfo, previousNodeName string,
 }
 
 func (s *Statement) commitPipeline(task *pod_info.PodInfo, message string) {
-	s.ssn.Cache.TaskPipelined(task, message)
+	s.ssn.Cache.TaskPipelined(task, s.ssn.ClusterInfo.PodGroupInfos[task.Job], message)
 }
 
 func (s *Statement) unpipeline(
