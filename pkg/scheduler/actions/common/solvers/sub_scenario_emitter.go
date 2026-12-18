@@ -234,28 +234,20 @@ func sortViableCandidates(
 	return out
 }
 
-// canHostSmallestPendingTask reports whether a node with nodeCap post-eviction GPUs can host
-// the smallest pending task. Pending tasks that request no GPUs fit any node.
 func canHostSmallestPendingTask(nodeCap, minPendingTask float64) bool {
 	return minPendingTask <= 0 || nodeCap >= minPendingTask
 }
 
-// NodeLocalCapacity applies the emitter's candidate rule to one node at a time, for
-// generators that build a scenario per node: a node whose post-eviction capacity is below
-// the smallest pending task cannot host any pending task, so a scenario that frees only that
-// node cannot succeed. The capacity is the one nodeCapacities computes: the node's idle and
-// releasing GPUs, plus the GPUs of the recorded and potential victims on it.
+// NodeLocalCapacity applies the sortViableCandidates capacity rule to one node at a time.
 type NodeLocalCapacity struct {
 	session        *framework.Session
 	minPendingTask float64
 	recordedFreed  map[string]float64
-	// victimGpus sums the GPUs of the first countedVictims potential victims by node.
 	victimGpus     map[string]float64
 	countedVictims int
 }
 
-// NewNodeLocalCapacity returns the node capacities of an accumulated scenario, whose potential
-// victims only grow, by appending, as the scenario accumulates.
+// NewNodeLocalCapacity returns the node capacities of an accumulated scenario.
 func NewNodeLocalCapacity(session *framework.Session, base *scenario.ByNodeScenario) *NodeLocalCapacity {
 	_, minPendingTask := pendingTaskGpuStats(base)
 	capacity := &NodeLocalCapacity{
@@ -269,8 +261,7 @@ func NewNodeLocalCapacity(session *framework.Session, base *scenario.ByNodeScena
 	return capacity
 }
 
-// CanHostPendingTask reports whether evicting base's victims on nodeName can free room for at
-// least one pending task.
+// CanHostPendingTask reports whether evicting base's victims on nodeName frees room for a pending task.
 func (c *NodeLocalCapacity) CanHostPendingTask(base *scenario.ByNodeScenario, nodeName string) bool {
 	if c.minPendingTask <= 0 {
 		return true
