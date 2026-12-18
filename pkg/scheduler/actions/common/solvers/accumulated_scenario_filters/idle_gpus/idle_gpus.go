@@ -25,6 +25,8 @@ const (
 )
 
 type AccumulatedIdleGpus struct {
+	victims scenario.VictimCursor
+
 	// requiredGpusSorted contains the amount of gpus required by scenario pending task,
 	// sorted from the largest to the smallest.
 	requiredGpusSorted []float64
@@ -91,58 +93,67 @@ func (ig *AccumulatedIdleGpus) Filter(scenario *scenario.ByNodeScenario) (bool, 
 }
 
 func (ig *AccumulatedIdleGpus) updateStateWithScenario(scenario *scenario.ByNodeScenario, isFirstScenario bool) error {
-	err := ig.updateRequiredResources(scenario, isFirstScenario)
-	if err != nil {
-		return err
+	// Pending requirements and recorded victims are fixed within one builder.
+	// Keep the full accumulation checks when given another scenario object.
+	cursor := ig.victims
+	recorded, potential, first := cursor.Advance(scenario)
+	if first {
+		if !isFirstScenario {
+			if err := ig.validateVictims(recorded, potential); err != nil {
+				return err
+			}
+		}
+		if err := ig.updateRequiredResources(scenario, isFirstScenario); err != nil {
+			return err
+		}
+		ig.updateVictimList(recorded, ig.recordedVictimsInCache)
 	}
-
-	preUpdateRecordedVictimsCacheSize := len(ig.recordedVictimsInCache)
-	recordedVictimsCacheHits := ig.updateVictimList(scenario.RecordedVictimsTasks(), ig.recordedVictimsInCache)
-	if err = ig.assertRecordedVictimsState(isFirstScenario, len(ig.recordedVictimsInCache), preUpdateRecordedVictimsCacheSize, recordedVictimsCacheHits); err != nil {
-		return err
-	}
-
-	preUpdatePotentialVictimsCacheSize := len(ig.potentialVictimsInCache)
-	potentialVictimsCacheHits := ig.updateVictimList(scenario.PotentialVictimsTasks(), ig.potentialVictimsInCache)
-	if err = ig.assertPotentialVictimsState(potentialVictimsCacheHits, preUpdatePotentialVictimsCacheSize); err != nil {
-		return err
-	}
+	ig.updateVictimList(potential, ig.potentialVictimsInCache)
+	ig.victims = cursor
 	return nil
 }
 
 func (ig *AccumulatedIdleGpus) updateVictimList(
 	victimTasks []*pod_info.PodInfo, relevantCacheData map[common_info.PodID]bool,
-) int {
+) {
 	var minIdleGpusRelevant string
 	if len(ig.maxFreeGpuNodesSorted) > 0 {
 		minIdleGpusRelevant = ig.maxFreeGpuNodesSorted[len(ig.maxFreeGpuNodesSorted)-1]
 	}
 
-	return iterateNewVictims(victimTasks, relevantCacheData, func(task *pod_info.PodInfo) {
+	iterateNewVictims(victimTasks, relevantCacheData, func(task *pod_info.PodInfo) {
 		minIdleGpusRelevant = ig.updateWithVictim(task, minIdleGpusRelevant)
 	})
 }
 
-func (ig *AccumulatedIdleGpus) assertRecordedVictimsState(
-	isFirstScenario bool, recordedVictimsCacheSize int,
-	preUpdatePotentialVictimsCacheSize int, recordedVictimsCacheHits int,
-) error {
-	if isFirstScenario ||
-		(preUpdatePotentialVictimsCacheSize == recordedVictimsCacheHits &&
-			recordedVictimsCacheHits == recordedVictimsCacheSize) {
-		return nil
+// Validate a replacement before mutating capacity. A rejected scenario must
+// leave the last valid prefix usable.
+func (ig *AccumulatedIdleGpus) validateVictims(recorded, potential []*pod_info.PodInfo) error {
+	known, added := victimOverlap(recorded, ig.recordedVictimsInCache)
+	if previous := len(ig.recordedVictimsInCache); known != previous || added != 0 {
+		return fmt.Errorf(nonAccumulatedScenarioBaseError+recordedVictimsDiffError, known, previous, previous+added)
 	}
-	return fmt.Errorf(nonAccumulatedScenarioBaseError+recordedVictimsDiffError, recordedVictimsCacheHits,
-		preUpdatePotentialVictimsCacheSize, recordedVictimsCacheSize)
+	known, _ = victimOverlap(potential, ig.potentialVictimsInCache)
+	if previous := len(ig.potentialVictimsInCache); known != previous {
+		return fmt.Errorf(nonAccumulatedScenarioBaseError+potentialVictimsDiffError, known, previous)
+	}
+	return nil
 }
 
-func (ig *AccumulatedIdleGpus) assertPotentialVictimsState(
-	potentialVictimsCacheHits int, preUpdatePotentialVictimsCacheSize int) error {
-	if preUpdatePotentialVictimsCacheSize == potentialVictimsCacheHits {
-		return nil
+func victimOverlap(tasks []*pod_info.PodInfo, cached map[common_info.PodID]bool) (known, added int) {
+	seen := make(map[common_info.PodID]bool, len(tasks))
+	for _, task := range tasks {
+		if task.NodeName == "" || seen[task.UID] {
+			continue
+		}
+		seen[task.UID] = true
+		if cached[task.UID] {
+			known++
+		} else {
+			added++
+		}
 	}
-	return fmt.Errorf(nonAccumulatedScenarioBaseError+potentialVictimsDiffError, potentialVictimsCacheHits,
-		preUpdatePotentialVictimsCacheSize)
+	return known, added
 }
 
 func (ig *AccumulatedIdleGpus) updateRequiredResources(scenario *scenario.ByNodeScenario, firstScenarioSet bool) error {
