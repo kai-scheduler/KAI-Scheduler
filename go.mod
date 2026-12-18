@@ -235,3 +235,7 @@ tool (
 	github.com/onsi/ginkgo/v2/ginkgo
 	golang.org/x/perf/cmd/benchstat
 )
+
+// The Headlamp plugin is a Node.js project. Some npm packages ship .go files
+// (e.g. node_modules/flatted), which ./... would otherwise build, vet and lint.
+ignore ./headlamp-plugin

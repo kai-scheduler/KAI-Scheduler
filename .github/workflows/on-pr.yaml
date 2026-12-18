@@ -55,6 +55,27 @@ jobs:
       - name: Test dashboard
         run: node --test docs/scale-tests/*.test.js
 
+  # Runs on every pull request, without a path filter: it takes about a minute and
+  # also catches plugin breakage from dependency bumps.
+  headlamp-plugin:
+    name: Headlamp Plugin Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Lint, type-check, test and build the plugin
+        run: make headlamp-plugin-build
+
   validate-and-test:
     needs: [ check-build-and-test-required ]
     if: needs.check-build-and-test-required.outputs.code == 'true'
