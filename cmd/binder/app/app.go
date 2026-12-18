@@ -31,6 +31,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding/resourcereservation"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/controllers"
+	bindermetrics "github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins"
 	"github.com/kai-scheduler/api/constants"
 )
@@ -61,6 +62,8 @@ type App struct {
 func New(options *Options, config *rest.Config) (*App, error) {
 	config.QPS = float32(options.QPS)
 	config.Burst = options.Burst
+
+	bindermetrics.InitMetrics(options.MetricsNamespace)
 
 	mgr, err := ctrl.NewManager(config, ctrl.Options{
 		Scheme: scheme,

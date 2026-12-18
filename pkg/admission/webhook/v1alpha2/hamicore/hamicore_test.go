@@ -119,19 +119,27 @@ func TestMutate(t *testing.T) {
 			}
 
 			container := tt.pod.Spec.Containers[tt.targetContainerIdx]
-			found := false
-			for _, env := range container.Env {
-				if env.Name == common.CudaDeviceMemoryLimit {
+			for _, name := range []string{
+				common.CudaDeviceMemoryLimit,
+				common.NvidiaGPUMemoryRequest,
+				common.NvidiaGPUMemoryLimit,
+				common.LDPreload,
+			} {
+				found := false
+				for _, env := range container.Env {
+					if env.Name != name {
+						continue
+					}
 					found = true
 					if env.ValueFrom == nil || env.ValueFrom.ConfigMapKeyRef == nil {
-						t.Errorf("expected ConfigMapKeyRef for %s", common.CudaDeviceMemoryLimit)
+						t.Errorf("expected ConfigMapKeyRef for %s", name)
 					} else if env.ValueFrom.ConfigMapKeyRef.Optional == nil || !*env.ValueFrom.ConfigMapKeyRef.Optional {
-						t.Errorf("expected Optional=true for %s", common.CudaDeviceMemoryLimit)
+						t.Errorf("expected Optional=true for %s", name)
 					}
 				}
-			}
-			if !found {
-				t.Errorf("expected %s env var on container %d", common.CudaDeviceMemoryLimit, tt.targetContainerIdx)
+				if !found {
+					t.Errorf("expected %s env var on container %d", name, tt.targetContainerIdx)
+				}
 			}
 		})
 	}

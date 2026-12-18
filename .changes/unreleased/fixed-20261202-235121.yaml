@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Scheduler rejects per-device GPU memory requests that exceed the capacity of a single GPU
+custom:
+  Author: "gaoyk19"
+  Issue: "2876"

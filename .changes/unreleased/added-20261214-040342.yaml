@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Support memory isolation by using NVIDIA_GPU_MEMORY_LIMIT with hami-core mode
+custom:
+  Author: "archlitchi"
+  Issue: "2923"

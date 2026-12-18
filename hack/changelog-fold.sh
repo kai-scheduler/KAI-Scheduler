@@ -29,6 +29,17 @@ fi
 
 CHANGELOG="CHANGELOG.md"
 
+# A patch release must follow its predecessor in CHANGELOG.md. Otherwise the predecessor's
+# fragments are still pending (branch cut before its changelog PR) and would be re-folded.
+if [[ "$VERSION" =~ ^v([0-9]+)\.([0-9]+)\.([1-9][0-9]*)$ ]]; then
+  prev="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] - 1))"
+  if ! grep -q "^## \[$prev\]" "$CHANGELOG"; then
+    echo "$CHANGELOG has no '## [$prev]' section; folding $VERSION would re-include $prev fragments." >&2
+    echo "Fold $prev first (or backport its changelog commit) before releasing $VERSION." >&2
+    exit 1
+  fi
+fi
+
 # Render the version section only (no header, no disk mutation, fragments untouched).
 section="$("$CHANGIE" batch "$VERSION" --dry-run)"
 if [ -z "$section" ]; then

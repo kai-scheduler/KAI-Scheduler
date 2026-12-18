@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Prefer nodes that match a pod's preferred node affinity
+custom:
+  Author: "Re1lya"
+  Issue: "2624"

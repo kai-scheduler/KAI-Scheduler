@@ -51,8 +51,12 @@ type PredicateName string
 type SessionPredicates map[PredicateName]SessionPredicate
 
 type SessionScoreFns struct {
-	PrePodAffinity PreScoreFn
-	PodAffinity    ScorePredicate
+	PrePodAffinity     PreScoreFn
+	PodAffinity        ScorePredicate
+	PreNodeAffinity    PreScoreFn
+	NodeAffinity       ScorePredicate
+	PreTaintToleration PreScoreFn
+	TaintToleration    ScorePredicate
 }
 
 type SessionStateProvider interface {

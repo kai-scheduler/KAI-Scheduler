@@ -232,17 +232,22 @@ func disaggregatedInferenceAllocate(
 	batchLabels := createInferenceDeployments(ctx, testCtx, testQueue, deployments, topologyName)
 	startTime := time.Now()
 	schedulerconfig.EnableScheduler(ctx, testCtx)
+	schedulerReadyAt := time.Now()
 	endTime := waitForBatchToSchedule(ctx, testCtx, testQueue, batchLabels, expectedPods)
 	placement := validateInferencePlacement(ctx, testCtx, testQueue, batchLabels, deployments)
 
-	Expect(writeTestResults("Disaggregated inference allocation", true, map[string]interface{}{
+	details := map[string]interface{}{
 		"nodes":                             totalNodes,
 		"deployments":                       deployments,
 		"pods":                              expectedPods,
 		"pods_per_deployment":               inferencePodsPerDeployment(),
 		"duration_seconds":                  endTime.Sub(startTime).Seconds(),
 		"decode_block_spread_by_deployment": placement,
-	})).To(Succeed())
+		"scheduler_startup_seconds":         schedulerReadyAt.Sub(startTime).Seconds(),
+	}
+	mergeDetails(details, measurePodGroupLatency(
+		ctx, testCtx, testQueue, deployments, referenceFixed(startTime), runtimeClient.MatchingLabels(batchLabels)))
+	Expect(writeTestResults("Disaggregated inference allocation", true, details)).To(Succeed())
 	return batchLabels
 }
 
@@ -343,7 +348,8 @@ func elasticJobReclaim(
 	endTime := waitForBatchToSchedule(ctx, testCtx, reclaimQueue, batchLabels, reclaimerPods)
 	waitForElasticVictimState(ctx, testCtx, victimNamespace, victim, victimMinMember)
 
-	Expect(writeTestResults("Elastic distributed job reclaim", true, map[string]interface{}{
+	// The measured PodGroups are the reclaimers; the elastic victim lives in another queue.
+	details := map[string]interface{}{
 		"nodes":                        numberOfNodes,
 		"victim_pods":                  numberOfNodes,
 		"victim_min_member":            victimMinMember,
@@ -351,7 +357,9 @@ func elasticJobReclaim(
 		"victim_scheduled_pods_after":  victimMinMember,
 		"reclaimer_pods":               reclaimerPods,
 		"duration_seconds":             endTime.Sub(startTime).Seconds(),
-	})).To(Succeed())
+	}
+	mergeDetails(details, measurePodGroupLatency(ctx, testCtx, reclaimQueue, reclaimerPods, referenceCreation))
+	Expect(writeTestResults("Elastic distributed job reclaim", true, details)).To(Succeed())
 }
 
 type elasticVictim struct {

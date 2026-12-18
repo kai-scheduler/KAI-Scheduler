@@ -96,7 +96,7 @@ var _ = Describe("BindRequest Controller", func() {
 		rrs := resourcereservation.NewService(false, fakeClient, "", 40*time.Second,
 			resourceReservationNameSpace, resourceReservationServiceAccount, resourceReservationAppLabelValue, scalingPodsNamespace, "",
 			nil, nil, nil, false)
-		binder := binding.NewBinder(fakeClient, nil, rrs, binderPlugins)
+		binder := binding.NewBinder(fakeClient, fakeClient, rrs, binderPlugins)
 		reconciler = NewBindRequestReconciler(fakeClient, testScheme, fakeEventRecorder, params,
 			binder, rrs)
 	})

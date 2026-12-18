@@ -4,6 +4,18 @@ This document provides a reference for all Prometheus metrics exposed by the KAI
 
 ---
 
+## Component build information
+
+| Metric Name | Type | Labels | Description |
+|---|---|---|---|
+| `kai_build_info` | Gauge | `component`, `version`, `git_commit`, `go_version` | One sample per running component, with a value of 1. The labels identify the component, its build version and Git commit, and the Go toolchain used to build it. |
+
+The scheduler, admission, binder, node scale adjuster, operator, PodGroup controller, podgrouper, queue controller, and resource reservation publish the gauge through their existing metrics servers when enabled. They also log the build information at startup, as do Helm hooks and the NUMA placement exporter.
+
+Builds that omit the linker flags report `Not provided.` for `version` and `git_commit`.
+
+---
+
 ## Queue Controller Metrics
 
 Metrics related to Queue resource management and resource quota tracking.
@@ -17,6 +29,15 @@ Metrics related to Queue resource management and resource quota tracking.
 | `queue_allocated_gpus` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Currently allocated GPUs in the queue (actual resource consumption). |
 | `queue_allocated_cpu_cores` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Currently allocated CPU in cores (actual resource consumption). |
 | `queue_allocated_memory_bytes` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Currently allocated memory in bytes (actual resource consumption). |
+| `queue_allocated_non_preemptible_gpus` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | GPUs allocated to the queue's non-preemptible workloads. |
+| `queue_allocated_non_preemptible_cpu_cores` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | CPU in cores allocated to the queue's non-preemptible workloads. |
+| `queue_allocated_non_preemptible_memory_bytes` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Memory in bytes allocated to the queue's non-preemptible workloads. |
+| `queue_requested_gpus` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | GPUs requested by the queue's running and pending workloads. `queue_requested_gpus - queue_allocated_gpus` is the queue's pending demand. |
+| `queue_requested_cpu_cores` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | CPU in cores requested by the queue's running and pending workloads. |
+| `queue_requested_memory_bytes` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Memory in bytes requested by the queue's running and pending workloads. |
+| `queue_limit_gpus` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | GPU limit of the queue. Value of -1 indicates no limit. |
+| `queue_limit_cpu_cores` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | CPU limit of the queue in cores. Value of -1 indicates no limit. |
+| `queue_limit_memory_bytes` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Memory limit of the queue in bytes. Value of -1 indicates no limit. |
 
 ### Label Definitions
 
@@ -80,6 +101,20 @@ Zero-valued series for `pod_group_evicted_pods_total` and `pod_group_eviction_ev
 | `queue_cpu_usage` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | CPU usage of the queue. Units depend on configured UsageDB (typically cores or cost units). |
 | `queue_memory_usage` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | Memory usage of the queue. Units depend on configured UsageDB (typically GB or cost units). |
 | `queue_gpu_usage` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | GPU usage of the queue. Units depend on configured UsageDB (typically device count or cost units). |
+| `pod_group_time_to_first_allocation_seconds` | Histogram | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | Seconds from PodGroup creation until its first allocation: the first time the scheduler allocates it and the allocation commits. Later allocations, such as after an eviction, are not observed. Buckets: [1s, 2s, 4s, ..., 131072s] (exponential). |
+
+---
+
+## Binder Metrics
+
+Metrics related to BindRequest processing and GPU-sharing reservation pods. They are served on the binder's metrics endpoint (`--metrics-bind-address`) under the namespace set by `--metrics-namespace`, which the operator takes from `QueueController.MetricsNamespace` like the scheduler and queue controller. The binder has no ServiceMonitor yet, so these metrics are not scraped by default.
+
+| Metric Name | Type | Labels | Description |
+|---|---|---|---|
+| `binder_bind_attempts_total` | Counter | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `result`, `reason` | Cumulative count of BindRequest reconcile attempts by outcome. `result` is `succeeded` or `failed`. `reason` is `bound` or `already_bound` for successes, and `pod_lookup_failed`, `node_lookup_failed`, `bind_failed`, `invalid_crd` or `panic` for failures. |
+| `binder_bind_retries_total` | Counter | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Cumulative count of failed BindRequest attempts that were requeued for another attempt because the BindRequest's backoff limit was not reached yet. |
+| `binder_bind_request_bound_duration_seconds` | Histogram | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Duration in seconds from BindRequest creation until the binder bound its pod, including any retries. Buckets: [1s, 2s, 4s, ..., 256s] (exponential; BindRequest creation timestamps have one second precision). |
+| `binder_reservation_pod_allocation_duration_seconds` | Histogram | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `result` | Duration in seconds the binder waits for a GPU-sharing reservation pod to report its GPU index. `result` is `allocated`, `timeout` or `error`. Buckets: [50ms, 100ms, 200ms, ..., 409.6s] (exponential). |
 
 ---
 
@@ -99,7 +134,8 @@ Business/Resource Labels:
 - **`queue_display_name`**: The Queue's `spec.displayName`. Empty string when unset.
 - **`action`**: Scheduling action name
 - **`generator`**: Scenario generator name
-- **`result`**: Scenario search result (`solved`, `deadline_exhausted`, `generators_exhausted`, `no_generator`, `not_attempted`, `unsolved`, or `validator_rejected`, depending on the metric)
+- **`result`**: Scenario search result (`solved`, `deadline_exhausted`, `generators_exhausted`, `no_generator`, `not_attempted`, `unsolved`, or `validator_rejected`, depending on the metric); for binder metrics, the BindRequest or reservation pod outcome
+- **`reason`**: Why a BindRequest attempt ended as it did (binder metrics only)
 - **`reduced_budget`**: Whether the scenario search ran after the action budget was reduced (`true` or `false`)
 - **`state`**: Scenario lifecycle state (`emitted`, `simulated`, or `validator_rejected`)
 - **`plugin`**: Plugin name
