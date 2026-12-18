@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.14.16] - 2026-12-17
+
+### Fixed
+- Ray pod grouper now skips worker groups with suspend set (it read a non-existent suspended field), so a RayJob that deletes its workers no longer keeps them in the PodGroup minMember [#2669](https://github.com/kai-scheduler/KAI-Scheduler/issues/2669) [dundysm](https://github.com/dundysm)
+
 ## [v0.14.15] - 2026-12-10
 
 ### Fixed
