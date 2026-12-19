@@ -12,6 +12,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/admission/webhook/v1alpha2/gpucompute"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common/gpusharingconfigmap"
 	"github.com/kai-scheduler/api/constants"
 	"github.com/kai-scheduler/api/utilities/resources"
@@ -39,7 +40,21 @@ func (p *GPUSharing) Name() string {
 	return "gpusharing"
 }
 
-func (p *GPUSharing) Validate(_ context.Context, _, pod *v1.Pod) error {
+func (p *GPUSharing) Validate(_ context.Context, oldPod, pod *v1.Pod) error {
+	var oldAnnotations map[string]string
+	if oldPod != nil {
+		oldAnnotations = oldPod.Annotations
+	}
+	for key, value := range pod.Annotations {
+		if !gpucompute.IsComputeKey(key) {
+			continue
+		}
+		// A key already on the pod is not rejected again on update, so the pod can still be changed and deleted.
+		if oldValue, found := oldAnnotations[key]; found && oldValue == value {
+			continue
+		}
+		return fmt.Errorf("%s: GPU compute fractions require the NvFractions GPU sharing mode", key)
+	}
 	if !p.gpuSharingEnabled && resources.RequestsGPUFraction(pod) {
 		return fmt.Errorf(
 			"attempting to create a pod %s/%s with gpu sharing request, while GPU sharing is disabled",

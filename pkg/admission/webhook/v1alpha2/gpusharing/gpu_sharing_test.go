@@ -1207,3 +1207,75 @@ func findSubstring(s, substr string) bool {
 	}
 	return false
 }
+
+func TestValidateRejectsComputeKeys(t *testing.T) {
+	prefix := constants.NvFractionsAnnotationPrefix + "container-0"
+	memoryKey := prefix + ".gpu-memory.request"
+	tests := []struct {
+		name        string
+		annotations map[string]string
+		wantErr     string
+	}{
+		{name: "request", annotations: map[string]string{memoryKey: "1Gi", prefix + constants.GpuComputeRequestSuffix: "0.5"},
+			wantErr: prefix + constants.GpuComputeRequestSuffix},
+		{name: "limit", annotations: map[string]string{memoryKey: "1Gi", prefix + constants.GpuComputeLimitSuffix: "2"},
+			wantErr: prefix + constants.GpuComputeLimitSuffix},
+		{name: "shareable", annotations: map[string]string{memoryKey: "1Gi", prefix + constants.GpuComputeShareableSuffix: "true"},
+			wantErr: prefix + constants.GpuComputeShareableSuffix},
+		{name: "invalid value is still a mode rejection",
+			annotations: map[string]string{memoryKey: "1Gi", prefix + constants.GpuComputeRequestSuffix: "abc"},
+			wantErr:     "NvFractions GPU sharing mode"},
+		{name: "mode alone is accepted",
+			annotations: map[string]string{memoryKey: "1Gi", prefix + constants.GpuComputeSharingModeSuffix: "sm-sharing"}},
+		{name: "memory only is accepted", annotations: map[string]string{memoryKey: "1Gi"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pod := &v1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "ns", Annotations: tt.annotations},
+				Spec:       v1.PodSpec{Containers: []v1.Container{{Name: "container-0"}}},
+			}
+			err := New(fake.NewClientBuilder().Build(), true, false).Validate(context.Background(), nil, pod)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Errorf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("expected error containing %q, got %v", tt.wantErr, err)
+			}
+		})
+	}
+}
+
+func TestValidateComputeKeysOnUpdate(t *testing.T) {
+	prefix := constants.NvFractionsAnnotationPrefix + "container-0"
+	memoryKey := prefix + ".gpu-memory.request"
+	requestKey := prefix + constants.GpuComputeRequestSuffix
+	podWith := func(annotations map[string]string) *v1.Pod {
+		return &v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "ns", Annotations: annotations},
+			Spec:       v1.PodSpec{Containers: []v1.Container{{Name: "container-0"}}},
+		}
+	}
+	plugin := New(fake.NewClientBuilder().Build(), true, false)
+
+	err := plugin.Validate(context.Background(), podWith(map[string]string{memoryKey: "1Gi"}),
+		podWith(map[string]string{memoryKey: "1Gi", requestKey: "0.5"}))
+	if err == nil || !strings.Contains(err.Error(), requestKey) {
+		t.Errorf("expected error containing %q for an added key, got %v", requestKey, err)
+	}
+
+	err = plugin.Validate(context.Background(), podWith(map[string]string{memoryKey: "1Gi", requestKey: "0.5"}),
+		podWith(map[string]string{memoryKey: "1Gi", requestKey: "0.6"}))
+	if err == nil || !strings.Contains(err.Error(), requestKey) {
+		t.Errorf("expected error containing %q for a changed key, got %v", requestKey, err)
+	}
+
+	// A pod admitted in NvFractions mode stays updatable and deletable after the mode is switched.
+	unchanged := podWith(map[string]string{memoryKey: "1Gi", requestKey: "0.5"})
+	if err := plugin.Validate(context.Background(), unchanged.DeepCopy(), unchanged); err != nil {
+		t.Errorf("unexpected error for an unchanged key: %v", err)
+	}
+}
