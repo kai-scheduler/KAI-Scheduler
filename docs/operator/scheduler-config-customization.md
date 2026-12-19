@@ -49,7 +49,7 @@ This option is disabled by default.
 
 | Plugin | Priority | Description |
 |--------|----------|-------------|
-| predicates | 1900 | Node filtering |
+| predicates | 1900 | Node filtering, including [GPU sharing node validation](../plugins/gpusharingnodevalidation.md) |
 | proportion | 1800 | Fair-share quota allocation |
 | priority | 1700 | Job priority scoring |
 | nodeavailability | 1600 | Node availability filtering |
