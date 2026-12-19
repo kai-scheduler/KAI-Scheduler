@@ -182,6 +182,7 @@ var _ = Describe("QueueController", func() {
 				maps.Copy(validatingWebhookConfiguration.Labels, map[string]string{
 					"foo": "bar",
 				})
+				validatingWebhookConfiguration.SetOwnerReferences([]metav1.OwnerReference{kaiConfigOwnerRef(kaiConfig)})
 				Expect(fakeKubeClient.Create(ctx, validatingWebhookConfiguration)).To(Succeed())
 
 				objects, err = qc.DesiredState(ctx, fakeKubeClient, kaiConfig)
@@ -193,6 +194,26 @@ var _ = Describe("QueueController", func() {
 				validatingWebhookConfiguration = validatingWebhookConfigurations[0]
 
 				Expect(validatingWebhookConfiguration.Labels).To(HaveKeyWithValue("foo", "bar"))
+			})
+
+			It("should not overwrite validating webhooks owned by another application", func(ctx context.Context) {
+				kaiConfig.Spec.QueueController.Webhooks.WebhookConfigurationNamePrefix = ptr.To("foreign-queue-")
+				foreignName := "foreign-queue-" + constants.QueueValidatedVersions()[0]
+				Expect(fakeKubeClient.Create(ctx, &v1.ValidatingWebhookConfiguration{
+					ObjectMeta: metav1.ObjectMeta{
+						Name: foreignName,
+						OwnerReferences: []metav1.OwnerReference{{
+							APIVersion: "apps/v1",
+							Kind:       "Deployment",
+							Name:       "other-app",
+							UID:        "other-uid",
+							Controller: ptr.To(true),
+						}},
+					},
+				})).To(Succeed())
+
+				_, err := qc.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(MatchError(ContainSubstring("already exists and is owned by Deployment/other-app")))
 			})
 		})
 
@@ -341,8 +362,27 @@ var _ = Describe("QueueController", func() {
 	})
 })
 
+func kaiConfigOwnerRef(kaiConfig *kaiv1.Config) metav1.OwnerReference {
+	return metav1.OwnerReference{
+		APIVersion: kaiv1.GroupVersion.String(),
+		Kind:       "Config",
+		Name:       kaiConfig.Name,
+		UID:        kaiConfig.UID,
+		Controller: ptr.To(true),
+	}
+}
+
 func kaiConfigForQueueController() *kaiv1.Config {
-	kaiConfig := &kaiv1.Config{}
+	kaiConfig := &kaiv1.Config{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: kaiv1.GroupVersion.String(),
+			Kind:       "Config",
+		},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: constants.DefaultKAIConfigSingeltonInstanceName,
+			UID:  "kai-config-uid",
+		},
+	}
 	kaiConfig.Spec.SetDefaultsWhereNeeded()
 	kaiConfig.Spec.QueueController.Service.Enabled = ptr.To(true)
 

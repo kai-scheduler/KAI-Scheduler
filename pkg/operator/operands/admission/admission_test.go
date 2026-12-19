@@ -16,6 +16,7 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common/test_utils"
 	nvidiav1 "github.com/kai-scheduler/KAI-scheduler/third_party/nvidia/gpu-operator/api/nvidia/v1"
+	"github.com/kai-scheduler/api/constants"
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 	kaiv1admission "github.com/kai-scheduler/api/kai/v1/admission"
 	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
@@ -24,6 +25,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -125,6 +127,46 @@ var _ = Describe("Admission", func() {
 				Expect(getMutatingWebhook(namedObjects).Name).To(Equal("mutating-custom-admission"))
 				Expect(getValidatingWebhook(namedObjects).Name).To(Equal("validating-custom-admission"))
 			})
+
+			It("should preserve labels on webhook configurations owned by this Config", func() {
+				mutatingWebhook := getMutatingWebhook(objects)
+				maps.Copy(mutatingWebhook.Labels, map[string]string{"foo": "bar"})
+				mutatingWebhook.SetOwnerReferences([]metav1.OwnerReference{kaiConfigOwnerRef(kaiConfig)})
+				Expect(fakeKubeClient.Create(ctx, mutatingWebhook)).To(Succeed())
+
+				updatedObjects, err := a.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(getMutatingWebhook(updatedObjects).Labels).To(HaveKeyWithValue("foo", "bar"))
+			})
+
+			It("should not overwrite webhook configurations owned by another application", func() {
+				kaiConfig.Spec.Admission.MutatingWebhookConfigurationName = ptr.To("foreign-mutating-webhook")
+				Expect(fakeKubeClient.Create(ctx, &admissionv1.MutatingWebhookConfiguration{
+					ObjectMeta: metav1.ObjectMeta{
+						Name: "foreign-mutating-webhook",
+						OwnerReferences: []metav1.OwnerReference{{
+							APIVersion: "apps/v1",
+							Kind:       "Deployment",
+							Name:       "other-app",
+							UID:        "other-uid",
+							Controller: ptr.To(true),
+						}},
+					},
+				})).To(Succeed())
+
+				_, err := a.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(MatchError(ContainSubstring("already exists and is owned by Deployment/other-app")))
+			})
+
+			It("should not overwrite unowned webhook configurations", func() {
+				kaiConfig.Spec.Admission.ValidatingWebhookConfigurationName = ptr.To("unowned-validating-webhook")
+				Expect(fakeKubeClient.Create(ctx, &admissionv1.ValidatingWebhookConfiguration{
+					ObjectMeta: metav1.ObjectMeta{Name: "unowned-validating-webhook"},
+				})).To(Succeed())
+
+				_, err := a.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(MatchError(ContainSubstring("already exists and is not owned by KAI Config")))
+			})
 		})
 	})
 })
@@ -159,8 +201,27 @@ func getSecret(objects []client.Object) *v1.Secret {
 	return *secretT
 }
 
+func kaiConfigOwnerRef(kaiConfig *kaiv1.Config) metav1.OwnerReference {
+	return metav1.OwnerReference{
+		APIVersion: kaiv1.GroupVersion.String(),
+		Kind:       "Config",
+		Name:       kaiConfig.Name,
+		UID:        kaiConfig.UID,
+		Controller: ptr.To(true),
+	}
+}
+
 func kaiConfigForAdmission() *kaiv1.Config {
-	kaiConfig := &kaiv1.Config{}
+	kaiConfig := &kaiv1.Config{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: kaiv1.GroupVersion.String(),
+			Kind:       "Config",
+		},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: constants.DefaultKAIConfigSingeltonInstanceName,
+			UID:  "kai-config-uid",
+		},
+	}
 	kaiConfig.Spec.SetDefaultsWhereNeeded()
 	kaiConfig.Spec.Admission.Service.Enabled = ptr.To(true)
 	kaiConfig.Spec.Admission.Replicas = ptr.To(int32(1))

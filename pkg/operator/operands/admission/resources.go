@@ -243,7 +243,7 @@ func (a *Admission) mutatingWCForKAIConfig(
 	mutatingWebhookConfiguration := &admissionv1.MutatingWebhookConfiguration{}
 	webhookConfigurationName := *kaiConfig.Spec.Admission.MutatingWebhookConfigurationName
 	err := runtimeClient.Get(ctx, types.NamespacedName{Name: webhookConfigurationName}, mutatingWebhookConfiguration)
-	if client.IgnoreNotFound(err) != nil {
+	if err = common.EnsureExistingObjectOwnedByKAIConfig(err, mutatingWebhookConfiguration, kaiConfig); err != nil {
 		return nil, err
 	}
 	mutatingWebhookConfiguration.Name = webhookConfigurationName
@@ -293,7 +293,7 @@ func (a *Admission) validatingWCForKAIConfig(
 	webhookConfigurationName := *kaiConfig.Spec.Admission.ValidatingWebhookConfigurationName
 	err := runtimeClient.Get(ctx, types.NamespacedName{Name: webhookConfigurationName},
 		validatingWebhookConfiguration)
-	if client.IgnoreNotFound(err) != nil {
+	if err = common.EnsureExistingObjectOwnedByKAIConfig(err, validatingWebhookConfiguration, kaiConfig); err != nil {
 		return nil, err
 	}
 	validatingWebhookConfiguration.Name = webhookConfigurationName
