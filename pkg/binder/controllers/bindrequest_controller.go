@@ -37,7 +37,8 @@ import (
 )
 
 const (
-	podBoundCondition = "PodBound"
+	podBoundCondition   = "PodBound"
+	podCacheGracePeriod = 5 * time.Second
 )
 
 // BindRequestReconciler reconciles a BindRequest object
@@ -108,6 +109,7 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return result, nil
 	}
 
+	retryPodLookup := false
 	outcomeReason := metrics.ReasonBound
 	defer func() {
 		var finalError error
@@ -118,6 +120,10 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		}
 
 		recordBindRequestOutcome(bindRequest, err, outcomeReason)
+		if retryPodLookup {
+			metrics.IncBindRetries()
+			return
+		}
 		result, err = r.UpdateStatus(ctx, bindRequest, result, err)
 		if pod != nil {
 			r.updatePodCondition(ctx, bindRequest, pod)
@@ -135,6 +141,7 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		},
 	}
 	if err = r.Client.Get(ctx, client.ObjectKeyFromObject(pod), pod); err != nil {
+		retryPodLookup = kerrors.IsNotFound(err) && time.Since(bindRequest.CreationTimestamp.Time) < podCacheGracePeriod
 		outcomeReason = metrics.ReasonPodLookupFailed
 		return result, err
 	}
