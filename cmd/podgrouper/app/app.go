@@ -4,6 +4,8 @@
 package app
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"flag"
 
 	kartav1alpha1 "github.com/run-ai/karta/pkg/api/runai/v1alpha1"
@@ -178,6 +180,7 @@ func getClientConfigOrDie(opts Options) *rest.Config {
 	clientConfig := ctrl.GetConfigOrDie()
 	clientConfig.QPS = float32(opts.QPS)
 	clientConfig.Burst = opts.Burst
+	allocprobe.Configure(clientConfig, "podgrouper")
 
 	return clientConfig
 }

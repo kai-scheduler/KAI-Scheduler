@@ -4,6 +4,8 @@
 package node_affinities
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -28,6 +30,7 @@ func NewNodeAffinitiesFilter(
 	feasibleNodeInfos map[string]*node_info.NodeInfo,
 	session *framework.Session,
 ) *NodeAffinitiesFilter {
+	allocprobe.AffinityInit.Add(1)
 	if sn == nil || !preemptorHasPodsWithNodeAffinities(sn) {
 		return nil
 	}
@@ -48,6 +51,7 @@ func (naf *NodeAffinitiesFilter) Name() string {
 }
 
 func (naf *NodeAffinitiesFilter) Filter(sn *scenario.ByNodeScenario) (bool, error) {
+	allocprobe.Affinity.Add(1)
 	recorded, potential, first := naf.victims.Advance(sn)
 	if first {
 		naf.initMatches(sn)

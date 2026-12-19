@@ -20,6 +20,8 @@ limitations under the License.
 package cache
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"context"
 	"fmt"
 	"strings"
@@ -472,8 +474,10 @@ func (sc *SchedulerCache) createBindRequest(podInfo *pod_info.PodInfo, nodeName 
 		},
 	}
 
+	createStart := time.Now()
 	createdBindRequest, err := sc.kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests(
 		podInfo.Namespace).Create(context.TODO(), bindRequest, metav1.CreateOptions{})
+	allocprobe.Emit("request", allocprobe.Fields{"pod": podInfo.Name, "node": nodeName, "elapsed": allocprobe.Since(createStart), "result": allocprobe.Result(err)})
 	if err != nil {
 		return err
 	}

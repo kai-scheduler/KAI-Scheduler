@@ -20,6 +20,8 @@ limitations under the License.
 package allocate
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"time"
 
 	"golang.org/x/exp/maps"
@@ -60,9 +62,12 @@ func (alloc *allocateAction) Execute(ssn *framework.Session) {
 		job := jobsOrderByQueues.PopNextJob()
 		stmt := ssn.Statement()
 		alreadyAllocated := job.GetNumAllocatedTasks() > 0
+		planStart := time.Now()
 		if ok, pipelined := attemptToAllocateJob(ssn, stmt, job); ok {
 			metrics.IncPodgroupScheduledByAction()
+			commitStart := time.Now()
 			err := stmt.Commit()
+			allocprobe.Emit("commit", allocprobe.Fields{"session": ssn.ID, "job": job.Name, "plan": commitStart.Sub(planStart).Microseconds(), "elapsed": allocprobe.Since(commitStart), "result": allocprobe.Result(err), "pipeline": pipelined})
 			if err == nil && !pipelined && !alreadyAllocated {
 				if job.LastStartTimestamp == nil {
 					observeTimeToFirstAllocation(ssn, job)
@@ -74,6 +79,8 @@ func (alloc *allocateAction) Execute(ssn *framework.Session) {
 				continue
 			}
 		} else {
+			allocprobe.Discards.Add(1)
+			allocprobe.Emit("discard", allocprobe.Fields{"session": ssn.ID, "job": job.Name, "plan": allocprobe.Since(planStart)})
 			stmt.Discard()
 		}
 	}

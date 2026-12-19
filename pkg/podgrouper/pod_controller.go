@@ -4,6 +4,8 @@
 package controllers
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"context"
 	"fmt"
 	"time"
@@ -73,6 +75,7 @@ type Configs struct {
 func (r *PodReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
 
+	reconcileStart := time.Now()
 	logger.V(1).Info("Reconciling pod", req.Namespace, req.Name)
 	pod := v1.Pod{}
 	err := r.Client.Get(ctx, types.NamespacedName{Namespace: req.Namespace, Name: req.Name}, &pod)
@@ -134,7 +137,12 @@ func (r *PodReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 		addNodePoolLabel(metadata, &pod, r.configs.NodePoolLabelKey)
 	}
 
+	applyStart := time.Now()
+	fields := allocprobe.Fields{"pod": pod.Name, "group": metadata.Name, "grouped": pod.Annotations[constants.PodGroupAnnotationForPod] != "", "start": reconcileStart.UnixMicro(), "prepare": allocprobe.Since(reconcileStart)}
+	defer func() { fields["elapsed"] = allocprobe.Since(reconcileStart); allocprobe.Emit("group", fields) }()
 	err = r.PodGroupHandler.ApplyToCluster(ctx, *metadata)
+	fields["apply"] = allocprobe.Since(applyStart)
+	fields["result"] = allocprobe.Result(err)
 	if err != nil {
 		if errors.IsConflict(err) {
 			logger.V(1).Info("PodGroup update conflict, will retry", "namespace", metadata.Namespace, "name", metadata.Name)
@@ -145,7 +153,10 @@ func (r *PodReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 		return ctrl.Result{}, err
 	}
 
+	patchStart := time.Now()
 	err = r.assignPodToGroupAndSubGroup(ctx, &pod, metadata)
+	fields["assign"] = allocprobe.Since(patchStart)
+	fields["result"] = allocprobe.Result(err)
 	if err != nil {
 		logger.V(1).Error(err, "Failed to assign pod to group and subgroup",
 			"pod", fmt.Sprintf("%s/%s", pod.Namespace, pod.Name), "podGroup", metadata.Name)
@@ -211,7 +222,10 @@ func (r *PodReconciler) assignPodToGroupAndSubGroup(ctx context.Context, pod *v1
 		newPod.Labels[constants.SubGroupLabelKey] = expectedSubGroup
 	}
 
-	return r.Client.Patch(ctx, newPod, client.MergeFrom(pod))
+	start := time.Now()
+	err := r.Client.Patch(ctx, newPod, client.MergeFrom(pod))
+	allocprobe.Emit("patch", allocprobe.Fields{"pod": pod.Name, "elapsed": allocprobe.Since(start), "result": allocprobe.Result(err)})
+	return err
 }
 
 func addNodePoolLabel(metadata *podgroup.Metadata, pod *v1.Pod, nodePoolKey string) {

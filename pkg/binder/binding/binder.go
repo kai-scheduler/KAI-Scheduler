@@ -4,6 +4,8 @@
 package binding
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -48,11 +50,17 @@ func NewBinder(kubeClient client.Client, apiReader client.Reader, rrs resourcere
 
 func (b *Binder) Bind(ctx context.Context, pod *v1.Pod, node *v1.Node, bindRequest *v1alpha2.BindRequest) error {
 	logger := log.FromContext(ctx)
+	start := time.Now()
+	f := allocprobe.Fields{"pod": pod.Name, "node": node.Name, "start": start.UnixMicro(), "stage": "sync"}
+	defer func() { f["elapsed"] = allocprobe.Since(start); allocprobe.Emit("binding", f) }()
 	err := b.resourceReservationService.SyncForNode(ctx, bindRequest.Spec.SelectedNode)
 	if err != nil {
 		return fmt.Errorf("failed to sync reservation for pod <%s/%s> on node <%s>: %w", pod.Namespace, pod.Name, bindRequest.Spec.SelectedNode, err)
 	}
 
+	f["sync"] = allocprobe.Since(start)
+	f["stage"] = "pre"
+	preStart := time.Now()
 	bindingState := &state.BindingState{
 		BindingPodAnnotations: map[string]string{
 			constants.ReceivedResourceType: bindRequest.Spec.ReceivedResourceType,
@@ -86,10 +94,16 @@ func (b *Binder) Bind(ctx context.Context, pod *v1.Pod, node *v1.Node, bindReque
 		return err
 	}
 
+	f["pre"] = allocprobe.Since(preStart)
+	f["stage"] = "context"
+	contextStart := time.Now()
 	if err := b.applyBindingContext(ctx, pod, bindingState); err != nil {
 		return err
 	}
 
+	f["context"] = allocprobe.Since(contextStart)
+	f["stage"] = "api"
+	apiStart := time.Now()
 	logger.Info("Binding pod", "namespace", pod.Namespace, "name", pod.Name, "hostname", node.Name)
 	binding := &v1.Binding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: pod.Namespace, Name: pod.Name, UID: pod.UID},
@@ -98,7 +112,11 @@ func (b *Binder) Bind(ctx context.Context, pod *v1.Pod, node *v1.Node, bindReque
 			Name: node.Name,
 		},
 	}
-	if err = b.kubeClient.SubResource("binding").Create(ctx, pod, binding); err != nil {
+	err = b.kubeClient.SubResource("binding").Create(ctx, pod, binding)
+	f["api"] = allocprobe.Since(apiStart)
+	f["apiEnd"] = time.Now().UnixMicro()
+	f["result"] = allocprobe.Result(err)
+	if err != nil {
 		// A lost response can follow a committed bind. Only an uncached read of the
 		// same Pod on the requested node can confirm that this binding succeeded.
 		if !b.isBindingConfirmed(ctx, pod, node.Name) {
@@ -109,6 +127,7 @@ func (b *Binder) Bind(ctx context.Context, pod *v1.Pod, node *v1.Node, bindReque
 	}
 
 	b.plugins.PostBind(ctx, pod, node, bindRequest, bindingState)
+	f["stage"] = "done"
 	return nil
 }
 
