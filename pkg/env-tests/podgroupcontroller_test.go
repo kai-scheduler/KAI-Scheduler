@@ -174,8 +174,9 @@ var _ = Describe("PodGroupController", Ordered, func() {
 			testPod := createBoundPodWithAllocatedGPU(ctx)
 
 			Expect(ctrlClient.Get(ctx, client.ObjectKeyFromObject(testPod), testPod)).To(Succeed(), "Failed to get test pod")
-			testPod.Status.Phase = corev1.PodFailed
-			Expect(ctrlClient.Status().Update(ctx, testPod)).To(Succeed(), "Failed to mark test pod as failed")
+			failedPod := testPod.DeepCopy()
+			failedPod.Status.Phase = corev1.PodFailed
+			Expect(ctrlClient.Status().Patch(ctx, failedPod, client.MergeFrom(testPod))).To(Succeed(), "Failed to mark test pod as failed")
 
 			var podgroup schedulingv2alpha2.PodGroup
 			err := wait.PollUntilContextTimeout(ctx, interval, defaultTimeout, true, func(ctx context.Context) (bool, error) {
