@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Added support for a podgroup-controller Pod Disruption Budget, configurable via Helm values (`podgroupcontroller.podDisruptionBudget`), when running multiple replicas
+custom:
+  Author: "sandeepvijayarao09"
+  Issue: "3011"
