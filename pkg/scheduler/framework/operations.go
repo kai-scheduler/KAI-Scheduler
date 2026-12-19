@@ -53,6 +53,7 @@ type evictOperation struct {
 	previousNode                *node_info.NodeInfo
 	previousFractionalGpuGroups []schedulingv1alpha2.FractionalGpuGroup
 	previousNumaPlacement       pod_info.NUMAPlacement
+	previousResourceClaimInfo   bindrequest_info.ResourceClaimInfo
 	message                     string
 	evictionMetadata            eviction_info.EvictionMetadata
 	reverseOperation            ReverseOperation

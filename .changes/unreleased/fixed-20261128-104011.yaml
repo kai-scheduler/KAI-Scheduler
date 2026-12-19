@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Consolidation no longer gives a DRA device to two pods when it puts an evicted pod back on its node
+custom:
+  Author: "Pankrat"
+  Issue: "2799"
