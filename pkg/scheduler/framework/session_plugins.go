@@ -132,6 +132,10 @@ func (ssn *Session) AddReclaimVictimFilterFn(rf api.VictimFilterFn) {
 	ssn.ReclaimVictimFilterFns = append(ssn.ReclaimVictimFilterFns, rf)
 }
 
+func (ssn *Session) AddQuotaExemptVictimFn(fn api.QuotaExemptVictimFn) {
+	ssn.QuotaExemptVictimFns = append(ssn.QuotaExemptVictimFns, fn)
+}
+
 func (ssn *Session) AddBindRequestMutateFn(fn api.BindRequestMutateFn) {
 	ssn.BindRequestMutateFns = append(ssn.BindRequestMutateFns, fn)
 }
@@ -198,6 +202,16 @@ func (ssn *Session) ReclaimVictimFilter(reclaimer *podgroup_info.PodGroupInfo, v
 	}
 
 	return true
+}
+
+// IsQuotaExemptVictim returns true if any plugin exempts the victim task from its queue's quota protection.
+func (ssn *Session) IsQuotaExemptVictim(reclaimer *podgroup_info.PodGroupInfo, victim *pod_info.PodInfo) bool {
+	for _, fn := range ssn.QuotaExemptVictimFns {
+		if fn(reclaimer, victim) {
+			return true
+		}
+	}
+	return false
 }
 
 func (ssn *Session) ReclaimScenarioValidatorFn(scenario api.ScenarioInfo) bool {

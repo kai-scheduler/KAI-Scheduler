@@ -153,6 +153,45 @@ func TestNodeAssignmentEvictions(t *testing.T) {
 				Mocks: mocks(2, 1, 2),
 			},
 		},
+		{
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name:   "reclaim: in-quota squatters are protected by default",
+				Jobs:   fragmentedUnassignedNodes(),
+				Nodes:  threeNodes(),
+				Queues: threeQueues(),
+				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+					"b-squatter": {NodeName: "node-a", GPUsRequired: 2, Status: pod_status.Running},
+					"a-job":      {GPUsRequired: 2, Status: pod_status.Pending},
+				},
+				Mocks: mocks(0, 0, 0),
+			},
+		},
+		{
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name:   "reclaim: owner reclaims in-quota squatters with reclaimInQuotaSquatters",
+				Jobs:   fragmentedUnassignedNodes(),
+				Nodes:  threeNodes(),
+				Queues: threeQueues(),
+				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+					"b-squatter": {GPUsRequired: 2, Status: pod_status.Pending},
+					"a-job":      {NodeName: "node-a", GPUsRequired: 2, Status: pod_status.Running},
+				},
+				Mocks: withReclaimInQuotaSquatters(mocks(1, 1, 1)),
+			},
+		},
+		{
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name:   "reclaim: in-quota gang with a pod off the owned node is protected with reclaimInQuotaSquatters",
+				Jobs:   splitGangOnOwnedNode(),
+				Nodes:  threeNodes(),
+				Queues: threeQueues(),
+				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+					"b-gang": {GPUsRequired: 2, Status: pod_status.Running},
+					"a-job":  {GPUsRequired: 2, Status: pod_status.Pending},
+				},
+				Mocks: withReclaimInQuotaSquatters(mocks(0, 0, 0)),
+			},
+		},
 	} {
 		t.Run(testData.TestTopologyBasic.Name, func(t *testing.T) {
 			controller := NewController(t)
@@ -160,6 +199,53 @@ func TestNodeAssignmentEvictions(t *testing.T) {
 			integration_tests_utils.RunTest(t, testData, testNumber, controller)
 		})
 	}
+}
+
+// fragmentedUnassignedNodes leaves one free GPU on each unassigned node, held by non-preemptible pods,
+// so queue-a's two-GPU job only fits on its own node, where an in-quota squatter runs.
+func fragmentedUnassignedNodes() []*jobs_fake.TestJobBasic {
+	return []*jobs_fake.TestJobBasic{
+		running("c-u1", "queue-c", "node-u1", 1, nonPreemptible),
+		running("c-u2", "queue-c", "node-u2", 1, nonPreemptible),
+		running("b-squatter", "queue-b", "node-a", 2, preemptible),
+		pending("a-job", "queue-a", 2, preemptible),
+	}
+}
+
+// splitGangOnOwnedNode fills the unassigned nodes and runs queue-b's gang with one pod on node-a and
+// one on node-u1, so evicting it would take a pod that is not on queue-a's node.
+func splitGangOnOwnedNode() []*jobs_fake.TestJobBasic {
+	gang := running("b-gang", "queue-b", "node-a", 1, preemptible)
+	gang.Tasks = append(gang.Tasks, &tasks_fake.TestTaskBasic{State: pod_status.Running, NodeName: "node-u1"})
+	gang.RootSubGroupSet = jobs_fake.DefaultSubGroup(2)
+	return []*jobs_fake.TestJobBasic{
+		running("c-u1", "queue-c", "node-u1", 1, nonPreemptible),
+		running("c-u2", "queue-c", "node-u2", 2, nonPreemptible),
+		gang,
+		pending("a-job", "queue-a", 2, preemptible),
+	}
+}
+
+func threeNodes() map[string]nodes_fake.TestNodeBasic {
+	return map[string]nodes_fake.TestNodeBasic{
+		"node-a":  ownedNode("queue-a"),
+		"node-u1": {GPUs: 2},
+		"node-u2": {GPUs: 2},
+	}
+}
+
+func threeQueues() []test_utils.TestQueueBasic {
+	return []test_utils.TestQueueBasic{
+		{Name: "queue-a", DeservedGPUs: 2},
+		{Name: "queue-b", DeservedGPUs: 2},
+		{Name: "queue-c", DeservedGPUs: 2},
+	}
+}
+
+func withReclaimInQuotaSquatters(mock *test_utils.TestMock) *test_utils.TestMock {
+	plugins := mock.SchedulerConf.Tiers[0].Plugins
+	plugins[len(plugins)-1].Arguments = map[string]string{"reclaimInQuotaSquatters": "true"}
+	return mock
 }
 
 func twoNodes() map[string]nodes_fake.TestNodeBasic {
