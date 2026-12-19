@@ -6,15 +6,21 @@ package nvfractions
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/kai-scheduler/api/constants"
+	"github.com/kai-scheduler/api/scheduling/v1alpha2"
 	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 func (p *NvFractions) Mutate(pod *v1.Pod) error {
+	// Checked before the key is set: validation runs after mutation and would see admission's own value.
+	if err := rejectUserShareable(pod); err != nil {
+		return err
+	}
 	if len(pod.Spec.Containers) == 0 || !resources.RequestsGPUFraction(pod) {
 		return nil
 	}
@@ -36,7 +42,50 @@ func (p *NvFractions) Mutate(pod *v1.Pod) error {
 	if err != nil {
 		return err
 	}
+	setComputeShareable(pod, containerRef.Container.Name)
 	return nil
+}
+
+// rejectUserShareable rejects a pod that sets .gpu-compute.shareable, which admission owns. The mutating webhook has
+// reinvocationPolicy IfNeeded, so the value admission itself wrote on an earlier pass is let through.
+func rejectUserShareable(pod *v1.Pod) error {
+	for key, value := range pod.Annotations {
+		containerName, found := strings.CutSuffix(strings.TrimPrefix(key, constants.NvFractionsAnnotationPrefix),
+			constants.GpuComputeShareableSuffix)
+		if !strings.HasPrefix(key, constants.NvFractionsAnnotationPrefix) || !found {
+			continue
+		}
+		if derived, ok := deriveShareable(pod, containerName); ok && derived == value {
+			continue
+		}
+		return fmt.Errorf("%s is set by admission and cannot be set by the user", key)
+	}
+	return nil
+}
+
+func setComputeShareable(pod *v1.Pod, containerName string) {
+	if shareable, ok := deriveShareable(pod, containerName); ok {
+		pod.Annotations[shareableKey(containerName)] = shareable
+	}
+}
+
+// deriveShareable returns the MPS partition setting for an sm-sharing container with a compute request: it can lend
+// idle SMs unless request equals limit. It is unset for time-slicing and memory-only containers. Invalid compute is
+// left to validation.
+func deriveShareable(pod *v1.Pod, containerName string) (string, bool) {
+	data, err := resources.ExtractNvFractionsData(pod)
+	if err != nil {
+		return "", false
+	}
+	compute := data[containerName].Compute
+	if compute == nil || compute.Mode != v1alpha2.GPUComputeSharingModeSMSharing {
+		return "", false
+	}
+	return strconv.FormatBool(compute.Limit == nil || *compute.Limit != compute.Request), true
+}
+
+func shareableKey(containerName string) string {
+	return constants.NvFractionsAnnotationPrefix + containerName + constants.GpuComputeShareableSuffix
 }
 
 func translateLegacyMemory(pod *v1.Pod, containerName string) error {
