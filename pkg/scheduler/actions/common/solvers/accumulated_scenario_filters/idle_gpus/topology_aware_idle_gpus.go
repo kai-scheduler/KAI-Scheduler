@@ -31,6 +31,8 @@ type constraintGroupKey struct {
 
 // TopologyAwareIdleGpus validates scenarios considering topology constraints
 type TopologyAwareIdleGpus struct {
+	victims               scenario.VictimCursor
+	nodes                 map[string]*node_info.NodeInfo
 	domainCapacity        map[TopologyDomainKey]float64
 	subgroupsWithRequired []*subgroup_info.SubGroupSet
 	nodeToTopologyDomains map[string][]TopologyDomainKey
@@ -54,6 +56,7 @@ func NewTopologyAwareIdleGpusFilter(
 	domainCapacity, nodeToTopologyDomains, domainsByConstraint := buildDomainCapacity(nodeInfosMap, subgroupsWithRequired)
 
 	return &TopologyAwareIdleGpus{
+		nodes:                 nodeInfosMap,
 		domainCapacity:        domainCapacity,
 		subgroupsWithRequired: subgroupsWithRequired,
 		nodeToTopologyDomains: nodeToTopologyDomains,
@@ -75,8 +78,14 @@ func (taf *TopologyAwareIdleGpus) Filter(scenario *scenario.ByNodeScenario) (boo
 // After each capacity increase it repositions the domain in the pre-sorted slice so the
 // slice stays ordered without a full re-sort.
 func (taf *TopologyAwareIdleGpus) updateDomainCapacityWithVictims(scenario *scenario.ByNodeScenario) {
-	taf.applyVictimTasks(scenario.RecordedVictimsTasks())
-	taf.applyVictimTasks(scenario.PotentialVictimsTasks())
+	recorded, potential, first := taf.victims.Advance(scenario)
+	if first && len(taf.processedVictims) > 0 {
+		// The replacement may omit victims that contributed to the previous domains.
+		taf.domainCapacity, taf.nodeToTopologyDomains, taf.domainsByConstraint = buildDomainCapacity(taf.nodes, taf.subgroupsWithRequired)
+		clear(taf.processedVictims)
+	}
+	taf.applyVictimTasks(recorded)
+	taf.applyVictimTasks(potential)
 }
 
 func (taf *TopologyAwareIdleGpus) applyVictimTasks(victimTasks []*pod_info.PodInfo) {
