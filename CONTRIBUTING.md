@@ -135,6 +135,7 @@ feat(api)!: remove deprecated field from CRD
 ### Pull Request Checklist
 
 Before introducing major changes, we strongly recommend opening a PR that outlines your proposed design.
+Designs live under [`docs/developer/designs/`](docs/developer/designs/); the [design template](docs/developer/designs/TEMPLATE.md) is a suggested starting point to adapt as needed.
 Each pull request should meet the following requirements:
 - All tests pass – Run the full test suite locally with: `make build validate test`
 - Test coverage – Add or update tests for any affected code.
