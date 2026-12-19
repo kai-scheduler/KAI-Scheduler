@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+"""Audit KAI queues for borrowing, starvation and idle quota (GPU only, read-only).
+
+Implements references/classify.md. Reads `kubectl get queues` (and optionally podgroups) unless
+files are given. Fair share and usage are not on the Queue, so they are optional JSON files of the
+form {"<queue>": <number>}.
+
+  audit.py                                   # live cluster, via kubectl
+  audit.py --queues q.json --podgroups p.json --usage usage.json --fair fair.json --json
+"""
+import argparse
+import json
+import subprocess
+import sys
+
+UNLIMITED = -1.0
+GPU_KEY = "nvidia.com/gpu"
+# Typed PodGroup reasons that mean "the queue's own settings block it", not capacity held by others.
+OWN_SETTINGS = {"NonPreemptibleOverQuota", "OverLimit", "QueueDoesNotExist"}
+IDLE_UTIL = 0.10
+IDLE_MIN_QUOTA = 1.0
+
+
+def quantity(value):
+    """Kubernetes quantity (int, float or string such as '300m') -> float."""
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value)
+    return float(text[:-1]) / 1000 if text.endswith("m") else float(text)
+
+
+def gpu(resources):
+    """Status keys are resource names ('nvidia.com/gpu'); spec keys are 'gpu'."""
+    resources = resources or {}
+    return quantity(resources.get(GPU_KEY, resources.get("gpu")))
+
+
+def kubectl_items(*args):
+    out = subprocess.run(["kubectl", "get", *args, "-o", "json"], check=True, capture_output=True, text=True)
+    return json.loads(out.stdout)["items"]
+
+
+def read_items(path):
+    with open(path) as f:
+        return json.load(f)["items"]
+
+
+def build(items):
+    queues = {}
+    for item in items:
+        spec = item.get("spec") or {}
+        status = item.get("status") or {}
+        res = (spec.get("resources") or {}).get("gpu") or {}
+        queues[item["metadata"]["name"]] = {
+            "name": item["metadata"]["name"],
+            "parent": spec.get("parentQueue"),
+            "quota": quantity(res.get("quota")) if res.get("quota") is not None else 0.0,
+            "limit": quantity(res.get("limit")) if res.get("limit") is not None else 0.0,  # unset == 0
+            "limit_unset": res.get("limit") is None,
+            "alloc": gpu(status.get("allocated")) or 0.0,
+            "req": gpu(status.get("requested")) or 0.0,
+            "nonpreempt": gpu(status.get("allocatedNonPreemptible")) or 0.0,
+            "children": [],
+        }
+    for q in queues.values():
+        if q["parent"] in queues:
+            queues[q["parent"]]["children"].append(q["name"])
+    return queues
+
+
+def ancestors(queues, name):
+    out = []
+    while name in queues and queues[name]["parent"]:
+        name = queues[name]["parent"]
+        out.append(name)
+    return out
+
+
+def common_ancestor(queues, a, b):
+    other = ancestors(queues, b)
+    for x in ancestors(queues, a):
+        if x in other:
+            return x
+    return None
+
+
+def distance(queues, a, b):
+    c = common_ancestor(queues, a, b)
+    return 999 if c is None else ancestors(queues, a).index(c) + ancestors(queues, b).index(c)
+
+
+def verdicts(podgroups):
+    """queue -> list of (reason, message) from every PodGroup's scheduling conditions."""
+    out = {}
+    for pg in podgroups:
+        queue = (pg.get("spec") or {}).get("queue")
+        seen = set()
+        for cond in (pg.get("status") or {}).get("schedulingConditions") or []:
+            for r in cond.get("reasons") or []:
+                seen.add((r.get("reason", ""), str(r.get("message", ""))))
+        out.setdefault(queue, []).append(seen)
+    return out
+
+
+def confirm(per_podgroup):
+    """Return (state, why). state: confirmed | blocked | unconfirmed.
+
+    A PodGroup with several reasons is judged by the first that applies: a typed queue-settings
+    reason (OWN_SETTINGS) wins over PodSchedulingErrors, because the queue rule stops the job
+    before capacity matters. All reasons seen are listed in `why`.
+    """
+    if not per_podgroup:
+        return "unconfirmed", "no PodGroup verdict available"
+    capacity, blocked, seen = False, [], set()
+    for reasons in per_podgroup:
+        names = {r for r, _ in reasons}
+        seen |= names
+        msgs = " ".join(m for _, m in reasons)
+        if names & OWN_SETTINGS:
+            blocked.append(sorted(names & OWN_SETTINGS)[0])
+        elif "PodSchedulingErrors" in names:
+            if "single node" in msgs or "requires GPU" in msgs:
+                blocked.append("does not fit any node")
+            else:
+                capacity = True
+    reasons_seen = ", ".join(sorted(seen)) or "none"
+    if capacity:
+        return "confirmed", f"PodGroup verdict: capacity held by others (reasons seen: {reasons_seen})"
+    if blocked:
+        return "blocked", f"PodGroup verdict: {', '.join(sorted(set(blocked)))} (reasons seen: {reasons_seen})"
+    return "unconfirmed", "no pending verdict reason found"
+
+
+def audit(queues, podgroups=None, usage=None, fair=None):
+    usage, fair = usage or {}, fair or {}
+    r = {k: [] for k in ("unbounded", "misconfigured", "at_limit", "borrowing", "starved", "idle", "hierarchy", "pairs")}
+    orphans = {n for n, q in queues.items() if q["parent"] and q["parent"] not in queues}
+    for n in sorted(orphans):
+        r["hierarchy"].append(f"orphan: {n} -> missing parent '{queues[n]['parent']}'")
+    verdict_by_queue = verdicts(podgroups) if podgroups is not None else {}
+
+    for q in (q for q in queues.values() if not q["children"] and q["name"] not in orphans):
+        n = q["name"]
+        if q["quota"] == UNLIMITED:
+            r["unbounded"].append({"queue": n, "allocated": q["alloc"], "requested": q["req"]})
+            continue
+        if q["limit"] == 0 and q["req"] > 0:
+            r["misconfigured"].append({"queue": n, "limit": "unset" if q["limit_unset"] else "0", "requested": q["req"]})
+            continue
+        if q["limit"] not in (UNLIMITED, 0) and q["alloc"] >= q["limit"] and q["req"] > q["alloc"]:
+            r["at_limit"].append({"queue": n, "allocated": q["alloc"], "limit": q["limit"], "requested": q["req"]})
+            continue
+        if q["alloc"] > q["quota"]:
+            r["borrowing"].append({"queue": n, "delta": q["alloc"] - q["quota"], "allocated": q["alloc"],
+                                   "non_preemptible": q["nonpreempt"]})
+        if q["req"] > q["alloc"] and q["alloc"] < q["quota"]:
+            r["starved"].append({"queue": n, "delta": min(q["quota"], q["req"]) - q["alloc"], "tier": "quota"})
+        elif n in fair and q["req"] > q["alloc"] and q["alloc"] < fair[n]:
+            r["starved"].append({"queue": n, "delta": min(fair[n], q["req"]) - q["alloc"], "tier": "fair-share"})
+        if q["quota"] >= IDLE_MIN_QUOTA and q["req"] <= q["alloc"]:
+            held = usage.get(n, q["alloc"])
+            util = held / q["quota"]
+            if util < IDLE_UTIL:
+                r["idle"].append({"queue": n, "quota": q["quota"], "allocated": q["alloc"], "utilisation": util,
+                                  "basis": "window" if n in usage else "instantaneous", "idle_gpus": q["quota"] - held})
+
+    # Starved queues blocked by their own settings or by node fit are not fairness problems.
+    for s in r["starved"]:
+        s["confirmation"], s["why"] = confirm(verdict_by_queue.get(s["queue"])) if podgroups is not None else (
+            "unconfirmed", "podgroups not read")
+    pairable = [s for s in r["starved"] if s["confirmation"] != "blocked"]
+    left = {b["queue"]: b["delta"] for b in r["borrowing"]}
+    for s in sorted(pairable, key=lambda x: -x["delta"]):
+        need = s["delta"]
+        for b in sorted((b for b in left if left[b] > 0), key=lambda b: (distance(queues, s["queue"], b), -left[b])):
+            if need <= 0:
+                break
+            d = min(need, left[b])
+            anc = common_ancestor(queues, s["queue"], b)
+            state, why = s["confirmation"], s["why"]
+            if anc is None and state == "confirmed":
+                state, why = "candidate", "different roots: the verdict shows capacity is short, not that this borrower holds it"
+            r["pairs"].append({"starved": s["queue"], "borrowing": b, "shared_ancestor": anc,
+                               "delta": d, "tier": s["tier"], "confirmation": state, "why": why})
+            need -= d
+            left[b] -= d
+        s["unpaired"] = need
+    r["borrowing_unpaired"] = {b: v for b, v in left.items() if v > 0}
+    r["podgroups_checked"] = podgroups is not None
+
+    for q in queues.values():
+        if q["children"] and q["quota"] != UNLIMITED:
+            total = 0.0
+            for c in q["children"]:
+                if queues[c]["quota"] == UNLIMITED:
+                    total = UNLIMITED
+                    break
+                total += queues[c]["quota"]
+            if total == UNLIMITED or total > q["quota"] + 1e-9:
+                r["hierarchy"].append(f"over-committed parent: {q['name']} quota {q['quota']:g} < children "
+                                      f"{'unlimited' if total == UNLIMITED else format(total, 'g')}")
+    for pg in podgroups or []:
+        qn = (pg.get("spec") or {}).get("queue")
+        ref = f"{pg['metadata'].get('namespace', '')}/{pg['metadata']['name']}"
+        if qn not in queues:
+            r["hierarchy"].append(f"unknown queue: podgroup {ref} -> '{qn}' (never scheduled)")
+        elif queues[qn]["children"]:
+            r["hierarchy"].append(f"non-leaf queue: podgroup {ref} -> '{qn}' (skipped by scheduler, no verdict)")
+    return r
+
+
+def fmt_num(v, unset=False):
+    if unset:
+        return "unset(=0)"
+    return "unlimited" if v == UNLIMITED else f"{v:g}"
+
+
+def render_table(queues):
+    rows = [("queue", "parent", "quota", "limit", "allocated", "requested")]
+    for n in sorted(queues, key=lambda n: (len(ancestors(queues, n)), queues[n]["parent"] or "", n)):
+        q = queues[n]
+        rows.append((n, q["parent"] or "-", fmt_num(q["quota"]), fmt_num(q["limit"], q["limit_unset"]),
+                     fmt_num(q["alloc"]), fmt_num(q["req"])))
+    widths = [max(len(r[i]) for r in rows) for i in range(6)]
+    print("== queues (GPU)")
+    for r in rows:
+        print("  " + "  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip())
+
+
+def render(r):
+    p = print
+    p("== starved <- borrowing pairs")
+    for x in r["pairs"]:
+        anc = x["shared_ancestor"] or "none (different roots)"
+        p(f"  {x['starved']} <- {x['borrowing']}  via {anc}  {x['delta']:g} GPU  [{x['tier']}, {x['confirmation']}: {x['why']}]")
+    for s in r["starved"]:
+        if s["confirmation"] == "blocked":
+            p(f"  not a fairness problem: {s['queue']} short {s['delta']:g} ({s['why']})")
+        elif s.get("unpaired", 0) > 0:
+            p(f"  starved, no borrower left to pair: {s['queue']} short {s['unpaired']:g}")
+    for b, v in r["borrowing_unpaired"].items():
+        p(f"  borrowing with no starved partner: {b} +{v:g}")
+    p("== borrowing queues")
+    for x in r["borrowing"]:
+        note = ""
+        if x["non_preemptible"] > 0:
+            note = f"  <- {x['non_preemptible']:g} non-preemptible, cannot be reclaimed"
+        p(f"  {x['queue']}: +{x['delta']:g} over quota (allocated {x['allocated']:g}){note}")
+    if not r["borrowing"]:
+        p("  none")
+    p("== idle quota")
+    for x in r["idle"]:
+        p(f"  {x['queue']}: quota {x['quota']:g}, allocated {x['allocated']:g}, utilisation {x['utilisation']:.0%} "
+          f"({x['basis']}), idle {x['idle_gpus']:g} GPU")
+    p("== other")
+    for x in r["unbounded"]:
+        p(f"  unbounded (quota -1): {x['queue']} allocated {x['allocated']:g}, requested {x['requested']:g}")
+    for x in r["misconfigured"]:
+        p(f"  misconfigured limit: {x['queue']} limit {x['limit']}, demand {x['requested']:g}")
+    for x in r["at_limit"]:
+        p(f"  at limit: {x['queue']} {x['allocated']:g}/{x['limit']:g}, wants {x['requested']:g}")
+    for h in r["hierarchy"]:
+        p(f"  {h}")
+    if not r["hierarchy"]:
+        scope = "orphans, over-committed parents" + (", jobs on non-leaf or unknown queues" if r["podgroups_checked"]
+                                                      else " (PodGroup checks skipped: podgroups not read)")
+        p(f"  hierarchy: no problems found (checked: {scope})")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--queues", help="queues JSON (default: kubectl get queues)")
+    ap.add_argument("--podgroups", help="podgroups JSON (default: kubectl get podgroups -A; skipped if unreadable)")
+    ap.add_argument("--no-podgroups", action="store_true", help="skip PodGroup checks")
+    ap.add_argument("--usage", help='JSON {"queue": gpu usage over a window}')
+    ap.add_argument("--fair", help='JSON {"queue": fair-share GPUs}')
+    ap.add_argument("--json", action="store_true", help="machine-readable output")
+    a = ap.parse_args()
+
+    try:
+        queues = build(read_items(a.queues) if a.queues else kubectl_items("queues"))
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError) as e:
+        sys.exit(f"cannot read queues: {e}")
+    podgroups = None
+    if not a.no_podgroups:
+        try:
+            podgroups = read_items(a.podgroups) if a.podgroups else kubectl_items("podgroups", "-A")
+        except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+            print("note: podgroups unreadable, pair confirmation and hierarchy job checks skipped", file=sys.stderr)
+    load = lambda path: json.load(open(path)) if path else None
+    result = audit(queues, podgroups, load(a.usage), load(a.fair))
+    result["queues"] = {n: {k: q[k] for k in ("parent", "quota", "limit", "limit_unset", "alloc", "req")} for n, q in queues.items()}
+    if a.json:
+        print(json.dumps(result, indent=1))
+    else:
+        render_table(queues)
+        render(result)
+
+
+if __name__ == "__main__":
+    main()
