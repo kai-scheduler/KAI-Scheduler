@@ -1,0 +1,400 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "KAI Scheduler Helm chart values",
+  "description": "Hand-written. Sections are strict (unknown keys are rejected), except for: global, which a parent chart shares with this chart; gpu-fractioning, which belongs to that subchart; and free-form Kubernetes blocks such as affinity, tolerations and resources. Add every new values key here, including optional keys that have no default in values.yaml.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "enabled": {
+      "description": "Not read by this chart. Present when a parent chart installs it as a subchart with `condition: kai-scheduler.enabled`.",
+      "type": "boolean"
+    },
+    "gpu-fractioning": {
+      "description": "Values for the gpu-fractioning subchart; validated by that chart.",
+      "type": "object"
+    },
+    "openshift": { "type": "boolean" },
+    "global": {
+      "description": "Unknown keys are allowed: a parent chart's own global values reach this chart too.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "registry": { "type": "string" },
+        "tag": { "type": "string" },
+        "fipsMode": { "type": "string", "enum": ["on", "only", "off"] },
+        "imagePullPolicy": { "$ref": "#/definitions/pullPolicy" },
+        "securityContext": { "type": "object" },
+        "podSecurityContext": { "type": "object" },
+        "imagePullSecrets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": { "name": { "type": "string" } }
+          }
+        },
+        "leaderElection": { "type": "boolean" },
+        "gpuSharingMode": {
+          "type": "string",
+          "enum": ["", "NonMemoryEnforced", "HamiCore", "NvFractions", "Disabled"]
+        },
+        "gpuSharing": {
+          "description": "Deprecated: use gpuSharingMode.",
+          "type": "boolean"
+        },
+        "nvFractions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "set": { "type": "boolean" } }
+        },
+        "blockNvidiaVisibleDevices": { "type": "boolean" },
+        "clusterAutoscaling": { "type": "boolean" },
+        "nodeSelector": { "$ref": "#/definitions/stringMap" },
+        "affinity": { "type": "object" },
+        "requireDefaultPodAntiAffinityTerm": { "type": "boolean" },
+        "tolerations": { "$ref": "#/definitions/tolerations" },
+        "daemonsetsTolerations": { "$ref": "#/definitions/tolerations" },
+        "priorityClassName": { "type": "string" },
+        "namespaceLabelSelector": { "$ref": "#/definitions/stringMap" },
+        "podLabelSelector": { "$ref": "#/definitions/stringMap" },
+        "nodePoolLabelKey": { "type": "string" },
+        "jsonLog": { "type": "boolean" },
+        "vpa": {
+          "description": "Passed to the Config CR; mirrors the VerticalPodAutoscaler spec.",
+          "type": "object",
+          "properties": { "enabled": { "type": "boolean" } }
+        },
+        "resourceReservation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "namespace": { "type": "string" },
+            "serviceAccount": { "type": "string" },
+            "appLabel": { "type": "string" },
+            "namespaceLabels": { "$ref": "#/definitions/stringMap" },
+            "createNamespace": { "type": "boolean" },
+            "createServiceAccount": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "operator": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": { "$ref": "#/definitions/image" },
+        "replicaCount": { "type": "integer", "minimum": 0 },
+        "metricsBindAddress": { "type": "string" },
+        "probeBindAddress": { "type": "string" },
+        "qps": { "type": "number", "minimum": 0 },
+        "burst": { "type": "integer", "minimum": 0 },
+        "logLevel": { "type": ["string", "integer"] },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "podgrouper": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "queueLabelKey": { "type": "string" },
+        "args": {
+          "description": "Passed to the Config CR as spec.podGrouper.args and validated by its CRD.",
+          "type": "object"
+        },
+        "genericKartaFallback": { "type": "boolean" },
+        "affinity": { "type": "object" },
+        "resources": { "$ref": "#/definitions/resources" },
+        "podDisruptionBudget": { "$ref": "#/definitions/podDisruptionBudget" }
+      }
+    },
+    "podgroupcontroller": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "affinity": { "type": "object" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "binder": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "name": { "type": "string" },
+        "image": { "$ref": "#/definitions/image" },
+        "resourceReservationImage": { "$ref": "#/definitions/image" },
+        "resourceReservationPodResources": { "$ref": "#/definitions/resources" },
+        "runtimeClassName": { "type": "string" },
+        "cdiEnabled": { "type": "boolean" },
+        "ports": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "metricsPort": { "$ref": "#/definitions/port" } }
+        },
+        "affinity": { "type": "object" },
+        "resources": { "$ref": "#/definitions/resources" },
+        "podDisruptionBudget": { "$ref": "#/definitions/podDisruptionBudget" },
+        "plugins": { "$ref": "#/definitions/plugins" }
+      }
+    },
+    "scheduler": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "placementStrategy": { "type": "string", "enum": ["", "binpack", "spread"] },
+        "ports": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "metricsPort": { "$ref": "#/definitions/port" } }
+        },
+        "args": {
+          "description": "SchedulingShard.spec.args is map[string]string, so values must be strings.",
+          "$ref": "#/definitions/stringMap"
+        },
+        "goMemLimitRatio": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "goMemLimit": { "type": ["string", "integer"] },
+        "plugins": { "$ref": "#/definitions/plugins" },
+        "actions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "priority": { "type": "integer" }
+            }
+          }
+        },
+        "scenarioSearchBudgets": {
+          "description": "Alpha. Passed to the default SchedulingShard and validated by its CRD.",
+          "type": "object"
+        },
+        "affinity": { "type": "object" },
+        "resources": { "$ref": "#/definitions/resources" },
+        "podDisruptionBudget": { "$ref": "#/definitions/podDisruptionBudget" }
+      }
+    },
+    "defaultShard": { "$ref": "#/definitions/enabledOnly" },
+    "numaPlacementExporter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "nodeSelector": { "$ref": "#/definitions/stringMap" },
+        "tolerations": { "$ref": "#/definitions/tolerations" },
+        "affinity": { "type": "object" },
+        "resources": { "$ref": "#/definitions/resources" },
+        "pollInterval": { "type": "string" },
+        "driftResyncInterval": { "type": "string" },
+        "podResourcesHostPath": { "type": "string" },
+        "podResourcesSocket": { "type": "string" },
+        "sysfsHostPath": { "type": "string" }
+      }
+    },
+    "queuecontroller": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "affinity": { "type": "object" },
+        "resources": { "$ref": "#/definitions/resources" },
+        "podDisruptionBudget": { "$ref": "#/definitions/podDisruptionBudget" }
+      }
+    },
+    "admission": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "name": { "type": "string" },
+        "image": { "$ref": "#/definitions/image" },
+        "ports": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "webhookPort": { "$ref": "#/definitions/port" },
+            "metricsPort": { "$ref": "#/definitions/port" },
+            "probePort": { "$ref": "#/definitions/port" }
+          }
+        },
+        "queueLabelSelector": { "type": "boolean" },
+        "gpuFractionRuntimeClassName": { "type": "string" },
+        "gpuPodRuntimeClassName": {
+          "description": "Used only when gpuFractionRuntimeClassName is removed from the values.",
+          "type": "string"
+        },
+        "affinity": { "type": "object" },
+        "resources": { "$ref": "#/definitions/resources" },
+        "podDisruptionBudget": { "$ref": "#/definitions/podDisruptionBudget" }
+      }
+    },
+    "nodescaleadjuster": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": { "$ref": "#/definitions/image" },
+        "scalingPodImage": { "$ref": "#/definitions/image" },
+        "scalingPodNamespace": { "type": "string" },
+        "affinity": { "type": "object" },
+        "resources": { "$ref": "#/definitions/resources" },
+        "labels": { "$ref": "#/definitions/stringMap" }
+      }
+    },
+    "crdupgrader": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": { "$ref": "#/definitions/hookImage" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "kaiConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "render": { "type": "boolean" } }
+    },
+    "kaiConfigDeployer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/hookImage" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "topologyMigration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "postCleanup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "serviceAccountName": { "type": "string" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "defaultPriorityClasses": { "$ref": "#/definitions/enabledOnly" },
+    "prometheus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "externalPrometheusUrl": { "type": "string" },
+        "serviceMonitor": { "$ref": "#/definitions/enabledOnly" }
+      }
+    },
+    "defaultQueue": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "createDefaultQueue": { "type": "boolean" },
+        "parentName": { "type": "string" },
+        "childName": { "type": "string" },
+        "parentResources": { "$ref": "#/definitions/queueResources" },
+        "childResources": { "$ref": "#/definitions/queueResources" }
+      }
+    }
+  },
+  "definitions": {
+    "pullPolicy": {
+      "type": "string",
+      "enum": ["", "Always", "IfNotPresent", "Never"]
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "pullPolicy": { "$ref": "#/definitions/pullPolicy" },
+        "tag": { "type": "string" }
+      }
+    },
+    "hookImage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "pullPolicy": { "$ref": "#/definitions/pullPolicy" },
+        "tag": { "type": "string" },
+        "registry": { "type": "string" }
+      }
+    },
+    "resources": {
+      "description": "A Kubernetes ResourceRequirements block.",
+      "type": "object"
+    },
+    "tolerations": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "stringMap": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "enabledOnly": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "podDisruptionBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "maxUnavailable": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "plugins": {
+      "description": "Keyed by plugin name; custom names are allowed.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "priority": { "type": "integer" },
+          "arguments": { "$ref": "#/definitions/stringMap" }
+        }
+      }
+    },
+    "queueResource": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "quota": { "type": "number" },
+        "limit": { "type": "number" },
+        "overQuotaWeight": { "type": "number" }
+      }
+    },
+    "queueResources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu": { "$ref": "#/definitions/queueResource" },
+        "gpu": { "$ref": "#/definitions/queueResource" },
+        "memory": { "$ref": "#/definitions/queueResource" }
+      }
+    }
+  }
+}
