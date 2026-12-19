@@ -120,6 +120,10 @@ func (ssn *Session) AddReclaimScenarioValidatorFn(rf api.ScenarioValidatorFn) {
 	ssn.ReclaimScenarioValidatorFns = append(ssn.ReclaimScenarioValidatorFns, rf)
 }
 
+func (ssn *Session) AddReclaimSquatterFn(sf api.ReclaimSquatterFn) {
+	ssn.ReclaimSquatterFns = append(ssn.ReclaimSquatterFns, sf)
+}
+
 func (ssn *Session) AddPreemptScenarioValidatorFn(rf api.ScenarioValidatorFn) {
 	ssn.PreemptScenarioValidatorFns = append(ssn.PreemptScenarioValidatorFns, rf)
 }
@@ -208,6 +212,22 @@ func (ssn *Session) ReclaimScenarioValidatorFn(scenario api.ScenarioInfo) bool {
 	}
 
 	return true
+}
+
+// HasReclaimSquatterFns reports whether any plugin can mark reclaim squatters, so callers can skip the check.
+func (ssn *Session) HasReclaimSquatterFns() bool {
+	return len(ssn.ReclaimSquatterFns) > 0
+}
+
+// IsReclaimSquatter reports whether any plugin marks the task as a squatter the reclaimer may evict.
+func (ssn *Session) IsReclaimSquatter(reclaimer *podgroup_info.PodGroupInfo, task *pod_info.PodInfo) bool {
+	for _, sf := range ssn.ReclaimSquatterFns {
+		if sf(reclaimer, task) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (ssn *Session) PreemptVictimFilter(preemptor *podgroup_info.PodGroupInfo, victim *podgroup_info.PodGroupInfo) bool {

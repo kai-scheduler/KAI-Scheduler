@@ -66,8 +66,19 @@ func (r *Reclaimable) Reclaimable(
 	reclaimer *ReclaimerInfo,
 	reclaimeeResourcesByQueue map[common_info.QueueID][]resource_info.ResourceVector,
 ) bool {
+	return r.ReclaimableWithSquatters(queues, reclaimer, reclaimeeResourcesByQueue, nil)
+}
+
+// ReclaimableWithSquatters is Reclaimable where squatterResourcesByQueue are taken without the reclaim strategy
+// check: squatters on the reclaimer's own nodes have no quota protection against it.
+func (r *Reclaimable) ReclaimableWithSquatters(
+	queues map[common_info.QueueID]*rs.QueueAttributes,
+	reclaimer *ReclaimerInfo,
+	reclaimeeResourcesByQueue map[common_info.QueueID][]resource_info.ResourceVector,
+	squatterResourcesByQueue map[common_info.QueueID][]resource_info.ResourceVector,
+) bool {
 	reclaimable, reclaimedQueuesRemainingResources, involvedResources :=
-		r.reclaimResourcesFromReclaimees(queues, reclaimer, reclaimeeResourcesByQueue)
+		r.reclaimResourcesFromReclaimees(queues, reclaimer, reclaimeeResourcesByQueue, squatterResourcesByQueue)
 	if !reclaimable {
 		return false
 	}
@@ -78,15 +89,30 @@ func (r *Reclaimable) reclaimResourcesFromReclaimees(
 	queues map[common_info.QueueID]*rs.QueueAttributes,
 	reclaimer *ReclaimerInfo,
 	reclaimeesResourcesByQueue map[common_info.QueueID][]resource_info.ResourceVector,
+	squatterResourcesByQueue map[common_info.QueueID][]resource_info.ResourceVector,
 ) (
 	bool, map[common_info.QueueID]rs.ResourceQuantities, map[common_info.QueueID]map[rs.ResourceName]any,
 ) {
 	involvedResourcesByQueue := map[common_info.QueueID]map[rs.ResourceName]any{}
 	remainingResourcesMap := map[common_info.QueueID]rs.ResourceQuantities{}
+
+	// Squatters go first, so the other victims of their queue are checked against what the queue has left.
+	for reclaimeeQueueID, squatterResources := range squatterResourcesByQueue {
+		involvedResourcesByQueue[reclaimeeQueueID] = getInvolvedResourcesNames(squatterResources, reclaimer.VectorMap)
+		for _, resources := range squatterResources {
+			r.subtractReclaimedResources(queues, remainingResourcesMap, reclaimeeQueueID, resources, reclaimer.VectorMap,
+				involvedResourcesByQueue)
+		}
+	}
+
 	for reclaimeeQueueID, reclaimeeQueueReclaimedResources := range reclaimeesResourcesByQueue {
 		reclaimerQueue, reclaimeeQueue := r.getLeveledQueues(queues, reclaimer.Queue, reclaimeeQueueID)
 
-		involvedResourcesByQueue[reclaimeeQueueID] = getInvolvedResourcesNames(reclaimeeQueueReclaimedResources, reclaimer.VectorMap)
+		involved := getInvolvedResourcesNames(reclaimeeQueueReclaimedResources, reclaimer.VectorMap)
+		if squatterInvolved, found := involvedResourcesByQueue[reclaimeeQueueID]; found {
+			maps.Copy(involved, squatterInvolved)
+		}
+		involvedResourcesByQueue[reclaimeeQueueID] = involved
 
 		if _, found := remainingResourcesMap[reclaimeeQueue.UID]; !found {
 			remainingResourcesMap[reclaimeeQueue.UID] = queues[reclaimeeQueue.UID].GetAllocatedShare()

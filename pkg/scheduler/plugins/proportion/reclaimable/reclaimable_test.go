@@ -691,6 +691,22 @@ var _ = Describe("Reclaimable - Single department", func() {
 		result := reclaimable.Reclaimable(queues, reclaimerInfo, reclaimeeResourcesByQueue(reclaimees))
 		Expect(result).To(Equal(false))
 	})
+	It("Reclaimee below fair share, but its pod squats on the reclaimer's node", func() {
+		queues["p2"].GPU.Allocated = 1
+		queues["default"].GPU.Allocated = 3
+		result := reclaimable.ReclaimableWithSquatters(queues, reclaimerInfo, nil, reclaimeeResourcesByQueue(reclaimees))
+		Expect(result).To(Equal(true))
+	})
+	It("A protected victim is checked against what its queue has left after its squatters", func() {
+		squatter := testReclaimee("squatter", "p2", pod_info.PodsMap{
+			"2": testPodInfo("2", 1, pod_status.Running),
+		})
+		// p2 has 3 GPUs over a fair share of 2: one protected pod alone may go, but not after the squatter.
+		Expect(reclaimable.Reclaimable(queues, reclaimerInfo, reclaimeeResourcesByQueue(reclaimees))).To(Equal(true))
+		result := reclaimable.ReclaimableWithSquatters(queues, reclaimerInfo,
+			reclaimeeResourcesByQueue(reclaimees), reclaimeeResourcesByQueue([]*podgroup_info.PodGroupInfo{squatter}))
+		Expect(result).To(Equal(false))
+	})
 	It("Reclaimer below deserved and reclaimee above deserved (within fair share)", func() {
 		//Set fair share to 3
 		queues["p2"].QueueResourceShare.AddResourceShare(rs.GpuResource, 3-queues["p2"].GPU.FairShare)

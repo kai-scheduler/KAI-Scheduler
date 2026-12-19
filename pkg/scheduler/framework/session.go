@@ -88,6 +88,7 @@ type Session struct {
 	PreemptVictimFilterFns                []api.VictimFilterFn
 	ConsolidationVictimFilterFns          []api.VictimFilterFn
 	ReclaimScenarioValidatorFns           []api.ScenarioValidatorFn
+	ReclaimSquatterFns                    []api.ReclaimSquatterFn
 	PreemptScenarioValidatorFns           []api.ScenarioValidatorFn
 	ConsolidationScenarioValidatorFns     []api.ScenarioValidatorFn
 	OnJobSolutionStartFns                 []api.OnJobSolutionStartFn
@@ -478,6 +479,7 @@ func (ssn *Session) clear() {
 	ssn.PreemptVictimFilterFns = nil
 	ssn.ConsolidationVictimFilterFns = nil
 	ssn.ReclaimScenarioValidatorFns = nil
+	ssn.ReclaimSquatterFns = nil
 	ssn.PreemptScenarioValidatorFns = nil
 	ssn.ConsolidationScenarioValidatorFns = nil
 	ssn.OnJobSolutionStartFns = nil

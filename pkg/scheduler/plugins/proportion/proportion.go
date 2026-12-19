@@ -38,6 +38,7 @@ import (
 	cp "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/capacity_policy"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/queue_order"
 	rec "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/reclaimable"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/reclaimable/strategies"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_division"
 	rs "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_share"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/utils"
@@ -67,6 +68,8 @@ type proportionPlugin struct {
 	// for each semi-preemptible job, so allocate/deallocate events apply only the delta as pods flip
 	// between the core and elastic tiers.
 	lastSemiPreemptibleCore map[common_info.PodGroupID]rs.ResourceQuantities
+	isReclaimSquatter       func(reclaimer *podgroup_info.PodGroupInfo, task *pod_info.PodInfo) bool
+	hasReclaimSquatters     func() bool
 }
 
 func New(arguments framework.PluginArguments) framework.Plugin {
@@ -112,6 +115,8 @@ func (pp *proportionPlugin) OnSessionOpen(ssn *framework.Session) {
 	pp.subGroupOrderFn = ssn.SubGroupOrderFn
 	pp.taskOrderFunc = ssn.TaskOrderFn
 	pp.minNodeGPUMemory = ssn.ClusterInfo.MinNodeGPUMemoryMiB
+	pp.isReclaimSquatter = ssn.IsReclaimSquatter
+	pp.hasReclaimSquatters = ssn.HasReclaimSquatterFns
 	pp.calculateResourcesProportion(ssn)
 	pp.reclaimablePlugin = rec.New(pp.relcaimerSaturationMultiplier, pp.queuePriorityInQuotaReclaim)
 	capacityPolicy := cp.New(pp.queues, ssn.ClusterInfo.MaxNodeGPUMemoryMiB)
@@ -157,7 +162,38 @@ func (pp *proportionPlugin) reclaimVictimFilterFn(
 	reclaimer *podgroup_info.PodGroupInfo, victim *podgroup_info.PodGroupInfo,
 ) bool {
 	reclaimerInfo := pp.buildReclaimerInfo(reclaimer, pp.minNodeGPUMemory, podgroup_info.PartialTaskAllocation)
-	return pp.reclaimablePlugin.FilterVictim(pp.queues, &reclaimerInfo, victim.Queue)
+	if pp.reclaimablePlugin.FilterVictim(pp.queues, &reclaimerInfo, victim.Queue) {
+		return true
+	}
+	squatter := pp.squatterPredicate(reclaimer, &reclaimerInfo, pp.queues)
+	if squatter == nil {
+		return false
+	}
+	for _, task := range victim.GetAllPodsMap() {
+		if pod_status.IsActiveAllocatedStatus(task.Status) && squatter(task) {
+			return true
+		}
+	}
+	return false
+}
+
+// squatterPredicate returns which victim tasks lose their quota protection against this reclaimer, or nil when
+// none do: squatters on the reclaimer's own nodes, and only while the reclaimer fits its queue's deserved quota,
+// so owning nodes can't take a queue past its quota.
+func (pp *proportionPlugin) squatterPredicate(
+	reclaimer *podgroup_info.PodGroupInfo, reclaimerInfo *rec.ReclaimerInfo,
+	queues map[common_info.QueueID]*rs.QueueAttributes,
+) func(*pod_info.PodInfo) bool {
+	// Plugins register their squatter functions in their own OnSessionOpen, possibly after this one, so ask the
+	// session at reclaim time.
+	if pp.isReclaimSquatter == nil || pp.hasReclaimSquatters == nil || !pp.hasReclaimSquatters() {
+		return nil
+	}
+	queue, found := queues[reclaimer.Queue]
+	if !found || !strategies.ReclaimerFitsDeservedQuota(reclaimerInfo.RequiredResources, reclaimerInfo.VectorMap, queue) {
+		return nil
+	}
+	return func(task *pod_info.PodInfo) bool { return pp.isReclaimSquatter(reclaimer, task) }
 }
 
 func (pp *proportionPlugin) reclaimableFn(
@@ -166,25 +202,47 @@ func (pp *proportionPlugin) reclaimableFn(
 	reclaimerInfo := pp.buildReclaimerInfo(
 		scenario.GetPreemptor(), pp.minNodeGPUMemory, podgroup_info.PartialTaskAllocation,
 	)
+	squatter := pp.squatterPredicate(scenario.GetPreemptor(), &reclaimerInfo, pp.jobSimulationQueues)
 	totalVictimsResources := make(map[common_info.QueueID][]resource_info.ResourceVector)
+	var squatterResources map[common_info.QueueID][]resource_info.ResourceVector
 	victims := scenario.GetVictims()
 	for _, victim := range victims {
-		totalJobResources := pp.getVictimResources(victim)
-		if len(totalJobResources) == 0 {
-			continue
+		protected, squatting := pp.splitVictimResources(victim, squatter)
+		if len(protected) > 0 {
+			totalVictimsResources[victim.Job.Queue] = append(totalVictimsResources[victim.Job.Queue], protected...)
 		}
-
-		totalVictimsResources[victim.Job.Queue] = append(
-			totalVictimsResources[victim.Job.Queue],
-			totalJobResources...,
-		)
+		if len(squatting) > 0 {
+			if squatterResources == nil {
+				squatterResources = make(map[common_info.QueueID][]resource_info.ResourceVector)
+			}
+			squatterResources[victim.Job.Queue] = append(squatterResources[victim.Job.Queue], squatting...)
+		}
 	}
 
-	return pp.reclaimablePlugin.Reclaimable(pp.jobSimulationQueues, &reclaimerInfo, totalVictimsResources)
+	return pp.reclaimablePlugin.ReclaimableWithSquatters(
+		pp.jobSimulationQueues, &reclaimerInfo, totalVictimsResources, squatterResources)
 }
 
 func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []resource_info.ResourceVector {
-	var victimResources []resource_info.ResourceVector
+	protected, _ := pp.splitVictimResources(victim, nil)
+	return protected
+}
+
+// splitVictimResources returns the victim's resources in reclaim units, split into the ones that keep their quota
+// protection and the ones squatting on the reclaimer's nodes. A unit squats only if every task in it does.
+func (pp *proportionPlugin) splitVictimResources(
+	victim *api.VictimInfo, squatter func(*pod_info.PodInfo) bool,
+) (protected, squatting []resource_info.ResourceVector) {
+	add := func(resources resource_info.ResourceVector, tasks ...*pod_info.PodInfo) {
+		if resources == nil {
+			return
+		}
+		if squatter != nil && allTasks(pp.reclaimedTasks(tasks), squatter) {
+			squatting = append(squatting, resources)
+		} else {
+			protected = append(protected, resources)
+		}
+	}
 
 	// Semi-preemptible jobs split by the tree's minimal satisfying set so whole elastic subgroups are
 	// reclaimable; all other jobs use the per-PodSet minAvailable split, unchanged.
@@ -197,20 +255,36 @@ func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []resourc
 
 	// Process elastic tasks individually
 	for _, task := range elasticTasks {
-		resources := getResources(pp.allowConsolidatingReclaim, task)
-		if resources == nil {
-			continue
-		}
-		victimResources = append(victimResources, resources)
+		add(getResources(pp.allowConsolidatingReclaim, task), task)
 	}
 
 	// Process core tasks as a group
-	resources := getResources(pp.allowConsolidatingReclaim, coreTasks...)
-	if resources != nil {
-		victimResources = append(victimResources, resources)
-	}
+	add(getResources(pp.allowConsolidatingReclaim, coreTasks...), coreTasks...)
 
-	return victimResources
+	return protected, squatting
+}
+
+// reclaimedTasks returns the tasks whose resources getResources counts, so a chunk is classified by the same tasks.
+func (pp *proportionPlugin) reclaimedTasks(tasks []*pod_info.PodInfo) []*pod_info.PodInfo {
+	if !pp.allowConsolidatingReclaim {
+		return tasks
+	}
+	counted := make([]*pod_info.PodInfo, 0, len(tasks))
+	for _, task := range tasks {
+		if !pod_status.IsActiveAllocatedStatus(task.Status) {
+			counted = append(counted, task)
+		}
+	}
+	return counted
+}
+
+func allTasks(tasks []*pod_info.PodInfo, predicate func(*pod_info.PodInfo) bool) bool {
+	for _, task := range tasks {
+		if !predicate(task) {
+			return false
+		}
+	}
+	return len(tasks) > 0
 }
 
 // splitVictimTasksByCoreSet classifies victim tasks by membership in the job's core (minimal satisfying) set.
