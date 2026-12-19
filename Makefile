@@ -29,8 +29,17 @@ chart-deps:
 	@echo "Fetching Helm chart dependencies: kai-scheduler"
 	helm dependency build ./deployments/kai-scheduler
 
+.PHONY: check-grafana-dashboards
+check-grafana-dashboards: ## Verify the chart's copy of the Grafana dashboards matches docs/metrics/grafana
+	@if ! diff -ru docs/metrics/grafana deployments/kai-scheduler/dashboards; then \
+		echo "Grafana dashboards are out of sync. Run 'make sync-grafana-dashboards'."; exit 1; fi
+
+.PHONY: sync-grafana-dashboards
+sync-grafana-dashboards: ## Copy docs/metrics/grafana into the Helm chart
+	cp docs/metrics/grafana/*.json deployments/kai-scheduler/dashboards/
+
 .PHONY: test-chart
-test-chart: chart-deps
+test-chart: chart-deps check-grafana-dashboards
 	@echo "Running tests for Helm chart: kai-scheduler"
 	docker run -t --rm -v ./deployments/kai-scheduler:/apps helmunittest/helm-unittest:3.17.2-0.8.1 . -f 'tests/**/*_test.yaml'
 
@@ -49,7 +58,7 @@ $(SERVICE_NAMES): builder
 push: $(SERVICE_NAMES)
 
 .PHONY: validate
-validate: manifests gen-license generate-mocks lint
+validate: manifests gen-license generate-mocks lint check-grafana-dashboards
 	git diff --exit-code
 
 .PHONY: generate-mocks

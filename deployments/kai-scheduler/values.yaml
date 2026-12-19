@@ -382,6 +382,13 @@ prometheus:
     # Enable the Prometheus Operator ServiceMonitor resource to monitor Kai services
     enabled: false
 
+grafanaDashboards:
+  # Deploy the example Grafana dashboards from docs/metrics/grafana as a
+  # ConfigMap labeled `grafana_dashboard=1`, so the Grafana dashboard sidecar of
+  # kube-prometheus-stack loads them automatically. The sidecar has to be
+  # enabled (grafana.sidecar.dashboards.enabled=true in kube-prometheus-stack).
+  enabled: false
+
 defaultQueue:
   createDefaultQueue: true
   parentName: default-parent-queue

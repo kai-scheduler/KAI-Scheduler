@@ -65,7 +65,7 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	}
 	originalQueue := queue.DeepCopy()
 
-	err = r.resourceUpdater.UpdateQueue(ctx, queue)
+	podGroupCounts, err := r.resourceUpdater.UpdateQueue(ctx, queue)
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("failed to update queue resources: %v", err)
 	}
@@ -81,6 +81,7 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	}
 
 	metrics.SetQueueMetrics(queue)
+	metrics.SetQueuePodGroupMetrics(queue, podGroupCounts.Running, podGroupCounts.Pending)
 
 	return ctrl.Result{}, err
 }

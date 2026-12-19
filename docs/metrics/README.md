@@ -40,6 +40,11 @@ dives:
   network, and process metrics for KAI pods.
 - `kai-controller-runtime-workqueues.json`: controller-runtime reconciliation
   and workqueue latency/backlog metrics.
+- `kai-cluster-resources.json`: cluster node GPU/CPU/memory capacity and
+  allocatable resources, KAI-allocated resources, allocation ratio, node
+  readiness, and allocated GPUs by queue.
+- `kai-podgroups.json`: running and pending PodGroups by queue and total, plus
+  PodGroups acted on vs scheduled by action.
 - `kubernetes-apiserver-scale.json`: Kubernetes API server request rate,
   latency, errors, in-flight requests, API Priority and Fairness, and
   storage/etcd signals during scale tests.
@@ -53,6 +58,31 @@ kubectl -n monitoring create configmap kai-grafana-dashboards \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n monitoring label configmap kai-grafana-dashboards grafana_dashboard=1 --overwrite
 ```
+
+Alternatively, let the KAI Scheduler Helm chart deploy them. Set
+`grafanaDashboards.enabled=true` when installing or upgrading the chart:
+
+```sh
+helm upgrade -i kai-scheduler ... --set grafanaDashboards.enabled=true
+```
+
+This is off by default. When enabled, the chart creates the
+`kai-grafana-dashboards` ConfigMap in the release namespace with the
+`grafana_dashboard: "1"` label, and the kube-prometheus-stack Grafana sidecar
+picks it up as long as its dashboard sidecar is enabled
+(`grafana.sidecar.dashboards.enabled=true`, with the default
+`searchNamespace: ALL`).
+
+The chart ships a copy of these dashboards in
+`deployments/kai-scheduler/dashboards/` because Helm can only read files inside
+the chart. After editing files in `grafana/`, run `make sync-grafana-dashboards`
+to update the copy; `make check-grafana-dashboards` (part of `make validate` and
+`make test-chart`) fails when the two differ.
+
+The KAI dashboards have a `Metrics prefix` variable that discovers whether
+the cluster exposes the `kai_*` metrics (default) or the `runai_*` metrics (for
+example when the components run with `--metrics-namespace=runai`), and switches
+all metric queries to the matching prefix.
 
 The Kubernetes API server dashboard requires your Prometheus installation to
 scrape kube-apiserver metrics. `kube-prometheus-stack` commonly configures that
