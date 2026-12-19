@@ -4,6 +4,9 @@
 package podgroup
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+	"time"
+
 	"context"
 
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -40,7 +43,9 @@ func (h *Handler) ApplyToCluster(ctx context.Context, pgMetadata Metadata) error
 	err := h.client.Get(ctx, key, oldPodGroup)
 	if err != nil {
 		if errors.IsNotFound(err) {
+			start := time.Now()
 			err = h.client.Create(ctx, newPodGroup)
+			allocprobe.Emit("pgCreate", allocprobe.Fields{"group": pgMetadata.Name, "elapsed": allocprobe.Since(start), "result": allocprobe.Result(err)})
 			return err
 		}
 		return err
@@ -56,7 +61,9 @@ func (h *Handler) ApplyToCluster(ctx context.Context, pgMetadata Metadata) error
 
 	updatePodGroup(oldPodGroup, newPodGroup)
 
+	start := time.Now()
 	err = h.client.Update(ctx, oldPodGroup)
+	allocprobe.Emit("pgUpdate", allocprobe.Fields{"group": pgMetadata.Name, "elapsed": allocprobe.Since(start), "result": allocprobe.Result(err)})
 	return err
 }
 

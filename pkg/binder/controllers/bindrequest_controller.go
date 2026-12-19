@@ -4,6 +4,8 @@
 package controllers
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -108,6 +110,7 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return result, nil
 	}
 
+	handleStart := time.Now()
 	outcomeReason := metrics.ReasonBound
 	defer func() {
 		var finalError error
@@ -118,11 +121,13 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		}
 
 		recordBindRequestOutcome(bindRequest, err, outcomeReason)
+		statusStart := time.Now()
 		result, err = r.UpdateStatus(ctx, bindRequest, result, err)
 		if pod != nil {
 			r.updatePodCondition(ctx, bindRequest, pod)
 		}
 
+		allocprobe.Emit("reconcile", allocprobe.Fields{"pod": bindRequest.Spec.PodName, "start": handleStart.UnixMicro(), "status": allocprobe.Since(statusStart), "elapsed": allocprobe.Since(handleStart), "reason": outcomeReason, "result": allocprobe.Result(err)})
 		if finalError != nil {
 			err = finalError
 		}

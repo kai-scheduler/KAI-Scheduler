@@ -20,6 +20,8 @@ limitations under the License.
 package app
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"context"
 	"errors"
 	"fmt"
@@ -123,6 +125,7 @@ func BuildSchedulerParams(opt *options.ServerOption) *conf.SchedulerParams {
 }
 
 func RunApp() error {
+	allocprobe.Emit("startup", allocprobe.Fields{})
 	so := options.NewServerOption()
 	so.AddFlags(pflag.CommandLine)
 	if err := so.ValidateOptions(); err != nil {
@@ -153,6 +156,7 @@ func RunApp() error {
 	config := clientconfig.GetConfigOrDie()
 	config.QPS = float32(so.QPS)
 	config.Burst = so.Burst
+	allocprobe.Configure(config, "scheduler")
 	config.Wrap(wrapExitOnUnauthorized)
 
 	return Run(ctx, so, config, mux)
@@ -221,6 +225,7 @@ func Run(ctx context.Context, opt *options.ServerOption, config *restclient.Conf
 	}()
 
 	run := func(ctx context.Context) {
+		allocprobe.Emit("leading", allocprobe.Fields{})
 		scheduler.Run(ctx.Done())
 		<-ctx.Done()
 	}

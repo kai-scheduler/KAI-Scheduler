@@ -20,6 +20,8 @@ limitations under the License.
 package framework
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"cmp"
 	"fmt"
 	"net/http"
@@ -140,6 +142,7 @@ func (ssn *Session) GetNodes() []ksf.NodeInfo {
 }
 
 func (ssn *Session) BindPod(pod *pod_info.PodInfo) error {
+	allocprobe.BindAttempts.Add(1)
 	bindRequestAnnotations := ssn.MutateBindRequestAnnotations(pod, pod.NodeName)
 	numa := cache.NUMAPrediction{
 		Zones:        numaPlacementToZones(pod, ssn.ClusterInfo.Nodes[pod.NodeName]),
@@ -262,6 +265,7 @@ func (ssn *Session) FittingNode(
 	})
 	var currentErr error
 	if !isSimulation {
+		allocprobe.Predicates.Add(1)
 		if currentErr = ssn.PredicateFn(task, job, node); currentErr == nil {
 			return true, false
 		}
@@ -303,6 +307,7 @@ func logPredicateFailure(task *pod_info.PodInfo, node *node_info.NodeInfo, err e
 // OrderedNodesByTask scores nodes for a task and returns them in order of their scores
 // The function is parallelized using multiple workers to speed up the scoring process
 func (ssn *Session) OrderedNodesByTask(nodes []*node_info.NodeInfo, task *pod_info.PodInfo) []*node_info.NodeInfo {
+	allocprobe.Orders.Add(1)
 	ssn.NodePreOrderFn(task, nodes)
 
 	numWorkersToUseInParallel := max(min(ssn.scoringPoolWorkerCount, len(nodes)), 1)

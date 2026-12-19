@@ -4,6 +4,8 @@
 package accumulated_scenario_filters
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"sort"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
@@ -46,6 +48,7 @@ func NewTopologyAwareIdleGpusFilter(
 	scenario *scenario.ByNodeScenario,
 	nodeInfosMap map[string]*node_info.NodeInfo,
 ) *TopologyAwareIdleGpus {
+	allocprobe.TopologyInit.Add(1)
 	subgroupsWithRequired := extractRequiredTopologyConstraints(scenario)
 	if len(subgroupsWithRequired) == 0 {
 		return nil
@@ -67,6 +70,7 @@ func (taf *TopologyAwareIdleGpus) Name() string {
 }
 
 func (taf *TopologyAwareIdleGpus) Filter(scenario *scenario.ByNodeScenario) (bool, error) {
+	allocprobe.Topology.Add(1)
 	taf.updateDomainCapacityWithVictims(scenario)
 	return taf.requiredTopologyCapacityExists(), nil
 }

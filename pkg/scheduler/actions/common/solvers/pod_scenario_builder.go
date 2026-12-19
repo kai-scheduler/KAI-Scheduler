@@ -4,6 +4,8 @@
 package solvers
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"golang.org/x/exp/slices"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters"
@@ -46,6 +48,10 @@ func NewPodAccumulatedScenarioBuilder(
 	victimsJobsQueue *utils.JobsOrderByQueues, feasibleNodes map[string]*node_info.NodeInfo,
 ) *PodAccumulatedScenarioBuilder {
 
+	allocprobe.Builders.Add(1)
+	if victimsJobsQueue.IsEmpty() {
+		allocprobe.EmptyQueue.Add(1)
+	}
 	var scenario *solverscenario.ByNodeScenario = nil
 	recordedVictimsTasks := make(map[common_info.PodID]*pod_info.PodInfo)
 	tasksToAllocate := podgroup_info.GetTasksToAllocate(pendingJob, session.SubGroupOrderFn, session.TaskOrderFn,

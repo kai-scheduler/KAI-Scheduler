@@ -20,6 +20,8 @@ limitations under the License.
 package scheduler
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"fmt"
 	"math/rand"
 	"net/http"
@@ -132,8 +134,10 @@ func getEvictionActionNames(actions []framework.Action) []string {
 }
 
 func (s *Scheduler) Run(stopCh <-chan struct{}) {
+	cacheStart := time.Now()
 	s.cache.Run(stopCh)
 	s.cache.WaitForCacheSync(stopCh)
+	allocprobe.Emit("synced", allocprobe.Fields{"elapsed": allocprobe.Since(cacheStart)})
 
 	go func() {
 		wait.Until(s.runOnce, s.schedulePeriod, stopCh)
@@ -155,7 +159,25 @@ func (s *Scheduler) runOnce() {
 		log.InfraLogger.Errorf("Error while opening session, will try again next cycle. \nCause: %+v", err)
 		return
 	}
-	defer framework.CloseSession(ssn)
+	session := string(sessionId)
+	tracePhase := func(phase string, start time.Time) {
+		counts := map[string]int{"nodes": len(ssn.ClusterInfo.Nodes), "jobs": len(ssn.ClusterInfo.PodGroupInfos)}
+		for _, job := range ssn.ClusterInfo.PodGroupInfos {
+			if job.IsReadyForScheduling() {
+				counts["readyJobs"]++
+			}
+			for _, p := range job.GetAllPodsMap() {
+				counts[p.Status.String()]++
+			}
+		}
+		allocprobe.Phase(session, phase, start, counts)
+	}
+	tracePhase("open", scheduleStartTime)
+	defer func() {
+		start := time.Now()
+		framework.CloseSession(ssn)
+		allocprobe.Phase(session, "close", start, nil)
+	}()
 
 	actions, _ := conf_util.GetActionsFromConfig(s.config)
 	for _, action := range actions {
@@ -164,6 +186,7 @@ func (s *Scheduler) runOnce() {
 		actionStartTime := time.Now()
 		action.Execute(ssn)
 		metrics.UpdateActionDuration(string(action.Name()), metrics.Duration(actionStartTime))
+		tracePhase(string(action.Name()), actionStartTime)
 	}
 	log.InfraLogger.RemoveActionLogger()
 }

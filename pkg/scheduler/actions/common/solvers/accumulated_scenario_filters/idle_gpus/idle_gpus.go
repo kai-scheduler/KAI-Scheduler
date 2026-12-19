@@ -4,6 +4,8 @@
 package accumulated_scenario_filters
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"cmp"
 	"fmt"
 	"sort"
@@ -53,6 +55,7 @@ type AccumulatedIdleGpus struct {
 
 func NewIdleGpusFilter(
 	scenario *scenario.ByNodeScenario, nodeInfosMap map[string]*node_info.NodeInfo) *AccumulatedIdleGpus {
+	allocprobe.IdleInit.Add(1)
 	if scenario == nil {
 		return nil
 	}
@@ -78,6 +81,7 @@ func (ig *AccumulatedIdleGpus) Name() string {
 }
 
 func (ig *AccumulatedIdleGpus) Filter(scenario *scenario.ByNodeScenario) (bool, error) {
+	allocprobe.Idle.Add(1)
 	err := ig.updateStateWithScenario(scenario, false)
 	if err != nil {
 		return false, err

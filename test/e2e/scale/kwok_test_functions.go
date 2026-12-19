@@ -171,6 +171,7 @@ func distributedJobsScaleTestInternal(
 	var lock sync.Mutex
 	var jobs []*batchv1.Job
 	batchID := utils.GenerateRandomK8sName(10)
+	submitStart := time.Now()
 	batchLabels := map[string]string{distributedJobBatchLabel: batchID}
 
 	for range numberOfDistributedJobs {
@@ -197,7 +198,7 @@ func distributedJobsScaleTestInternal(
 	}
 	wg.Wait()
 	Expect(creationError).NotTo(HaveOccurred(), "Failed to create some distributed jobs")
-	waitForDistributedJobsForKwok(ctx, testCtx, jobs)
+	tracePods := waitForDistributedJobsForKwok(ctx, testCtx, jobs)
 
 	startTime := time.Now()
 	schedulerconfig.EnableScheduler(ctx, testCtx)
@@ -215,6 +216,22 @@ func distributedJobsScaleTestInternal(
 		"pods":             numberOfDistributedJobs * podsPerDistributedJob,
 		"distributed jobs": numberOfDistributedJobs,
 		"time":             endTime.Sub(startTime).String(),
+	}
+	if numberOfDistributedJobs == 1 {
+		grouped := 0
+		for _, p := range tracePods {
+			if p.Annotations[constants.PodGroupAnnotationForPod] != "" {
+				grouped++
+			}
+		}
+		details["job"] = jobs[0].Name
+		details["grouped_before_enable"] = grouped
+		details["submit_us"] = submitStart.UnixMicro()
+		details["enable_us"] = startTime.UnixMicro()
+		details["ready_us"] = schedulerReadyAt.UnixMicro()
+		details["scheduled_us"] = endTime.UnixMicro()
+		details["observed_us"] = time.Now().UnixMicro()
+		details["scheduler_startup_seconds"] = schedulerReadyAt.Sub(startTime).Seconds()
 	}
 	// A single PodGroup has no distribution to summarize.
 	if numberOfDistributedJobs > 1 {

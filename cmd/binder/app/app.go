@@ -4,6 +4,8 @@
 package app
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"context"
 	"time"
 
@@ -59,6 +61,7 @@ type App struct {
 func New(options *Options, config *rest.Config) (*App, error) {
 	config.QPS = float32(options.QPS)
 	config.Burst = options.Burst
+	allocprobe.Configure(config, "binder")
 
 	bindermetrics.InitMetrics(options.MetricsNamespace)
 

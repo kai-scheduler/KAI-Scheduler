@@ -6,6 +6,8 @@
 package nodeaffinity
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"math"
 
 	v1 "k8s.io/api/core/v1"
@@ -71,6 +73,7 @@ func (pp *nodeAffinityPlugin) nodeOrderFn(k8sPlugins *k8s_internal.SessionScoreF
 		}
 
 		k8sNodeInfo := node.PodAffinityInfo.(*cluster_info.K8sNodePodAffinityInfo).NodeInfo
+		allocprobe.Scores.Add(1)
 		raw, reasons, err := k8sPlugins.NodeAffinity(task.Pod, k8sNodeInfo)
 		if err != nil {
 			log.InfraLogger.V(6).Do(func() {

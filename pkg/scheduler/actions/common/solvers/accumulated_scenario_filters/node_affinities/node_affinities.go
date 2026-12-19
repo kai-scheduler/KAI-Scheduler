@@ -4,6 +4,8 @@
 package node_affinities
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -48,6 +50,7 @@ func NewNodeAffinitiesFilter(
 	feasibleNodeInfos map[string]*node_info.NodeInfo,
 	session *framework.Session,
 ) *NodeAffinitiesFilter {
+	allocprobe.AffinityInit.Add(1)
 	if scenario == nil || !preemptorHasPodsWithNodeAffinities(scenario) {
 		return nil
 	}
@@ -91,6 +94,7 @@ func (naf *NodeAffinitiesFilter) Name() string {
 }
 
 func (naf *NodeAffinitiesFilter) Filter(scenario *scenario.ByNodeScenario) (bool, error) {
+	allocprobe.Affinity.Add(1)
 	naf.updateStateWithScenario(scenario)
 	return naf.allPendingPodsHaveMatchingNodes(scenario), nil
 }

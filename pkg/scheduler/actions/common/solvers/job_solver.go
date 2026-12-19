@@ -4,6 +4,8 @@
 package solvers
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"fmt"
 	"strings"
 	"time"
@@ -97,6 +99,7 @@ func (s *JobSolver) SolveWithResult(
 		}
 	}()
 
+	allocprobe.Solves.Add(1)
 	originalNumActiveTasks := pendingJob.GetNumActiveUsedTasks()
 
 	tasksToAllocate := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
@@ -380,6 +383,7 @@ func (s *JobSolver) solvePartialJob(
 		metrics.IncScenarioSimulatedByAction()
 		metrics.IncScenarioSearchScenario(s.actionType, generatorName, "simulated")
 
+		allocprobe.Simulations.Add(1)
 		result := scenarioSolver.solve(ssn, scenarioToSolve)
 		attemptResult := scenarioSearchResultUnsolved
 		if validatorRejected {
