@@ -262,6 +262,7 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 	}
 
 	var replacedTaskOnNode *pod_info.PodInfo
+	var updatedTaskOnSameNode bool
 	if gpuPlacementChanged {
 		replacedTaskOnNode = taskOnNode
 		log.InfraLogger.V(6).Do(func() {
@@ -276,6 +277,7 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 			return err
 		}
 	} else if foundOnNode {
+		updatedTaskOnSameNode = true
 		if err := node.UpdateTask(task); err != nil {
 			log.InfraLogger.Errorf("Failed to update task <%v/%v> to node <%v> in Session <%v>: %v",
 				task.Namespace, task.Name, hostname, s.sessionID, err)
@@ -311,7 +313,8 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 		reverseOperation: func() error {
 			return s.unpipeline(
 				task, previousNode, previousStatus, previousFractionalGpuGroups,
-				previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus, replacedTaskOnNode)
+				previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus,
+				replacedTaskOnNode, updatedTaskOnSameNode)
 		},
 	})
 	task.IsVirtualStatus = true
@@ -479,7 +482,9 @@ func (s *Statement) unpipeline(
 	previousFractionalGpuGroups []schedulingv1alpha2.FractionalGpuGroup,
 	previousNumaPlacement pod_info.NUMAPlacement,
 	previousResourceClaimInfo bindrequest_info.ResourceClaimInfo,
-	previousIsVirtualStatus bool, replacedTaskOnNode *pod_info.PodInfo) error {
+	previousIsVirtualStatus bool,
+	replacedTaskOnNode *pod_info.PodInfo,
+	updatedTaskOnSameNode bool) error {
 	// Only update status in session
 	job, found := s.ssn.ClusterInfo.PodGroupInfos[task.Job]
 	if found {
@@ -498,19 +503,15 @@ func (s *Statement) unpipeline(
 	task.ResourceClaimInfo = previousResourceClaimInfo.Clone()
 	task.IsVirtualStatus = previousIsVirtualStatus
 
-	if node, found := s.ssn.ClusterInfo.Nodes[hostname]; found {
-		if err := node.RemoveTask(task); err != nil {
-			log.InfraLogger.Errorf("Failed to unpipeline task <%v/%v> from node <%v> in Session <%v>: %v",
-				task.Namespace, task.Name, hostname, s.sessionID, err)
-		}
-		if replacedTaskOnNode != nil {
-			// ConsolidateSharedPodInfoToDifferentGPU never released the replaced record's resources, so only restore the record.
-			node.PodInfos[pod_info.PodKey(replacedTaskOnNode.Pod)] = replacedTaskOnNode
-		}
-	} else {
+	node, foundNode := s.ssn.ClusterInfo.Nodes[hostname]
+	if !foundNode {
 		log.InfraLogger.Errorf("Failed to find Node <%s> in Session <%s> index when binding.",
 			hostname, s.sessionID)
 		return fmt.Errorf("node doesnt exist on cluster")
+	}
+	if err := node.RemoveTask(task); err != nil {
+		log.InfraLogger.Errorf("Failed to unpipeline task <%v/%v> from node <%v> in Session <%v>: %v",
+			task.Namespace, task.Name, hostname, s.sessionID, err)
 	}
 
 	for _, eh := range s.ssn.eventHandlers {
@@ -523,6 +524,16 @@ func (s *Statement) unpipeline(
 
 	task.NodeName = previousNode
 	task.NUMAPlacement = previousNumaPlacement.Clone()
+
+	if replacedTaskOnNode != nil {
+		// ConsolidateSharedPodInfoToDifferentGPU never released the replaced record's resources, so only restore the record.
+		node.PodInfos[pod_info.PodKey(replacedTaskOnNode.Pod)] = replacedTaskOnNode
+	} else if updatedTaskOnSameNode {
+		if err := node.AddTask(task); err != nil {
+			log.InfraLogger.Errorf("Failed to restore task <%v/%v> on node <%v> in Session <%v>: %v",
+				task.Namespace, task.Name, hostname, s.sessionID, err)
+		}
+	}
 
 	return nil
 }
@@ -572,7 +583,7 @@ func (s *Statement) ConvertAllAllocatedToPipelined(jobID common_info.PodGroupID)
 }
 
 func (s *Statement) clearOperations() {
-	s.operations = []Operation{}
+	s.operations = s.operations[:0]
 }
 
 func (s *Statement) Discard() {

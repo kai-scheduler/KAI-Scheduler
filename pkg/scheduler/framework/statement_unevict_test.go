@@ -4,6 +4,7 @@
 package framework
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,6 +20,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
 
 func TestStatementUnevict(t *testing.T) {
@@ -113,4 +115,85 @@ func evictForTest(t *testing.T, s *Statement, task *pod_info.PodInfo) {
 	t.Helper()
 	require.NoError(t, s.Evict(task, "evicting task",
 		eviction_info.EvictionMetadata{Action: "action", EvictionGangSize: 1}))
+}
+
+func TestStatementRollbackUnevictAndSameNodePipeline(t *testing.T) {
+	t.Run("rollback of unevict restores releasing state", func(t *testing.T) {
+		s, tasks := newUnevictTestStatement()
+		originalJobs, originalNodes := extractSessionAssertedData(s.ssn)
+		cpInitial := s.Checkpoint()
+
+		evictForTest(t, s, tasks[0])
+		evictForTest(t, s, tasks[1])
+		cpAfterEvict := s.Checkpoint()
+
+		require.NoError(t, s.Unevict(tasks[0]))
+		require.Equal(t, pod_status.Running, tasks[0].Status)
+		require.False(t, tasks[0].IsVirtualStatus)
+		require.False(t, s.operationValid(0))
+
+		require.NoError(t, s.Rollback(cpAfterEvict))
+		require.Equal(t, pod_status.Releasing, tasks[0].Status)
+		require.True(t, tasks[0].IsVirtualStatus)
+		require.True(t, s.operationValid(0))
+
+		require.NoError(t, s.Rollback(cpInitial))
+		updatedJobs, updatedNodes := extractSessionAssertedData(s.ssn)
+		assertEqualSessionData(t, updatedJobs, originalJobs, updatedNodes, originalNodes)
+	})
+
+	for _, canUndoEviction := range []bool{true, false} {
+		t.Run("same-node fractional GPU shift then rollback preserves releasing record", func(t *testing.T) {
+			jobs := []*jobs_fake.TestJobBasic{
+				{
+					Name:                "running_job0",
+					RequiredGPUsPerTask: 0.5,
+					QueueName:           "queue0",
+					Priority:            constants.PriorityTrainNumber,
+					Tasks: []*tasks_fake.TestTaskBasic{
+						{State: pod_status.Running, NodeName: "node0", GPUGroups: []string{"gpu-0"}},
+					},
+				},
+			}
+			vectorMap := resource_info.NewResourceVectorMap()
+			jobsInfoMap, tasksToNodeMap, _ := jobs_fake.BuildJobsAndTasksMaps(jobs, vectorMap)
+			nodesInfoMap := nodes_fake.BuildNodesInfoMap(
+				map[string]nodes_fake.TestNodeBasic{"node0": {GPUs: 2}},
+				tasksToNodeMap, nil, vectorMap)
+			ssn := &Session{ClusterInfo: &api.ClusterInfo{PodGroupInfos: jobsInfoMap, Nodes: nodesInfoMap}}
+			s := ssn.Statement()
+			task := jobsInfoMap["running_job0"].GetAllPodsMap()["running_job0-0"]
+			node := nodesInfoMap["node0"]
+			originalJobs, originalNodes := extractSessionAssertedData(ssn)
+
+			cpInitial := s.Checkpoint()
+			evictForTest(t, s, task)
+			evictedJobs, evictedNodes := extractSessionAssertedData(ssn)
+			cpAfterEvict := s.Checkpoint()
+
+			task.SetFractionalGpuGroups([]schedulingv1alpha2.FractionalGpuGroup{{ID: "gpu-1"}})
+			require.NoError(t, s.Pipeline(task, "node0", canUndoEviction))
+			require.Equal(t, pod_status.Pipelined, task.Status)
+
+			require.NoError(t, s.Rollback(cpAfterEvict))
+			require.Equal(t, pod_status.Releasing, task.Status)
+			require.Equal(t, []string{"gpu-0"}, task.GPUGroupIDs())
+			nodeTask, found := node.PodInfos[pod_info.PodKey(task.Pod)]
+			require.True(t, found)
+			require.Equal(t, []string{"gpu-0"}, nodeTask.GPUGroupIDs())
+			require.Zero(t, node.UsedSharedGPUsMemory["gpu-1"])
+			require.Greater(t, node.ReleasingSharedGPUsMemory["gpu-0"], int64(0))
+
+			postRollbackJobs, postRollbackNodes := extractSessionAssertedData(ssn)
+			maps.DeleteFunc(postRollbackNodes["node0"].gpuSharingNodeInfo.UsedSharedGPUsMemory, func(_ string, v int64) bool { return v == 0 })
+			maps.DeleteFunc(postRollbackNodes["node0"].gpuSharingNodeInfo.ReleasingSharedGPUsMemory, func(_ string, v int64) bool { return v == 0 })
+			assertEqualSessionData(t, postRollbackJobs, evictedJobs, postRollbackNodes, evictedNodes)
+
+			require.NoError(t, s.Rollback(cpInitial))
+			updatedJobs, updatedNodes := extractSessionAssertedData(ssn)
+			maps.DeleteFunc(updatedNodes["node0"].gpuSharingNodeInfo.UsedSharedGPUsMemory, func(_ string, v int64) bool { return v == 0 })
+			maps.DeleteFunc(updatedNodes["node0"].gpuSharingNodeInfo.ReleasingSharedGPUsMemory, func(_ string, v int64) bool { return v == 0 })
+			assertEqualSessionData(t, updatedJobs, originalJobs, updatedNodes, originalNodes)
+		})
+	}
 }

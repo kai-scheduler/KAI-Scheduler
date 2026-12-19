@@ -160,15 +160,20 @@ func (s *byPodSolver) handleScenarioSolution(
 func (s *byPodSolver) tryScenarioWithEvictedVictims(ssn *framework.Session, scenario *scenario.ByNodeScenario,
 	statement *framework.Statement, victimTasks []*pod_info.PodInfo, nodes []*node_info.NodeInfo) (bool, *simulationVictims) {
 	pendingJob := scenario.GetPreemptor()
-
 	jobsToAllocate := common.GetJobsToAllocate(ssn, victimTasks, pendingJob)
-	isSuccessfulAllocations, _ :=
-		common.TryToVirtuallyAllocatePreemptorAndGetVictims(ssn, statement, nodes, pendingJob,
-			jobsToAllocate, victimTasks, podgroup_info.PartialTaskAllocation)
 
+	var isSuccessfulAllocations bool
+	if s.actionType == framework.Preempt || s.actionType == framework.Reclaim {
+		isSuccessfulAllocations = common.AllocatePreemptorAndReallocateVictims(ssn, statement, nodes,
+			pendingJob, jobsToAllocate, victimTasks, podgroup_info.PartialTaskAllocation)
+	} else {
+		isSuccessfulAllocations, _ = common.TryToVirtuallyAllocatePreemptorAndGetVictims(ssn, statement, nodes,
+			pendingJob, jobsToAllocate, victimTasks, podgroup_info.PartialTaskAllocation)
+	}
 	if !isSuccessfulAllocations {
 		return false, nil
 	}
+
 	actualVictims := newCalculatedVictimsStruct()
 	for _, victimTask := range victimTasks {
 		switch victimTask.Status {
@@ -178,7 +183,7 @@ func (s *byPodSolver) tryScenarioWithEvictedVictims(ssn *framework.Session, scen
 			actualVictims.pipelinedVictims = append(actualVictims.pipelinedVictims, victimTask)
 		}
 	}
-	return isSuccessfulAllocations, actualVictims
+	return true, actualVictims
 }
 
 func getVictimJobsFromVictimTasks(
