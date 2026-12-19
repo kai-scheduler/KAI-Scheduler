@@ -68,6 +68,8 @@ KAI scheduler uses two main reclaim strategies:
 1. **Fair Share Reclaim** - Workloads from queues with resources below their fair share can evict workloads from queues that have exceeded their fair share.
 2. **Quota Reclaim** - Workloads from queues under their quota can evict workloads from queues that have exceeded their quota.
 
+Pipelined pods count toward resource planning while they wait for resources to be released. If a victim batch includes any non-pipelined pods, both default reclaim strategies exclude pipelined usage when checking the victim queue's eligibility. If the batch passes that check, it can reclaim both kinds of pods. A batch made up entirely of pipelined pods is checked against the victim queue's total allocation.
+
 In both strategies, the scheduler ensures that the **relative ordering is preserved**: a queue that had the lowest Saturation ratio in its level before reclamation will still have the lowest ratio afterwards. Likewise, a queue that was below its quota will remain below its quota.
 The scheduler will prioritize the first strategy.
 > **Note:** because of the hierarchical nature & priority/weight parametes of job queues in KAI, there are scenarios that a queue will have lower resources allocated than its siblings, yet it'll receive no additional resources via reclaim.
