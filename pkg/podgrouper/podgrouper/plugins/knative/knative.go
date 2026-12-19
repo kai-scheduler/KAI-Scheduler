@@ -108,14 +108,16 @@ func (g *KnativeGrouper) getPodGroupFromRevision(revision *unstructured.Unstruct
 	}
 
 	return &podgroup.Metadata{
-		Annotations:       g.CalcPodGroupAnnotations(revision, pod),
-		Labels:            g.CalcPodGroupLabels(revision, pod),
-		PriorityClassName: g.CalcPodGroupPriorityClass(revision, pod, constants.InferencePriorityClass),
-		Queue:             g.CalcPodGroupQueue(revision, pod),
-		Namespace:         revision.GetNamespace(),
-		Name:              calcPodGroupName(revision),
-		MinAvailable:      int32(minScaleInt),
-		Owner:             *topOwnerRef,
+		Annotations:          g.CalcPodGroupAnnotations(revision, pod),
+		Labels:               g.CalcPodGroupLabels(revision, pod),
+		PriorityClassName:    g.CalcPodGroupPriorityClass(revision, pod, constants.InferencePriorityClass),
+		Queue:                g.CalcPodGroupQueue(revision, pod),
+		Namespace:            revision.GetNamespace(),
+		Name:                 calcPodGroupName(revision),
+		MinAvailable:         int32(minScaleInt),
+		Owner:                *topOwnerRef,
+		PreemptionDelay:      g.CalcPodGroupPreemptionDelay(revision, pod),
+		StalenessGracePeriod: g.CalcPodGroupStalenessGracePeriod(revision, pod),
 	}, nil
 }
 
@@ -128,14 +130,16 @@ func (g *KnativeGrouper) getPodGroupFromPod(revision *unstructured.Unstructured,
 	}
 
 	return &podgroup.Metadata{
-		Annotations:       g.CalcPodGroupAnnotations(revision, pod),
-		Labels:            g.CalcPodGroupLabels(revision, pod),
-		PriorityClassName: constants.InferencePriorityClass,
-		Queue:             g.CalcPodGroupQueue(revision, pod),
-		Namespace:         pod.GetNamespace(),
-		Name:              calcPodGroupName(pod),
-		MinAvailable:      1,
-		Owner:             *ownerRef,
+		Annotations:          g.CalcPodGroupAnnotations(revision, pod),
+		Labels:               g.CalcPodGroupLabels(revision, pod),
+		PriorityClassName:    constants.InferencePriorityClass,
+		Queue:                g.CalcPodGroupQueue(revision, pod),
+		Namespace:            pod.GetNamespace(),
+		Name:                 calcPodGroupName(pod),
+		MinAvailable:         1,
+		Owner:                *ownerRef,
+		PreemptionDelay:      g.CalcPodGroupPreemptionDelay(revision, pod),
+		StalenessGracePeriod: g.CalcPodGroupStalenessGracePeriod(revision, pod),
 	}, nil
 }
 

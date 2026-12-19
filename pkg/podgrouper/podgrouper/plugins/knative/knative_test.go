@@ -4,7 +4,9 @@
 package knative
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	v1 "k8s.io/api/core/v1"
@@ -724,6 +726,80 @@ func TestGetPodGroupMetadataBackwardsCompatibility(t *testing.T) {
 				assert.Equal(t, test.expectedMinAvailable, metadata.MinAvailable, "unexpected min available")
 			}
 		})
+	}
+}
+
+func TestGetPodGroupMetadata_DelayAnnotations(t *testing.T) {
+	annotations := func(staleness, delay string) map[string]string {
+		return map[string]string{
+			"kai.scheduler/staleness-grace-period": staleness,
+			"kai.scheduler/preemption-delay":       delay,
+		}
+	}
+	tests := []struct {
+		name                string
+		revisionAnnotations map[string]string
+		podAnnotations      map[string]string
+		expectedStaleness   *metav1.Duration
+		expectedDelay       *metav1.Duration
+	}{
+		{
+			name: "no annotations",
+		},
+		{
+			name:                "from revision",
+			revisionAnnotations: annotations("10m", "5m"),
+			expectedStaleness:   &metav1.Duration{Duration: 10 * time.Minute},
+			expectedDelay:       &metav1.Duration{Duration: 5 * time.Minute},
+		},
+		{
+			name:              "from pod",
+			podAnnotations:    annotations("10m", "5m"),
+			expectedStaleness: &metav1.Duration{Duration: 10 * time.Minute},
+			expectedDelay:     &metav1.Duration{Duration: 5 * time.Minute},
+		},
+		{
+			name:                "revision wins over pod",
+			revisionAnnotations: annotations("10m", "5m"),
+			podAnnotations:      annotations("1m", "1m"),
+			expectedStaleness:   &metav1.Duration{Duration: 10 * time.Minute},
+			expectedDelay:       &metav1.Duration{Duration: 5 * time.Minute},
+		},
+	}
+
+	for _, gangSchedule := range []bool{true, false} {
+		for _, test := range tests {
+			t.Run(fmt.Sprintf("%s, gang=%t", test.name, gangSchedule), func(t *testing.T) {
+				scheme := runtime.NewScheme()
+				assert.Nil(t, knative.AddToScheme(scheme))
+				assert.Nil(t, v1.AddToScheme(scheme))
+				assert.Nil(t, schedulingv1.AddToScheme(scheme))
+
+				rev := &knative.Revision{
+					TypeMeta: metav1.TypeMeta{Kind: "Revision", APIVersion: "serving.knative.dev/v1"},
+					ObjectMeta: metav1.ObjectMeta{
+						Name: "revision", Namespace: "test_namespace", UID: "2",
+						Annotations: test.revisionAnnotations,
+					},
+				}
+				pod := &v1.Pod{
+					ObjectMeta: metav1.ObjectMeta{
+						Name: "pod", Namespace: "test_namespace", UID: "3",
+						Labels:      map[string]string{knativeRevisionLabel: "revision"},
+						Annotations: test.podAnnotations,
+					},
+				}
+				client := fake.NewClientBuilder().WithScheme(scheme).
+					WithRuntimeObjects(rev, priorityClassObj(constants.InferencePriorityClass, 1000)).Build()
+				defaultGrouper := defaultgrouper.NewDefaultGrouper(queueLabelKey, nodePoolLabelKey, client)
+				grouper := NewKnativeGrouper(client, defaultGrouper, gangSchedule)
+
+				metadata, err := grouper.GetPodGroupMetadata(&unstructured.Unstructured{}, pod)
+				assert.NoError(t, err)
+				assert.Equal(t, test.expectedStaleness, metadata.StalenessGracePeriod, "staleness grace period")
+				assert.Equal(t, test.expectedDelay, metadata.PreemptionDelay, "preemption delay")
+			})
+		}
 	}
 }
 
