@@ -5,6 +5,7 @@ package gpusharingnodevalidation
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	v1 "k8s.io/api/core/v1"
@@ -18,15 +19,21 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/gpu_sharing"
 	"github.com/kai-scheduler/api/constants"
 	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
 
 const (
-	fractionalGPUReadyConditionType = v1.NodeConditionType(constants.NvFractionNodeReadyConditionType)
-	fractionalGPUReadyReasonMissing = "ConditionNotFound"
+	fractionalGPUReadyConditionType        = v1.NodeConditionType(constants.NvFractionNodeReadyConditionType)
+	fractionalGPUComputeReadyConditionType = v1.NodeConditionType(constants.NvFractionNodeComputeReadyConditionType)
+	fractionalGPUReadyReasonMissing        = "ConditionNotFound"
 )
 
 func Validate(task *pod_info.PodInfo, node *node_info.NodeInfo, ssn *framework.Session) error {
 	if err := checkMaxPodsWithGpuGroupReservation(task, node, ssn); err != nil {
+		return err
+	}
+
+	if err := checkNvFractionalGPUComputeCapability(task, node, isNvFractionsMode(ssn)); err != nil {
 		return err
 	}
 
@@ -65,6 +72,31 @@ func checkNvFractionalGPUReadyCondition(task *pod_info.PodInfo, node *node_info.
 	)
 
 	return common_info.NewFitError(task.Name, task.Namespace, node.Name, failureMessage)
+}
+
+// Compute implies memory support, so a compute pod needs both conditions. A missing condition means not capable.
+// sm-sharing is accounted in chunks, so it also needs the node's chunk count.
+func checkNvFractionalGPUComputeCapability(task *pod_info.PodInfo, node *node_info.NodeInfo, nvFractionsMode bool) error {
+	if !nvFractionsMode || task.GpuCompute == nil {
+		return nil
+	}
+
+	mode := task.GpuCompute.Mode
+	_, hasChunks := node.GpuComputeChunks()
+	if isNodeConditionTrue(node, fractionalGPUReadyConditionType) &&
+		isNodeConditionTrue(node, fractionalGPUComputeReadyConditionType) &&
+		(mode != schedulingv1alpha2.GPUComputeSharingModeSMSharing || hasChunks) {
+		return nil
+	}
+
+	return common_info.NewFitError(task.Name, task.Namespace, node.Name,
+		fmt.Sprintf("node %s does not support GPU compute fractions (%s)", node.Name, mode))
+}
+
+func isNodeConditionTrue(node *node_info.NodeInfo, conditionType v1.NodeConditionType) bool {
+	return slices.ContainsFunc(node.Node.Status.Conditions, func(condition v1.NodeCondition) bool {
+		return condition.Type == conditionType && condition.Status == v1.ConditionTrue
+	})
 }
 
 func isNvFractionsMode(ssn *framework.Session) bool {

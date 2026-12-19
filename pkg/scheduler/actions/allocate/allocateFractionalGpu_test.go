@@ -4,6 +4,7 @@
 package allocate_test
 
 import (
+	"strings"
 	"testing"
 
 	. "go.uber.org/mock/gomock"
@@ -243,6 +244,132 @@ func TestFractionalGPUAllocationUsesNodeConditionOverride(t *testing.T) {
 	allocate.New().Execute(ssn)
 
 	test_utils.MatchExpectedAndRealTasks(t, 0, topology, ssn)
+}
+
+func TestComputeFractionAllocationRequiresCapableNode(t *testing.T) {
+	const (
+		smSharing   = schedulingv1alpha2.GPUComputeSharingModeSMSharing
+		timeSlicing = schedulingv1alpha2.GPUComputeSharingModeTimeSlicing
+	)
+	condition := func(conditionType string, status v1.ConditionStatus) v1.NodeCondition {
+		return v1.NodeCondition{Type: v1.NodeConditionType(conditionType), Status: status}
+	}
+	ready := condition(commonconstants.NvFractionNodeReadyConditionType, v1.ConditionTrue)
+	notReady := condition(commonconstants.NvFractionNodeReadyConditionType, v1.ConditionFalse)
+	computeReady := condition(commonconstants.NvFractionNodeComputeReadyConditionType, v1.ConditionTrue)
+	chunks := map[string]string{commonconstants.NvidiaGpuComputeChunks: "8"}
+
+	computeTask := func(mode schedulingv1alpha2.GPUComputeSharingMode, request string) *tasks_fake.TestTaskBasic {
+		return &tasks_fake.TestTaskBasic{
+			State: pod_status.Pending,
+			Annotations: map[string]string{
+				resources.CalcGpuComputeSharingModeAnnotationForContainer("main"):                              string(mode),
+				commonconstants.NvFractionsAnnotationPrefix + "main" + commonconstants.GpuComputeRequestSuffix: request,
+			},
+		}
+	}
+	incapableNodes := map[string]nodes_fake.TestNodeBasic{
+		"not-ready":      {GPUs: 1, Labels: chunks, Conditions: &[]v1.NodeCondition{notReady, computeReady}},
+		"no-compute":     {GPUs: 1, Labels: chunks, Conditions: &[]v1.NodeCondition{ready}},
+		"no-chunk-count": {GPUs: 1, Conditions: &[]v1.NodeCondition{ready, computeReady}},
+	}
+	capableNode := nodes_fake.TestNodeBasic{GPUs: 1, Labels: chunks, Conditions: &[]v1.NodeCondition{ready, computeReady}}
+	withCapableNode := func() map[string]nodes_fake.TestNodeBasic {
+		nodes := map[string]nodes_fake.TestNodeBasic{"capable": capableNode}
+		for name, node := range incapableNodes {
+			nodes[name] = node
+		}
+		return nodes
+	}
+
+	tests := []struct {
+		name          string
+		nodes         map[string]nodes_fake.TestNodeBasic
+		task          *tasks_fake.TestTaskBasic
+		expectedNode  string
+		expectedError string
+	}{
+		{
+			name:  "sm-sharing compute pod on incapable nodes only",
+			nodes: incapableNodes,
+			task:  computeTask(smSharing, "2"),
+			expectedError: "\nPodSchedulingErrors.\nResources were not found for pod /pending_job0-0 due to: " +
+				"no nodes with enough resources were found: " +
+				"1 node no-chunk-count does not support GPU compute fractions (sm-sharing). \n" +
+				"1 node no-compute does not support GPU compute fractions (sm-sharing). \n" +
+				"1 node not-ready does not support GPU compute fractions (sm-sharing)..",
+		},
+		{
+			name:         "time-slicing compute pod needs no chunk count",
+			nodes:        map[string]nodes_fake.TestNodeBasic{"no-chunk-count": incapableNodes["no-chunk-count"]},
+			task:         computeTask(timeSlicing, "0.25"),
+			expectedNode: "no-chunk-count",
+		},
+		{
+			name:         "sm-sharing compute pod lands on the capable node",
+			nodes:        withCapableNode(),
+			task:         computeTask(smSharing, "2"),
+			expectedNode: "capable",
+		},
+		{
+			name:         "memory-only pod ignores the compute condition",
+			nodes:        map[string]nodes_fake.TestNodeBasic{"no-compute": incapableNodes["no-compute"]},
+			task:         &tasks_fake.TestTaskBasic{State: pod_status.Pending},
+			expectedNode: "no-compute",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			test_utils.InitTestingInfrastructure()
+			controller := NewController(t)
+			defer controller.Finish()
+			defer gock.Off()
+
+			expected := test_utils.TestExpectedResultBasic{Status: pod_status.Pending, ExpectedErrorMessage: tt.expectedError}
+			binds := 0
+			if tt.expectedNode != "" {
+				expected = test_utils.TestExpectedResultBasic{
+					Status: pod_status.Binding, NodeName: tt.expectedNode}
+				binds = 1
+			}
+			topology := test_utils.TestTopologyBasic{
+				Name: tt.name,
+				Jobs: []*jobs_fake.TestJobBasic{{
+					Name:              "pending_job0",
+					RequiredGpuMemory: 50,
+					Priority:          constants.PriorityTrainNumber,
+					QueueName:         "queue0",
+					Tasks:             []*tasks_fake.TestTaskBasic{tt.task},
+				}},
+				Nodes:              tt.nodes,
+				Queues:             []test_utils.TestQueueBasic{{Name: "queue0", DeservedGPUs: 1}},
+				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{"pending_job0": expected},
+				Mocks: &test_utils.TestMock{
+					SchedulerConf:     &conf.SchedulerConfiguration{Actions: "allocate"},
+					CacheRequirements: &test_utils.CacheMocking{NumberOfCacheBinds: binds},
+				},
+			}
+
+			ssn := test_utils.BuildSession(topology, controller)
+			ssn.SchedulerParams.GpuSharingMode = ptr.To(kaiv1common.GpuSharingModeNvFractions)
+			allocate.New().Execute(ssn)
+
+			test_utils.MatchExpectedAndRealTasks(t, 0, topology, ssn)
+
+			if tt.expectedError != "" {
+				job := ssn.ClusterInfo.PodGroupInfos["pending_job0"]
+				podErrors := job.TasksFitErrors["pending_job0-0"]
+				if podErrors == nil || !strings.Contains(podErrors.Error(), "does not support GPU compute fractions (sm-sharing)") {
+					t.Errorf("pod fit errors missing the compute capability reason: %v", podErrors)
+				}
+				if !strings.Contains(common_info.JobFitErrorsToDetailedMessage(job.JobFitErrors),
+					"does not support GPU compute fractions (sm-sharing)") {
+					t.Errorf("PodGroup fit errors missing the compute capability reason: %v", job.JobFitErrors)
+				}
+			}
+		})
+	}
 }
 
 func addReservationPodToNodeForTest(

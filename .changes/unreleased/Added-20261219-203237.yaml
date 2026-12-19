@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Scheduler filters nodes for GPU compute fractions by compute condition and chunk count label
+custom:
+  Author: "SiorMeir"
+  Issue: "3082"

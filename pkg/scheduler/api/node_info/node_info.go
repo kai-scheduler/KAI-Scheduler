@@ -89,6 +89,9 @@ type NodeInfo struct {
 	GpuMemorySynced        bool
 	LegacyMIGTasks         map[common_info.PodID]string
 
+	// gpuComputeChunks is the per-GPU chunk count published by gpu-fractioning; 0 when missing or unparsable.
+	gpuComputeChunks int64
+
 	// HasDRAGPUs indicates GPUs were added via DRA ResourceSlices. Temporary fix - remove when device-plugin pods are supported on DRA nodes.
 	HasDRAGPUs bool
 
@@ -124,6 +127,7 @@ func NewNodeInfo(node *v1.Node, podAffinityInfo pod_affinity.NodePodAffinityInfo
 		PodInfos:               make(map[common_info.PodID]*pod_info.PodInfo),
 		MemoryOfEveryGpuOnNode: gpuMemory,
 		GpuMemorySynced:        exists,
+		gpuComputeChunks:       getNodeGpuComputeChunks(node),
 		LegacyMIGTasks:         map[common_info.PodID]string{},
 
 		GpuSharingNodeInfo: *newGpuSharingNodeInfo(),
@@ -756,6 +760,19 @@ func getNodeGpuMemory(node *v1.Node) (int64, bool) {
 	}
 
 	return gpuMemoryLabelValue, true
+}
+
+func getNodeGpuComputeChunks(node *v1.Node) int64 {
+	chunks, err := strconv.ParseInt(node.Labels[commonconstants.NvidiaGpuComputeChunks], 10, 64)
+	if err != nil || chunks <= 0 {
+		return 0
+	}
+	return chunks
+}
+
+// GpuComputeChunks returns the sm-sharing compute capacity of each GPU on the node, in chunks.
+func (ni *NodeInfo) GpuComputeChunks() (chunks int64, found bool) {
+	return ni.gpuComputeChunks, ni.gpuComputeChunks > 0
 }
 
 func checkGpuMemoryIsInMib(gpuMemoryValue int64) bool {
