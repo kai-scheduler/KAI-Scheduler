@@ -83,17 +83,30 @@ func (r *Reclaimable) reclaimResourcesFromReclaimees(
 ) {
 	involvedResourcesByQueue := map[common_info.QueueID]map[rs.ResourceName]any{}
 	remainingResourcesMap := map[common_info.QueueID]rs.ResourceQuantities{}
+	takenByLeveledQueue := make(map[common_info.QueueID]reclaimedTotals, len(reclaimeesResourcesByQueue))
 	for reclaimeeQueueID, reclaimeeQueueReclaimedResources := range reclaimeesResourcesByQueue {
-		reclaimerQueue, reclaimeeQueue := r.getLeveledQueues(queues, reclaimer.Queue, reclaimeeQueueID)
+		_, reclaimeeQueue := r.getLeveledQueues(queues, reclaimer.Queue, reclaimeeQueueID)
 
 		involvedResourcesByQueue[reclaimeeQueueID] = getInvolvedResourcesNames(reclaimeeQueueReclaimedResources, reclaimer.VectorMap)
 
-		if _, found := remainingResourcesMap[reclaimeeQueue.UID]; !found {
-			remainingResourcesMap[reclaimeeQueue.UID] = queues[reclaimeeQueue.UID].GetAllocatedShare()
+		taken := takenByLeveledQueue[reclaimeeQueue.UID]
+		for _, reclaimeeResources := range reclaimeeQueueReclaimedResources {
+			taken.add(reclaimeeResources, reclaimer.VectorMap)
+			r.subtractReclaimedResources(queues, remainingResourcesMap, reclaimeeQueueID, reclaimeeResources, reclaimer.VectorMap, involvedResourcesByQueue)
 		}
-		remainingResources := remainingResourcesMap[reclaimeeQueue.UID]
+		takenByLeveledQueue[reclaimeeQueue.UID] = taken
+	}
+
+	// Each batch is checked as if it were taken last, against what its leveled queue keeps after the
+	// scenario's other batches. A scenario is accepted only if every order of its batches would be
+	// accepted, so the result does not depend on map iteration order (#2836).
+	remainingResources := rs.EmptyResourceQuantities()
+	for reclaimeeQueueID, reclaimeeQueueReclaimedResources := range reclaimeesResourcesByQueue {
+		reclaimerQueue, reclaimeeQueue := r.getLeveledQueues(queues, reclaimer.Queue, reclaimeeQueueID)
+		taken := takenByLeveledQueue[reclaimeeQueue.UID]
 
 		for _, reclaimeeResources := range reclaimeeQueueReclaimedResources {
+			taken.remainingWithBatchTakenLast(remainingResources, reclaimeeQueue, reclaimeeResources, reclaimer.VectorMap)
 			if !strategies.FitsReclaimStrategy(reclaimer.RequiredResources, reclaimer.VectorMap, reclaimerQueue, reclaimeeQueue,
 				remainingResources, r.queuePriorityInQuotaReclaim) {
 				log.InfraLogger.V(7).Do(func() {
@@ -105,12 +118,34 @@ func (r *Reclaimable) reclaimResourcesFromReclaimees(
 				})
 				return false, nil, nil
 			}
-
-			r.subtractReclaimedResources(queues, remainingResourcesMap, reclaimeeQueueID, reclaimeeResources, reclaimer.VectorMap, involvedResourcesByQueue)
 		}
 	}
 
 	return true, remainingResourcesMap, involvedResourcesByQueue
+}
+
+// reclaimedTotals sums the batches a scenario takes from one leveled queue.
+type reclaimedTotals struct {
+	cpu, memory, gpu float64
+}
+
+func (t *reclaimedTotals) add(batch resource_info.ResourceVector, vectorMap *resource_info.ResourceVectorMap) {
+	t.cpu += batch.Get(resource_info.CPUIndex)
+	t.memory += batch.Get(resource_info.MemoryIndex)
+	t.gpu += batch.TotalGPUs(vectorMap)
+}
+
+// remainingWithBatchTakenLast writes into remaining what queue keeps once every batch in t except
+// batch has been taken from it. With a single batch, that is exactly the queue's allocated share.
+func (t *reclaimedTotals) remainingWithBatchTakenLast(
+	remaining rs.ResourceQuantities,
+	queue *rs.QueueAttributes,
+	batch resource_info.ResourceVector,
+	vectorMap *resource_info.ResourceVectorMap,
+) {
+	remaining[rs.CpuResource] = queue.CPU.Allocated - (t.cpu - batch.Get(resource_info.CPUIndex))
+	remaining[rs.MemoryResource] = queue.Memory.Allocated - (t.memory - batch.Get(resource_info.MemoryIndex))
+	remaining[rs.GpuResource] = queue.GPU.Allocated - (t.gpu - batch.TotalGPUs(vectorMap))
 }
 
 func (r *Reclaimable) subtractReclaimedResources(

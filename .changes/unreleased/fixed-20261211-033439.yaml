@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Reclaim no longer accepts or rejects the same victims depending on the order of their queues
+custom:
+  Author: "atishay-kasliwal"
+  Issue: "2836"
