@@ -23,11 +23,13 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"time"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
@@ -336,8 +338,7 @@ func (ssn *Session) JobOrderFn(l, r interface{}) bool {
 //
 // The JobOrderFns chain is consulted first, inverted; VictimOrderFns
 // registered via AddVictimOrderFn apply only when every JobOrderFn treats
-// l and r as equal. With no VictimOrderFns registered, this reduces to
-// the original !JobOrderFn(l, r) behavior.
+// l and r as equal. Remaining ties are broken by victimAgeFallback.
 func (ssn *Session) VictimOrderFn(l, r interface{}) bool {
 	for _, jof := range ssn.JobOrderFns {
 		if j := jof(l, r); j != 0 {
@@ -349,7 +350,42 @@ func (ssn *Session) VictimOrderFn(l, r interface{}) bool {
 			return v < 0
 		}
 	}
+	return victimAgeFallback(l, r)
+}
+
+// victimAgeFallback evicts the job that has been running for the shortest time,
+// so the least completed work is lost. Time spent pending does not count.
+func victimAgeFallback(l, r interface{}) bool {
+	lv := l.(*podgroup_info.PodGroupInfo)
+	rv := r.(*podgroup_info.PodGroupInfo)
+
+	lRunning, rRunning := isRunning(lv), isRunning(rv)
+	if lRunning != rRunning {
+		return !lRunning
+	}
+	if lRunning {
+		lStart, rStart := runningSince(lv), runningSince(rv)
+		if !lStart.Equal(rStart) {
+			return lStart.After(rStart)
+		}
+	}
 	return !jobOrderCreationFallback(l, r)
+}
+
+// isRunning checks pod status rather than LastStartTimestamp, which is set at
+// allocation, before Binding and Bound pods have started.
+func isRunning(job *podgroup_info.PodGroupInfo) bool {
+	return len(job.PodStatusIndex[pod_status.Running]) > 0
+}
+
+// runningSince uses the creation time when the start time is unknown. Using it
+// as the start time, instead of comparing creation times for just that pair,
+// keeps the order consistent across all jobs.
+func runningSince(job *podgroup_info.PodGroupInfo) time.Time {
+	if job.LastStartTimestamp == nil || job.LastStartTimestamp.IsZero() {
+		return job.CreationTimestamp.Time
+	}
+	return *job.LastStartTimestamp
 }
 
 func (ssn *Session) TaskOrderFn(l, r interface{}) bool {
