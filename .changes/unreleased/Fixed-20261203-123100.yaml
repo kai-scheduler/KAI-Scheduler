@@ -1,0 +1,6 @@
+kind: Fixed
+body: Enforce SafeToDisrupt, minruntime consolidation filter, and maxNumberConsolidationPreemptees when allowConsolidatingReclaim skips re-pipelined victims
+time: 2026-12-03T12:31:00.000000000+03:00
+custom:
+    Author: aloneangel45
+    Issue: "2882"
