@@ -13,6 +13,7 @@ import (
 	resourceapi "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/dynamic-resource-allocation/deviceclass/extendedresourcecache"
 	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
@@ -435,4 +436,116 @@ func TestAddTask_DRAAdminAccessResultNotTreatedAsSharedDevice(t *testing.T) {
 	assert.NoError(t, ni.AddTask(trainTask))
 	assert.Equal(t, 2.0, ni.UsedVector.Get(resource_info.GPUIndex),
 		"gpu-0 is used by train only and must be counted")
+}
+
+// gpuShareClaim builds a ResourceClaim for 8Gi of one GPU's memory. A non-empty
+// device allocates it a share of that device.
+func gpuShareClaim(name, namespace, device string) *resourceapi.ResourceClaim {
+	claim := sharedGPUClaim(name, namespace, gpuDeviceClass, "node0", device)
+	claim.Spec.Devices.Requests[0].Exactly.Capacity = &resourceapi.CapacityRequirements{
+		Requests: map[resourceapi.QualifiedName]resource.Quantity{"memory": resource.MustParse("8Gi")},
+	}
+	if device == "" {
+		claim.Status.Allocation = nil
+		return claim
+	}
+	claim.Status.Allocation.Devices.Results[0].ShareID = ptr.To(types.UID(name))
+	return claim
+}
+
+// unallocatedGPUClaim builds a ResourceClaim for a whole GPU, not yet allocated.
+func unallocatedGPUClaim(name, namespace string) *resourceapi.ResourceClaim {
+	claim := sharedGPUClaim(name, namespace, gpuDeviceClass, "node0", "")
+	claim.Status.Allocation = nil
+	return claim
+}
+
+func TestAddTask_DRAGPUSharesOfOneDeviceCountedOnce(t *testing.T) {
+	ni, vectorMap := newGPUNodeInfo(t, "node0", "1", 2, 0)
+
+	claimA := gpuShareClaim("share-a", "test", "gpu-0")
+	claimB := gpuShareClaim("share-b", "test", "gpu-0")
+	taskA := pod_info.NewTaskInfo(draConsumerPod("a", "test", "node0", claimA.Name), vectorMap,
+		pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{claimA}})
+	taskB := pod_info.NewTaskInfo(draConsumerPod("b", "test", "node0", claimB.Name), vectorMap,
+		pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{claimB}})
+
+	require.NoError(t, ni.AddTask(taskA))
+	require.NoError(t, ni.AddTask(taskB))
+	assert.Equal(t, 1.0, ni.UsedVector.Get(resource_info.GPUIndex),
+		"two shares of one device must count as one used GPU")
+	idleGPUs, _ := ni.GetSumOfIdleGPUs()
+	assert.Equal(t, 0.0, idleGPUs)
+}
+
+func TestIsTaskAllocatable_PendingDRAGPUShare(t *testing.T) {
+	tests := []struct {
+		name    string
+		reason  string
+		gpus    string
+		holders []*resourceapi.ResourceClaim
+		pending *resourceapi.ResourceClaim
+		want    bool
+	}{
+		{
+			name:    "share fits on a shared device",
+			reason:  "Only the DRA allocator can tell whether the device has capacity left for the share.",
+			gpus:    "1",
+			holders: []*resourceapi.ResourceClaim{gpuShareClaim("holder", "test", "gpu-0")},
+			pending: gpuShareClaim("pending", "test", ""),
+			want:    true,
+		},
+		{
+			name:   "share fits beside a share whose allocation is not recorded yet",
+			reason: "A share placed earlier in the same cycle is booked as a whole GPU until its allocation is recorded.",
+			gpus:   "1",
+			holders: []*resourceapi.ResourceClaim{
+				gpuShareClaim("holder", "test", "gpu-0"),
+				gpuShareClaim("placed", "test", ""),
+			},
+			pending: gpuShareClaim("pending", "test", ""),
+			want:    true,
+		},
+		{
+			name:    "share defers to the allocator on an exclusive device",
+			reason:  "The DRA allocator, not the GPU count, rejects a share of a device a whole-GPU claim holds.",
+			gpus:    "1",
+			holders: []*resourceapi.ResourceClaim{sharedGPUClaim("holder", "test", gpuDeviceClass, "node0", "gpu-0")},
+			pending: gpuShareClaim("pending", "test", ""),
+			want:    true,
+		},
+		{
+			name:    "share does not fit on a node without GPUs",
+			reason:  "A share needs a GPU on the node, even if not an idle one.",
+			gpus:    "0",
+			pending: gpuShareClaim("pending", "test", ""),
+			want:    false,
+		},
+		{
+			name:    "whole GPU does not fit on a shared device",
+			reason:  "A request for a whole GPU still needs an idle one.",
+			gpus:    "1",
+			holders: []*resourceapi.ResourceClaim{gpuShareClaim("holder", "test", "gpu-0")},
+			pending: unallocatedGPUClaim("pending", "test"),
+			want:    false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ni, vectorMap := newGPUNodeInfo(t, "node0", tt.gpus, len(tt.holders), 0)
+			for _, claim := range tt.holders {
+				holder := pod_info.NewTaskInfo(draConsumerPod(claim.Name, "test", "node0", claim.Name), vectorMap,
+					pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{claim}})
+				require.NoError(t, ni.AddTask(holder))
+			}
+
+			pod := draConsumerPod("pending", "test", "", tt.pending.Name)
+			pod.Status.Phase = v1.PodPending
+			task := pod_info.NewTaskInfo(pod, vectorMap,
+				pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{tt.pending}})
+
+			assert.Equal(t, tt.want, ni.IsTaskAllocatable(task), tt.reason)
+		})
+	}
 }

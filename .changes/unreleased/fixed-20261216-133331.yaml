@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Fit DRA claims for a share of a GPU's capacity on a GPU that is already in use
+custom:
+  Author: "negz"
+  Issue: "3042"
