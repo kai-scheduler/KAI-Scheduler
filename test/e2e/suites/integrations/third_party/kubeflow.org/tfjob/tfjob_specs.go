@@ -124,7 +124,7 @@ func createExampleTFJob(
 				CleanPodPolicy: ptr.To(trainingoperatorv1.CleanPodPolicyRunning),
 			},
 			TFReplicaSpecs: map[trainingoperatorv1.ReplicaType]*trainingoperatorv1.ReplicaSpec{
-				"Cheifs": {
+				"Chiefs": {
 					Replicas: ptr.To(int32(numberOfChiefs)),
 					Template: v1.PodTemplateSpec{
 						ObjectMeta: sampleChiefPod.ObjectMeta,
