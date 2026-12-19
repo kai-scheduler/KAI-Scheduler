@@ -23,6 +23,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/solver_comparison"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
 )
@@ -131,6 +132,8 @@ func TestReclaimSkipsDuplicateScenariosBeforeSimulation(t *testing.T) {
 	duplicateBefore := reclaimScenarioStateTotals(t, "duplicate")["duplicate"]
 
 	controller := NewController(t)
+	solver_comparison.CompareFixture(t, topology, solver_comparison.Options{})
+
 	ssn := test_utils.BuildSession(topology, controller)
 	action.Execute(ssn)
 	controller.Finish()

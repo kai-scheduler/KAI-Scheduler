@@ -14,12 +14,16 @@ import (
 	"gopkg.in/h2non/gock.v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/allocate"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/consolidation"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/solver_comparison"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 )
 
@@ -58,7 +62,12 @@ func TestManySingleGPUJobsReclaimTopology(t *testing.T) {
 	defer ctrl.Finish()
 
 	params := manySingleGPUJobsReclaimParamsWithMinRuntime(10)
-	ssn := test_utils.BuildSession(buildManySingleGPUJobsReclaimTopology(params), ctrl)
+	topology := buildManySingleGPUJobsReclaimTopology(params)
+	solver_comparison.CompareFixture(t, topology, solver_comparison.Options{Prepare: func(ssn *framework.Session) {
+		allocate.New().Execute(ssn)
+		consolidation.New().Execute(ssn)
+	}})
+	ssn := test_utils.BuildSession(topology, ctrl)
 	if actual := ssn.ClusterInfo.Queues[common_info.QueueID(manySingleGPURunningQueueName)].ReclaimMinRuntime; actual == nil || *actual != *params.ReclaimMinRuntime {
 		t.Fatalf("expected running queue reclaim min-runtime %v, got %v", params.ReclaimMinRuntime, actual)
 	}
