@@ -18,8 +18,12 @@ import (
 
 type skipOrderFn map[common_info.PodID]bool
 
-func (sp skipOrderFn) add(podID common_info.PodID) {
-	sp[podID] = true
+func (sp skipOrderFn) set(podID common_info.PodID, skip bool) {
+	if skip {
+		sp[podID] = true
+	} else {
+		delete(sp, podID)
+	}
 }
 
 func (sp skipOrderFn) shouldSkip(podID common_info.PodID) bool {
@@ -27,7 +31,8 @@ func (sp skipOrderFn) shouldSkip(podID common_info.PodID) bool {
 }
 
 type podAffinityPlugin struct {
-	skipOrderFn skipOrderFn
+	skipOrderFn     skipOrderFn
+	candidateScorer *candidateScorer
 }
 
 func New(_ framework.PluginArguments) framework.Plugin {
@@ -44,14 +49,17 @@ func (pp *podAffinityPlugin) OnSessionOpen(ssn *framework.Session) {
 	ssn.AddNodePreOrderFn(pp.nodePreOrderFn(k8sPluginScoreres))
 	ssn.AddNodeOrderFn(pp.nodeOrderFn(k8sPluginScoreres))
 	pp.skipOrderFn = make(skipOrderFn)
+	pp.candidateScorer = newCandidateScorer(ssn)
 }
 
 func (pp *podAffinityPlugin) nodePreOrderFn(k8sPlugins *k8s_internal.SessionScoreFns) api.NodePreOrderFn {
-	return func(task *pod_info.PodInfo, _ []*node_info.NodeInfo) error {
-		status := k8sPlugins.PrePodAffinity(task.Pod, nil)
-		if status.IsSkip() {
-			pp.skipOrderFn.add(task.UID)
+	return func(task *pod_info.PodInfo, nodes []*node_info.NodeInfo) error {
+		status, ok := pp.candidateScorer.tryPreScore(task.Pod, nodes)
+		if !ok {
+			status = k8sPlugins.PrePodAffinity(task.Pod, nil)
 		}
+		// A skipped PreScore leaves the previous call's state behind, and a later call may not skip.
+		pp.skipOrderFn.set(task.UID, status.IsSkip())
 
 		return status.AsError()
 	}

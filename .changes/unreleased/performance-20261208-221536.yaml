@@ -1,0 +1,6 @@
+kind: Performance
+body: |-
+  Pod-affinity scoring scans only candidate nodes when all preferred terms use the hostname topology
+custom:
+  Author: "amitaekbote"
+  Issue: "2925"

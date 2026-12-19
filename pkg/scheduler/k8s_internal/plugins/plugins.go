@@ -83,7 +83,7 @@ func InitializeInternalPlugins(
 		initiatedPlugins.NodeAffinity = plugin
 	}
 
-	if plugin, err := interpodaffinity.New(context.Background(), &config.InterPodAffinityArgs{}, k8sFrameworkHandle, features); err != nil {
+	if plugin, err := NewPodAffinity(k8sFrameworkHandle, features); err != nil {
 		log.InfraLogger.Errorf("Failed to create interpodaffinity plugin: %v", err)
 		initiatedPlugins.PodAffinity = nil
 	} else {
@@ -106,4 +106,10 @@ func InitializeInternalPlugins(
 	}
 
 	return initiatedPlugins
+}
+
+// NewPodAffinity creates the inter-pod affinity plugin. Its default arguments leave
+// HardPodAffinityWeight at zero, so existing pods' required terms do not affect scores.
+func NewPodAffinity(handle ksf.Handle, features k8splfeature.Features) (ksf.Plugin, error) {
+	return interpodaffinity.New(context.Background(), &config.InterPodAffinityArgs{}, handle, features)
 }
