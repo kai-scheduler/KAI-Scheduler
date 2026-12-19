@@ -48,6 +48,12 @@
   ];
   const SAMPLE_LATENCY_FIELDS = ['samples', 'sample_latency_p50_seconds', 'sample_latency_p95_seconds'];
 
+  // Percentile fields plotted as extra lines next to the main line of every test that reports them.
+  const PERCENTILE_SOURCES = [
+    { name: 'PodGroup', p50: 'podgroup_latency_p50_seconds', p95: 'podgroup_latency_p95_seconds' },
+    { name: 'sample', p50: 'sample_latency_p50_seconds', p95: 'sample_latency_p95_seconds' },
+  ];
+
   const TEST_CASES = [
     {
       id: 'fill-cluster-disabled', chartId: 'fill-cluster', timingField: 'time',
@@ -353,6 +359,26 @@
     return `${detailsLabel} · ${metadataLabel(metadata)}`;
   }
 
+  function percentileSource(testId) {
+    const ignored = TEST_CASES.find(candidate => candidate.id === testId)?.ignoredSeriesFields || [];
+    return PERCENTILE_SOURCES.find(source => ignored.includes(source.p50)) || null;
+  }
+
+  // Extra lines for one series: p95 and p50 of the per-PodGroup (or per-sample) latency, same unit as the main line.
+  // Runs that predate the fields have no point on these lines.
+  function buildPercentileSeries(observations) {
+    return ['p95', 'p50'].flatMap(kind => {
+      const points = observations.flatMap(observation => {
+        const source = percentileSource(observation.testId);
+        const value = source ? Number(observation.details?.[source[kind]] ?? NaN) : NaN;
+        return Number.isFinite(value)
+          ? [{ x: Date.parse(observation.timestamp), y: value, observation, name: `${source.name} ${kind}` }]
+          : [];
+      });
+      return points.length ? [{ kind, name: points[0].name, points }] : [];
+    });
+  }
+
   function isScalar(value) {
     return value === null || typeof value !== 'object';
   }
@@ -438,6 +464,7 @@
   return {
     CHART_CONFIGS,
     TEST_CASES,
+    buildPercentileSeries,
     buildSeriesKey,
     buildTooltipLines,
     extractChartObservations,
