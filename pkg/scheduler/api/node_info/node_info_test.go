@@ -2009,3 +2009,23 @@ func TestPredicateByNodeResourcesType_GpuWithoutDeviceSource(t *testing.T) {
 		})
 	}
 }
+
+// Converting the bound 55% share back to MiB and rounding a second time
+// can charge 56% at queue admission, rejecting a task that fits its quota.
+func TestNodeInfo_GetRequiredInitQuotaCountsTheChargedShareOfGpuMemory(t *testing.T) {
+	vectorMap := resource_info.NewResourceVectorMap()
+	node := &NodeInfo{MemoryOfEveryGpuOnNode: 81920, GpuMemorySynced: true, VectorMap: vectorMap}
+	for _, devices := range []int64{1, 2} {
+		task := &pod_info.PodInfo{
+			Status:              pod_status.Running,
+			ResourceRequestType: pod_info.RequestTypeGpuMemory,
+			GpuRequirement:      *resource_info.NewGpuResourceRequirementWithMultiFraction(devices, 0, 45000),
+			ResReqVector:        resource_info.NewResourceVector(vectorMap),
+			VectorMap:           vectorMap,
+		}
+		checked := node.GetRequiredInitQuota(task).Get(resource_info.GPUIndex)
+		node.setAcceptedResources(task)
+		charged := task.AcceptedResourceVector.Get(resource_info.GPUIndex)
+		assert.InDelta(t, charged, checked, 1e-9, "quota for %d devices", devices)
+	}
+}
