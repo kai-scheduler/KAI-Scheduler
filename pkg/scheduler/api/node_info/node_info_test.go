@@ -2009,3 +2009,31 @@ func TestPredicateByNodeResourcesType_GpuWithoutDeviceSource(t *testing.T) {
 		})
 	}
 }
+
+func TestNodeInfo_GpuComputeChunks(t *testing.T) {
+	tests := map[string]struct {
+		label         *string
+		expectedValue int64
+		expectedFound bool
+	}{
+		"no label":      {nil, 0, false},
+		"valid":         {ptr.To("8"), 8, true},
+		"not a number":  {ptr.To("many"), 0, false},
+		"zero":          {ptr.To("0"), 0, false},
+		"negative":      {ptr.To("-4"), 0, false},
+		"empty":         {ptr.To(""), 0, false},
+		"fractional":    {ptr.To("2.5"), 0, false},
+		"large integer": {ptr.To("128"), 128, true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			node := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1", Labels: map[string]string{}}}
+			if tt.label != nil {
+				node.Labels[commonconstants.NvidiaGpuComputeChunks] = *tt.label
+			}
+			chunks, found := NewNodeInfo(node, nil, resource_info.NewResourceVectorMap()).GpuComputeChunks()
+			assert.Equal(t, tt.expectedValue, chunks)
+			assert.Equal(t, tt.expectedFound, found)
+		})
+	}
+}
