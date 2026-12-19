@@ -20,6 +20,7 @@ limitations under the License.
 package proportion
 
 import (
+	"maps"
 	"math"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
@@ -67,6 +68,10 @@ type proportionPlugin struct {
 	// for each semi-preemptible job, so allocate/deallocate events apply only the delta as pods flip
 	// between the core and elastic tiers.
 	lastSemiPreemptibleCore map[common_info.PodGroupID]rs.ResourceQuantities
+	// solutionStartCharges holds the resource vector each task was charged when the current job solution
+	// started, recorded on its first deallocation, so the reclaim validator can price victims that the
+	// simulation moved to a node where they are charged differently (e.g. a gpu-memory request on a larger GPU).
+	solutionStartCharges map[common_info.PodID]resource_info.ResourceVector
 }
 
 func New(arguments framework.PluginArguments) framework.Plugin {
@@ -139,12 +144,17 @@ func (pp *proportionPlugin) OnSessionOpen(ssn *framework.Session) {
 func (pp *proportionPlugin) OnSessionClose(*framework.Session) {
 	pp.totalResource = nil
 	pp.queues = nil
+	pp.solutionStartCharges = nil
 }
 
 func (pp *proportionPlugin) OnJobSolutionStartFn() {
 	pp.jobSimulationQueues = map[common_info.QueueID]*rs.QueueAttributes{}
 	for queueId, queue := range pp.queues {
 		pp.jobSimulationQueues[queueId] = queue.Clone()
+	}
+	pp.solutionStartCharges = nil
+	if pp.allowConsolidatingReclaim {
+		pp.solutionStartCharges = map[common_info.PodID]resource_info.ResourceVector{}
 	}
 }
 
@@ -167,8 +177,13 @@ func (pp *proportionPlugin) reclaimableFn(
 		scenario.GetPreemptor(), pp.minNodeGPUMemory, podgroup_info.PartialTaskAllocation,
 	)
 	totalVictimsResources := make(map[common_info.QueueID][]resource_info.ResourceVector)
+	var relocationCredits map[common_info.QueueID]rs.ResourceQuantities
 	victims := scenario.GetVictims()
 	for _, victim := range victims {
+		if pp.allowConsolidatingReclaim {
+			relocationCredits = pp.addRelocationCredits(relocationCredits, victim)
+		}
+
 		totalJobResources := pp.getVictimResources(victim)
 		if len(totalJobResources) == 0 {
 			continue
@@ -180,7 +195,73 @@ func (pp *proportionPlugin) reclaimableFn(
 		)
 	}
 
-	return pp.reclaimablePlugin.Reclaimable(pp.jobSimulationQueues, &reclaimerInfo, totalVictimsResources)
+	queues := pp.queuesWithRelocationCredits(relocationCredits)
+	return pp.reclaimablePlugin.Reclaimable(queues, &reclaimerInfo, totalVictimsResources)
+}
+
+// addRelocationCredits accumulates, per victim queue, the difference between a kept victim's charge when the job
+// solution started and its charge at the placement the simulation gave it. jobSimulationQueues still holds the
+// old charge and the validator skips kept victims, so without this the queue's remaining usage is stale.
+func (pp *proportionPlugin) addRelocationCredits(
+	credits map[common_info.QueueID]rs.ResourceQuantities, victim *api.VictimInfo,
+) map[common_info.QueueID]rs.ResourceQuantities {
+	for _, task := range victim.Tasks {
+		if !pod_status.IsActiveAllocatedStatus(task.Status) {
+			continue
+		}
+		startCharge, found := pp.solutionStartCharges[task.UID]
+		if !found {
+			continue
+		}
+		credit := utils.QuantifyVector(startCharge, task.VectorMap)
+		credit.Sub(utils.QuantifyVector(task.AcceptedResourceVector, task.VectorMap))
+		if isZeroQuantities(credit) {
+			continue
+		}
+		if credits == nil {
+			credits = map[common_info.QueueID]rs.ResourceQuantities{}
+		}
+		if _, found := credits[victim.Job.Queue]; !found {
+			credits[victim.Job.Queue] = rs.EmptyResourceQuantities()
+		}
+		credits[victim.Job.Queue].Add(credit)
+	}
+	return credits
+}
+
+func isZeroQuantities(quantities rs.ResourceQuantities) bool {
+	for _, quantity := range quantities {
+		if quantity != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// queuesWithRelocationCredits returns jobSimulationQueues with each credit taken off the allocated share of
+// its queue and the queue's ancestors. Only the affected queues are cloned.
+func (pp *proportionPlugin) queuesWithRelocationCredits(
+	credits map[common_info.QueueID]rs.ResourceQuantities,
+) map[common_info.QueueID]*rs.QueueAttributes {
+	if len(credits) == 0 {
+		return pp.jobSimulationQueues
+	}
+
+	queues := maps.Clone(pp.jobSimulationQueues)
+	cloned := map[common_info.QueueID]bool{}
+	for queueID, credit := range credits {
+		for queue, ok := queues[queueID]; ok; queue, ok = queues[queue.ParentQueue] {
+			if !cloned[queue.UID] {
+				queue = queue.Clone()
+				queues[queue.UID] = queue
+				cloned[queue.UID] = true
+			}
+			for _, resource := range rs.AllResources {
+				queue.ResourceShare(resource).Allocated -= credit[resource]
+			}
+		}
+	}
+	return queues
 }
 
 func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []resource_info.ResourceVector {
@@ -554,7 +635,23 @@ func (pp *proportionPlugin) allocateHandlerFn(ssn *framework.Session) func(event
 }
 
 func (pp *proportionPlugin) deallocateHandlerFn(ssn *framework.Session) func(event *framework.Event) {
-	return pp.queueUsageHandlerFn(ssn, "DeallocateFunc", true)
+	updateQueueUsage := pp.queueUsageHandlerFn(ssn, "DeallocateFunc", true)
+	return func(event *framework.Event) {
+		pp.recordSolutionStartCharge(event.Task)
+		updateQueueUsage(event)
+	}
+}
+
+// recordSolutionStartCharge keeps the first charge seen for a task within the current job solution. Later
+// deallocations of the same task (e.g. after it was pipelined elsewhere) must not overwrite it.
+func (pp *proportionPlugin) recordSolutionStartCharge(task *pod_info.PodInfo) {
+	if pp.solutionStartCharges == nil || task.AcceptedResourceVector == nil {
+		return
+	}
+	if _, found := pp.solutionStartCharges[task.UID]; found {
+		return
+	}
+	pp.solutionStartCharges[task.UID] = task.AcceptedResourceVector.Clone()
 }
 
 // queueUsageHandlerFn applies a task's resources to its queue hierarchy, negated on deallocation.
