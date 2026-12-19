@@ -159,7 +159,7 @@ spec:
                   New plugins can be added by specifying a name not in the default set.
                   Default plugins and their priorities (higher runs first):
                   predicates=1900, proportion=1800, priority=1700, nodeavailability=1600,
-                  resourcetype=1500, podaffinity=1400, elastic=1300, kubeflow=1200,
+                  resourcetype=1500, podaffinity=1400, tainttoleration=1350, elastic=1300, kubeflow=1200,
                   ray=1100, subgrouporder=1000, taskorder=900, nominatednode=800,
                   dynamicresources=700, minruntime=600, topology=500, snapshot=400,
                   sg-nodelocalgreedy=360, sg-multinodegang=350, gpupack/gpuspread=300,
