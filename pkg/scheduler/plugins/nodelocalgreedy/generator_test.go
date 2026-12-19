@@ -25,6 +25,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_affinity"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
@@ -38,6 +39,67 @@ import (
 
 type SolveContext = solvers.SolveContext
 type GenerateVictimsQueue = solvers.GenerateVictimsQueue
+
+func TestNodeLocalScenariosChecksPostEvictionCapacity(t *testing.T) {
+	tests := []struct {
+		name                  string
+		nodeGPUCapacity       int
+		hasRecordedVictim     bool
+		hasReleasingPod       bool
+		pendingTaskGPURequest float64
+		victimBatchSpansNodes bool
+		expectScenario        bool
+	}{
+		{name: "other node capacity cannot justify latest node", nodeGPUCapacity: 1, pendingTaskGPURequest: 2},
+		{name: "idle GPUs count", nodeGPUCapacity: 2, pendingTaskGPURequest: 2, expectScenario: true},
+		{name: "recorded victims count", nodeGPUCapacity: 2, hasRecordedVictim: true, pendingTaskGPURequest: 2, expectScenario: true},
+		{name: "releasing GPUs count", nodeGPUCapacity: 2, hasReleasingPod: true, pendingTaskGPURequest: 2, expectScenario: true},
+		{name: "fractional request fits", nodeGPUCapacity: 1, pendingTaskGPURequest: 0.5, expectScenario: true},
+		{name: "CPU only pending task is not filtered", nodeGPUCapacity: 1, pendingTaskGPURequest: 0, expectScenario: true},
+		{name: "gang capacity is counted per node", nodeGPUCapacity: 1, pendingTaskGPURequest: 2, victimBatchSpansNodes: true, expectScenario: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ssn := newGeneratorTestSession(t, map[string]int{"other": 2, "latest": tt.nodeGPUCapacity, "gang-peer": 1})
+			pendingJob := addGeneratorTestPendingJob(t, ssn, 1, 10, "team-pending")
+			pending := pendingJob.GetAllPodsMap()
+			var pendingTasks []*pod_info.PodInfo
+			for _, task := range pending {
+				task.GpuRequirement = *resource_info.NewGpuResourceRequirementWithGpus(tt.pendingTaskGPURequest, 0)
+				pendingTasks = append(pendingTasks, task)
+			}
+			var recorded []*podgroup_info.PodGroupInfo
+			if tt.hasRecordedVictim {
+				job, _ := addGeneratorTestJob(t, ssn, 1, 3, "team-recorded", "latest")
+				recorded = append(recorded, job)
+			}
+			if tt.hasReleasingPod {
+				_, tasks := addGeneratorTestJob(t, ssn, 1, 4, "team-releasing", "latest")
+				task := tasks[0].Clone()
+				task.Status = pod_status.Releasing
+				require.NoError(t, ssn.ClusterInfo.Nodes["latest"].UpdateTask(task))
+			}
+			_, otherTasks := addGeneratorTestJob(t, ssn, 2, 1, "team-other", "other")
+			nodes := []string{"latest"}
+			if tt.victimBatchSpansNodes {
+				nodes = append(nodes, "gang-peer")
+			}
+			_, latestTasks := addGeneratorTestJob(t, ssn, len(nodes), 2, "team-latest", nodes...)
+			base := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, nil, recorded)
+			base.AddPotentialVictimsTasks(otherTasks)
+			base.AddPotentialVictimsTasks(latestTasks) // latest task always has 1 gpu
+
+			scenarios := nodeLocalScenarios(ssn, base)
+			if !tt.expectScenario {
+				require.Empty(t, scenarios)
+				return
+			}
+			require.Len(t, scenarios, 1)
+			require.ElementsMatch(t, podNames(latestTasks), podNames(scenarios[0].PotentialVictimsTasks()))
+			require.ElementsMatch(t, podNames(base.RecordedVictimsTasks()), podNames(scenarios[0].RecordedVictimsTasks()))
+		})
+	}
+}
 
 func TestNodeLocalGreedyEmitsRecordedVictimsBeforePotentialVictims(t *testing.T) {
 	ssn := newGeneratorTestSession(t, map[string]int{"node-1": 1, "node-2": 1})

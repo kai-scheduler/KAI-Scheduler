@@ -105,7 +105,10 @@ func nodeLocalScenarios(session *framework.Session, base *scenario.ByNodeScenari
 
 	var scenarios []*scenario.ByNodeScenario
 	seen := map[string]struct{}{}
-	for _, nodeName := range nodeNamesOfJob(base.LatestPotentialVictim()) {
+	// Outer filters include victims across nodes; recheck each selected node
+	// before building a scenario from only the batches touching that node.
+	nodes := solvers.FilterViableVictimNodes(session, base, nodeNamesOfJob(base.LatestPotentialVictim()))
+	for _, nodeName := range nodes {
 		victimTasks := base.VictimsTasksFromNodes([]string{nodeName})
 		if len(victimTasks) == 0 {
 			continue
