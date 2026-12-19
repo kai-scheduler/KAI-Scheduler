@@ -174,8 +174,6 @@ var _ = Describe("PodGroupController", Ordered, func() {
 			testPod := createBoundPodWithAllocatedGPU(ctx)
 
 			Expect(ctrlClient.Get(ctx, client.ObjectKeyFromObject(testPod), testPod)).To(Succeed(), "Failed to get test pod")
-			// The binder patches the pod's bound condition after binding, so an Update with a
-			// stale resourceVersion can conflict. A merge patch carries no resourceVersion.
 			failedPod := testPod.DeepCopy()
 			failedPod.Status.Phase = corev1.PodFailed
 			Expect(ctrlClient.Status().Patch(ctx, failedPod, client.MergeFrom(testPod))).To(Succeed(), "Failed to mark test pod as failed")
