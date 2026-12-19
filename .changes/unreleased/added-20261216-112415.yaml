@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Show Ready column for Config and SchedulingShard, and Partition column for SchedulingShard, in kubectl get
+custom:
+  Author: "Kun483"
+  Issue: "2977"
