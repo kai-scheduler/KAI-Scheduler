@@ -3,7 +3,11 @@
 
 package scenario
 
-import "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+)
 
 // VictimCursor belongs to one filter. Earlier filters can reject a scenario
 // before the others run, so each must advance independently.
@@ -16,6 +20,7 @@ type VictimCursor struct {
 // are fixed at construction and potential victims are only appended, even when a
 // simulation rolls back. A new scenario starts a different accumulation.
 func (c *VictimCursor) Advance(sn *ByNodeScenario) (recorded, potential []*pod_info.PodInfo, first bool) {
+	allocprobe.Cursor.Add(1)
 	tasks := sn.PotentialVictimsTasks()
 	first = c.base != sn.BaseScenario
 	if first {

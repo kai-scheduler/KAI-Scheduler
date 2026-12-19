@@ -502,6 +502,10 @@ func (ssn *Session) clear() {
 	ssn.PreJobAllocationFns = nil
 	ssn.Config = nil
 	ssn.k8sResourceStateCache = sync.Map{}
+	allocprobe.Reset.Add(1)
+	if ssn.nodeAffinityCache.matches != nil {
+		allocprobe.PopulatedReset.Add(1)
+	}
 	ssn.nodeAffinityCache = nodeAffinityCache{}
 }
 

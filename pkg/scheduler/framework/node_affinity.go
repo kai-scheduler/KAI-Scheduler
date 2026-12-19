@@ -4,6 +4,8 @@
 package framework
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/allocprobe"
+
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -54,9 +56,11 @@ func (m *NodeAffinityMatches) AnyFeasible(feasible map[string]*node_info.NodeInf
 // RequiredNodeAffinityMatches is called by the serial scenario builders.
 // Only selectors and required terms restrict eligibility, never preferred terms.
 func (ssn *Session) RequiredNodeAffinityMatches(pod *v1.Pod) *NodeAffinityMatches {
+	allocprobe.Lookup.Add(1)
 	cache := &ssn.nodeAffinityCache
 	key := nodeAffinityKey(pod)
 	if matches := cache.matches[key]; matches != nil {
+		allocprobe.CacheHit.Add(1)
 		return matches
 	}
 	if cache.matches == nil {
@@ -70,6 +74,7 @@ func (ssn *Session) RequiredNodeAffinityMatches(pod *v1.Pod) *NodeAffinityMatche
 			cache.nodes = append(cache.nodes, info)
 		}
 	}
+	allocprobe.Miss.Add(1)
 	matches := cache.findMatchingNodes(pod, ssn.InternalK8sPlugins().NodeAffinity)
 	cache.matches[key] = matches
 	return matches
