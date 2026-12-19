@@ -9,12 +9,17 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/known_types"
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	kaiprometheus "github.com/kai-scheduler/api/kai/v1/prometheus"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	vpav1 "k8s.io/autoscaler/vertical-pod-autoscaler/pkg/apis/autoscaling.k8s.io/v1"
 	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -23,6 +28,7 @@ import (
 var _ = Describe("SchedulingShardReconciler", Ordered, func() {
 	BeforeAll(func() {
 		Expect(kaiv1.AddToScheme(scheme.Scheme)).To(Succeed())
+		Expect(vpav1.AddToScheme(scheme.Scheme)).To(Succeed())
 	})
 
 	Context("fake client", func() {
@@ -30,7 +36,15 @@ var _ = Describe("SchedulingShardReconciler", Ordered, func() {
 			fakeClient client.Client
 		)
 		BeforeEach(func() {
-			fakeClient = fake.NewClientBuilder().WithScheme(scheme.Scheme).Build()
+			builder := fake.NewClientBuilder().
+				WithScheme(scheme.Scheme).
+				WithStatusSubresource(&kaiv1.SchedulingShard{})
+			for _, collectable := range known_types.SchedulingShardRegisteredCollectable {
+				if collectable.InitWithFakeClientBuilder != nil {
+					collectable.InitWithFakeClientBuilder(builder)
+				}
+			}
+			fakeClient = builder.Build()
 		})
 		DescribeTable(
 			"Reconcile",
@@ -45,6 +59,7 @@ var _ = Describe("SchedulingShardReconciler", Ordered, func() {
 				controller := NewSchedulingShardReconciler(
 					fakeClient, scheme.Scheme,
 				)
+				controller.SetOperands(OperandsForShard)
 
 				_, err := controller.Reconcile(context.Background(), request)
 				if expectedError {
@@ -80,6 +95,51 @@ var _ = Describe("SchedulingShardReconciler", Ordered, func() {
 				[]client.Object{
 					&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: "kai-scheduler", Name: "kai-scheduler-test"}},
 				},
+			),
+		)
+
+		DescribeTable(
+			"scheduler Service prometheus.io/scrape annotation",
+			func(prometheusSpec *kaiprometheus.Prometheus, expected string) {
+				ctx := context.Background()
+				shard := &kaiv1.SchedulingShard{ObjectMeta: metav1.ObjectMeta{Name: "default"}}
+				Expect(fakeClient.Create(ctx, shard)).To(Succeed())
+				Expect(fakeClient.Create(ctx, &kaiv1.Config{
+					ObjectMeta: metav1.ObjectMeta{Name: "kai-config"},
+					Spec: kaiv1.ConfigSpec{
+						Namespace:  "kai-scheduler",
+						Prometheus: prometheusSpec,
+					},
+				})).To(Succeed())
+
+				controller := NewSchedulingShardReconciler(fakeClient, scheme.Scheme)
+				controller.SetOperands(OperandsForShard)
+				_, err := controller.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(shard)})
+				Expect(err).NotTo(HaveOccurred())
+
+				service := &corev1.Service{}
+				Expect(fakeClient.Get(ctx,
+					client.ObjectKey{Namespace: "kai-scheduler", Name: "kai-scheduler-default"}, service)).To(Succeed())
+				Expect(service.Annotations).To(HaveKeyWithValue("prometheus.io/scrape", expected))
+			},
+			Entry("no prometheus config", nil, "true"),
+			Entry("prometheus disabled", &kaiprometheus.Prometheus{Enabled: ptr.To(false)}, "true"),
+			Entry(
+				"service monitors enabled without the KAI prometheus",
+				&kaiprometheus.Prometheus{
+					Enabled:        ptr.To(false),
+					ServiceMonitor: &kaiprometheus.ServiceMonitor{Enabled: ptr.To(true)},
+				},
+				"false",
+			),
+			Entry("KAI prometheus enabled", &kaiprometheus.Prometheus{Enabled: ptr.To(true)}, "false"),
+			Entry(
+				"KAI prometheus enabled with service monitors disabled",
+				&kaiprometheus.Prometheus{
+					Enabled:        ptr.To(true),
+					ServiceMonitor: &kaiprometheus.ServiceMonitor{Enabled: ptr.To(false)},
+				},
+				"true",
 			),
 		)
 	})
