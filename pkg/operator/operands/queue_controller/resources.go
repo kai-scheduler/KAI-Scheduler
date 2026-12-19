@@ -207,7 +207,7 @@ func (q *QueueController) validatingWCForKAIConfig(
 
 		webhookName := fmt.Sprintf("%s%s", *kaiConfig.Spec.QueueController.Webhooks.WebhookConfigurationNamePrefix, version)
 		err = runtimeClient.Get(ctx, types.NamespacedName{Name: webhookName}, validatingWebhookConfiguration)
-		if client.IgnoreNotFound(err) != nil {
+		if err = common.EnsureExistingObjectOwnedByKAIConfig(err, validatingWebhookConfiguration, kaiConfig); err != nil {
 			return nil, err
 		}
 		validatingWebhookConfiguration.Name = webhookName
