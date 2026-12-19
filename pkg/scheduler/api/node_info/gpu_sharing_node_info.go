@@ -182,7 +182,8 @@ func (ni *NodeInfo) addSharedGPUTaskResourcesPerPodGroup(task *pod_info.PodInfo,
 		if ni.UsedSharedGPUsMemory[gpuGroup]-ni.GetResourceGpuMemory(&task.GpuRequirement) ==
 			ni.ReleasingSharedGPUsMemory[gpuGroup]+ni.GetResourceGpuMemory(&task.GpuRequirement) {
 			ni.ReleasingVector.Sub(singleGpu)
-			if ni.UsedSharedGPUsMemory[gpuGroup] == ni.GetResourceGpuMemory(&task.GpuRequirement) {
+			if ni.UsedSharedGPUsMemory[gpuGroup] > 0 &&
+				ni.UsedSharedGPUsMemory[gpuGroup] == ni.GetResourceGpuMemory(&task.GpuRequirement) {
 				ni.pipelinedSharedGPUs[gpuGroup] = true
 			}
 		}

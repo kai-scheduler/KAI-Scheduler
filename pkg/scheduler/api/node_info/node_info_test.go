@@ -1435,6 +1435,15 @@ func TestNodeInfo_IdleGPUsAroundTerminatingSharedPod(t *testing.T) {
 			expectedIdleGPUs:                   0,
 			expectedIdleGPUsWithoutTerminating: 0,
 		},
+		{
+			name: "pipelined task whose fraction rounds down to no GPU memory",
+			gpus: "2",
+			tasks: []*pod_info.PodInfo{
+				pipelined(createPod("team-a", "pipelined", podCreationOptions{GPUs: 0.001, gpuGroup: "g1"})),
+			},
+			expectedIdleGPUs:                   1,
+			expectedIdleGPUsWithoutTerminating: 2,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
