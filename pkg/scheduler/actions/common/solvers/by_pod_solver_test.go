@@ -41,7 +41,7 @@ func TestByPodSolverPrefersVictimOriginalNode(t *testing.T) {
 		{name: "alternate node has highest score", preferredNode: "node-c", victimCanStayOnOriginalNode: true, action: framework.Reclaim},
 		{name: "original node is not feasible", preferredNode: "node-c", victimCanStayOnOriginalNode: false, action: framework.Reclaim},
 		{name: "preempt prefers original node", preferredNode: "node-c", victimCanStayOnOriginalNode: true, action: framework.Preempt},
-		{name: "reclaim restores original node even when victims ordered before preemptor", preferredNode: "node-c", victimCanStayOnOriginalNode: true, allocateVictimsBeforePreemptor: true, action: framework.Reclaim},
+		{name: "reclaim places victims ordered before preemptor without original-node preference", preferredNode: "node-c", victimCanStayOnOriginalNode: true, allocateVictimsBeforePreemptor: true, action: framework.Reclaim},
 		{name: "consolidation places victims before preemptor", preferredNode: "node-c", victimCanStayOnOriginalNode: true, allocateVictimsBeforePreemptor: true, action: framework.Consolidation},
 	}
 	for _, tt := range tests {
@@ -97,8 +97,7 @@ func TestByPodSolverPrefersVictimOriginalNode(t *testing.T) {
 			t.Logf("preferred=%s: victim originally on B now has simulated node=%s, status=%v; eviction candidates=%d",
 				tt.preferredNode, victimTasks[1].NodeName, victimTasks[1].Status, len(result.victimsTasks))
 			require.Contains(t, result.victimsTasks, victimTasks[0])
-			expectStaysOnOriginal := tt.victimCanStayOnOriginalNode &&
-				!(tt.action == framework.Consolidation && tt.allocateVictimsBeforePreemptor)
+			expectStaysOnOriginal := tt.victimCanStayOnOriginalNode && !tt.allocateVictimsBeforePreemptor
 			if expectStaysOnOriginal {
 				require.Equal(t, "node-b", victimTasks[1].NodeName)
 				require.Equal(t, pod_status.Running, victimTasks[1].Status)
@@ -419,6 +418,38 @@ func TestByPodSolverElasticVictimRestoresFittingSiblingOnOriginalNode(t *testing
 	require.ElementsMatch(t, []*pod_info.PodInfo{e1}, result.victimsTasks)
 }
 
+func TestByPodSolverElasticVictimReallocatesMultipleDisplacedSurplusTasks(t *testing.T) {
+	ssn := newGeneratorTestSession(t, map[string]int{"node-a": 1, "node-b": 1, "node-c": 1, "node-d": 1, "node-e": 1})
+	require.NoError(t, ssn.InitNodeScoringPool())
+	elasticJob, elasticTasks := addGeneratorTestJob(t, ssn, 3, 20, "team-victim", "node-e", "node-a", "node-b")
+	setGeneratorTestMinAvailable(elasticJob, 1)
+	pendingJob := addGeneratorTestPendingJob(t, ssn, 2, 10, "team-pending")
+	setGeneratorTestMinAvailable(pendingJob, 2)
+
+	e1, e2 := elasticTasks[1], elasticTasks[2]
+	ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
+		if task.Job == pendingJob.UID && node.Name != "node-a" && node.Name != "node-b" {
+			return fmt.Errorf("preemptor is pinned to node-a and node-b")
+		}
+		return nil
+	})
+
+	pendingTasks := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
+		podgroup_info.SimulatedTaskAllocation)
+	victims := []*pod_info.PodInfo{e1, e2}
+	sn := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victims, nil)
+	solver := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Reclaim)
+	result := solver.solve(ssn, sn)
+	require.True(t, result.solved)
+	require.NotNil(t, result.statement)
+	defer result.statement.Discard()
+
+	require.Equal(t, pod_status.Pipelined, e1.Status)
+	require.Equal(t, pod_status.Pipelined, e2.Status)
+	require.ElementsMatch(t, []string{"node-c", "node-d"}, []string{e1.NodeName, e2.NodeName})
+	require.ElementsMatch(t, []*pod_info.PodInfo{e1, e2}, result.victimsTasks)
+}
+
 func TestByPodSolverInterPodAffinityBetweenVictimsOnOriginalNodes(t *testing.T) {
 	ssn := newGeneratorTestSession(t, map[string]int{"node-a": 1, "node-b": 2})
 	require.NoError(t, ssn.InitNodeScoringPool())
@@ -586,14 +617,13 @@ func newByPodSolverRollbackTestScenario(t *testing.T) (*framework.Session, *scen
 	return ssn, scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victimTasks, nil)
 }
 
-func TestByPodSolverHigherOrderedVictimUnevictsOnOwnNodeLeavingPreemptorNodeFree(t *testing.T) {
-	t.Run("higher-ordered victim on another node unevicts in place instead of stealing higher-scored preemptor node", func(t *testing.T) {
+func TestByPodSolverHigherOrderedVictimBeforePreemptor(t *testing.T) {
+	t.Run("higher-ordered victim on preemptor's only node moves to higher-scored node leaving preemptor node free", func(t *testing.T) {
 		ssn := newGeneratorTestSession(t, map[string]int{"node-a": 1, "node-b": 1})
 		require.NoError(t, ssn.InitNodeScoringPool())
 		victimAJob, victimATasks := addGeneratorTestJob(t, ssn, 1, 20, "team-shared", "node-a")
-		victimBJob, victimBTasks := addGeneratorTestJob(t, ssn, 1, 30, "team-shared", "node-b")
 		pendingJob := addGeneratorTestPendingJob(t, ssn, 1, 10, "team-shared")
-		addExplicitJobOrder(ssn, victimBJob, pendingJob, victimAJob)
+		addExplicitJobOrder(ssn, victimAJob, pendingJob)
 		ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
 			if task.Job == pendingJob.UID && node.Name != "node-a" {
 				return fmt.Errorf("pending is pinned to node-a")
@@ -601,7 +631,7 @@ func TestByPodSolverHigherOrderedVictimUnevictsOnOwnNodeLeavingPreemptorNodeFree
 			return nil
 		})
 		ssn.AddNodeOrderFn(func(_ *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {
-			if node.Name == "node-a" {
+			if node.Name == "node-b" {
 				return 100, nil
 			}
 			return 0, nil
@@ -609,8 +639,7 @@ func TestByPodSolverHigherOrderedVictimUnevictsOnOwnNodeLeavingPreemptorNodeFree
 
 		pendingTasks := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
 			podgroup_info.SimulatedTaskAllocation)
-		victimTasks := append(victimATasks, victimBTasks...)
-		sn := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victimTasks, nil)
+		sn := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victimATasks, nil)
 		solver := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Reclaim)
 		result := solver.solve(ssn, sn)
 
@@ -619,9 +648,8 @@ func TestByPodSolverHigherOrderedVictimUnevictsOnOwnNodeLeavingPreemptorNodeFree
 		defer result.statement.Discard()
 		require.Equal(t, pod_status.Pipelined, pendingTasks[0].Status)
 		require.Equal(t, "node-a", pendingTasks[0].NodeName)
-		require.Equal(t, pod_status.Running, victimBTasks[0].Status)
-		require.Equal(t, "node-b", victimBTasks[0].NodeName)
-		require.ElementsMatch(t, []*pod_info.PodInfo{victimATasks[0]}, result.victimsTasks)
+		require.Equal(t, pod_status.Pipelined, victimATasks[0].Status)
+		require.Equal(t, "node-b", victimATasks[0].NodeName)
 	})
 
 	t.Run("higher-ordered victim on preemptor's only node reclaims its own node", func(t *testing.T) {

@@ -17,9 +17,9 @@ import (
 
 // AllocatePreemptorAndReallocateVictims simulates placing preemptor and re-placing evicted victims
 // in a single forward pass without undoing placements:
-//  1. Place any victim jobs ordered before preemptor in jobsToAllocate (preferring their original
-//     nodes), matching Allocate's queue order so Reclaim does not evict when Allocate would hand
-//     the freed resources back to the victim's queue on the next cycle.
+//  1. Place any victim jobs ordered before preemptor in jobsToAllocate without original-node
+//     preference (as on main), matching Allocate's queue order so Reclaim does not evict when
+//     Allocate would hand the freed resources back to the victim's queue on the next cycle.
 //  2. Place preemptor.
 //  3. Unevict every remaining Releasing victim that still fits in place on its original node
 //     (same NUMA placement and shared-GPU groups).
@@ -45,17 +45,6 @@ func AllocatePreemptorAndReallocateVictims(
 		uniqueVictims = append(uniqueVictims, task)
 	}
 
-	var nodesByName map[string]*node_info.NodeInfo
-	ensureNodesByName := func() map[string]*node_info.NodeInfo {
-		if nodesByName == nil {
-			nodesByName = make(map[string]*node_info.NodeInfo, len(nodes))
-			for _, node := range nodes {
-				nodesByName[node.Name] = node
-			}
-		}
-		return nodesByName
-	}
-
 	preemptorAllocated := false
 	for !jobsToAllocate.IsEmpty() {
 		jobToAllocate := jobsToAllocate.PopNextJob()
@@ -69,11 +58,7 @@ func AllocatePreemptorAndReallocateVictims(
 		if !potentialVictimsMap[jobToAllocate.UID] {
 			continue
 		}
-		allocateJobWithOptions(ssn, stmt, nodes, jobToAllocate, podgroup_info.VictimReallocation, jobAllocationOptions{
-			originalNodes: originalNodes,
-			nodesByName:   ensureNodesByName(),
-			unevictOnly:   false,
-		})
+		AllocateJob(ssn, stmt, nodes, jobToAllocate, podgroup_info.VictimReallocation)
 	}
 	if !preemptorAllocated {
 		return false
@@ -82,7 +67,10 @@ func AllocatePreemptorAndReallocateVictims(
 		return true
 	}
 
-	ensureNodesByName()
+	nodesByName := make(map[string]*node_info.NodeInfo, len(nodes))
+	for _, node := range nodes {
+		nodesByName[node.Name] = node
+	}
 	restoreVictimsOnOriginalNodes(ssn, stmt, nodes, nodesByName, uniqueVictims, originalNodes)
 	reallocateRemainingVictims(ssn, stmt, nodes, nodesByName, uniqueVictims, originalNodes)
 	return true
@@ -121,9 +109,11 @@ func restoreVictimsOnOriginalNodes(
 		}
 		for !victimJobsQueue.IsEmpty() {
 			job := victimJobsQueue.PopNextJob()
+			beforeReleasing := countReleasingVictims(job, originalNodes)
 			restored, retryable := restoreJobVictimsOnOriginalNodes(ssn, stmt, nodes, nodesByName, job, originalNodes)
-			if !restored {
-				if retryable {
+			afterReleasing := countReleasingVictims(job, originalNodes)
+			if !restored || afterReleasing >= beforeReleasing {
+				if !restored && retryable {
 					lastFailedSeq[job.UID] = restorationSeq
 				} else {
 					delete(lastFailedSeq, job.UID)
@@ -134,7 +124,7 @@ func restoreVictimsOnOriginalNodes(
 			progress = true
 			restorationSeq++
 			delete(lastFailedSeq, job.UID)
-			if jobHasReleasingVictims(job, originalNodes) {
+			if afterReleasing > 0 {
 				victimJobsQueue.PushJob(job)
 			}
 		}
@@ -155,11 +145,19 @@ func reallocateRemainingVictims(
 	remainingJobsQueue := buildReleasingVictimJobsQueue(ssn, uniqueVictims)
 	for !remainingJobsQueue.IsEmpty() {
 		job := remainingJobsQueue.PopNextJob()
-		allocateJobWithOptions(ssn, stmt, nodes, job, podgroup_info.VictimReallocation, jobAllocationOptions{
+		beforeAllocatable := countReleasingVictims(job, originalNodes) + job.GetNumPendingTasks()
+		if !allocateJobWithOptions(ssn, stmt, nodes, job, podgroup_info.VictimReallocation, jobAllocationOptions{
 			originalNodes: originalNodes,
 			nodesByName:   nodesByName,
 			unevictOnly:   false,
-		})
+		}) {
+			continue
+		}
+		afterReleasing := countReleasingVictims(job, originalNodes)
+		afterAllocatable := afterReleasing + job.GetNumPendingTasks()
+		if afterReleasing > 0 && afterAllocatable < beforeAllocatable {
+			remainingJobsQueue.PushJob(job)
+		}
 	}
 }
 
@@ -171,10 +169,12 @@ func restoreJobVictimsOnOriginalNodes(
 	job *podgroup_info.PodGroupInfo,
 	originalNodes map[common_info.PodID]string,
 ) (restored bool, retryable bool) {
-	if allocateJobWithOptions(ssn, stmt, nodes, job, podgroup_info.VictimReallocation, jobAllocationOptions{
+	defaultTasks := podgroup_info.GetTasksToAllocate(job, ssn.SubGroupOrderFn, ssn.TaskOrderFn, podgroup_info.VictimReallocation)
+	if len(defaultTasks) > 0 && allocateJobWithOptions(ssn, stmt, nodes, job, podgroup_info.VictimReallocation, jobAllocationOptions{
 		originalNodes:           originalNodes,
 		nodesByName:             nodesByName,
 		unevictOnly:             true,
+		explicitTasks:           defaultTasks,
 		retryableUnevictFailure: &retryable,
 	}) {
 		return true, false
@@ -183,6 +183,9 @@ func restoreJobVictimsOnOriginalNodes(
 	// Elastic jobs above minAvailable request only one task at a time from GetTasksToAllocate; if that
 	// first task lost its original node, other evicted surplus siblings may still fit on theirs.
 	for _, candidate := range collectElasticVictimCandidates(ssn, job, originalNodes) {
+		if len(defaultTasks) == 1 && candidate.UID == defaultTasks[0].UID {
+			continue
+		}
 		candidateRetryable := false
 		if allocateJobWithOptions(ssn, stmt, nodes, job, podgroup_info.VictimReallocation, jobAllocationOptions{
 			originalNodes:           originalNodes,
@@ -269,13 +272,14 @@ func buildReleasingVictimJobsQueueFiltered(
 	return queue
 }
 
-func jobHasReleasingVictims(job *podgroup_info.PodGroupInfo, originalNodes map[common_info.PodID]string) bool {
+func countReleasingVictims(job *podgroup_info.PodGroupInfo, originalNodes map[common_info.PodID]string) int {
+	count := 0
 	for _, task := range job.PodStatusIndex[pod_status.Releasing] {
 		if task.IsVirtualStatus {
 			if _, ok := originalNodes[task.UID]; ok {
-				return true
+				count++
 			}
 		}
 	}
-	return false
+	return count
 }

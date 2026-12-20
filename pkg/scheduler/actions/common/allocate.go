@@ -474,8 +474,6 @@ func tryUnevictTaskOnOriginalNode(
 		return false
 	}
 
-	task.FractionalGpuGroups = slices.Clone(taskOnNode.FractionalGpuGroups)
-	task.NUMAPlacement = taskOnNode.NUMAPlacement.Clone()
 	if err := stmt.Unevict(task); err != nil {
 		log.InfraLogger.Errorf("Failed to unevict task <%v/%v> to node <%v> in Session <%v>: %v",
 			task.Namespace, task.Name, origNode.Name, ssn.ID, err)
