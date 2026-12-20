@@ -12,6 +12,8 @@ import (
 
 	v1 "k8s.io/api/core/v1"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
@@ -109,5 +111,69 @@ var _ = Describe("NominatedNode plugin lifecycle", func() {
 	It("does nothing on session close", func() {
 		plugin := New(nil)
 		Expect(func() { plugin.OnSessionClose(&framework.Session{}) }).NotTo(Panic())
+	})
+})
+
+var _ = Describe("NominatedNode node ordering across multiple nodes", func() {
+	var (
+		ssn   *framework.Session
+		nodes []*node_info.NodeInfo
+		task  *pod_info.PodInfo
+	)
+
+	orderedNames := func() []string {
+		var names []string
+		for _, node := range ssn.OrderedNodesByTask(nodes, task) {
+			names = append(names, node.Name)
+		}
+		return names
+	}
+
+	BeforeEach(func() {
+		ssn = &framework.Session{}
+		Expect(ssn.InitNodeScoringPool()).To(Succeed())
+		New(nil).OnSessionOpen(ssn)
+
+		nodes = nil
+		for _, name := range []string{"node-a", "node-b", "node-c", "node-d"} {
+			nodes = append(nodes, &node_info.NodeInfo{Name: name})
+		}
+		task = &pod_info.PodInfo{
+			Pod: &v1.Pod{Status: v1.PodStatus{NominatedNodeName: "node-c"}},
+		}
+	})
+
+	It("ranks the nominated node first when no other criteria apply", func() {
+		Expect(orderedNames()).To(Equal([]string{"node-c", "node-a", "node-b", "node-d"}))
+	})
+
+	It("falls back to name order when the pod has no nominated node", func() {
+		task.Pod.Status.NominatedNodeName = ""
+		Expect(orderedNames()).To(Equal([]string{"node-a", "node-b", "node-c", "node-d"}))
+	})
+
+	It("keeps the nominated node first against higher-weight scoring criteria", func() {
+		// Other plugins (topology, k8s scorers, node assignment) favour different nodes.
+		otherCriteria := map[string]float64{
+			"node-a": scores.Topology,
+			"node-b": scores.K8sPlugins,
+			"node-d": scores.NodeAssignment,
+		}
+		ssn.AddNodeOrderFn(api.NodeOrderFn(func(_ *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {
+			return otherCriteria[node.Name], nil
+		}))
+
+		Expect(orderedNames()).To(Equal([]string{"node-c", "node-b", "node-a", "node-d"}))
+	})
+
+	It("lets other criteria order the remaining nodes behind the nominated one", func() {
+		ssn.AddNodeOrderFn(api.NodeOrderFn(func(_ *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {
+			if node.Name == "node-d" {
+				return scores.Availability, nil
+			}
+			return 0, nil
+		}))
+
+		Expect(orderedNames()).To(Equal([]string{"node-c", "node-d", "node-a", "node-b"}))
 	})
 })
