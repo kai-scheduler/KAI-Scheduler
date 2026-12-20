@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Avoid redundant PodGroup updates that delay gang scheduling when sibling pods join concurrently.
+custom:
+  Author: "davidLif"
+  Issue: "3077"
