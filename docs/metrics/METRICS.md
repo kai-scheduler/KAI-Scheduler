@@ -103,6 +103,12 @@ Zero-valued series for `pod_group_evicted_pods_total` and `pod_group_eviction_ev
 | `queue_gpu_usage` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | GPU usage of the queue. Units depend on configured UsageDB (typically device count or cost units). |
 | `pod_group_time_to_first_allocation_seconds` | Histogram | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `queue_name`, `queue_metadata_name`, `queue_display_name` | Seconds from PodGroup creation until its first allocation: the first time the scheduler allocates it and the allocation commits. Later allocations, such as after an eviction, are not observed. Buckets: [1s, 2s, 4s, ..., 131072s] (exponential). |
 
+### GPU Sharing Metrics
+
+| Metric Name | Type | Labels | Description |
+|---|---|---|---|
+| `gpu_compute_allocated_portion` | Gauge | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `node`, `gpu_group`, `mode` | Compute requests charged on a shared GPU by the scheduler, from its per-GPU compute ledger. The value is in chunks when `mode` is `sm-sharing` and in whole percents when `mode` is `time-slicing`. Limits are not charged, so bursting adds nothing. GPUs with no compute charge have no series, and the series are rebuilt every scheduling cycle. |
+
 ---
 
 ## Binder Metrics

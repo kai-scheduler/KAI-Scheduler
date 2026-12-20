@@ -62,6 +62,7 @@ var (
 	queueCPUUsage                                  *prometheus.GaugeVec
 	queueMemoryUsage                               *prometheus.GaugeVec
 	queueGPUUsage                                  *prometheus.GaugeVec
+	gpuComputeAllocatedPortion                     *prometheus.GaugeVec
 	usageQueryLatency                              *prometheus.HistogramVec
 	podGroupEvictedPodsTotal                       *prometheus.CounterVec
 	podGroupTimeToFirstAllocationSeconds           *prometheus.HistogramVec
@@ -209,6 +210,14 @@ func InitMetrics(namespace string) {
 			Name:      "queue_gpu_usage",
 			Help:      "GPU usage of queue, as a gauge. Units depend on UsageDB configuration",
 		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
+
+	gpuComputeAllocatedPortion = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "gpu_compute_allocated_portion",
+			Help: "Compute requests charged on a shared GPU, as a gauge. " +
+				"Units are chunks under sm-sharing and whole percents under time-slicing",
+		}, []string{"node", "gpu_group", "mode"})
 
 	usageQueryLatency = promauto.NewHistogramVec(
 		prometheus.HistogramOpts{
@@ -384,6 +393,16 @@ func ResetQueueUsage() {
 	queueCPUUsage.Reset()
 	queueMemoryUsage.Reset()
 	queueGPUUsage.Reset()
+}
+
+// UpdateGpuComputeAllocated records the compute charged on a shared GPU, in the unit of its mode.
+func UpdateGpuComputeAllocated(nodeName, gpuGroup, mode string, allocated int64) {
+	gpuComputeAllocatedPortion.WithLabelValues(nodeName, gpuGroup, mode).Set(float64(allocated))
+}
+
+// ResetGpuComputeAllocated drops every series, so those of removed GPUs go away.
+func ResetGpuComputeAllocated() {
+	gpuComputeAllocatedPortion.Reset()
 }
 
 func UpdateUsageQueryLatency(latency time.Duration) {
