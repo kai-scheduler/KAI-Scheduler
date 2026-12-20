@@ -1,0 +1,6 @@
+kind: Performance
+body: |-
+  Topology filtering builds domain fit errors only when it reports them, instead of for every domain it rejects.
+custom:
+  Author: "amitaekbote"
+  Issue: "3091"

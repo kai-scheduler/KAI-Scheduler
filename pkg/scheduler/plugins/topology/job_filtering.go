@@ -66,7 +66,7 @@ func (t *topologyPlugin) subSetNodesFn(
 	if t.session != nil {
 		dbc = t.session.ClusterInfo.DeviceClassByResource
 	}
-	if err := checkJobDomainFit(job, subGroup, tasksResources, tasksCount, domain, topologyTree.VectorMap, dbc); err != nil {
+	if !jobFitsDomain(tasksResources, tasksCount, domain, topologyTree.VectorMap, dbc) {
 		if domain.ID == rootDomainId {
 			job.AddSimpleJobFitError(
 				podgroup_info.PodSchedulingErrors,
@@ -269,13 +269,12 @@ func (t *topologyPlugin) getJobAllocatableDomains(
 	}
 
 	var domains []*DomainInfo
-	var topLevelFitErrors []common_info.JobFitError
+	var topLevelUnfitDomains []*DomainInfo
 	for levelIndex, level := range relevantLevels {
 		for _, domain := range relevantDomainsByLevel[level] {
-			err := checkJobDomainFit(job, subGroup, tasksResources, tasksCount, domain, topologyTree.VectorMap, dbc)
-			if err != nil { // Filter domains that cannot allocate the job
+			if !jobFitsDomain(tasksResources, tasksCount, domain, topologyTree.VectorMap, dbc) {
 				if levelIndex == len(relevantLevels)-1 {
-					topLevelFitErrors = append(topLevelFitErrors, err)
+					topLevelUnfitDomains = append(topLevelUnfitDomains, domain)
 				}
 				continue
 			}
@@ -285,8 +284,9 @@ func (t *topologyPlugin) getJobAllocatableDomains(
 	}
 
 	if len(domains) == 0 {
-		for _, fitError := range topLevelFitErrors {
-			job.AddJobFitError(fitError)
+		// Fit errors are only reported when no domain fits, so build them here rather than per domain.
+		for _, domain := range topLevelUnfitDomains {
+			job.AddJobFitError(newJobDomainFitError(job, subGroup, tasksResources, tasksCount, domain, topologyTree.VectorMap))
 		}
 		job.AddSimpleJobFitError(
 			podgroup_info.PodSchedulingErrors,
@@ -381,25 +381,26 @@ func hasTopologyRequiredConstraint(subGroup *subgroup_info.SubGroupInfo) bool {
 	return subGroup.GetTopologyConstraint().RequiredLevel != ""
 }
 
-func checkJobDomainFit(job *podgroup_info.PodGroupInfo, subGroup *subgroup_info.SubGroupInfo,
-	tasksResources resource_info.ResourceVector, tasksCount int, domain *DomainInfo,
-	vectorMap *resource_info.ResourceVectorMap, dbc *extendedresourcecache.ExtendedResourceCache) *common_info.TopologyFitError {
+func jobFitsDomain(tasksResources resource_info.ResourceVector, tasksCount int, domain *DomainInfo,
+	vectorMap *resource_info.ResourceVectorMap, dbc *extendedresourcecache.ExtendedResourceCache) bool {
 	if domain.AllocatablePods != allocatablePodsNotSet {
-		if domain.AllocatablePods < tasksCount {
-			return common_info.NewTopologyFitError(
-				job.Name, subGroup.GetName(), job.Namespace, string(domain.ID), common_info.UnschedulableWorkloadReason,
-				[]string{fmt.Sprintf("node-group %s can allocate only %d of %d required pods", domain.ID, domain.AllocatablePods, tasksCount)})
-		}
-		return nil
+		return domain.AllocatablePods >= tasksCount
 	}
-
 	jobRatio := getJobRatioToFreeResources(tasksResources, domain, vectorMap, dbc)
-	if !resource_info.LessOrEqualWithTolerance(jobRatio, maxAllocatableTasksRatio) {
-		err := common_info.NewTopologyInsufficientResourcesError(
-			job.Name, subGroup.GetName(), job.Namespace, string(domain.ID), tasksResources, domain.IdleOrReleasingVector, vectorMap)
-		return err
+	return resource_info.LessOrEqualWithTolerance(jobRatio, maxAllocatableTasksRatio)
+}
+
+// newJobDomainFitError explains why jobFitsDomain returned false for the domain.
+func newJobDomainFitError(job *podgroup_info.PodGroupInfo, subGroup *subgroup_info.SubGroupInfo,
+	tasksResources resource_info.ResourceVector, tasksCount int, domain *DomainInfo,
+	vectorMap *resource_info.ResourceVectorMap) *common_info.TopologyFitError {
+	if domain.AllocatablePods != allocatablePodsNotSet {
+		return common_info.NewTopologyFitError(
+			job.Name, subGroup.GetName(), job.Namespace, string(domain.ID), common_info.UnschedulableWorkloadReason,
+			[]string{fmt.Sprintf("node-group %s can allocate only %d of %d required pods", domain.ID, domain.AllocatablePods, tasksCount)})
 	}
-	return nil
+	return common_info.NewTopologyInsufficientResourcesError(
+		job.Name, subGroup.GetName(), job.Namespace, string(domain.ID), tasksResources, domain.IdleOrReleasingVector, vectorMap)
 }
 
 func (*topologyPlugin) calculateRelevantDomainLevels(
