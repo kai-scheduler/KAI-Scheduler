@@ -311,9 +311,9 @@ Every value travels on the pod or the node: no new types, no runtime calls betwe
 **Across all rows:**
 
 - **Memory-only containers** on an `sm-sharing` GPU must not reduce any container below its guarantee. Under `time-slicing` they get the leftover, best effort (see [Valid combinations](#valid-combinations)).
-- **Graceful reclaim.** When a burst is given back, SMs are drained and the in-flight operation completes first. MPS provides this in the driver release compute fractions require (r620, not yet published).
+- **Graceful reclaim.** When a burst is given back, SMs are drained and the in-flight operation completes first. MPS provides this in the driver release compute fractions require (r620).
 - **Advertise honestly.** The compute condition is `True` only when every guarantee holds on the node.
-- **Honour what KAI admits.** KAI places requests on a GPU only if they sum to at most the capacity. Under `sm-sharing` that is whole chunks, so gpu-fractioning can always create the partitions. Under `time-slicing` that is whole percents summing to at most 100, which `--timeslice-pct` takes directly.
+- **Honour what KAI admits.** KAI places requests on a GPU only if they sum to at most the capacity. Under `sm-sharing` that is whole chunks. Under `time-slicing` that is whole percents summing to at most 100, which `--timeslice-pct` takes directly.
 
 **Owner.** gpu-fractioning ([#157](https://github.com/kai-scheduler/gpu-fractioning/issues/157), [#163](https://github.com/kai-scheduler/gpu-fractioning/issues/163)). Named owner: **TBD**.
 
