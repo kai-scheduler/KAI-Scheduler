@@ -791,7 +791,7 @@ func TestStatementRollback_SharedClaimReallocatedOnAnotherNode(t *testing.T) {
 	}
 
 	ssn := setupTestSession(t, topology, controller)
-	job := ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("test", "job-test")]
+	job := ssn.ClusterInfo.PodGroupInfos[common_info.PodGroupID("job-test")]
 	tasks := job.GetAllPodsMap()
 	sharers := make([]*pod_info.PodInfo, 0, len(tasks))
 	for _, task := range tasks {
