@@ -1,6 +1,0 @@
-kind: Fixed
-body: |-
-  The CPU queue example in the scheduling shards guide uses spec.resources instead of the unknown field spec.resourceQuota
-custom:
-  Author: "tausif-ahmed-guardian"
-  Issue: "3068"
