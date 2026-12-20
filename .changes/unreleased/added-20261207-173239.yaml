@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Add kai.scheduler/pod-group-root annotation to stop pod-grouper owner traversal at an annotated Pod or owner.
+custom:
+  Author: "gmintoco"
+  Issue: "2916"

@@ -20,6 +20,7 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
 	pluginshub "github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/hub"
+	pluginconstants "github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/constants"
 )
 
 type Interface interface {
@@ -58,7 +59,7 @@ func (pg *podGrouper) GetPodOwners(ctx context.Context, pod *v1.Pod) (
 	logger := log.FromContext(ctx)
 	logger.V(1).Info(fmt.Sprintf("Pod %s/%s owners: %+v", pod.Namespace, pod.Name, pod.OwnerReferences))
 
-	if len(pod.OwnerReferences) == 0 {
+	if len(pod.OwnerReferences) == 0 || isPodGroupRoot(pod) {
 		podInstance, err := podAsUnstructured(pod)
 		return podInstance, make([]*metav1.PartialObjectMetadata, 0), err
 	}
@@ -102,6 +103,11 @@ func (pg *podGrouper) getResourceOwners(ctx context.Context, pod *v1.Pod) (
 			return ownerInstance, owners, err
 		}
 		owners = append(owners, ownerInstance)
+
+		if isPodGroupRoot(ownerInstance) {
+			logger.V(1).Info("Found pod-group root owner", "owner", nextOwner)
+			return ownerInstance, owners, nil
+		}
 
 		nextOwners := ownerInstance.GetOwnerReferences()
 		if len(nextOwners) == 0 {
@@ -195,4 +201,11 @@ func (pg *podGrouper) handleGetOwnerError(
 	}
 	return nil, fmt.Errorf("failed to find %s: <%s/%s>, uid: <%v>: %w",
 		owner.Kind, pod.Namespace, owner.Name, owner.UID, err)
+}
+
+func isPodGroupRoot(obj metav1.Object) bool {
+	if obj == nil {
+		return false
+	}
+	return obj.GetAnnotations()[pluginconstants.PodGroupRootAnnotationKey] == "true"
 }
