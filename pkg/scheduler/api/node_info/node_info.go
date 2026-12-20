@@ -284,6 +284,10 @@ func (ni *NodeInfo) isTaskStorageAllocatableOnReleasingOrIdle(task *pod_info.Pod
 }
 
 func (ni *NodeInfo) FittingError(task *pod_info.PodInfo, isGangTask bool) *common_info.TasksFitError {
+	if reason := ni.computeFitErrorReason(task); reason != "" {
+		return common_info.NewFitError(task.Name, task.Namespace, ni.Name, reason)
+	}
+
 	enoughResources := ni.lessEqualTaskToNodeResources(task, ni.IdleVector)
 	if !enoughResources {
 		totalUsedVector := ni.UsedVector.Clone()
@@ -412,6 +416,9 @@ func (ni *NodeInfo) isTaskAllocatableOnNonAllocatedResources(
 		return false
 	}
 	nodeIdleOrReleasingWholeGpus := int64(math.Floor(nodeNonAllocatedVector.Get(resource_info.GPUIndex)))
+	if !ni.IsComputeWithinGpuCapacity(task) {
+		nodeIdleOrReleasingWholeGpus = 0
+	}
 	nodeNonAllocatedResourcesMatchingSharedGpus := ni.fractionTaskGpusAllocatableDeviceCount(task)
 	if nodeIdleOrReleasingWholeGpus+nodeNonAllocatedResourcesMatchingSharedGpus >= task.GpuRequirement.GetNumOfGpuDevices() {
 		return true

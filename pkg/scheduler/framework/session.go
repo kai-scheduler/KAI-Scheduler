@@ -211,7 +211,7 @@ func filterGpusByEnoughResources(node *node_info.NodeInfo, pod *pod_info.PodInfo
 	}
 	idleGPUs := node.IdleVector.Get(resource_info.GPUIndex)
 	releasingGPUs := node.ReleasingVector.Get(resource_info.GPUIndex)
-	if idleGPUs > 0 || releasingGPUs > 0 {
+	if (idleGPUs > 0 || releasingGPUs > 0) && node.IsComputeWithinGpuCapacity(pod) {
 		for range int(idleGPUs) + int(releasingGPUs) {
 			filteredGPUs = append(filteredGPUs, pod_info.WholeGpuIndicator)
 		}

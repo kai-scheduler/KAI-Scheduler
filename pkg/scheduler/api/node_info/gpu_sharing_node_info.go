@@ -5,6 +5,7 @@ package node_info
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"strings"
 
@@ -26,6 +27,13 @@ type GpuSharingNodeInfo struct {
 	ReleasingSharedGPUsMemory map[string]int64
 	AllocatedSharedGPUsMemory map[string]int64
 
+	// Compute ledger, keyed by GPU group. The unit follows the group's mode: chunks under
+	// sm-sharing, whole percents under time-slicing. Only the request is charged. Zero entries
+	// are not stored, so a series for a GPU with no compute charge does not exist.
+	UsedSharedGPUsCompute      map[string]int64
+	ReleasingSharedGPUsCompute map[string]int64
+	AllocatedSharedGPUsCompute map[string]int64
+
 	// DRASharedDeviceRefCount counts, by pod status, the pods on the node that
 	// reference each physical DRA GPU device (keyed by driver/pool/device). A
 	// device shared by several pods through one ResourceClaim
@@ -41,6 +49,10 @@ func newGpuSharingNodeInfo() *GpuSharingNodeInfo {
 		UsedSharedGPUsMemory:      make(map[string]int64),
 		ReleasingSharedGPUsMemory: make(map[string]int64),
 		AllocatedSharedGPUsMemory: make(map[string]int64),
+
+		UsedSharedGPUsCompute:      make(map[string]int64),
+		ReleasingSharedGPUsCompute: make(map[string]int64),
+		AllocatedSharedGPUsCompute: make(map[string]int64),
 
 		DRASharedDeviceRefCount: make(map[string]DRADeviceRefs),
 	}
@@ -61,6 +73,9 @@ func (g *GpuSharingNodeInfo) Clone() *GpuSharingNodeInfo {
 	for k, v := range g.AllocatedSharedGPUsMemory {
 		gpuSharingNodeInfo.AllocatedSharedGPUsMemory[k] = v
 	}
+	maps.Copy(gpuSharingNodeInfo.UsedSharedGPUsCompute, g.UsedSharedGPUsCompute)
+	maps.Copy(gpuSharingNodeInfo.ReleasingSharedGPUsCompute, g.ReleasingSharedGPUsCompute)
+	maps.Copy(gpuSharingNodeInfo.AllocatedSharedGPUsCompute, g.AllocatedSharedGPUsCompute)
 	for k, v := range g.DRASharedDeviceRefCount {
 		gpuSharingNodeInfo.DRASharedDeviceRefCount[k] = v
 	}
@@ -155,6 +170,7 @@ func (ni *NodeInfo) addSharedGPUTaskResourcesPerPodGroup(task *pod_info.PodInfo,
 	})
 
 	ni.UsedSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(&task.GpuRequirement)
+	ni.chargeCompute(task, gpuGroup, 1)
 	singleGpu := resource_info.NewSingleGpuVector(ni.VectorMap)
 
 	switch task.Status {
@@ -238,6 +254,7 @@ func (ni *NodeInfo) removeSharedTaskResourcesPerPodGroup(task *pod_info.PodInfo,
 	})
 
 	ni.UsedSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(&task.GpuRequirement)
+	ni.chargeCompute(task, gpuGroup, -1)
 	singleGpu := resource_info.NewSingleGpuVector(ni.VectorMap)
 
 	switch task.Status {
@@ -445,18 +462,23 @@ func (ni *NodeInfo) fractionTaskGpusAllocatableDeviceCount(pod *pod_info.PodInfo
 }
 
 func (ni *NodeInfo) IsTaskFitOnGpuGroup(task *pod_info.PodInfo, gpuGroup string) bool {
+	return ni.isTaskFitOnGpuGroupIgnoringCompute(task, gpuGroup) && ni.enoughComputeOnGpu(task, gpuGroup, true)
+}
+
+func (ni *NodeInfo) isTaskFitOnGpuGroupIgnoringCompute(task *pod_info.PodInfo, gpuGroup string) bool {
 	return ni.UsedSharedGPUsMemory[gpuGroup] != 0 &&
 		ni.enoughResourcesOnGpu(&task.GpuRequirement, gpuGroup) &&
 		!ni.isAllGpuReleased(gpuGroup) &&
 		ni.IsGpuGroupComputeSharingModeCompatible(gpuGroup, task)
 }
 
-func (ni *NodeInfo) EnoughIdleResourcesOnGpu(resources *resource_info.GpuResourceRequirement, gpuGroup string) bool {
+func (ni *NodeInfo) EnoughIdleResourcesOnGpu(task *pod_info.PodInfo, gpuGroup string) bool {
 	if _, foundOnAllocated := ni.AllocatedSharedGPUsMemory[gpuGroup]; !foundOnAllocated {
 		// If a gpu group is not found in allocated, it's an indication that this group is pipelined
 		return false
 	}
-	return ni.MemoryOfEveryGpuOnNode-ni.AllocatedSharedGPUsMemory[gpuGroup]-ni.GetResourceGpuMemory(resources) >= 0
+	return ni.MemoryOfEveryGpuOnNode-ni.AllocatedSharedGPUsMemory[gpuGroup]-ni.GetResourceGpuMemory(&task.GpuRequirement) >= 0 &&
+		ni.enoughComputeOnGpu(task, gpuGroup, false)
 }
 
 func (ni *NodeInfo) enoughResourcesOnGpu(resources *resource_info.GpuResourceRequirement, gpuGroup string) bool {
@@ -464,6 +486,110 @@ func (ni *NodeInfo) enoughResourcesOnGpu(resources *resource_info.GpuResourceReq
 		ni.AllocatedSharedGPUsMemory[gpuGroup] +
 		ni.ReleasingSharedGPUsMemory[gpuGroup] -
 		ni.GetResourceGpuMemory(resources)) >= 0
+}
+
+// computeCharge is the task's compute request per GPU. The limit is never charged: burst is
+// opportunistic and reclaimable.
+func computeCharge(task *pod_info.PodInfo) int64 {
+	if task.GpuCompute == nil {
+		return 0
+	}
+	return task.GpuCompute.Request
+}
+
+// GpuComputeCapacity is the compute of one GPU in the unit of the mode: the node's chunk count
+// under sm-sharing, whole percents under time-slicing.
+func (ni *NodeInfo) GpuComputeCapacity(mode schedulingv1alpha2.GPUComputeSharingMode) int64 {
+	if mode == schedulingv1alpha2.GPUComputeSharingModeSMSharing {
+		return ni.gpuComputeChunks
+	}
+	return resources.GPUComputeShareScale
+}
+
+// IsComputeWithinGpuCapacity reports whether the task's compute request fits an empty GPU of the node.
+// A node without a capacity is not judged here: gpusharingnodevalidation rejects it with a clearer reason.
+func (ni *NodeInfo) IsComputeWithinGpuCapacity(task *pod_info.PodInfo) bool {
+	if task.GpuCompute == nil {
+		return true
+	}
+	capacity := ni.GpuComputeCapacity(task.GpuCompute.Mode)
+	return capacity <= 0 || computeCharge(task) <= capacity
+}
+
+// enoughComputeOnGpu mirrors the memory check; releasing compute counts as free only for placement.
+func (ni *NodeInfo) enoughComputeOnGpu(task *pod_info.PodInfo, gpuGroup string, withReleasing bool) bool {
+	charge := computeCharge(task)
+	if charge == 0 {
+		return true
+	}
+	capacity := ni.GpuComputeCapacity(task.GpuCompute.Mode)
+	if capacity <= 0 {
+		return true
+	}
+	free := capacity - ni.AllocatedSharedGPUsCompute[gpuGroup]
+	if withReleasing {
+		free += ni.ReleasingSharedGPUsCompute[gpuGroup]
+	}
+	return free-charge >= 0
+}
+
+// chargeCompute applies (sign 1) or reverts (sign -1) the task's compute charge, following the
+// memory ledger: a pipelined task consumes releasing capacity instead of allocating.
+func (ni *NodeInfo) chargeCompute(task *pod_info.PodInfo, gpuGroup string, sign int64) {
+	charge := sign * computeCharge(task)
+	if charge == 0 {
+		return
+	}
+	addCompute(ni.UsedSharedGPUsCompute, gpuGroup, charge)
+	switch task.Status {
+	case pod_status.Releasing:
+		addCompute(ni.ReleasingSharedGPUsCompute, gpuGroup, charge)
+		addCompute(ni.AllocatedSharedGPUsCompute, gpuGroup, charge)
+	case pod_status.Pipelined:
+		addCompute(ni.ReleasingSharedGPUsCompute, gpuGroup, -charge)
+	default:
+		addCompute(ni.AllocatedSharedGPUsCompute, gpuGroup, charge)
+	}
+}
+
+func addCompute(ledger map[string]int64, gpuGroup string, delta int64) {
+	if ledger[gpuGroup]+delta == 0 {
+		delete(ledger, gpuGroup)
+		return
+	}
+	ledger[gpuGroup] += delta
+}
+
+// GpuGroupComputeSharingMode returns the mode a GPU group runs, as set by its reservation pod or workloads.
+func (ni *NodeInfo) GpuGroupComputeSharingMode(gpuGroup string) (schedulingv1alpha2.GPUComputeSharingMode, bool) {
+	if mode, found := ni.getReservationPodGpuGroupComputeSharingMode(gpuGroup); found {
+		return mode, true
+	}
+	return ni.getGpuGroupComputeSharingMode(gpuGroup)
+}
+
+// computeFitErrorReason is set when a compute pod would fit the node on memory alone. GPUs differ,
+// so the reason carries no per-device detail: other GPUs may have the memory or the compute, none both.
+func (ni *NodeInfo) computeFitErrorReason(task *pod_info.PodInfo) string {
+	if task.GpuCompute == nil || !task.IsSharedGPURequest() ||
+		!ni.lessEqualVectorsExcludingGPU(task.ResReqVector, ni.IdleVector) {
+		return ""
+	}
+
+	fitting := int64(math.Floor(ni.IdleVector.Get(resource_info.GPUIndex)))
+	for gpuGroup := range ni.UsedSharedGPUsMemory {
+		if ni.isTaskFitOnGpuGroupIgnoringCompute(task, gpuGroup) {
+			fitting++
+		}
+	}
+	if fitting < task.GpuRequirement.GetNumOfGpuDevices() {
+		return ""
+	}
+
+	if task.GpuCompute.Mode == schedulingv1alpha2.GPUComputeSharingModeSMSharing {
+		return fmt.Sprintf("node %s has no GPU with %d free compute chunks", ni.Name, task.GpuCompute.Request)
+	}
+	return fmt.Sprintf("node %s has no GPU with %d%% free compute", ni.Name, task.GpuCompute.Request)
 }
 
 func (ni *NodeInfo) isAllGpuReleased(gpuGroup string) bool {

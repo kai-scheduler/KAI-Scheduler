@@ -16,6 +16,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	commonconstants "github.com/kai-scheduler/api/constants"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	"github.com/kai-scheduler/api/utilities/resources"
 )
 
@@ -61,6 +62,22 @@ type TestResizeStatus struct {
 	ActualMemory float64
 	Deferred     bool
 	Infeasible   bool
+}
+
+// ComputeAnnotations returns the annotations of the "main" container for a sharing mode, a compute
+// request and a limit, the last two omitted when empty (a memory-only pod). Values are as the user
+// writes them: chunks under sm-sharing, a share under time-slicing.
+func ComputeAnnotations(mode schedulingv1alpha2.GPUComputeSharingMode, request, limit string) map[string]string {
+	annotations := map[string]string{
+		resources.CalcGpuComputeSharingModeAnnotationForContainer("main"): string(mode),
+	}
+	if request != "" {
+		annotations[commonconstants.NvFractionsAnnotationPrefix+"main"+commonconstants.GpuComputeRequestSuffix] = request
+	}
+	if limit != "" {
+		annotations[commonconstants.NvFractionsAnnotationPrefix+"main"+commonconstants.GpuComputeLimitSuffix] = limit
+	}
+	return annotations
 }
 
 func BuildPod(
