@@ -1,6 +1,6 @@
 kind: Changed
 body: |-
-  Reclaim, preempt and consolidation evict the equally ranked victim with the least running time first
+  Order equally ranked jobs by running time before creation time when scheduling and when sorting potential victims
 custom:
   Author: "GolfRider"
   Issue: "3039"

@@ -25,11 +25,12 @@ import (
 	"net/http"
 	"time"
 
+	v1 "k8s.io/api/core/v1"
+
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
@@ -331,14 +332,15 @@ func (ssn *Session) JobOrderFn(l, r interface{}) bool {
 			return j < 0
 		}
 	}
-	return jobOrderCreationFallback(l, r)
+	return jobAgeFallback(l, r)
 }
 
 // VictimOrderFn reports whether l should be evicted before r.
 //
 // The JobOrderFns chain is consulted first, inverted; VictimOrderFns
 // registered via AddVictimOrderFn apply only when every JobOrderFn treats
-// l and r as equal. Remaining ties are broken by victimAgeFallback.
+// l and r as equal. With no VictimOrderFns registered, this reduces to
+// the original !JobOrderFn(l, r) behavior.
 func (ssn *Session) VictimOrderFn(l, r interface{}) bool {
 	for _, jof := range ssn.JobOrderFns {
 		if j := jof(l, r); j != 0 {
@@ -350,38 +352,47 @@ func (ssn *Session) VictimOrderFn(l, r interface{}) bool {
 			return v < 0
 		}
 	}
-	return victimAgeFallback(l, r)
+	return !jobAgeFallback(l, r)
 }
 
-// victimAgeFallback evicts the job that has been running for the shortest time,
-// so the least completed work is lost. Time spent pending does not count.
-func victimAgeFallback(l, r interface{}) bool {
+// jobAgeFallback puts the job that has done more work first: a started job
+// before one that has not started, then the earlier start, then the earlier
+// creation. Time spent pending does not count. Inverted for victims, the job
+// that has done the least work is evicted first and moved last.
+func jobAgeFallback(l, r interface{}) bool {
 	lv := l.(*podgroup_info.PodGroupInfo)
 	rv := r.(*podgroup_info.PodGroupInfo)
 
-	lRunning, rRunning := isRunning(lv), isRunning(rv)
-	if lRunning != rRunning {
-		return !lRunning
+	lStarted, rStarted := hasStarted(lv), hasStarted(rv)
+	if lStarted != rStarted {
+		return lStarted
 	}
-	if lRunning {
-		lStart, rStart := runningSince(lv), runningSince(rv)
+	if lStarted {
+		lStart, rStart := startedAt(lv), startedAt(rv)
 		if !lStart.Equal(rStart) {
-			return lStart.After(rStart)
+			return lStart.Before(rStart)
 		}
 	}
-	return !jobOrderCreationFallback(l, r)
+	return jobOrderCreationFallback(l, r)
 }
 
-// isRunning checks pod status rather than LastStartTimestamp, which is set at
-// allocation, before Binding and Bound pods have started.
-func isRunning(job *podgroup_info.PodGroupInfo) bool {
-	return len(job.PodStatusIndex[pod_status.Running]) > 0
+// hasStarted reads the pod phase from the session snapshot rather than the task
+// status: reclaim simulations mark victims Releasing before deciding which of
+// them to move, while the phase still shows whether the pod had started.
+// Pipelined, Binding and Bound pods are still in the Pending phase.
+func hasStarted(job *podgroup_info.PodGroupInfo) bool {
+	for _, task := range job.GetAllPodsMap() {
+		if task.Pod != nil && task.Pod.Status.Phase == v1.PodRunning {
+			return true
+		}
+	}
+	return false
 }
 
-// runningSince uses the creation time when the start time is unknown. Using it
-// as the start time, instead of comparing creation times for just that pair,
-// keeps the order consistent across all jobs.
-func runningSince(job *podgroup_info.PodGroupInfo) time.Time {
+// startedAt falls back to the creation time when the start time is unknown.
+// Using it as the start time, rather than comparing creation times for that
+// pair only, keeps the order consistent across all jobs.
+func startedAt(job *podgroup_info.PodGroupInfo) time.Time {
 	if job.LastStartTimestamp == nil || job.LastStartTimestamp.IsZero() {
 		return job.CreationTimestamp.Time
 	}

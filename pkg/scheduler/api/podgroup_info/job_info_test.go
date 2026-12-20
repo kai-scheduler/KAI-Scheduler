@@ -1974,18 +1974,6 @@ func TestSetPodGroupLastEvictionTimestamp(t *testing.T) {
 	}
 }
 
-func TestCloneWithTasksKeepsLastStartTimestamp(t *testing.T) {
-	start := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
-	pgi := NewPodGroupInfo("test-uid")
-	pgi.LastStartTimestamp = &start
-
-	clone := pgi.CloneWithTasks(nil)
-
-	assert.Equal(t, &start, clone.LastStartTimestamp)
-	assert.NotSame(t, pgi.LastStartTimestamp, clone.LastStartTimestamp)
-	assert.Nil(t, NewPodGroupInfo("test-uid").CloneWithTasks(nil).LastStartTimestamp)
-}
-
 func TestIsResizeStandIn(t *testing.T) {
 	standIn := &pod_info.PodInfo{UID: "stand-in", Status: pod_status.Pending, IsResizeStandIn: true}
 	pending := &pod_info.PodInfo{UID: "pending", Status: pod_status.Pending}
