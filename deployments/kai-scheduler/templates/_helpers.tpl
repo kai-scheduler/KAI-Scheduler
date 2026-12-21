@@ -269,6 +269,9 @@ spec:
         enabled: {{ .Values.podgroupcontroller.podDisruptionBudget.enabled }}
         {{- end }}
         {{- if hasKey .Values.podgroupcontroller.podDisruptionBudget "maxUnavailable" }}
+        {{- if lt (int .Values.podgroupcontroller.podDisruptionBudget.maxUnavailable) 1 }}
+        {{- fail "podgroupcontroller.podDisruptionBudget.maxUnavailable must be at least 1; 0 would block all voluntary evictions of podgroup-controller" }}
+        {{- end }}
         maxUnavailable: {{ .Values.podgroupcontroller.podDisruptionBudget.maxUnavailable }}
         {{- end }}
       {{- end }}

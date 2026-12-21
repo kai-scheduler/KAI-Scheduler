@@ -117,10 +117,12 @@ podgroupcontroller:
     pullPolicy: ""
     # tag: ""  # Optional: Override global.tag or Chart.AppVersion
   affinity: {}
-  # PDB is created only when podgroup-controller replicas > 1 (operator.replicaCount / podGroupController.replicas).
-  # For HA: set operator.replicaCount: 2 (or override podGroupController.replicas in Config).
+  # Off by default, so it does not clash with a PDB you already manage for podgroup-controller.
+  # When enabled, the PDB is created only if podgroup-controller runs more than one replica;
+  # replicas follow operator.replicaCount (for HA, set operator.replicaCount: 2).
+  # maxUnavailable must be at least 1, so voluntary evictions are never blocked.
   podDisruptionBudget:
-    enabled: true
+    enabled: false
     maxUnavailable: 1
 binder:
   enabled: true

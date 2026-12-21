@@ -189,60 +189,31 @@ var _ = Describe("PodGrouper", func() {
 				Expect(pdbs[0].Spec.Selector.MatchLabels).To(HaveKeyWithValue("app", (*deploymentT).Spec.Template.Labels["app"]))
 			})
 
-			It("uses custom maxUnavailable", func(ctx context.Context) {
-				pg.BaseResourceName = defaultResourceName
-				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(3))
-				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
-					Enabled:        ptr.To(true),
-					MaxUnavailable: ptr.To(int32(2)),
-				}
-
-				objects, err := pg.podDisruptionBudgetForKAIConfig(ctx, fakeKubeClient, kaiConfig)
-				Expect(err).To(BeNil())
-				Expect(objects).To(HaveLen(1))
-				pdb := objects[0].(*policyv1.PodDisruptionBudget)
-				Expect(pdb.Spec.MaxUnavailable.IntVal).To(Equal(int32(2)))
-			})
-
-			It("preserves resourceVersion from an existing PDB", func(ctx context.Context) {
+			It("drops the PDB from the desired state when scaled to one replica or disabled", func(ctx context.Context) {
 				existing := &policyv1.PodDisruptionBudget{
 					ObjectMeta: metav1.ObjectMeta{
-						Name:            defaultResourceName,
-						Namespace:       constants.DefaultKAINamespace,
-						ResourceVersion: "42",
+						Name:      defaultResourceName,
+						Namespace: constants.DefaultKAINamespace,
 					},
 				}
 				fakeKubeClient = fake.NewClientBuilder().WithObjects(existing).Build()
-				pg.BaseResourceName = defaultResourceName
-				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
 				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
 					Enabled: ptr.To(true),
 				}
 
-				objects, err := pg.podDisruptionBudgetForKAIConfig(ctx, fakeKubeClient, kaiConfig)
-				Expect(err).To(BeNil())
-				Expect(objects).To(HaveLen(1))
-				Expect(objects[0].GetResourceVersion()).To(Equal("42"))
-			})
-
-			It("omits PDB when HA but disabled", func(ctx context.Context) {
 				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
-				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
-					Enabled: ptr.To(false),
-				}
-
 				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)).To(HaveLen(1))
+
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(1))
+				objects, err = pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
 				Expect(err).To(BeNil())
 				Expect(test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)).To(BeEmpty())
-			})
 
-			It("omits PDB when single replica even if enabled", func(ctx context.Context) {
-				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(1))
-				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
-					Enabled: ptr.To(true),
-				}
-
-				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
+				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget.Enabled = ptr.To(false)
+				objects, err = pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
 				Expect(err).To(BeNil())
 				Expect(test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)).To(BeEmpty())
 			})

@@ -41,18 +41,29 @@ tests:
       - isNull:
           path: spec.podGroupController.service.podDisruptionBudget
 
-  - it: renders explicit zero maxUnavailable
+  - it: is disabled by default
+    asserts:
+      - equal:
+          path: spec.podGroupController.service.podDisruptionBudget.enabled
+          value: false
+
+  - it: fails when maxUnavailable is zero
     set:
       podgroupcontroller.podDisruptionBudget:
         enabled: true
         maxUnavailable: 0
     asserts:
-      - equal:
-          path: spec.podGroupController.service.podDisruptionBudget.enabled
-          value: true
-      - equal:
-          path: spec.podGroupController.service.podDisruptionBudget.maxUnavailable
-          value: 0
+      - failedTemplate:
+          errorPattern: maxUnavailable must be at least 1
+
+  - it: fails when maxUnavailable is negative
+    set:
+      podgroupcontroller.podDisruptionBudget:
+        enabled: true
+        maxUnavailable: -1
+    asserts:
+      - failedTemplate:
+          errorPattern: maxUnavailable must be at least 1
 
   - it: renders custom maxUnavailable
     set:
