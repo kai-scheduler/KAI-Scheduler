@@ -306,6 +306,31 @@ func TestComputeFitError(t *testing.T) {
 	}
 }
 
+func TestComputeFitErrorOnlyWhenComputeIsShort(t *testing.T) {
+	ni := newComputeTestNode(t, "8")
+	task := computeTestPod{name: "t", mode: smSharing, request: 2, group: "g", memory: 20}.build(t)
+	assert.Empty(t, ni.computeFitErrorReason(task), "an idle GPU has the compute; another check failed")
+
+	task.GpuRequirement = *resource_info.NewGpuResourceRequirementWithGpus(0, 2*ni.MemoryOfEveryGpuOnNode+1)
+	assert.False(t, ni.IsTaskAllocatable(task))
+	assert.NotContains(t, ni.FittingError(task, false).Error(), "free compute",
+		"memory above one GPU is not blamed on compute")
+}
+
+func TestComputeLedgerMultiDevice(t *testing.T) {
+	ni := newComputeTestNode(t, "8")
+	task := computeTestPod{name: "t", status: pod_status.Running, mode: smSharing, request: 3, group: "g1", memory: 20}.build(t)
+	task.FractionalGpuGroups = []schedulingv1alpha2.FractionalGpuGroup{
+		{ID: "g1", ComputeSharingMode: smSharing}, {ID: "g2", ComputeSharingMode: smSharing}}
+	task.SetGPUGroupIDs([]string{"g1", "g2"})
+
+	assert.NoError(t, ni.AddTask(task))
+	assert.Equal(t, map[string]int64{"g1": 3, "g2": 3}, ni.AllocatedSharedGPUsCompute, "each device is charged the request")
+	assert.NoError(t, ni.RemoveTask(task))
+	assert.Empty(t, ni.AllocatedSharedGPUsCompute)
+	assert.Empty(t, ni.UsedSharedGPUsCompute)
+}
+
 func TestComputeGpuGroupSharingMode(t *testing.T) {
 	ni := newComputeTestNode(t, "8")
 	assert.NoError(t, ni.AddTask(computeTestPod{name: "a", status: pod_status.Running, mode: smSharing, request: 2, group: "g", memory: 20}.build(t)))

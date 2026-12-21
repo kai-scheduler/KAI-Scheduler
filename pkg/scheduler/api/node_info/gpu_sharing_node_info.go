@@ -572,17 +572,27 @@ func (ni *NodeInfo) GpuGroupComputeSharingMode(gpuGroup string) (schedulingv1alp
 // so the reason carries no per-device detail: other GPUs may have the memory or the compute, none both.
 func (ni *NodeInfo) computeFitErrorReason(task *pod_info.PodInfo) string {
 	if task.GpuCompute == nil || !task.IsSharedGPURequest() ||
-		!ni.lessEqualVectorsExcludingGPU(task.ResReqVector, ni.IdleVector) {
+		!ni.lessEqualVectorsExcludingGPU(task.ResReqVector, ni.IdleVector) ||
+		ni.getResourceGpuPortion(&task.GpuRequirement) > 1 {
 		return ""
 	}
 
-	fitting := int64(math.Floor(ni.IdleVector.Get(resource_info.GPUIndex)))
+	// Compute is the reason only if the GPUs fit on memory alone and not with compute too.
+	idleWholeGpus := int64(math.Floor(ni.IdleVector.Get(resource_info.GPUIndex)))
+	fittingIgnoringCompute, fitting := idleWholeGpus, int64(0)
+	if ni.IsComputeWithinGpuCapacity(task) {
+		fitting = idleWholeGpus
+	}
 	for gpuGroup := range ni.UsedSharedGPUsMemory {
 		if ni.isTaskFitOnGpuGroupIgnoringCompute(task, gpuGroup) {
-			fitting++
+			fittingIgnoringCompute++
+			if ni.enoughComputeOnGpu(task, gpuGroup, true) {
+				fitting++
+			}
 		}
 	}
-	if fitting < task.GpuRequirement.GetNumOfGpuDevices() {
+	devices := task.GpuRequirement.GetNumOfGpuDevices()
+	if fittingIgnoringCompute < devices || fitting >= devices {
 		return ""
 	}
 
