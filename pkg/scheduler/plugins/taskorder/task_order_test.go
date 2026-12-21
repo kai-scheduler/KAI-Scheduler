@@ -51,3 +51,18 @@ func TestTaskOrder(t *testing.T) {
 	assert.Equal(t, TaskOrderFn(pod_info.NewTaskInfo(lPod, nil, resource_info.NewResourceVectorMap()), pod_info.NewTaskInfo(rPod, nil, resource_info.NewResourceVectorMap())), 0)
 
 }
+
+func TestTaskOrderNonIntegerPriority(t *testing.T) {
+	newTask := func(priority string) *pod_info.PodInfo {
+		return pod_info.NewTaskInfo(&v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Labels: map[string]string{"kai.scheduler/task-priority": priority},
+			},
+		}, resource_info.NewResourceVectorMap())
+	}
+
+	assert.Equal(t, TaskOrderFn(newTask("high"), newTask("high")), 0)
+	assert.Equal(t, TaskOrderFn(newTask("high"), newTask("low")), 0)
+	assert.Equal(t, TaskOrderFn(newTask("high"), newTask("1")), 1)
+	assert.Equal(t, TaskOrderFn(newTask("1"), newTask("high")), -1)
+}
