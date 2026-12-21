@@ -5,6 +5,7 @@ package skiptopowner
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -480,8 +481,18 @@ var _ = Describe("SkipTopOwnerGrouper", func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(metadata).NotTo(BeNil())
 				Expect(metadata.Name).To(Equal("Grove Grouper"))
+				Expect(metadata.PluginName).To(Equal("Grove Grouper"))
 				Expect(groveGrouper.calledWith).NotTo(BeNil())
 				Expect(groveGrouper.calledWith.GetKind()).To(Equal("PodCliqueSet"))
+			})
+
+			It("attributes a Grove grouper error to the Grove grouper", func() {
+				groveGrouper.err = fmt.Errorf("failed to group")
+
+				_, err := plugin.GetPodGroupMetadata(workloadRunner, pod, otherOwners...)
+
+				Expect(err).To(MatchError("failed to group"))
+				Expect(grouperplugin.FailedPluginName(err)).To(Equal("Grove Grouper"))
 			})
 
 			It("propagates the skipped wrappers' labels down to the Grove owner", func() {
@@ -550,6 +561,7 @@ var _ = Describe("SkipTopOwnerGrouper", func() {
 				Expect(metadata.Owner.Kind).To(Equal("StatefulSet"))
 				Expect(metadata.Owner.APIVersion).To(Equal("apps/v1"))
 				Expect(metadata.Owner.Name).To(Equal("test-statefulset"))
+				Expect(metadata.PluginName).To(Equal("Default Grouper"))
 			})
 		})
 	})
@@ -558,6 +570,7 @@ var _ = Describe("SkipTopOwnerGrouper", func() {
 
 type recordingGrouper struct {
 	name       string
+	err        error
 	calledWith *unstructured.Unstructured
 }
 
@@ -567,6 +580,9 @@ func (r *recordingGrouper) GetPodGroupMetadata(
 	topOwner *unstructured.Unstructured, _ *v1.Pod, _ ...*metav1.PartialObjectMetadata,
 ) (*podgroup.Metadata, error) {
 	r.calledWith = topOwner
+	if r.err != nil {
+		return nil, r.err
+	}
 	return &podgroup.Metadata{Name: r.name}, nil
 }
 
