@@ -12,6 +12,7 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants/labels"
 )
 
 func TestTaskOrder(t *testing.T) {
@@ -50,4 +51,21 @@ func TestTaskOrder(t *testing.T) {
 	lPod.Labels = map[string]string{}
 	assert.Equal(t, TaskOrderFn(pod_info.NewTaskInfo(lPod, resource_info.NewResourceVectorMap()), pod_info.NewTaskInfo(rPod, resource_info.NewResourceVectorMap())), 0)
 
+}
+
+func TestInvalidTaskPriorities(t *testing.T) {
+	task := func(value string) *pod_info.PodInfo {
+		pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{
+			Labels: map[string]string{labels.TaskOrderLabelKey: value},
+		}}
+		return &pod_info.PodInfo{Pod: pod}
+	}
+
+	invalid, other, valid := task("high"), task("low"), task("1")
+	assert.Equal(t, TaskOrderFn(invalid, invalid), 0)
+	assert.Equal(t, TaskOrderFn(invalid, task("high")), 0)
+	assert.Equal(t, TaskOrderFn(invalid, other), 0)
+	assert.Equal(t, TaskOrderFn(other, invalid), 0)
+	assert.Equal(t, TaskOrderFn(invalid, valid), 1)
+	assert.Equal(t, TaskOrderFn(valid, invalid), -1)
 }

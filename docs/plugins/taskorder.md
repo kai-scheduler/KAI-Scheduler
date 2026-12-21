@@ -33,7 +33,7 @@ When the scheduler compares two pods of the same PodGroup:
 
 1. A pod with the label comes before a pod without it.
 2. Between two labeled pods, the higher integer comes first.
-3. Equal values, or two pods without the label, are a tie.
+3. Two pods tie if their priorities are equal, if neither label value parses as an integer, or if both labels are missing.
 
 Ties are passed on to the next ordering rule. If every rule ties, the scheduler falls back to pod creation time (older first) and then pod UID.
 
