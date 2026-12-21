@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Scheduler tracks per-GPU compute requests in a ledger and enforces them when fitting fractional pods
+custom:
+  Author: "SiorMeir"
+  Issue: "3085"

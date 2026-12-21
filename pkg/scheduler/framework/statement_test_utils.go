@@ -37,6 +37,9 @@ func (nri *nodeAssertedInfo) assertEqual(t *testing.T, nriRight *nodeAssertedInf
 	assert.Equal(t, nri.gpuSharingNodeInfo.UsedSharedGPUsMemory, nriRight.gpuSharingNodeInfo.UsedSharedGPUsMemory)
 	nri.assertSharedGpuReleasingMapEqual(t, nriRight.gpuSharingNodeInfo.ReleasingSharedGPUsMemory)
 	assert.Equal(t, nri.gpuSharingNodeInfo.AllocatedSharedGPUsMemory, nriRight.gpuSharingNodeInfo.AllocatedSharedGPUsMemory)
+	assert.Equal(t, nri.gpuSharingNodeInfo.UsedSharedGPUsCompute, nriRight.gpuSharingNodeInfo.UsedSharedGPUsCompute)
+	assert.Equal(t, nri.gpuSharingNodeInfo.ReleasingSharedGPUsCompute, nriRight.gpuSharingNodeInfo.ReleasingSharedGPUsCompute)
+	assert.Equal(t, nri.gpuSharingNodeInfo.AllocatedSharedGPUsCompute, nriRight.gpuSharingNodeInfo.AllocatedSharedGPUsCompute)
 }
 
 func (nri *nodeAssertedInfo) assertSharedGpuReleasingMapEqual(t *testing.T, releasingSharedGPUsMemory map[string]int64) {
