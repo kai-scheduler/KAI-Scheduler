@@ -918,6 +918,28 @@ func TestNewTaskInfo_BindRequest_ResourceClaimInfo_TemplateClaimSkippedWhenNotCr
 	assert.Equal(t, 0, len(pi.ResourceClaimInfo))
 }
 
+func TestResourceClaimInfoFromPodClaims_MissingNamedClaim(t *testing.T) {
+	newPod := func(deletionTimestamp *metav1.Time) *v1.Pod {
+		return &v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				UID: types.UID("pod-uid"), Name: "p1", Namespace: "ns1", DeletionTimestamp: deletionTimestamp,
+			},
+			Spec: v1.PodSpec{
+				ResourceClaims: []v1.PodResourceClaim{
+					{Name: "gpu-claim", ResourceClaimName: ptr.To("deleted-claim")},
+				},
+			},
+		}
+	}
+
+	_, err := resourceClaimInfoFromPodClaims(nil, newPod(nil), nil)
+	assert.ErrorContains(t, err, "failed to get claim from draPodClaimsMap")
+
+	info, err := resourceClaimInfoFromPodClaims(nil, newPod(&metav1.Time{Time: time.Now()}), nil)
+	assert.NilError(t, err)
+	assert.Equal(t, 0, len(info))
+}
+
 func TestPodInfo_Clone_ResourceClaimInfo(t *testing.T) {
 	alloc := &resourceapi.AllocationResult{
 		Devices: resourceapi.DeviceAllocationResult{

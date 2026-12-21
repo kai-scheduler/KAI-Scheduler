@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common/gpusharingconfigmap"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/binder"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/utils"
 	"github.com/kai-scheduler/api/constants"
@@ -239,22 +240,12 @@ var _ = Describe("Reservation pod race at scale", Ordered, func() {
 			Expect(ctrlClient.Create(ctx, g.fractionPod)).To(Succeed())
 
 			configMapPrefix := g.fractionPod.Annotations[constants.GpuSharingConfigMapAnnotation]
-			capabilitiesConfigMap := &corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      fmt.Sprintf("%s-0", configMapPrefix),
-					Namespace: testNamespace.Name,
-				},
-				Data: map[string]string{},
-			}
+			capabilitiesConfigMap := gpusharingconfigmap.NewFractionalConfigMap(
+				g.fractionPod, fmt.Sprintf("%s-0", configMapPrefix), map[string]string{})
 			Expect(ctrlClient.Create(ctx, capabilitiesConfigMap)).To(Succeed())
 
-			directEnvConfigMap := &corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      fmt.Sprintf("%s-0-evar", configMapPrefix),
-					Namespace: testNamespace.Name,
-				},
-				Data: map[string]string{},
-			}
+			directEnvConfigMap := gpusharingconfigmap.NewFractionalConfigMap(
+				g.fractionPod, fmt.Sprintf("%s-0-evar", configMapPrefix), map[string]string{})
 			Expect(ctrlClient.Create(ctx, directEnvConfigMap)).To(Succeed())
 		}
 
@@ -282,10 +273,20 @@ var _ = Describe("Reservation pod race at scale", Ordered, func() {
 			Expect(ctrlClient.Create(ctx, g.bindRequest)).To(Succeed())
 		}
 
+		// An unassigned, unclaimed reservation can only be swept by global startup sync.
+		orphan := utils.CreatePodObject(constants.DefaultResourceReservationName,
+			"orphan-reservation-"+testNamespace.Name, corev1.ResourceRequirements{})
+		orphan.Labels = map[string]string{
+			constants.GPUGroup:     orphan.Name,
+			constants.AppLabelName: constants.DefaultResourceReservationName,
+		}
+		Expect(ctrlClient.Create(ctx, orphan)).To(Succeed())
+
 		startReservationPodAnnotator(backgroundCtx, ctrlClient)
 		err := binder.RunBinder(cfg, backgroundCtx)
 		Expect(err).NotTo(HaveOccurred())
-		time.Sleep(1 * time.Second)
+		Expect(utils.WaitForObjectDeletion(ctx, ctrlClient, orphan, 10*time.Second, 50*time.Millisecond)).To(Succeed(),
+			"Binder startup sync should delete an unclaimed reservation")
 
 		// Step 5: Check how many reservation pods survived.
 		var reservationPods corev1.PodList

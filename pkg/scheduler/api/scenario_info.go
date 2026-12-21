@@ -7,6 +7,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 )
 
 type ScenarioInfo interface {
@@ -19,4 +20,7 @@ type VictimInfo struct {
 	Job *podgroup_info.PodGroupInfo
 	// Tasks is the list of tasks that are being evicted, as they exist in the session
 	Tasks []*pod_info.PodInfo
+	// PipelinedBeforeSimulation records the accepted resources of victims that were
+	// already pipelined. Simulation can change their status and accepted resources.
+	PipelinedBeforeSimulation map[common_info.PodID]resource_info.ResourceVector
 }

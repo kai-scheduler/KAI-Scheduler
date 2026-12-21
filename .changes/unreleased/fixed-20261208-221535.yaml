@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Shared DRA ResourceClaims keep their live allocation when a pod is re-allocated after a statement rollback
+custom:
+  Author: "amitaekbote"
+  Issue: "2924"
