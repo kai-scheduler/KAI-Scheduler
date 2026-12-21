@@ -560,14 +560,6 @@ func addCompute(ledger map[string]int64, gpuGroup string, delta int64) {
 	ledger[gpuGroup] += delta
 }
 
-// GpuGroupComputeSharingMode returns the mode a GPU group runs, as set by its reservation pod or workloads.
-func (ni *NodeInfo) GpuGroupComputeSharingMode(gpuGroup string) (schedulingv1alpha2.GPUComputeSharingMode, bool) {
-	if mode, found := ni.getReservationPodGpuGroupComputeSharingMode(gpuGroup); found {
-		return mode, true
-	}
-	return ni.getGpuGroupComputeSharingMode(gpuGroup)
-}
-
 // computeFitErrorReason is set when a compute pod would fit the node on memory alone. GPUs differ,
 // so the reason carries no per-device detail: other GPUs may have the memory or the compute, none both.
 func (ni *NodeInfo) computeFitErrorReason(task *pod_info.PodInfo) string {

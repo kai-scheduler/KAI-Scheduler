@@ -330,15 +330,3 @@ func TestComputeLedgerMultiDevice(t *testing.T) {
 	assert.Empty(t, ni.AllocatedSharedGPUsCompute)
 	assert.Empty(t, ni.UsedSharedGPUsCompute)
 }
-
-func TestComputeGpuGroupSharingMode(t *testing.T) {
-	ni := newComputeTestNode(t, "8")
-	assert.NoError(t, ni.AddTask(computeTestPod{name: "a", status: pod_status.Running, mode: smSharing, request: 2, group: "g", memory: 20}.build(t)))
-
-	mode, found := ni.GpuGroupComputeSharingMode("g")
-	assert.True(t, found)
-	assert.Equal(t, smSharing, mode)
-
-	_, found = ni.GpuGroupComputeSharingMode("missing")
-	assert.False(t, found)
-}

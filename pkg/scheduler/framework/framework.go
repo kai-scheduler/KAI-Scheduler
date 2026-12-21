@@ -74,26 +74,8 @@ func CloseSession(ssn *Session) {
 	defer metrics.UpdateCloseSessionDuration(closeSessionStart)
 
 	ssn.closePlugins()
-	ssn.publishGpuComputeMetrics()
 
 	closeSession(ssn)
-}
-
-// publishGpuComputeMetrics rebuilds the per-GPU compute gauge from the compute ledger.
-func (ssn *Session) publishGpuComputeMetrics() {
-	metrics.ResetGpuComputeAllocated()
-	if ssn.ClusterInfo == nil {
-		return
-	}
-	for nodeName, node := range ssn.ClusterInfo.Nodes {
-		for gpuGroup, allocated := range node.AllocatedSharedGPUsCompute {
-			mode, found := node.GpuGroupComputeSharingMode(gpuGroup)
-			if !found {
-				continue
-			}
-			metrics.UpdateGpuComputeAllocated(nodeName, gpuGroup, string(mode), allocated)
-		}
-	}
 }
 
 // closePlugins closes plugins in reverse open order, so a plugin that opened after another is torn

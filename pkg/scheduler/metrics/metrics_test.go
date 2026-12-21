@@ -486,16 +486,3 @@ func metricHasLabels(metric *dto.Metric, labels map[string]string) bool {
 	}
 	return true
 }
-
-func TestGpuComputeAllocatedMetricLifecycle(t *testing.T) {
-	smSharing := prometheus.Labels{"node": "node1", "gpu_group": "group-a", "mode": "sm-sharing"}
-	timeSlicing := prometheus.Labels{"node": "node1", "gpu_group": "group-b", "mode": "time-slicing"}
-
-	UpdateGpuComputeAllocated("node1", "group-a", "sm-sharing", 6)
-	UpdateGpuComputeAllocated("node1", "group-b", "time-slicing", 69)
-	assertGauge(t, gpuComputeAllocatedPortion, smSharing, 6)
-	assertGauge(t, gpuComputeAllocatedPortion, timeSlicing, 69)
-
-	ResetGpuComputeAllocated()
-	require.Equal(t, 0, testutil.CollectAndCount(gpuComputeAllocatedPortion))
-}
