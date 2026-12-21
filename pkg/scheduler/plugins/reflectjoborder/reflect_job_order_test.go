@@ -10,6 +10,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -103,124 +106,104 @@ func TestServeJobs_EncodeError(t *testing.T) {
 	}
 }
 
-func TestNameAndNew(t *testing.T) {
-	plugin, ok := New(nil).(*JobOrderPlugin)
-	if !ok {
-		t.Fatalf("New should return *JobOrderPlugin")
-	}
-	if got := plugin.Name(); got != "joborder" {
-		t.Errorf("Name() = %q, want %q", got, "joborder")
-	}
-	if plugin.ReflectJobOrder != nil {
-		t.Errorf("ReflectJobOrder should be nil before OnSessionOpen")
-	}
+func TestReflectJobOrderSuite(t *testing.T) {
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "ReflectJobOrder Suite")
 }
 
-func TestOnSessionClose_DoesNotChangeOrder(t *testing.T) {
-	plugin := &JobOrderPlugin{ReflectJobOrder: &ReflectJobOrder{
-		GlobalOrder: []JobOrder{{ID: "pg1", Priority: 3}},
-	}}
-	before := plugin.ReflectJobOrder
-	plugin.OnSessionClose(newJobOrderSession(nil, 10))
-	if plugin.ReflectJobOrder != before || len(plugin.ReflectJobOrder.GlobalOrder) != 1 {
-		t.Errorf("OnSessionClose should leave the reflected order untouched")
-	}
-}
+var _ = Describe("JobOrderPlugin", func() {
+	Describe("identity and lifecycle", func() {
+		It("returns a JobOrderPlugin named joborder with no reflected order before the session opens", func() {
+			plugin, ok := New(nil).(*JobOrderPlugin)
+			Expect(ok).To(BeTrue(), "New should return *JobOrderPlugin")
+			Expect(plugin.Name()).To(Equal("joborder"))
+			Expect(plugin.ReflectJobOrder).To(BeNil())
+		})
 
-func TestOnSessionOpen_OrdersPendingJobsByPriorityWithinQueue(t *testing.T) {
-	jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-		"a-low":  readyPendingJob("a-low", "q1", 1),
-		"a-high": readyPendingJob("a-high", "q1", 9),
-		"a-mid":  readyPendingJob("a-mid", "q1", 5),
-		"b-only": readyPendingJob("b-only", "q2", 7),
-	}
-	plugin := &JobOrderPlugin{}
-	plugin.OnSessionOpen(newJobOrderSession(jobs, 10, "q1", "q2"))
+		It("leaves the reflected order untouched on session close", func() {
+			plugin := &JobOrderPlugin{ReflectJobOrder: &ReflectJobOrder{
+				GlobalOrder: []JobOrder{{ID: "pg1", Priority: 3}},
+			}}
+			before := plugin.ReflectJobOrder
+			plugin.OnSessionClose(newJobOrderSession(nil, 10))
+			Expect(plugin.ReflectJobOrder).To(BeIdenticalTo(before))
+			Expect(plugin.ReflectJobOrder.GlobalOrder).To(HaveLen(1))
+		})
+	})
 
-	wantQ1 := []common_info.PodGroupID{"a-high", "a-mid", "a-low"}
-	if got := ids(plugin.ReflectJobOrder.QueueOrder["q1"]); !equalIDs(got, wantQ1) {
-		t.Errorf("queue q1 order = %v, want %v", got, wantQ1)
-	}
-	if got := ids(plugin.ReflectJobOrder.QueueOrder["q2"]); !equalIDs(got, []common_info.PodGroupID{"b-only"}) {
-		t.Errorf("queue q2 order = %v, want [b-only]", got)
-	}
-	if n := len(plugin.ReflectJobOrder.GlobalOrder); n != 4 {
-		t.Errorf("GlobalOrder has %d jobs, want 4", n)
-	}
-	if p := plugin.ReflectJobOrder.QueueOrder["q1"][0].Priority; p != 9 {
-		t.Errorf("first q1 job priority = %d, want 9", p)
-	}
-}
+	Describe("OnSessionOpen", func() {
+		It("orders pending jobs by priority within each queue", func() {
+			jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
+				"a-low":  readyPendingJob("a-low", "q1", 1),
+				"a-high": readyPendingJob("a-high", "q1", 9),
+				"a-mid":  readyPendingJob("a-mid", "q1", 5),
+				"b-only": readyPendingJob("b-only", "q2", 7),
+			}
+			plugin := &JobOrderPlugin{}
+			plugin.OnSessionOpen(newJobOrderSession(jobs, 10, "q1", "q2"))
 
-func TestOnSessionOpen_ExcludesNonPendingUnreadyAndOrphanedJobs(t *testing.T) {
-	running := readyPendingJob("running", "q1", 8)
-	running.PodStatusIndex = map[pod_status.PodStatus]pod_info.PodsMap{
-		pod_status.Running: {"running-pod": {UID: "running-pod"}},
-	}
-	unready := readyPendingJob("unready", "q1", 8)
-	unready.RootSubGroupSet = nil
-	orphaned := readyPendingJob("orphaned", "ghost-queue", 8)
+			order := plugin.ReflectJobOrder
+			Expect(ids(order.QueueOrder["q1"])).To(Equal([]common_info.PodGroupID{"a-high", "a-mid", "a-low"}))
+			Expect(ids(order.QueueOrder["q2"])).To(Equal([]common_info.PodGroupID{"b-only"}))
+			Expect(order.GlobalOrder).To(HaveLen(4))
+			Expect(order.QueueOrder["q1"][0].Priority).To(BeEquivalentTo(9))
+		})
 
-	jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-		"pending":  readyPendingJob("pending", "q1", 2),
-		"running":  running,
-		"unready":  unready,
-		"orphaned": orphaned,
-	}
-	plugin := &JobOrderPlugin{}
-	plugin.OnSessionOpen(newJobOrderSession(jobs, 10, "q1"))
+		It("excludes non-pending, unready and orphaned jobs", func() {
+			running := readyPendingJob("running", "q1", 8)
+			running.PodStatusIndex = map[pod_status.PodStatus]pod_info.PodsMap{
+				pod_status.Running: {"running-pod": {UID: "running-pod"}},
+			}
+			unready := readyPendingJob("unready", "q1", 8)
+			unready.RootSubGroupSet = nil
+			orphaned := readyPendingJob("orphaned", "ghost-queue", 8)
 
-	want := []common_info.PodGroupID{"pending"}
-	if got := ids(plugin.ReflectJobOrder.GlobalOrder); !equalIDs(got, want) {
-		t.Errorf("GlobalOrder = %v, want %v", got, want)
-	}
-}
+			jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
+				"pending":  readyPendingJob("pending", "q1", 2),
+				"running":  running,
+				"unready":  unready,
+				"orphaned": orphaned,
+			}
+			plugin := &JobOrderPlugin{}
+			plugin.OnSessionOpen(newJobOrderSession(jobs, 10, "q1"))
 
-func TestOnSessionOpen_CapsEachQueueAtAllocateQueueDepth(t *testing.T) {
-	jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-		"q1-1": readyPendingJob("q1-1", "q1", 3),
-		"q1-2": readyPendingJob("q1-2", "q1", 2),
-		"q1-3": readyPendingJob("q1-3", "q1", 1),
-		"q2-1": readyPendingJob("q2-1", "q2", 3),
-	}
-	plugin := &JobOrderPlugin{}
-	plugin.OnSessionOpen(newJobOrderSession(jobs, 2, "q1", "q2"))
+			Expect(ids(plugin.ReflectJobOrder.GlobalOrder)).To(Equal([]common_info.PodGroupID{"pending"}))
+		})
 
-	if n := len(plugin.ReflectJobOrder.QueueOrder["q1"]); n != 2 {
-		t.Errorf("queue q1 has %d jobs, want 2 (Allocate queue depth)", n)
-	}
-	if n := len(plugin.ReflectJobOrder.QueueOrder["q2"]); n != 1 {
-		t.Errorf("queue q2 has %d jobs, want 1", n)
-	}
-	if n := len(plugin.ReflectJobOrder.GlobalOrder); n != 3 {
-		t.Errorf("GlobalOrder has %d jobs, want 3", n)
-	}
-}
+		It("caps each queue at the Allocate queue depth", func() {
+			jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
+				"q1-1": readyPendingJob("q1-1", "q1", 3),
+				"q1-2": readyPendingJob("q1-2", "q1", 2),
+				"q1-3": readyPendingJob("q1-3", "q1", 1),
+				"q2-1": readyPendingJob("q2-1", "q2", 3),
+			}
+			plugin := &JobOrderPlugin{}
+			plugin.OnSessionOpen(newJobOrderSession(jobs, 2, "q1", "q2"))
 
-func TestOnSessionOpen_ServedOrderMatchesComputedOrder(t *testing.T) {
-	jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-		"x": readyPendingJob("x", "q1", 4),
-		"y": readyPendingJob("y", "q1", 6),
-	}
-	plugin := &JobOrderPlugin{}
-	plugin.OnSessionOpen(newJobOrderSession(jobs, 10, "q1"))
+			Expect(plugin.ReflectJobOrder.QueueOrder["q1"]).To(HaveLen(2))
+			Expect(plugin.ReflectJobOrder.QueueOrder["q2"]).To(HaveLen(1))
+			Expect(plugin.ReflectJobOrder.GlobalOrder).To(HaveLen(3))
+		})
 
-	rr := httptest.NewRecorder()
-	plugin.serveJobs(rr, httptest.NewRequest(http.MethodGet, "/get-job-order", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("Expected HTTP 200 OK, got %d", rr.Code)
-	}
-	var served ReflectJobOrder
-	if err := json.NewDecoder(rr.Body).Decode(&served); err != nil {
-		t.Fatalf("Failed to decode response: %v", err)
-	}
-	if got, want := ids(served.GlobalOrder), ids(plugin.ReflectJobOrder.GlobalOrder); !equalIDs(got, want) {
-		t.Errorf("served GlobalOrder = %v, want %v", got, want)
-	}
-	if got := ids(served.QueueOrder["q1"]); !equalIDs(got, []common_info.PodGroupID{"y", "x"}) {
-		t.Errorf("served q1 order = %v, want [y x]", got)
-	}
-}
+		It("serves the same order over HTTP that it computed", func() {
+			jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
+				"x": readyPendingJob("x", "q1", 4),
+				"y": readyPendingJob("y", "q1", 6),
+			}
+			plugin := &JobOrderPlugin{}
+			plugin.OnSessionOpen(newJobOrderSession(jobs, 10, "q1"))
+
+			rr := httptest.NewRecorder()
+			plugin.serveJobs(rr, httptest.NewRequest(http.MethodGet, "/get-job-order", nil))
+			Expect(rr.Code).To(Equal(http.StatusOK))
+
+			var served ReflectJobOrder
+			Expect(json.NewDecoder(rr.Body).Decode(&served)).To(Succeed())
+			Expect(ids(served.GlobalOrder)).To(Equal(ids(plugin.ReflectJobOrder.GlobalOrder)))
+			Expect(ids(served.QueueOrder["q1"])).To(Equal([]common_info.PodGroupID{"y", "x"}))
+		})
+	})
+})
 
 // newJobOrderSession builds the minimal session OnSessionOpen needs: the given
 // jobs, the named queues (all root queues), priority ordering, and an Allocate depth.
@@ -266,16 +249,4 @@ func ids(jobs []JobOrder) []common_info.PodGroupID {
 		out = append(out, j.ID)
 	}
 	return out
-}
-
-func equalIDs(a, b []common_info.PodGroupID) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
