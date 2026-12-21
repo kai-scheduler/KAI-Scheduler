@@ -24,11 +24,12 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/kai-scheduler/KAI-scheduler/cmd/scheduler/app/options"
-	kaiv1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common"
 	usagedbapi "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	kaiv1scheduler "github.com/kai-scheduler/api/kai/v1/scheduler"
 )
 
 const (
@@ -284,11 +285,13 @@ func getUsageDBConfig(shard *kaiv1.SchedulingShard, kaiConfig *kaiv1.Config) (*u
 	if usageDBConfig.ConnectionString == "" && usageDBConfig.ConnectionStringEnvVar == "" {
 		// Use prometheus from config
 		if kaiConfig.Spec.Prometheus != nil &&
+			kaiConfig.Spec.Prometheus.ExternalPrometheusUrl != nil &&
+			*kaiConfig.Spec.Prometheus.ExternalPrometheusUrl != "" {
+			usageDBConfig.ConnectionString = *kaiConfig.Spec.Prometheus.ExternalPrometheusUrl
+		} else if kaiConfig.Spec.Prometheus != nil &&
 			kaiConfig.Spec.Prometheus.Enabled != nil &&
 			*kaiConfig.Spec.Prometheus.Enabled {
 			usageDBConfig.ConnectionString = fmt.Sprintf("http://usage-prometheus.%s.svc.cluster.local:9090", kaiConfig.Spec.Namespace)
-		} else if kaiConfig.Spec.Prometheus != nil && kaiConfig.Spec.Prometheus.ExternalPrometheusUrl != nil {
-			usageDBConfig.ConnectionString = *kaiConfig.Spec.Prometheus.ExternalPrometheusUrl
 		} else {
 			return nil, fmt.Errorf("prometheus connection string not configured: either enable internal prometheus or configure external TSDB connection URL")
 		}
@@ -318,7 +321,11 @@ func (s *SchedulerForShard) serviceForShard(
 	if service.Annotations == nil {
 		service.Annotations = map[string]string{}
 	}
-	service.Annotations["prometheus.io/scrape"] = "true"
+	prometheusScrape := "true"
+	if kaiConfig.Spec.Prometheus.ServiceMonitor != nil && kaiConfig.Spec.Prometheus.ServiceMonitor.Enabled != nil && *kaiConfig.Spec.Prometheus.ServiceMonitor.Enabled {
+		prometheusScrape = "false"
+	}
+	service.Annotations["prometheus.io/scrape"] = prometheusScrape
 
 	service.Spec.ClusterIP = "None"
 	service.Spec.Ports = []corev1.ServicePort{
@@ -346,6 +353,22 @@ func (s *SchedulerForShard) serviceForShard(
 	return service, err
 }
 
+// schedulerServiceMetricsTargetPort returns the container TCP port for scheduler HTTP
+// metrics from SchedulerService, preferring targetPort over port.
+func schedulerServiceMetricsTargetPort(schedulerConfig *kaiv1scheduler.Scheduler) (int32, bool) {
+	if schedulerConfig == nil || schedulerConfig.SchedulerService == nil {
+		return 0, false
+	}
+	svc := schedulerConfig.SchedulerService
+	if svc.TargetPort != nil {
+		return int32(*svc.TargetPort), true
+	}
+	if svc.Port != nil {
+		return int32(*svc.Port), true
+	}
+	return 0, false
+}
+
 func buildArgsList(
 	shard *kaiv1.SchedulingShard, kaiConfig *kaiv1.Config, configName string,
 ) ([]string, error) {
@@ -363,9 +386,12 @@ func buildArgsList(
 		fmt.Sprintf("--%s=%s", "queue-label-key", *kaiConfig.Spec.Global.QueueLabelKey),
 	}
 
-	if kaiConfig.Spec.Scheduler.SchedulerService.Port != nil {
-		portNumberString := strconv.Itoa(*kaiConfig.Spec.Scheduler.SchedulerService.Port)
-		args = append(args, fmt.Sprintf("--%s=:%s", "listen-address", portNumberString))
+	if kaiConfig.Spec.Global.GpuSharingMode != nil {
+		args = append(args, fmt.Sprintf("--%s=%s", "gpu-sharing-mode", *kaiConfig.Spec.Global.GpuSharingMode))
+	}
+
+	if metricsPort, ok := schedulerServiceMetricsTargetPort(kaiConfig.Spec.Scheduler); ok {
+		args = append(args, fmt.Sprintf("--%s=:%d", "listen-address", metricsPort))
 	}
 
 	if kaiConfig.Spec.QueueController.MetricsNamespace != nil {
@@ -440,7 +466,10 @@ func (s *SchedulerForShard) endpointSliceForShard(
 
 	svcName := serviceName(kaiConfig, shard)
 	namespace := kaiConfig.Spec.Namespace
-	port := int32(*schedulerConfig.SchedulerService.Port)
+	metricsPort, ok := schedulerServiceMetricsTargetPort(schedulerConfig)
+	if !ok {
+		return nil, fmt.Errorf("scheduler metrics target port is not configured")
+	}
 
 	es := &discoveryv1.EndpointSlice{
 		TypeMeta: metav1.TypeMeta{
@@ -459,7 +488,7 @@ func (s *SchedulerForShard) endpointSliceForShard(
 		Ports: []discoveryv1.EndpointPort{
 			{
 				Name:     ptr.To("http-metrics"),
-				Port:     ptr.To(port),
+				Port:     ptr.To(metricsPort),
 				Protocol: ptr.To(corev1.ProtocolTCP),
 			},
 		},

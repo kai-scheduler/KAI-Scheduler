@@ -9,7 +9,6 @@ import (
 	"gopkg.in/h2non/gock.v1"
 	"k8s.io/utils/pointer"
 
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/integration_tests_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
@@ -19,6 +18,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
+	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
 func TestReclaimIntegrationTest(t *testing.T) {
@@ -796,7 +796,7 @@ func getReclaimTestsMetadata() []integration_tests_utils.TestTopologyMetadata {
 		},
 		{
 			TestTopologyBasic: test_utils.TestTopologyBasic{
-				Name: "2 train job for overquota project 1, 1 job for overquota project with deserved of 0, 1 job recalim from different project - reclaim the job with quota of 0",
+				Name: "2 train job for overquota project 1, 1 job for overquota project with deserved of 0, 1 job reclaim from different project - reclaim the job with quota of 0",
 				Jobs: []*jobs_fake.TestJobBasic{
 					{
 						Name:                "running_job0",
@@ -897,7 +897,7 @@ func getReclaimTestsMetadata() []integration_tests_utils.TestTopologyMetadata {
 		},
 		{
 			TestTopologyBasic: test_utils.TestTopologyBasic{
-				Name: "2 train job for overquota project 1, 1 job for overquota project with deserved of 0, 1 job recalim from different project - reclaim from less prioritized queue",
+				Name: "2 train job for overquota project 1, 1 job for overquota project with deserved of 0, 1 job reclaim from different project - reclaim from less prioritized queue",
 				Jobs: []*jobs_fake.TestJobBasic{
 					{
 						Name:                "running_job0",

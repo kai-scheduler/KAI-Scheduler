@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"golang.org/x/exp/maps"
@@ -18,12 +19,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	commonconsts "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
+	commonconsts "github.com/kai-scheduler/api/constants"
+	"github.com/kai-scheduler/api/scheduling/v2alpha2"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/safe_to_disrupt"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/topowner"
+	"github.com/kai-scheduler/api/podgrouper/constants"
 )
 
 var logger = log.FromContext(context.Background())
@@ -82,6 +84,9 @@ func (dg *DefaultGrouper) GetPodGroupMetadata(topOwner *unstructured.Unstructure
 		StalenessGracePeriod: dg.calcStalenessGracePeriod(allOwners, pod),
 		MinAvailable:         1,
 	}
+	if safe := dg.calcSafeToDisrupt(allOwners, pod); safe != nil {
+		podGroupMetadata.Annotations[safe_to_disrupt.AnnotationKey] = strconv.FormatBool(*safe)
+	}
 
 	annotations := topOwner.GetAnnotations()
 	podGroupMetadata.PreferredTopologyLevel = annotations["kai.scheduler/topology-preferred-placement"]
@@ -112,6 +117,7 @@ func (dg *DefaultGrouper) CalcPodGroupAnnotations(topOwner *unstructured.Unstruc
 	}
 
 	maps.Copy(pgAnnotations, topOwner.GetAnnotations())
+	delete(pgAnnotations, v1.LastAppliedConfigAnnotation)
 
 	return pgAnnotations
 }
@@ -314,6 +320,28 @@ func (dg *DefaultGrouper) calcStalenessGracePeriod(allOwners []*metav1.PartialOb
 			return stale
 		} else {
 			logger.Error(err, "Invalid staleness-grace-period annotation found on pod", "pod", pod.GetName(), "stalenessGracePeriod", staleStr)
+		}
+	}
+	return nil
+}
+
+// calcSafeToDisrupt reads the safe-to-disrupt annotation from owners then the pod, for the PodGroup's own
+// annotation. First valid value wins; invalid values are ignored with a warning.
+func (dg *DefaultGrouper) calcSafeToDisrupt(allOwners []*metav1.PartialObjectMetadata, pod *v1.Pod) *bool {
+	for _, owner := range allOwners {
+		if safeStr, found := owner.GetAnnotations()[safe_to_disrupt.AnnotationKey]; found {
+			if safe, err := safe_to_disrupt.Parse(safeStr); err == nil {
+				return &safe
+			} else {
+				logger.Error(err, "Invalid safe-to-disrupt annotation found on owner", "owner", owner.GetName(), "safeToDisrupt", safeStr)
+			}
+		}
+	}
+	if safeStr, found := pod.GetAnnotations()[safe_to_disrupt.AnnotationKey]; found {
+		if safe, err := safe_to_disrupt.Parse(safeStr); err == nil {
+			return &safe
+		} else {
+			logger.Error(err, "Invalid safe-to-disrupt annotation found on pod", "pod", pod.GetName(), "safeToDisrupt", safeStr)
 		}
 	}
 	return nil

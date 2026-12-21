@@ -41,7 +41,7 @@ spec:
       containers:
       - name: migration
         image: "{{ .Values.global.registry }}/{{ .Values.topologyMigration.image.name }}:{{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.topologyMigration.image.tag) }}"
-        imagePullPolicy: {{ .Values.topologyMigration.image.pullPolicy }}
+        imagePullPolicy: {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.topologyMigration.image.pullPolicy) }}
         {{- with .Values.topologyMigration.resources }}
         resources:
           {{- toYaml . | nindent 10 }}
@@ -58,15 +58,11 @@ spec:
         securityContext:
           {{- toYaml .Values.global.securityContext | nindent 10 }}
         {{- end }}
-        command: ["/bin/bash", "/scripts/migrate-topologies.sh"]
-        volumeMounts:
-        - name: migration-script
-          mountPath: /scripts
-      volumes:
-      - name: migration-script
-        configMap:
-          name: topology-migration-script
-          defaultMode: 0755
+        args: ["migrate-topologies"]
+        {{- if eq .Values.global.fipsMode "only" }}
+        env:
+        {{- include "kai-scheduler.fipsOnlyEnv" . | nindent 8 }}
+        {{- end }}
       restartPolicy: OnFailure
       {{- if .Values.global.nodeSelector }}
       nodeSelector:

@@ -22,6 +22,7 @@ package node_info
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -29,8 +30,8 @@ import (
 	"go.uber.org/multierr"
 	"golang.org/x/exp/maps"
 	v1 "k8s.io/api/core/v1"
+	resourcehelper "k8s.io/component-helpers/resource"
 
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"k8s.io/dynamic-resource-allocation/deviceclass/extendedresourcecache"
 
@@ -43,6 +44,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/k8s_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
 const (
@@ -156,6 +158,13 @@ func (ni *NodeInfo) NonAllocatedResource(resourceType v1.ResourceName) float64 {
 	return ni.IdleVector.Get(idx) + ni.ReleasingVector.Get(idx)
 }
 
+// IsInPlaceResizeAllocatable checks the task's own node, which already charges the task at its target
+// size, for over-commitment (KEP-5836).
+func (ni *NodeInfo) IsInPlaceResizeAllocatable(task *pod_info.PodInfo) bool {
+	return task.NodeName == ni.Name &&
+		ni.NonAllocatedResource(v1.ResourceCPU) >= 0 && ni.NonAllocatedResource(v1.ResourceMemory) >= 0
+}
+
 func (ni *NodeInfo) IsTaskAllocatable(task *pod_info.PodInfo) bool {
 	if isBestEffortJob := task.GpuRequirement.IsEmpty() && task.ResReqVector.IsZero() &&
 		(len(task.GetAllStorageClaims()) == 0) && !task.IsGpuMemoryRequest(); isBestEffortJob {
@@ -163,15 +172,19 @@ func (ni *NodeInfo) IsTaskAllocatable(task *pod_info.PodInfo) bool {
 	}
 
 	if allocatable := ni.isTaskAllocatableOnNonAllocatedResources(task, ni.IdleVector); !allocatable {
-		log.InfraLogger.V(7).Infof("Task GPU %s/%s is not allocatable on node %s",
-			task.Namespace, task.Name, ni.Name)
+		log.InfraLogger.V(7).Do(func() {
+			log.InfraLogger.Infof("Task GPU %s/%s is not allocatable on node %s",
+				task.Namespace, task.Name, ni.Name)
+		})
 		return false
 	}
 
 	storageAllocatable, err := ni.isTaskStorageAllocatable(task)
 	if !storageAllocatable {
-		log.InfraLogger.V(7).Infof("Task storage %s/%s is not allocatable on node %s, error: %v",
-			task.Namespace, task.Name, ni.Name, err)
+		log.InfraLogger.V(7).Do(func() {
+			log.InfraLogger.Infof("Task storage %s/%s is not allocatable on node %s, error: %v",
+				task.Namespace, task.Name, ni.Name, err)
+		})
 		return false
 	}
 
@@ -182,14 +195,18 @@ func (ni *NodeInfo) IsTaskAllocatableOnReleasingOrIdle(task *pod_info.PodInfo) b
 	nodeNonAllocatedVector := ni.nonAllocatedVector()
 
 	if allocatable := ni.isTaskAllocatableOnNonAllocatedResources(task, nodeNonAllocatedVector); !allocatable {
-		log.InfraLogger.V(7).Infof("Task GPU %s/%s is not allocatable on node %s",
-			task.Namespace, task.Name, ni.Name)
+		log.InfraLogger.V(7).Do(func() {
+			log.InfraLogger.Infof("Task GPU %s/%s is not allocatable on node %s",
+				task.Namespace, task.Name, ni.Name)
+		})
 		return false
 	}
 
 	if allocatable, err := ni.isTaskStorageAllocatableOnReleasingOrIdle(task); !allocatable {
-		log.InfraLogger.V(7).Infof("Task storage %s/%s is not allocatable on node %s, error: %v",
-			task.Namespace, task.Name, ni.Name, err)
+		log.InfraLogger.V(7).Do(func() {
+			log.InfraLogger.Infof("Task storage %s/%s is not allocatable on node %s, error: %v",
+				task.Namespace, task.Name, ni.Name, err)
+		})
 		return false
 	}
 
@@ -319,6 +336,14 @@ func (ni *NodeInfo) PredicateByNodeResourcesType(task *pod_info.PodInfo) error {
 			"fractional/shared GPU pods are not yet supported on DRA-only nodes")
 	}
 
+	if ni.HasDRAGPUs {
+		if name, found := ni.gpuResourceWithoutDeviceSource(task.Pod); found {
+			return common_info.NewFitError(task.Name, task.Namespace, ni.Name,
+				fmt.Sprintf("node reports no %s, its GPUs are only available through DRA, and no DeviceClass maps %s to DRA",
+					name, name))
+		}
+	}
+
 	migNode := ni.IsMIGEnabled()
 	if !migNode && task.IsMigCandidate() {
 		return common_info.NewFitError(task.Name, task.Namespace, ni.Name,
@@ -345,6 +370,29 @@ func (ni *NodeInfo) PredicateByNodeResourcesType(task *pod_info.PodInfo) error {
 	return nil
 }
 
+// gpuResourceWithoutDeviceSource returns a GPU resource the pod requests that nothing on the node can provide:
+// the node does not advertise it and no DeviceClass maps it to DRA.
+func (ni *NodeInfo) gpuResourceWithoutDeviceSource(pod *v1.Pod) (v1.ResourceName, bool) {
+	var missing []v1.ResourceName
+	for name, quantity := range resourcehelper.PodRequests(pod, resourcehelper.PodResourcesOptions{}) {
+		if !resource_info.IsGpuResourceName(name) || quantity.IsZero() {
+			continue
+		}
+		if ni.DeviceClassByResource.GetDeviceClass(name) != nil {
+			continue
+		}
+		if allocatable, ok := ni.Node.Status.Allocatable[name]; ok && !allocatable.IsZero() {
+			continue
+		}
+		missing = append(missing, name)
+	}
+	if len(missing) == 0 {
+		return "", false
+	}
+	sort.Slice(missing, func(i, j int) bool { return missing[i] < missing[j] })
+	return missing[0], true
+}
+
 func (ni *NodeInfo) isTaskAllocatableOnNonAllocatedResources(
 	task *pod_info.PodInfo, nodeNonAllocatedVector resource_info.ResourceVector,
 ) bool {
@@ -356,7 +404,7 @@ func (ni *NodeInfo) isTaskAllocatableOnNonAllocatedResources(
 		return false
 	}
 
-	if !ni.isValidGpuPortion(&task.GpuRequirement) {
+	if ni.getResourceGpuPortion(&task.GpuRequirement) > 1 {
 		return false
 	}
 	nodeIdleOrReleasingWholeGpus := int64(math.Floor(nodeNonAllocatedVector.Get(resource_info.GPUIndex)))
@@ -430,12 +478,16 @@ func (ni *NodeInfo) AddTasksToNode(podInfos []*pod_info.PodInfo,
 		if pod_status.IsActiveUsedStatus(podInfo.Status) {
 			_ = ni.AddTask(podInfo)
 		} else {
-			log.InfraLogger.V(6).Infof(
-				"Pod %s/%s in status %s, not adding to node %s",
-				podInfo.Namespace, podInfo.Name, podInfo.Status, ni.Name)
+			log.InfraLogger.V(6).Do(func() {
+				log.InfraLogger.Infof(
+					"Pod %s/%s in status %s, not adding to node %s",
+					podInfo.Namespace, podInfo.Name, podInfo.Status, ni.Name)
+			})
 		}
-		log.InfraLogger.V(6).Infof("Adding pod %s/%s/%s to existingpods", podInfo.Namespace, podInfo.Name,
-			podInfo.UID)
+		log.InfraLogger.V(6).Do(func() {
+			log.InfraLogger.Infof("Adding pod %s/%s/%s to existingpods", podInfo.Namespace, podInfo.Name,
+				podInfo.UID)
+		})
 		existingPodsMap[podInfo.UID] = podInfo
 		resultPods = append(resultPods, podInfo.Pod)
 	}
@@ -449,9 +501,11 @@ func (ni *NodeInfo) addTaskStorage(task *pod_info.PodInfo) {
 		for _, claim := range storageClassClaims {
 			capacities, found := ni.AccessibleStorageCapacities[storageClass]
 			if !found {
-				log.InfraLogger.V(7).Infof(
-					"Could not find accessible storage capacities for storage class %s on "+
-						"node %s for advanced csi scheduling", storageClass, ni.Name)
+				log.InfraLogger.V(7).Do(func() {
+					log.InfraLogger.Infof(
+						"Could not find accessible storage capacities for storage class %s on "+
+							"node %s for advanced csi scheduling", storageClass, ni.Name)
+				})
 				continue
 			}
 
@@ -463,9 +517,13 @@ func (ni *NodeInfo) addTaskStorage(task *pod_info.PodInfo) {
 }
 
 func (ni *NodeInfo) addTaskResources(task *pod_info.PodInfo) {
-	log.InfraLogger.V(7).Infof("About to add podsInfo: <%v/%v>, status: <%v>, node: <%s>",
-		task.Namespace, task.Name, task.Status, ni.Name)
-	log.InfraLogger.V(7).Infof("Node info: %+v", ni)
+	log.InfraLogger.V(7).Do(func() {
+		log.InfraLogger.Infof("About to add podsInfo: <%v/%v>, status: <%v>, node: <%s>",
+			task.Namespace, task.Name, task.Status, ni.Name)
+	})
+	log.InfraLogger.V(7).Do(func() {
+		log.InfraLogger.Infof("Node info: %+v", ni)
+	})
 
 	resourcesToTrackVector := getAcceptedTaskResourceVectorWithoutSharedGPU(task, ni.VectorMap)
 
@@ -474,9 +532,9 @@ func (ni *NodeInfo) addTaskResources(task *pod_info.PodInfo) {
 		resourcesToTrackVector.Set(resource_info.GPUIndex, 0)
 	}
 
-	// A physical DRA device shared by several pods (one ResourceClaim with
-	// multiple reservedFor entries) must be counted once, not once per pod.
-	ni.dedupSharedDRAGpus(task, resourcesToTrackVector)
+	// A DRA device shared by several pods (one ResourceClaim with multiple
+	// reservedFor entries) is counted once, by the state of all its pods.
+	draGpus := ni.trackSharedDRAGpus(task, resourcesToTrackVector, 1)
 
 	// DRA-backed extended resources are absent from node.Status.Allocatable and must
 	// not be charged against the node's vector — the DRA allocator handles them.
@@ -497,11 +555,14 @@ func (ni *NodeInfo) addTaskResources(task *pod_info.PodInfo) {
 	default:
 		ni.IdleVector.Sub(resourcesToTrackVector)
 	}
+	ni.applySharedDRAGpus(draGpus)
 
 	ni.addSharedGPUTaskResources(task)
 
-	log.InfraLogger.V(8).Infof("Added podsInfo: <%v/%v>, status: <%v>, node: <%+v>",
-		task.Namespace, task.Name, task.Status, ni)
+	log.InfraLogger.V(8).Do(func() {
+		log.InfraLogger.Infof("Added podsInfo: <%v/%v>, status: <%v>, node: <%+v>",
+			task.Namespace, task.Name, task.Status, ni)
+	})
 }
 
 // excludedFromPodAffinity reports whether a task is left out of the node's inter-pod
@@ -539,9 +600,13 @@ func (ni *NodeInfo) RemoveTask(ti *pod_info.PodInfo) error {
 }
 
 func (ni *NodeInfo) removeTaskResources(task *pod_info.PodInfo) {
-	log.InfraLogger.V(7).Infof("About to remove podsInfo: <%v/%v>, status: <%v>, node: <%s>",
-		task.Namespace, task.Name, task.Status, ni.Name)
-	log.InfraLogger.V(7).Infof("NodeInfo: %+v", ni)
+	log.InfraLogger.V(7).Do(func() {
+		log.InfraLogger.Infof("About to remove podsInfo: <%v/%v>, status: <%v>, node: <%s>",
+			task.Namespace, task.Name, task.Status, ni.Name)
+	})
+	log.InfraLogger.V(7).Do(func() {
+		log.InfraLogger.Infof("NodeInfo: %+v", ni)
+	})
 
 	resourcesToTrackVector := getAcceptedTaskResourceVectorWithoutSharedGPU(task, ni.VectorMap)
 
@@ -550,9 +615,9 @@ func (ni *NodeInfo) removeTaskResources(task *pod_info.PodInfo) {
 		resourcesToTrackVector.Set(resource_info.GPUIndex, 0)
 	}
 
-	// Mirror of dedupSharedDRAGpus: keep a shared physical DRA device in the
-	// used vector as long as another pod on the node still references it.
-	ni.releaseSharedDRAGpus(task, resourcesToTrackVector)
+	// Mirror of addTaskResources: a shared DRA device stays booked as long as
+	// another pod on the node still references it.
+	draGpus := ni.trackSharedDRAGpus(task, resourcesToTrackVector, -1)
 
 	// Mirror the zeroing done in addTaskResources so vectors stay consistent.
 	for i := range len(resourcesToTrackVector) {
@@ -572,11 +637,14 @@ func (ni *NodeInfo) removeTaskResources(task *pod_info.PodInfo) {
 	default:
 		ni.IdleVector.Add(resourcesToTrackVector)
 	}
+	ni.applySharedDRAGpus(draGpus)
 
 	ni.removeSharedTaskResources(task)
 
-	log.InfraLogger.V(8).Infof("Removed podsInfo: <%v/%v>, status: <%v>, node: <%+v>",
-		task.Namespace, task.Name, task.Status, ni)
+	log.InfraLogger.V(8).Do(func() {
+		log.InfraLogger.Infof("Removed podsInfo: <%v/%v>, status: <%v>, node: <%+v>",
+			task.Namespace, task.Name, task.Status, ni)
+	})
 }
 
 func (ni *NodeInfo) removeTaskStorage(task *pod_info.PodInfo) {
@@ -585,8 +653,10 @@ func (ni *NodeInfo) removeTaskStorage(task *pod_info.PodInfo) {
 		for _, claim := range storageClassClaims {
 			capacities, found := ni.AccessibleStorageCapacities[storageClass]
 			if !found {
-				log.InfraLogger.V(7).Infof("Could not find accessible storage capacities for storage "+
-					"class %s on node %s for advanced csi scheduling", storageClass, ni.Name)
+				log.InfraLogger.V(7).Do(func() {
+					log.InfraLogger.Infof("Could not find accessible storage capacities for storage "+
+						"class %s on node %s for advanced csi scheduling", storageClass, ni.Name)
+				})
 				continue
 			}
 			for _, capacity := range capacities {
@@ -647,7 +717,9 @@ func (ni *NodeInfo) getNodeGpuCountLabelValue() (int, error) {
 func (ni *NodeInfo) GetNumberOfGPUsInNode() int64 {
 	numberOfGPUs, err := ni.getNodeGpuCountLabelValue()
 	if err != nil {
-		log.InfraLogger.V(6).Infof("Node: <%v> had no annotations of nvidia.com/gpu.count", ni.Name)
+		log.InfraLogger.V(6).Do(func() {
+			log.InfraLogger.Infof("Node: <%v> had no annotations of nvidia.com/gpu.count", ni.Name)
+		})
 		return int64(ni.AllocatableVector.Get(resource_info.GPUIndex))
 	}
 	return int64(numberOfGPUs)
@@ -668,15 +740,12 @@ func (ni *NodeInfo) getResourceGpuPortion(res *resource_info.GpuResourceRequirem
 	return res.GpuFractionalPortion()
 }
 
-func (ni *NodeInfo) isValidGpuPortion(res *resource_info.GpuResourceRequirement) bool {
-	gpuPortion := ni.getResourceGpuPortion(res)
-	return gpuPortion <= 1 || gpuPortion == float64(int(gpuPortion))
-}
-
 func getNodeGpuMemory(node *v1.Node) (int64, bool) {
 	gpuMemoryLabelValue, err := strconv.ParseInt(node.Labels[GpuMemoryLabel], 10, 64)
 	if err != nil {
-		log.InfraLogger.V(6).Infof("Could not find gpu memory label %v on node %v", GpuMemoryLabel, node.Name)
+		log.InfraLogger.V(6).Do(func() {
+			log.InfraLogger.Infof("Could not find gpu memory label %v on node %v", GpuMemoryLabel, node.Name)
+		})
 		return DefaultGpuMemory, false
 	}
 
@@ -686,7 +755,7 @@ func getNodeGpuMemory(node *v1.Node) (int64, bool) {
 		gpuMemoryLabelValue = convertBytesToMib(gpuMemoryLabelValue)
 	}
 
-	return gpuMemoryLabelValue - (gpuMemoryLabelValue % 100), true // Floor the memory count to make sure its divided by 100 so there will not be 2 jobs that get same bytes
+	return gpuMemoryLabelValue, true
 }
 
 func checkGpuMemoryIsInMib(gpuMemoryValue int64) bool {
@@ -779,17 +848,14 @@ func (ni *NodeInfo) setAcceptedResources(pi *pod_info.PodInfo) {
 func (ni *NodeInfo) lessEqualTaskToNodeResources(
 	task *pod_info.PodInfo, nodeResourcesVector resource_info.ResourceVector,
 ) bool {
-	if !ni.isValidGpuPortion(&task.GpuRequirement) {
+	if ni.getResourceGpuPortion(&task.GpuRequirement) > 1 {
 		return false
 	}
-	// A task sharing an already-counted DRA device does not need additional
-	// GPU capacity for that device.
-	if discount := ni.sharedDRAGpuDiscount(task); discount > 0 {
-		adjusted := nodeResourcesVector.Clone()
-		adjusted.Set(resource_info.GPUIndex, adjusted.Get(resource_info.GPUIndex)+discount)
-		return task.ResReqVector.LessEqual(adjusted)
+	if !ni.lessEqualVectorsExcludingGPU(task.ResReqVector, nodeResourcesVector) {
+		return false
 	}
-	return task.ResReqVector.LessEqual(nodeResourcesVector)
+	return task.ResReqVector.Get(resource_info.GPUIndex) <=
+		nodeResourcesVector.Get(resource_info.GPUIndex)+ni.sharedDRAGpuDiscount(task)
 }
 
 func isMigResource(rName v1.ResourceName) bool {

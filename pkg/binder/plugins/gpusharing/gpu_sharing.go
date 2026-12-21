@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"golang.org/x/exp/slices"
@@ -14,26 +15,32 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common/gpusharingconfigmap"
+	"github.com/kai-scheduler/api/scheduling/v1alpha2"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins/state"
+	"github.com/kai-scheduler/api/constants"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 const (
-	CdiDeviceNameBase = "k8s.device-plugin.nvidia.com/gpu=%s"
+	CdiDeviceNameBase      = "k8s.device-plugin.nvidia.com/gpu=%s"
+	cdiContainerAnnotation = "nvidia.cdi.k8s.io/container.%s"
+	legacyVisibleDevices   = "RUNAI-VISIBLE-DEVICES"
 )
 
 type GPUSharing struct {
 	kubeClient             client.Client
 	gpuDevicePluginUsesCdi bool
+	nriPluginEnabled       bool
 }
 
-func New(kubeClient client.Client, gpuDevicePluginUsesCdi bool) *GPUSharing {
+func New(kubeClient client.Client, gpuDevicePluginUsesCdi bool, nriPluginEnabled bool) *GPUSharing {
 	return &GPUSharing{
 		kubeClient:             kubeClient,
 		gpuDevicePluginUsesCdi: gpuDevicePluginUsesCdi,
+		nriPluginEnabled:       nriPluginEnabled,
 	}
 }
 
@@ -42,61 +49,104 @@ func (p *GPUSharing) Name() string {
 }
 
 func (p *GPUSharing) PreBind(
-	ctx context.Context, pod *v1.Pod, _ *v1.Node, bindRequest *v1alpha2.BindRequest, state *state.BindingState,
+	_ context.Context, pod *v1.Pod, node *v1.Node, bindRequest *v1alpha2.BindRequest, bindingState *state.BindingState,
 ) error {
 	if !common.IsSharedGPUAllocation(bindRequest) {
 		return nil
 	}
 
-	reservedGPUIds := slices.Clone(state.ReservedGPUIds)
+	reservedGPUIds := slices.Clone(bindingState.FractionalBindingData.ReservedGPUIds)
 	if p.gpuDevicePluginUsesCdi {
 		for index, gpuIndex := range reservedGPUIds {
 			reservedGPUIds[index] = fmt.Sprintf(CdiDeviceNameBase, gpuIndex)
 		}
 	}
 
-	containerRef, err := common.GetFractionContainerRef(pod)
+	containerRef, err := resources.GetFractionContainerRef(pod)
 	if err != nil {
 		return fmt.Errorf("failed to get fraction container ref: %w", err)
 	}
 
-	err = p.createCapabilitiesConfigMapIfMissing(ctx, pod, containerRef)
+	err = addNvFractionsAnnotationIfMissing(pod, node, bindRequest, containerRef, bindingState)
 	if err != nil {
-		return fmt.Errorf("failed to create capabilities configmap: %w", err)
+		return fmt.Errorf("failed to add NvFractions annotation: %w", err)
 	}
 
-	err = p.createDirectEnvMapIfMissing(ctx, pod, containerRef)
-	if err != nil {
-		return fmt.Errorf("failed to create env configmap: %w", err)
+	data := bindingState.FractionalBindingData
+	data.ContainerRef = containerRef
+	if data.EnvVars == nil {
+		data.EnvVars = map[string]string{}
 	}
+	data.EnvVars[common.GPUPortion] = bindRequest.Spec.ReceivedGPU.Portion
+	data.EnvVars[common.NumOfGpusEnvVarBC] = bindRequest.Spec.ReceivedGPU.Portion
 
-	nVisibleDevicesStr := strings.Join(reservedGPUIds, ",")
-	err = common.SetNvidiaVisibleDevices(ctx, p.kubeClient, pod, containerRef, nVisibleDevicesStr)
-	if err != nil {
-		return err
+	visibleDevices := strings.Join(reservedGPUIds, ",")
+	if p.nriPluginEnabled {
+		if bindingState.BindingPodAnnotations == nil {
+			bindingState.BindingPodAnnotations = map[string]string{}
+		}
+		bindingState.BindingPodAnnotations[fmt.Sprintf(cdiContainerAnnotation, containerRef.Container.Name)] = visibleDevices
+	} else {
+		if data.DirectEnvVars == nil {
+			data.DirectEnvVars = map[string]string{}
+		}
+		data.EnvVars[constants.NvidiaVisibleDevices] = visibleDevices
+		data.DirectEnvVars[constants.NvidiaVisibleDevices] = visibleDevices
+		updateLegacyVisibleDevicesEnvVar(containerRef, data, visibleDevices)
 	}
-
-	return common.SetGPUPortion(ctx, p.kubeClient, pod, containerRef, bindRequest.Spec.ReceivedGPU.Portion)
+	return nil
 }
 
-func (p *GPUSharing) createCapabilitiesConfigMapIfMissing(ctx context.Context, pod *v1.Pod,
-	containerRef *gpusharingconfigmap.PodContainerRef) error {
-	capabilitiesConfigMapName, err := gpusharingconfigmap.ExtractCapabilitiesConfigMapName(pod, containerRef)
-	if err != nil {
-		return fmt.Errorf("failed to get capabilities configmap name: %w", err)
+func addNvFractionsAnnotationIfMissing(pod *v1.Pod, node *v1.Node, bindRequest *v1alpha2.BindRequest,
+	containerRef *resources.PodContainerRef, bindingState *state.BindingState) error {
+	if containerRef.Container.Name == "" {
+		return nil
 	}
-	err = gpusharingconfigmap.UpsertJobConfigMap(ctx, p.kubeClient, pod, capabilitiesConfigMapName, map[string]string{})
-	return err
+
+	annotationKey := resources.CalcGpuFractionAnnotationForContainer(containerRef.Container.Name)
+	if _, found := pod.Annotations[annotationKey]; found {
+		return nil
+	}
+
+	if node == nil || bindRequest == nil || bindRequest.Spec.ReceivedGPU == nil {
+		return fmt.Errorf("missing data for NvFractions annotation calculation")
+	}
+
+	gpuMemoryStr, foundGPUMemory := node.Labels[constants.NvidiaGpuMemory]
+	if !foundGPUMemory {
+		return fmt.Errorf("node does not include %s label - failed to add NvFractions annotation", constants.NvidiaGpuMemory)
+	}
+
+	totalGPUMemoryMiB, err := strconv.ParseFloat(gpuMemoryStr, 64)
+	if err != nil || totalGPUMemoryMiB <= 0 {
+		return fmt.Errorf("invalid %s label value %q - failed to add NvFractions annotation", constants.NvidiaGpuMemory, gpuMemoryStr)
+	}
+
+	gpuPortion, err := strconv.ParseFloat(bindRequest.Spec.ReceivedGPU.Portion, 64)
+	if err != nil || gpuPortion <= 0 {
+		return fmt.Errorf("invalid received gpu portion %q - failed to add NvFractions annotation", bindRequest.Spec.ReceivedGPU.Portion)
+	}
+
+	gpuMemory := uint64(totalGPUMemoryMiB * gpuPortion)
+	if gpuMemory == 0 {
+		return fmt.Errorf("calculated gpu memory request is zero")
+	}
+
+	if bindingState.BindingPodAnnotations == nil {
+		bindingState.BindingPodAnnotations = map[string]string{}
+	}
+	bindingState.BindingPodAnnotations[annotationKey] = resources.GpuMemoryAnnotationToNvFractionsMemoryRequest(gpuMemory).String()
+	return nil
 }
 
-func (p *GPUSharing) createDirectEnvMapIfMissing(ctx context.Context, pod *v1.Pod,
-	containerRef *gpusharingconfigmap.PodContainerRef) error {
-	directEnvVarsMapName, err := gpusharingconfigmap.ExtractDirectEnvVarsConfigMapName(pod, containerRef)
-	if err != nil {
-		return err
+func updateLegacyVisibleDevicesEnvVar(containerRef *resources.PodContainerRef, data *state.FractionalBindingData, visibleDevices string) {
+	for _, envVar := range containerRef.Container.Env {
+		if envVar.Name == constants.NvidiaVisibleDevices && envVar.ValueFrom != nil &&
+			envVar.ValueFrom.ConfigMapKeyRef != nil && envVar.ValueFrom.ConfigMapKeyRef.Key == legacyVisibleDevices {
+			data.EnvVars[legacyVisibleDevices] = visibleDevices
+			break
+		}
 	}
-	directEnvVars := make(map[string]string)
-	return gpusharingconfigmap.UpsertJobConfigMap(ctx, p.kubeClient, pod, directEnvVarsMapName, directEnvVars)
 }
 
 func (p *GPUSharing) PostBind(
@@ -115,7 +165,7 @@ func (p *GPUSharing) Rollback(
 
 	var errs []error
 
-	containerRef, err := common.GetFractionContainerRef(pod)
+	containerRef, err := resources.GetFractionContainerRef(pod)
 	if err != nil {
 		logger.V(1).Info("Rollback: could not get fraction container ref, nothing to rollback",
 			"namespace", pod.Namespace, "name", pod.Name, "error", err)

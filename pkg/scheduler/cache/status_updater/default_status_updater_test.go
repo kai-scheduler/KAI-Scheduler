@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -22,10 +23,6 @@ import (
 	"k8s.io/client-go/tools/record"
 	"k8s.io/utils/ptr"
 
-	kubeaischedfake "github.com/kai-scheduler/KAI-scheduler/pkg/apis/client/clientset/versioned/fake"
-	fakeschedulingv2alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/client/clientset/versioned/typed/scheduling/v2alpha2/fake"
-	enginev2alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -36,6 +33,10 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
+	kubeaischedfake "github.com/kai-scheduler/api/client/clientset/versioned/fake"
+	fakeschedulingv2alpha2 "github.com/kai-scheduler/api/client/clientset/versioned/typed/scheduling/v2alpha2/fake"
+	commonconstants "github.com/kai-scheduler/api/constants"
+	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 type UpdatePodGroupConditionTest struct {
@@ -744,10 +745,13 @@ func TestDefaultStatusUpdater_RecordJobStatusEvent(t *testing.T) {
 					return false, nil, nil
 				},
 			)
-			// Also block patch operations (for annotation updates)
+			// Also block patch operations (for annotation updates and status patches)
 			kubeAiSchedClient.SchedulingV2alpha2().(*fakeschedulingv2alpha2.FakeSchedulingV2alpha2).PrependReactor(
 				"patch", "podgroups", func(action faketesting.Action) (handled bool, ret runtime.Object, err error) {
 					<-finishUpdatesChan
+					if action.GetSubresource() == "status" {
+						wg.Done()
+					}
 					return false, nil, nil
 				},
 			)
@@ -755,7 +759,7 @@ func TestDefaultStatusUpdater_RecordJobStatusEvent(t *testing.T) {
 			stopCh := make(chan struct{})
 			statusUpdater.Run(stopCh)
 
-			statusUpdater.RecordJobStatusEvent(jobInfos["test-job"], nil)
+			statusUpdater.RecordJobStatusEvent(jobInfos[common_info.NewPodGroupID(test.job.Namespace, test.job.Name)], nil)
 
 			events := []string{}
 			close(recorder.Events)
@@ -827,6 +831,36 @@ func TestDefaultStatusUpdater_RecordStaleJobEvent(t *testing.T) {
 				},
 			},
 			expectedEvent: "Normal StaleJob Job is stale. 2 pods are active, minMember is 3, subGroup sub-group-1 minMember is 2 and 1 pods are active",
+		},
+		{
+			// A minSubGroup job never had to reach the sum of every leaf's minMember, so the message
+			// names the requirement it does have.
+			name: "stale pod group with minSubGroup",
+			job: func() *podgroup_info.PodGroupInfo {
+				root := subgroup_info.NewSubGroupSet(subgroup_info.RootSubGroupSetName, nil)
+				root.SetMinSubGroup(ptr.To(int32(3)))
+				for _, spec := range []struct {
+					name    string
+					running int
+				}{{"sub-group-0", 2}, {"sub-group-1", 2}, {"sub-group-2", 1}} {
+					podSet := subgroup_info.NewPodSet(spec.name, 2, nil)
+					for i := 0; i < spec.running; i++ {
+						podSet.AssignTask(&pod_info.PodInfo{
+							UID:    common_info.PodID(fmt.Sprintf("%s-%d", spec.name, i)),
+							Status: pod_status.Running,
+						})
+					}
+					root.AddPodSet(podSet)
+				}
+				return &podgroup_info.PodGroupInfo{
+					Name:            "job-pg",
+					Namespace:       "job-ns",
+					UID:             "job-uid",
+					RootSubGroupSet: root,
+					PodSets:         root.GetDescendantPodSets(),
+				}
+			}(),
+			expectedEvent: "Normal StaleJob Job is stale. 5 pods are active, 2 of 3 required subGroups are satisfied, subGroup sub-group-2 minMember is 2 and 1 pods are active",
 		},
 	}
 
@@ -1086,7 +1120,7 @@ func makeEvictionPodGroup(t *testing.T, suffix string) *enginev2alpha2.PodGroup 
 	}
 }
 
-func getEvictedPodsCounterValue(t *testing.T, name, namespace, uid, nodepool, action string) (float64, bool) {
+func getEvictedPodsCounterValue(t *testing.T, expectedLabels map[string]string) (float64, bool) {
 	families, err := prometheus.DefaultGatherer.Gather()
 	require.NoError(t, err)
 	for _, family := range families {
@@ -1098,8 +1132,7 @@ func getEvictedPodsCounterValue(t *testing.T, name, namespace, uid, nodepool, ac
 			for _, lp := range m.GetLabel() {
 				labels[lp.GetName()] = lp.GetValue()
 			}
-			if labels["podgroup"] == name && labels["namespace"] == namespace &&
-				labels["uid"] == uid && labels["nodepool"] == nodepool && labels["action"] == action {
+			if assert.ObjectsAreEqualValues(expectedLabels, labels) {
 				return m.GetCounter().GetValue(), true
 			}
 		}
@@ -1122,20 +1155,57 @@ func TestEvicted_IncrementsCounterByOnePerCall(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			pg := makeEvictionPodGroup(t, tc.name)
+			pg.Annotations = map[string]string{
+				commonconstants.TopOwnerMetadataKey: "group: jobset.x-k8s.io\nkind: JobSet\nname: train-x\nuid: owner-uid\n",
+			}
+			pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{
+				Labels: map[string]string{commonconstants.SubGroupLabelKey: "workers"},
+			}}
 			statusUpdater := newEvictionTestStatusUpdater()
 
 			for i := 0; i < tc.callCount; i++ {
-				statusUpdater.Evicted(pg, eviction_info.EvictionMetadata{
+				statusUpdater.Evicted(pod, pg, eviction_info.EvictionMetadata{
 					Action:           "preempt",
 					EvictionGangSize: tc.evictionGangSize,
 				}, "evicted")
 			}
 
-			value, found := getEvictedPodsCounterValue(t, pg.Name, pg.Namespace, string(pg.UID), "default", "preempt")
+			value, found := getEvictedPodsCounterValue(t, map[string]string{
+				"action":      "preempt",
+				"namespace":   pg.Namespace,
+				"nodepool":    "default",
+				"owner_group": "jobset.x-k8s.io",
+				"owner_kind":  "JobSet",
+				"owner_name":  "train-x",
+				"owner_uid":   "owner-uid",
+				"podgroup":    pg.Name,
+				"subgroup":    "workers",
+			})
 			require.True(t, found, "counter sample was not emitted")
 			assert.Equal(t, float64(tc.callCount), value)
 		})
 	}
+}
+
+func TestEvicted_UsesEmptyWorkloadLabelsWhenOwnerMetadataIsMissing(t *testing.T) {
+	pg := makeEvictionPodGroup(t, "no-owner")
+	statusUpdater := newEvictionTestStatusUpdater()
+
+	statusUpdater.Evicted(&v1.Pod{}, pg, eviction_info.EvictionMetadata{Action: "reclaim"}, "evicted")
+
+	value, found := getEvictedPodsCounterValue(t, map[string]string{
+		"action":      "reclaim",
+		"namespace":   pg.Namespace,
+		"nodepool":    "default",
+		"owner_group": "",
+		"owner_kind":  "",
+		"owner_name":  "",
+		"owner_uid":   "",
+		"podgroup":    pg.Name,
+		"subgroup":    "",
+	})
+	require.True(t, found, "counter sample was not emitted")
+	assert.Equal(t, float64(1), value)
 }
 
 func TestEvicted_EmitsAnnotatedEventWithMetadata(t *testing.T) {
@@ -1145,7 +1215,7 @@ func TestEvicted_EmitsAnnotatedEventWithMetadata(t *testing.T) {
 	kubeAiSchedClient := kubeaischedfake.NewSimpleClientset()
 	statusUpdater := New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey)
 
-	statusUpdater.Evicted(pg, eviction_info.EvictionMetadata{
+	statusUpdater.Evicted(&v1.Pod{}, pg, eviction_info.EvictionMetadata{
 		Action:           "preempt",
 		EvictionGangSize: 5,
 		Preemptor:        &types.NamespacedName{Namespace: "preemptor-ns", Name: "preemptor"},
@@ -1234,6 +1304,154 @@ func TestUpdatePodGroupLastEvictionTimeStamp(t *testing.T) {
 			} else {
 				assert.Equal(t, *test.expectedAnnotation, value, "Expected annotation value")
 			}
+		})
+	}
+}
+
+func TestUpdateCorePods(t *testing.T) {
+	semiPreemptibleJob := func(published, current []string) *podgroup_info.PodGroupInfo {
+		podGroup := &enginev2alpha2.PodGroup{}
+		if published != nil {
+			podGroup.Status.SchedulingState = &enginev2alpha2.PodGroupSchedulingState{CorePods: published}
+		}
+		return &podgroup_info.PodGroupInfo{
+			Preemptibility: enginev2alpha2.SemiPreemptible,
+			PodGroup:       podGroup,
+			CorePodNames:   current,
+		}
+	}
+
+	t.Run("publishes the core set on first sight", func(t *testing.T) {
+		job := semiPreemptibleJob(nil, []string{"pod-a", "pod-b"})
+		assert.True(t, updateCorePods(job))
+		assert.Equal(t, []string{"pod-a", "pod-b"}, job.PodGroup.Status.SchedulingState.CorePods)
+	})
+
+	t.Run("does not republish an unchanged core set", func(t *testing.T) {
+		job := semiPreemptibleJob([]string{"pod-a", "pod-b"}, []string{"pod-a", "pod-b"})
+		assert.False(t, updateCorePods(job))
+	})
+
+	t.Run("republishes when core membership changes", func(t *testing.T) {
+		job := semiPreemptibleJob([]string{"pod-a", "pod-b"}, []string{"pod-a", "pod-c"})
+		assert.True(t, updateCorePods(job))
+		assert.Equal(t, []string{"pod-a", "pod-c"}, job.PodGroup.Status.SchedulingState.CorePods)
+	})
+
+	t.Run("ignores non semi-preemptible jobs", func(t *testing.T) {
+		job := &podgroup_info.PodGroupInfo{
+			Preemptibility: enginev2alpha2.NonPreemptible,
+			PodGroup:       &enginev2alpha2.PodGroup{},
+		}
+		assert.False(t, updateCorePods(job))
+		assert.Nil(t, job.PodGroup.Status.SchedulingState)
+	})
+}
+
+func TestGetPodGroupStatusPatch(t *testing.T) {
+	condition := func(nodePool, transitionID string) enginev2alpha2.SchedulingCondition {
+		return enginev2alpha2.SchedulingCondition{
+			Type:         enginev2alpha2.UnschedulableOnNodePool,
+			NodePool:     nodePool,
+			TransitionID: transitionID,
+		}
+	}
+	conditionJSON := func(nodePool, transitionID string) string {
+		return fmt.Sprintf(`{"type":"UnschedulableOnNodePool","nodePool":%q,"transitionID":%q,"lastTransitionTime":null}`,
+			nodePool, transitionID)
+	}
+	allocatedCPU := enginev2alpha2.PodGroupResourcesStatus{Allocated: v1.ResourceList{v1.ResourceCPU: resource.MustParse("1")}}
+
+	tests := []struct {
+		name      string
+		labels    map[string]string
+		oldStatus enginev2alpha2.PodGroupStatus
+		newStatus enginev2alpha2.PodGroupStatus
+		expected  string
+	}{
+		{
+			name:      "first condition on a pod group without a status",
+			newStatus: enginev2alpha2.PodGroupStatus{SchedulingConditions: []enginev2alpha2.SchedulingCondition{condition("default", "1")}},
+			expected: `[
+				{"op":"test","path":"/metadata/uid","value":"pg-uid"},
+				{"op":"test","path":"/metadata/deletionTimestamp","value":null},
+				{"op":"test","path":"/metadata/labels","value":null},
+				{"op":"test","path":"/status/schedulingConditions","value":null},
+				{"op":"add","path":"/status/schedulingConditions","value":[` + conditionJSON("default", "1") + `]}
+			]`,
+		},
+		{
+			name:      "first condition on a pod group without labels",
+			oldStatus: enginev2alpha2.PodGroupStatus{ResourcesStatus: allocatedCPU},
+			newStatus: enginev2alpha2.PodGroupStatus{
+				ResourcesStatus:      allocatedCPU,
+				SchedulingConditions: []enginev2alpha2.SchedulingCondition{condition("default", "1")},
+			},
+			expected: `[
+				{"op":"test","path":"/metadata/uid","value":"pg-uid"},
+				{"op":"test","path":"/metadata/deletionTimestamp","value":null},
+				{"op":"test","path":"/metadata/labels","value":null},
+				{"op":"test","path":"/status/schedulingConditions","value":null},
+				{"op":"add","path":"/status/schedulingConditions","value":[` + conditionJSON("default", "1") + `]}
+			]`,
+		},
+		{
+			name:      "replaces the conditions of a labeled pod group",
+			labels:    map[string]string{nodePoolLabelKey: "pool-a"},
+			oldStatus: enginev2alpha2.PodGroupStatus{SchedulingConditions: []enginev2alpha2.SchedulingCondition{condition("pool-b", "1")}},
+			newStatus: enginev2alpha2.PodGroupStatus{SchedulingConditions: []enginev2alpha2.SchedulingCondition{
+				condition("pool-b", "1"), condition("pool-a", "2"),
+			}},
+			expected: `[
+				{"op":"test","path":"/metadata/uid","value":"pg-uid"},
+				{"op":"test","path":"/metadata/deletionTimestamp","value":null},
+				{"op":"test","path":"/metadata/labels/kai.scheduler~1node-pool","value":"pool-a"},
+				{"op":"test","path":"/status/schedulingConditions","value":[` + conditionJSON("pool-b", "1") + `]},
+				{"op":"add","path":"/status/schedulingConditions","value":[` +
+				conditionJSON("pool-b", "1") + `,` + conditionJSON("pool-a", "2") + `]}
+			]`,
+		},
+		{
+			name:      "removes cleared conditions",
+			labels:    map[string]string{"other": "label"},
+			oldStatus: enginev2alpha2.PodGroupStatus{SchedulingConditions: []enginev2alpha2.SchedulingCondition{condition("default", "3")}},
+			expected: `[
+				{"op":"test","path":"/metadata/uid","value":"pg-uid"},
+				{"op":"test","path":"/metadata/deletionTimestamp","value":null},
+				{"op":"test","path":"/metadata/labels/kai.scheduler~1node-pool","value":null},
+				{"op":"test","path":"/status/schedulingConditions","value":[` + conditionJSON("default", "3") + `]},
+				{"op":"remove","path":"/status/schedulingConditions","value":null}
+			]`,
+		},
+		{
+			name:      "core pods change does not test the conditions",
+			labels:    map[string]string{nodePoolLabelKey: "pool-a"},
+			oldStatus: enginev2alpha2.PodGroupStatus{SchedulingConditions: []enginev2alpha2.SchedulingCondition{condition("pool-a", "1")}},
+			newStatus: enginev2alpha2.PodGroupStatus{
+				SchedulingConditions: []enginev2alpha2.SchedulingCondition{condition("pool-a", "1")},
+				SchedulingState:      &enginev2alpha2.PodGroupSchedulingState{CorePods: []string{"pod-a"}},
+			},
+			expected: `[
+				{"op":"test","path":"/metadata/uid","value":"pg-uid"},
+				{"op":"test","path":"/metadata/deletionTimestamp","value":null},
+				{"op":"test","path":"/metadata/labels/kai.scheduler~1node-pool","value":"pool-a"},
+				{"op":"add","path":"/status/schedulingState","value":{"corePods":["pod-a"]}}
+			]`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			podGroup := &enginev2alpha2.PodGroup{
+				ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: "ns", UID: "pg-uid", Labels: test.labels},
+				Status:     test.newStatus,
+			}
+			patch, err := getPodGroupStatusPatch(podGroup, test.oldStatus, nodePoolLabelKey)
+			require.NoError(t, err)
+			if test.expected == "" {
+				assert.Nil(t, patch)
+				return
+			}
+			assert.JSONEq(t, test.expected, string(patch))
 		})
 	}
 }

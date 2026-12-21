@@ -8,7 +8,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/cache"
 
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
+	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
 func setSchedulerPodTransform(informer cache.SharedIndexInformer) error {
@@ -75,13 +75,17 @@ func compactContainerStatuses(statuses []v1.ContainerStatus) []v1.ContainerStatu
 	return compact
 }
 
+// compactConditions returns only the pod conditions the scheduler uses: PodResizePending, PodScheduled
+// and DisruptionTarget.
 func compactConditions(conditions []v1.PodCondition) []v1.PodCondition {
+	var compact []v1.PodCondition
 	for _, c := range conditions {
-		if c.Type == v1.PodResizePending {
-			return []v1.PodCondition{c}
+		switch c.Type {
+		case v1.PodResizePending, v1.PodScheduled, v1.DisruptionTarget:
+			compact = append(compact, c)
 		}
 	}
-	return nil
+	return compact
 }
 
 func compactContainers(containers []v1.Container) []v1.Container {

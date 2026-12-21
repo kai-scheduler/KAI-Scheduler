@@ -7,20 +7,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
-	"gomodules.xyz/jsonpatch/v2"
+	jsonpatch "github.com/evanphx/json-patch/v5"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/record"
 
-	kai "github.com/kai-scheduler/KAI-scheduler/pkg/apis/client/clientset/versioned"
-	enginev2alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -30,6 +30,9 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/metrics"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/utils"
+	kai "github.com/kai-scheduler/api/client/clientset/versioned"
+	commonconstants "github.com/kai-scheduler/api/constants"
+	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 const (
@@ -54,7 +57,10 @@ type inflightUpdate struct {
 	object       runtime.Object
 	patchData    []byte
 	updateStatus bool
+	statusPatch  []byte
 	subResources []string
+
+	writtenResourceVersions []string
 }
 
 type defaultStatusUpdater struct {
@@ -100,6 +106,7 @@ func New(
 }
 
 func (su *defaultStatusUpdater) Evicted(
+	evictedPod *v1.Pod,
 	evictedPodGroup *enginev2alpha2.PodGroup,
 	evictionMetadata eviction_info.EvictionMetadata,
 	message string,
@@ -119,11 +126,10 @@ func (su *defaultStatusUpdater) Evicted(
 
 	nodepool := utils.GetNodePoolNameFromLabels(evictedPodGroup.Labels, su.nodePoolLabelKey)
 	metrics.IncPodGroupEvictedPods(
-		evictedPodGroup.Name,
-		evictedPodGroup.Namespace,
-		string(evictedPodGroup.UID),
+		evictedPodGroup,
 		nodepool,
 		evictionMetadata.Action,
+		evictedPod.Labels[commonconstants.SubGroupLabelKey],
 	)
 }
 
@@ -170,7 +176,9 @@ func (su *defaultStatusUpdater) Pipelined(pod *v1.Pod, message string) {
 }
 
 func (su *defaultStatusUpdater) PatchPodLabels(pod *v1.Pod, labels map[string]any) {
-	log.InfraLogger.V(6).Infof("Patching pod labels for %s/%s", pod.Namespace, pod.Name)
+	log.InfraLogger.V(6).Do(func() {
+		log.InfraLogger.Infof("Patching pod labels for %s/%s", pod.Namespace, pod.Name)
+	})
 
 	patchBytes, err := json.Marshal(map[string]any{
 		"metadata": map[string]any{
@@ -206,7 +214,9 @@ func (su *defaultStatusUpdater) RecordJobStatusEvent(
 	var err error
 	var patchData []byte
 	if patchData, err = su.updatePodGroupAnnotations(job); err != nil {
-		log.InfraLogger.V(7).Warnf("Failed to update podgroup annotations, error: %s", err)
+		log.InfraLogger.V(7).Do(func() {
+			log.InfraLogger.Warningf("Failed to update podgroup annotations, error: %s", err)
+		})
 	}
 	if job.StalenessInfo.Stale {
 		su.recordStaleJobEvent(job)
@@ -215,39 +225,74 @@ func (su *defaultStatusUpdater) RecordJobStatusEvent(
 		return err
 	}
 
-	updatePodgroupStatus := false
+	oldStatus := job.PodGroup.Status
+	updatePodgroupStatus := updateCorePods(job)
 	if job.GetNumPendingTasks() > 0 || job.GetNumGatedTasks() > 0 {
 		if !job.IsReadyForScheduling() {
 			su.recordJobNotReadyEvent(job)
+			su.pushPodGroupUpdate(job, patchData, oldStatus, updatePodgroupStatus)
 			return nil
 		}
 		if err := su.recordUnschedulablePodsEvents(job, resolveDetailedFitErrors); err != nil {
 			return err
 		}
-		updatePodgroupStatus = su.recordUnschedulablePodGroup(job)
+		updatePodgroupStatus = su.recordUnschedulablePodGroup(job) || updatePodgroupStatus
 	} else {
-		updatePodgroupStatus = su.clearPodGroupSchedulingCondition(job)
+		updatePodgroupStatus = su.clearPodGroupSchedulingCondition(job) || updatePodgroupStatus
 	}
 
-	if len(patchData) > 0 || updatePodgroupStatus {
-		su.pushToUpdateQueue(
-			&updatePayload{
-				key:        su.keyForPodGroupPayload(job.PodGroup.Name, job.PodGroup.Namespace, job.PodGroup.UID),
-				objectType: podGroupType,
-			},
-			&inflightUpdate{
-				object:       job.PodGroup,
-				patchData:    patchData,
-				updateStatus: updatePodgroupStatus,
-			},
-		)
-	}
+	su.pushPodGroupUpdate(job, patchData, oldStatus, updatePodgroupStatus)
 
 	return nil
 }
 
+// updateCorePods writes the scheduler-owned core pod set onto the pod group status for
+// semi-preemptible jobs, and reports whether it changed. The status write can fall back to a full
+// UpdateStatus of the snapshot object, so it must only fire when core membership actually changed.
+func updateCorePods(job *podgroup_info.PodGroupInfo) bool {
+	if !job.IsSemiPreemptibleJob() {
+		return false
+	}
+	if job.PodGroup.Status.SchedulingState != nil &&
+		slices.Equal(job.PodGroup.Status.SchedulingState.CorePods, job.CorePodNames) {
+		return false
+	}
+	job.PodGroup.Status.SchedulingState = &enginev2alpha2.PodGroupSchedulingState{CorePods: job.CorePodNames}
+	return true
+}
+
+func (su *defaultStatusUpdater) pushPodGroupUpdate(
+	job *podgroup_info.PodGroupInfo, patchData []byte, oldStatus enginev2alpha2.PodGroupStatus, updateStatus bool,
+) {
+	if len(patchData) == 0 && !updateStatus {
+		return
+	}
+	var statusPatch []byte
+	if updateStatus {
+		var err error
+		if statusPatch, err = getPodGroupStatusPatch(job.PodGroup, oldStatus, su.nodePoolLabelKey); err != nil {
+			log.InfraLogger.Warningf("Failed to create status patch for podgroup %s/%s, using update instead: %v",
+				job.PodGroup.Namespace, job.PodGroup.Name, err)
+		}
+	}
+	su.pushToUpdateQueue(
+		&updatePayload{
+			key:        su.keyForPodGroupPayload(job.PodGroup.Name, job.PodGroup.Namespace, job.PodGroup.UID),
+			objectType: podGroupType,
+		},
+		&inflightUpdate{
+			object:       job.PodGroup,
+			patchData:    patchData,
+			updateStatus: updateStatus,
+			statusPatch:  statusPatch,
+		},
+	)
+}
+
 func (su *defaultStatusUpdater) markTaskUnschedulable(pod *v1.Pod, message string, updatePodCondition bool) error {
-	log.InfraLogger.V(6).Infof("setting message for task: %v", pod.Name)
+	log.InfraLogger.V(6).Do(func() {
+		log.InfraLogger.Infof("setting message for task: %v", pod.Name)
+	})
 	su.recorder.Eventf(pod, v1.EventTypeWarning, v1.PodReasonUnschedulable, message)
 
 	if updatePodCondition {
@@ -281,7 +326,15 @@ func (su *defaultStatusUpdater) recordStaleJobEvent(job *podgroup_info.PodGroupI
 		}
 	}
 
-	message := fmt.Sprintf("Job is stale. %d pods are active, minMember is %d", totalActivePods, totalMinAvailable) + subGroupMessages
+	// A minSubGroup job never had to reach the sum of every leaf's minMember, so reporting that sum
+	// names a requirement it does not have. Report the requirement it does.
+	header := fmt.Sprintf("Job is stale. %d pods are active, minMember is %d", totalActivePods, totalMinAvailable)
+	if root := job.RootSubGroupSet; root != nil && root.GetMinSubGroup() != nil {
+		header = fmt.Sprintf("Job is stale. %d pods are active, %d of %d required subGroups are satisfied",
+			totalActivePods, root.GetNumGangSatisfiedMembers(), root.GetMinMembersToSatisfy())
+	}
+
+	message := header + subGroupMessages
 
 	su.recorder.Eventf(job.PodGroup, v1.EventTypeNormal, "StaleJob", message)
 }
@@ -327,9 +380,11 @@ func (su *defaultStatusUpdater) markPodGroupUnschedulable(job *podgroup_info.Pod
 }
 
 func (su *defaultStatusUpdater) updatePodCondition(pod *v1.Pod, condition *v1.PodCondition) error {
-	log.InfraLogger.V(6).Infof(
-		"Updating pod condition for %s/%s to (%s==%s)",
-		pod.Namespace, pod.Name, condition.Type, condition.Status)
+	log.InfraLogger.V(6).Do(func() {
+		log.InfraLogger.Infof(
+			"Updating pod condition for %s/%s to (%s==%s)",
+			pod.Namespace, pod.Name, condition.Type, condition.Status)
+	})
 	if k8s_internal.UpdatePodCondition(&pod.Status, condition) {
 		statusPatchBaseObject := v1.PodStatus{}
 		statusPatchBaseObject.Conditions = []v1.PodCondition{*condition}
@@ -378,7 +433,9 @@ func (su *defaultStatusUpdater) recordUnschedulablePodsEvents(
 		}
 
 		msg = su.addNodePoolPrefixIfNeeded(job, msg)
-		log.InfraLogger.V(6).Infof("setting message for task: %v, %v", taskInfo.Name, msg)
+		log.InfraLogger.V(6).Do(func() {
+			log.InfraLogger.Infof("setting message for task: %v, %v", taskInfo.Name, msg)
+		})
 		updatePodCondition := utils.GetMarkUnschedulableValue(job.PodGroup.Spec.MarkUnschedulable)
 		if err := su.markTaskUnschedulable(taskInfo.Pod, msg, updatePodCondition); err != nil {
 			errs = append(errs, fmt.Errorf("failed to update unschedulable task status <%s/%s>: %v",
@@ -425,7 +482,7 @@ func (su *defaultStatusUpdater) taskFitErrorMessage(
 		if err != nil || len(nodeErrors) == 0 {
 			return
 		}
-		log.InfraLogger.V(6).Infof("Full fit error: %s", fitError.DetailedError(nodeErrors))
+		log.InfraLogger.Infof("Full fit error: %s", fitError.DetailedError(nodeErrors))
 	})
 	return compactMessage
 }
@@ -481,7 +538,9 @@ func (su *defaultStatusUpdater) recordUnschedulablePodGroup(job *podgroup_info.P
 	if su.detailedFitErrors {
 		msg = common_info.JobFitErrorsToDetailedMessage(job.JobFitErrors)
 	} else {
-		log.InfraLogger.V(6).Infof("Full job fit error: %s", common_info.JobFitErrorsToDetailedMessage(job.JobFitErrors))
+		log.InfraLogger.V(6).Do(func() {
+			log.InfraLogger.Infof("Full job fit error: %s", common_info.JobFitErrorsToDetailedMessage(job.JobFitErrors))
+		})
 	}
 
 	if len(msg) == 0 {
@@ -495,9 +554,11 @@ func (su *defaultStatusUpdater) recordUnschedulablePodGroup(job *podgroup_info.P
 func (su *defaultStatusUpdater) updatePodGroupSchedulingCondition(
 	podGroup *enginev2alpha2.PodGroup, schedulingCondition *enginev2alpha2.SchedulingCondition,
 ) bool {
-	log.InfraLogger.V(6).Infof(
-		"Updating pod group scheduling condition for %s/%s to (%s,nodepool=%s)",
-		podGroup.Namespace, podGroup.Name, schedulingCondition.Type, schedulingCondition.NodePool)
+	log.InfraLogger.V(6).Do(func() {
+		log.InfraLogger.Infof(
+			"Updating pod group scheduling condition for %s/%s to (%s,nodepool=%s)",
+			podGroup.Namespace, podGroup.Name, schedulingCondition.Type, schedulingCondition.NodePool)
+	})
 	return setPodGroupSchedulingCondition(podGroup, schedulingCondition)
 }
 
@@ -708,14 +769,71 @@ func getPodGroupPatch(old *enginev2alpha2.PodGroup, new *enginev2alpha2.PodGroup
 		return nil, err
 	}
 
-	patches, err := jsonpatch.CreatePatch(origJSON, mutatedJSON)
+	patch, err := jsonpatch.CreateMergePatch(origJSON, mutatedJSON)
 	if err != nil {
 		return nil, err
 	}
 
-	if len(patches) == 0 {
+	if string(patch) == "{}" {
 		return nil, nil
 	}
 
-	return json.Marshal(patches)
+	return patch, nil
 }
+
+type jsonPatchOperation struct {
+	Op    string `json:"op"`
+	Path  string `json:"path"`
+	Value any    `json:"value"`
+}
+
+// getPodGroupStatusPatch builds a JSON patch of the scheduler-owned status fields that only applies
+// if the pod group still has the scheduling conditions and node pool the update was computed from.
+// The conditions list has no list-map keys, so it is tested and written as a whole. A test for null
+// matches an absent field.
+func getPodGroupStatusPatch(
+	podGroup *enginev2alpha2.PodGroup, oldStatus enginev2alpha2.PodGroupStatus, nodePoolLabelKey string,
+) ([]byte, error) {
+	patch := []jsonPatchOperation{
+		{Op: "test", Path: "/metadata/uid", Value: podGroup.UID},
+		{Op: "test", Path: "/metadata/deletionTimestamp", Value: podGroup.DeletionTimestamp},
+	}
+	if nodePoolLabelKey != "" {
+		if len(podGroup.Labels) == 0 {
+			patch = append(patch, jsonPatchOperation{Op: "test", Path: "/metadata/labels"})
+		} else {
+			var nodePool any
+			if value, found := podGroup.Labels[nodePoolLabelKey]; found {
+				nodePool = value
+			}
+			patch = append(patch, jsonPatchOperation{
+				Op: "test", Path: "/metadata/labels/" + jsonPointerEscaper.Replace(nodePoolLabelKey), Value: nodePool,
+			})
+		}
+	}
+
+	conditions := podGroup.Status.SchedulingConditions
+	if !reflect.DeepEqual(oldStatus.SchedulingConditions, conditions) {
+		var oldConditions any
+		if len(oldStatus.SchedulingConditions) > 0 {
+			oldConditions = oldStatus.SchedulingConditions
+		}
+		patch = append(patch, jsonPatchOperation{Op: "test", Path: "/status/schedulingConditions", Value: oldConditions})
+		if len(conditions) > 0 {
+			patch = append(patch, jsonPatchOperation{Op: "add", Path: "/status/schedulingConditions", Value: conditions})
+		} else {
+			patch = append(patch, jsonPatchOperation{Op: "remove", Path: "/status/schedulingConditions"})
+		}
+	}
+
+	if podGroup.Status.SchedulingState != nil &&
+		!reflect.DeepEqual(oldStatus.SchedulingState, podGroup.Status.SchedulingState) {
+		patch = append(patch, jsonPatchOperation{
+			Op: "add", Path: "/status/schedulingState", Value: podGroup.Status.SchedulingState,
+		})
+	}
+
+	return json.Marshal(patch)
+}
+
+var jsonPointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")

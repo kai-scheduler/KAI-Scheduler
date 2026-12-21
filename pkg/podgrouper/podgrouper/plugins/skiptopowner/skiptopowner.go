@@ -14,9 +14,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/defaultgrouper"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/grouper"
+	"github.com/kai-scheduler/api/podgrouper/constants"
 )
 
 // GrouperResolver resolves the grouper handling a GVK, or nil when none matches.
@@ -142,12 +142,14 @@ func (sk *skipTopOwnerGrouper) getSupportedTypePGMetadata(
 	lastOwner *unstructured.Unstructured, pod *v1.Pod, otherOwners ...*metav1.PartialObjectMetadata,
 ) (*podgroup.Metadata, error) {
 	ownerKind := metav1.GroupVersionKind(lastOwner.GroupVersionKind())
+	var plugin grouper.Grouper = sk.defaultPlugin
 	if sk.resolveGrouper != nil {
 		if resolved := sk.resolveGrouper(ownerKind); resolved != nil {
-			return resolved.GetPodGroupMetadata(lastOwner, pod, otherOwners...)
+			plugin = resolved
 		}
 	}
-	return sk.defaultPlugin.GetPodGroupMetadata(lastOwner, pod, otherOwners...)
+	// Attribute the result to the plugin of the last owner, not to the skip grouper.
+	return grouper.GetPodGroupMetadata(plugin, lastOwner, pod, otherOwners...)
 }
 
 func (sk *skipTopOwnerGrouper) getObjectInstance(objectRef *metav1.PartialObjectMetadata) (*unstructured.Unstructured, error) {

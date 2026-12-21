@@ -22,10 +22,10 @@ spec:
       containers:
       - name: operator
         image: {{ .Values.global.registry }}/{{ .Values.operator.image.name }}:{{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.operator.image.tag) }}
-        imagePullPolicy: {{ .Values.operator.image.pullPolicy }}
+        imagePullPolicy: {{ include "kai-scheduler.imagePullPolicy" (dict "root" $ "pullPolicy" .Values.operator.image.pullPolicy) }}
         {{- with .Values.operator.resources }}
         resources:
-          {{- toYaml . | nindent 12 }}
+          {{- toYaml . | nindent 10 }}
         {{- end }}
         args:
           - --metrics-bind-address={{ .Values.operator.metricsBindAddress | default ":8080" }}
@@ -54,21 +54,23 @@ spec:
         - name: MS_TAG
           value: {{ include "kai-scheduler.imageTag" (dict "root" $ "tag" .Values.operator.image.tag) }}
         {{- include "kai-scheduler.fipsOnlyEnv" . | nindent 8 }}
+        {{- /* The port follows the last ":", e.g. ":8081", "0.0.0.0:8081" or "[::]:8081". */}}
+        {{- $probePort := .Values.operator.probeBindAddress | default ":8081" | splitList ":" | last }}
         ports:
         - containerPort: 8080
           name: metrics
-        - containerPort: 8081
+        - containerPort: {{ $probePort }}
           name: probe
         livenessProbe:
           httpGet:
             path: /healthz
-            port: 8081
+            port: {{ $probePort }}
           initialDelaySeconds: 15
           periodSeconds: 20
         readinessProbe:
           httpGet:
             path: /readyz
-            port: 8081
+            port: {{ $probePort }}
           initialDelaySeconds: 5
           periodSeconds: 10
         {{- with .Values.global.securityContext }}

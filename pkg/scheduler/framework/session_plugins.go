@@ -24,7 +24,6 @@ import (
 	"maps"
 	"net/http"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
@@ -34,6 +33,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	"github.com/kai-scheduler/api/constants"
 )
 
 func (ssn *Session) AddGPUOrderFn(gof api.GpuOrderFn) {
@@ -108,6 +108,10 @@ func (ssn *Session) AddPreemptVictimFilterFn(pf api.VictimFilterFn) {
 	ssn.PreemptVictimFilterFns = append(ssn.PreemptVictimFilterFns, pf)
 }
 
+func (ssn *Session) AddConsolidationVictimFilterFn(cf api.VictimFilterFn) {
+	ssn.ConsolidationVictimFilterFns = append(ssn.ConsolidationVictimFilterFns, cf)
+}
+
 func (ssn *Session) AddCanReclaimResourcesFn(crf api.CanReclaimResourcesFn) {
 	ssn.CanReclaimResourcesFns = append(ssn.CanReclaimResourcesFns, crf)
 }
@@ -118,6 +122,10 @@ func (ssn *Session) AddReclaimScenarioValidatorFn(rf api.ScenarioValidatorFn) {
 
 func (ssn *Session) AddPreemptScenarioValidatorFn(rf api.ScenarioValidatorFn) {
 	ssn.PreemptScenarioValidatorFns = append(ssn.PreemptScenarioValidatorFns, rf)
+}
+
+func (ssn *Session) AddConsolidationScenarioValidatorFn(rf api.ScenarioValidatorFn) {
+	ssn.ConsolidationScenarioValidatorFns = append(ssn.ConsolidationScenarioValidatorFns, rf)
 }
 
 func (ssn *Session) AddReclaimVictimFilterFn(rf api.VictimFilterFn) {
@@ -136,9 +144,9 @@ func (ssn *Session) AddNumaPlacementFn(fn api.NumaPlacementFn) {
 	ssn.NumaPlacementFn = fn
 }
 
-func (ssn *Session) GetNumaPlacement(task *pod_info.PodInfo, node *node_info.NodeInfo) pod_info.NUMAPlacement {
+func (ssn *Session) GetNumaPlacement(task *pod_info.PodInfo, node *node_info.NodeInfo) (pod_info.NUMAPlacement, error) {
 	if ssn.NumaPlacementFn == nil {
-		return nil
+		return pod_info.NUMAPlacement{}, nil
 	}
 	return ssn.NumaPlacementFn(task, node)
 }
@@ -212,11 +220,33 @@ func (ssn *Session) PreemptVictimFilter(preemptor *podgroup_info.PodGroupInfo, v
 	return true
 }
 
+func (ssn *Session) ConsolidationVictimFilter(preemptor *podgroup_info.PodGroupInfo, victim *podgroup_info.PodGroupInfo) bool {
+	for _, cf := range ssn.ConsolidationVictimFilterFns {
+		if !cf(preemptor, victim) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func (ssn *Session) PreemptScenarioValidator(
 	scenario api.ScenarioInfo,
 ) bool {
 	for _, pf := range ssn.PreemptScenarioValidatorFns {
 		if !pf(scenario) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func (ssn *Session) ConsolidationScenarioValidator(
+	scenario api.ScenarioInfo,
+) bool {
+	for _, cf := range ssn.ConsolidationScenarioValidatorFns {
+		if !cf(scenario) {
 			return false
 		}
 	}
@@ -418,8 +448,10 @@ func (ssn *Session) SubsetNodesFn(
 ) ([]node_info.NodeSet, error) {
 	nodeSets := []node_info.NodeSet{initNodeSet}
 	for _, subsetNodesFn := range ssn.SubsetNodesFns {
-		log.InfraLogger.V(7).Infof(
-			"Running plugin func <%v> on podGroup <%s/%s>", subsetNodesFn, podGroup.Namespace, podGroup.Namespace)
+		log.InfraLogger.V(7).Do(func() {
+			log.InfraLogger.Infof(
+				"Running plugin func <%v> on podGroup <%s/%s>", subsetNodesFn, podGroup.Namespace, podGroup.Namespace)
+		})
 		var newNodeSets []node_info.NodeSet
 		for _, nodeSet := range nodeSets {
 			nodeSubsets, err := subsetNodesFn(podGroup, subGroupInfo, podSets, tasks, nodeSet)
@@ -445,18 +477,21 @@ func logNodeSetsPluginResult(subsetNodesFn api.SubsetNodesFn, podGroup *podgroup
 			}
 			nodeSetNames = append(nodeSetNames, names)
 		}
-		log.InfraLogger.V(7).Infof(
+		log.InfraLogger.Infof(
 			"Result of plugin func <%v> on podGroup <%s/%s> is %v", subsetNodesFn, podGroup.Namespace, podGroup.Namespace,
 			nodeSetNames)
 	})
 }
 
 func (ssn *Session) PrePredicateFn(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo) error {
+	ssn.dropAffinityState(task.Pod.UID)
 	for _, prePredicate := range ssn.PrePredicateFns {
 		err := prePredicate(task, job)
 		if err != nil {
-			log.InfraLogger.V(6).Infof(
-				"Failed to run Pre-Predicate on task %s", task.Name)
+			log.InfraLogger.V(6).Do(func() {
+				log.InfraLogger.Infof(
+					"Failed to run Pre-Predicate on task %s", task.Name)
+			})
 			return err
 		}
 	}
@@ -479,8 +514,10 @@ func (ssn *Session) PredicateFn(task *pod_info.PodInfo, job *podgroup_info.PodGr
 	for _, pfn := range ssn.PredicateFns {
 		err := pfn(task, job, node)
 		if err != nil {
-			log.InfraLogger.V(6).Infof(
-				"Failed to run Predicate on task %s", task.Name)
+			log.InfraLogger.V(6).Do(func() {
+				log.InfraLogger.Infof(
+					"Failed to run Predicate on task %s", task.Name)
+			})
 			return err
 		}
 	}

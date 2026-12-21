@@ -7,14 +7,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/constants"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/safe_to_disrupt"
+	"github.com/kai-scheduler/api/podgrouper/constants"
+	"github.com/kai-scheduler/api/scheduling/v2alpha2"
 	"github.com/stretchr/testify/assert"
 	v1 "k8s.io/api/core/v1"
 	schedulingv1 "k8s.io/api/scheduling/v1"
 	v12 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -395,6 +397,7 @@ func TestGetPodGroupMetadata_WithValidDefaultsConfigMap(t *testing.T) {
 		Data: map[string]string{
 			constants.DefaultPrioritiesConfigMapTypesKey: `[
 				{"typeName":"TestKind","group":"apps","priorityName":"cm-prio-apps","preemptibility":"preemptible"},
+				{"typeName":"TestKind","group":"semi.example.com","priorityName":"cm-prio-apps","preemptibility":"semi-preemptible"},
 				{"typeName":"TestKind","priorityName":"cm-prio-kind","preemptibility":"non-preemptible"}
 			]`,
 		},
@@ -430,6 +433,21 @@ func TestGetPodGroupMetadata_WithValidDefaultsConfigMap(t *testing.T) {
 			apiVersion:         "batch/v1",
 			wantPriorityClass:  cmPriorityKind,
 			wantPreemptibility: v2alpha2.NonPreemptible,
+		},
+		{
+			name:               "defaults_semi_preemptible_by_groupkind",
+			apiVersion:         "semi.example.com/v1",
+			wantPriorityClass:  cmPriorityApps,
+			wantPreemptibility: v2alpha2.SemiPreemptible,
+		},
+		{
+			name:       "pod_label_overrides_semi_preemptible_default",
+			apiVersion: "semi.example.com/v1",
+			podLabels: map[string]string{
+				"kai.scheduler/preemptibility": "preemptible",
+			},
+			wantPriorityClass:  cmPriorityApps,
+			wantPreemptibility: v2alpha2.Preemptible,
 		},
 		{
 			name:       "owner_preemptibility_overrides_defaults",
@@ -1077,6 +1095,32 @@ func TestCalcPodGroupPreemptibility(t *testing.T) {
 			expectedResult: "non-preemptible",
 		},
 		{
+			name: "valid semi-preemptible from owner",
+			ownerLabels: map[string]interface{}{
+				"kai.scheduler/preemptibility": "semi-preemptible",
+			},
+			podLabels:      nil,
+			expectedResult: "semi-preemptible",
+		},
+		{
+			name:        "valid semi-preemptible from pod",
+			ownerLabels: nil,
+			podLabels: map[string]string{
+				"kai.scheduler/preemptibility": "semi-preemptible",
+			},
+			expectedResult: "semi-preemptible",
+		},
+		{
+			name: "owner semi-preemptible overrides pod preemptible",
+			ownerLabels: map[string]interface{}{
+				"kai.scheduler/preemptibility": "semi-preemptible",
+			},
+			podLabels: map[string]string{
+				"kai.scheduler/preemptibility": "preemptible",
+			},
+			expectedResult: "semi-preemptible",
+		},
+		{
 			name: "invalid value from owner",
 			ownerLabels: map[string]interface{}{
 				"kai.scheduler/preemptibility": "invalid-value",
@@ -1255,4 +1299,112 @@ func TestCalcPodGroupPreemptionDelay(t *testing.T) {
 			assert.Equal(t, tt.expected, delay)
 		})
 	}
+}
+
+func TestCalcSafeToDisrupt(t *testing.T) {
+	tests := []struct {
+		name             string
+		ownerAnnotations map[string]interface{}
+		podAnnotations   map[string]string
+		expected         *bool
+	}{
+		{
+			name: "false from owner",
+			ownerAnnotations: map[string]interface{}{
+				safe_to_disrupt.AnnotationKey: "false",
+			},
+			expected: ptr.To(false),
+		},
+		{
+			name: "false from pod",
+			podAnnotations: map[string]string{
+				safe_to_disrupt.AnnotationKey: "false",
+			},
+			expected: ptr.To(false),
+		},
+		{
+			name: "true from pod",
+			podAnnotations: map[string]string{
+				safe_to_disrupt.AnnotationKey: "true",
+			},
+			expected: ptr.To(true),
+		},
+		{
+			name: "owner overrides pod",
+			ownerAnnotations: map[string]interface{}{
+				safe_to_disrupt.AnnotationKey: "true",
+			},
+			podAnnotations: map[string]string{
+				safe_to_disrupt.AnnotationKey: "false",
+			},
+			expected: ptr.To(true),
+		},
+		{
+			name: "invalid owner value falls through to pod",
+			ownerAnnotations: map[string]interface{}{
+				safe_to_disrupt.AnnotationKey: "no",
+			},
+			podAnnotations: map[string]string{
+				safe_to_disrupt.AnnotationKey: "false",
+			},
+			expected: ptr.To(false),
+		},
+		{
+			name: "invalid pod value is ignored",
+			podAnnotations: map[string]string{
+				safe_to_disrupt.AnnotationKey: "never",
+			},
+			expected: nil,
+		},
+		{
+			name:     "no annotations",
+			expected: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			owner := &unstructured.Unstructured{
+				Object: map[string]interface{}{
+					"kind":       "test_kind",
+					"apiVersion": "test_version",
+					"metadata": map[string]interface{}{
+						"name":        "test_name",
+						"namespace":   "test_namespace",
+						"uid":         "1",
+						"annotations": tt.ownerAnnotations,
+					},
+				},
+			}
+
+			pod := &v1.Pod{}
+			if tt.podAnnotations != nil {
+				pod.ObjectMeta = v12.ObjectMeta{
+					Annotations: tt.podAnnotations,
+				}
+			}
+
+			defaultGrouper := NewDefaultGrouper(queueLabelKey, nodePoolLabelKey, fake.NewFakeClient())
+			safe := defaultGrouper.calcSafeToDisrupt(
+				[]*v12.PartialObjectMetadata{convertOwnerToPartial(owner)}, pod)
+			assert.Equal(t, tt.expected, safe)
+
+			metadata, err := defaultGrouper.GetPodGroupMetadata(owner, pod)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected == nil || *tt.expected, safe_to_disrupt.FromAnnotations(metadata.Annotations))
+		})
+	}
+}
+
+func TestCalcPodGroupAnnotations_SkipsLastAppliedConfiguration(t *testing.T) {
+	owner := &unstructured.Unstructured{}
+	owner.SetAnnotations(map[string]string{
+		v1.LastAppliedConfigAnnotation: `{"kind":"Job"}`,
+		"test_annotation":              "test_value",
+	})
+
+	annotations := NewDefaultGrouper(queueLabelKey, nodePoolLabelKey, nil).CalcPodGroupAnnotations(owner, &v1.Pod{})
+
+	assert.NotContains(t, annotations, v1.LastAppliedConfigAnnotation)
+	assert.Equal(t, "test_value", annotations["test_annotation"])
 }

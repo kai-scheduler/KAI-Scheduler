@@ -17,16 +17,17 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	kaiv1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1"
-	kaiv1binder "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1/binder"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1/common"
 	binderplugins "github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common/test_utils"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	kaiv1binder "github.com/kai-scheduler/api/kai/v1/binder"
+	"github.com/kai-scheduler/api/kai/v1/common"
 
 	appsv1 "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -48,6 +49,7 @@ var _ = Describe("Binder", func() {
 		BeforeEach(func(ctx context.Context) {
 			testScheme := scheme.Scheme
 			utilruntime.Must(nvidiav1.AddToScheme(testScheme))
+			utilruntime.Must(apiextensionsv1.AddToScheme(testScheme))
 			fakeClientBuilder := fake.NewClientBuilder()
 			fakeClientBuilder.WithScheme(testScheme)
 
@@ -127,6 +129,37 @@ var _ = Describe("Binder", func() {
 				Expect(*pluginConfig[binderplugins.HamiCorePluginName].Enabled).To(BeFalse())
 			})
 
+			It("passes --fips-only only when global.fipsOnly is set", func(ctx context.Context) {
+				objects, err := b.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				Expect((*deploymentT).Spec.Template.Spec.Containers[0].Args).NotTo(ContainElement("--fips-only"))
+
+				kaiConfig.Spec.Global.FIPSOnly = ptr.To(true)
+				objects, err = b.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				deploymentT = test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				Expect((*deploymentT).Spec.Template.Spec.Containers[0].Args).To(ContainElement("--fips-only"))
+			})
+
+			It("passes --metrics-namespace only when the queue controller sets one", func(ctx context.Context) {
+				objects, err := b.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				Expect((*deploymentT).Spec.Template.Spec.Containers[0].Args).NotTo(ContainElement("--metrics-namespace"))
+
+				kaiConfig.Spec.QueueController.MetricsNamespace = ptr.To("monitoring")
+				objects, err = b.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				deploymentT = test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				args := (*deploymentT).Spec.Template.Spec.Containers[0].Args
+				Expect(args).To(ContainElements("--metrics-namespace", "monitoring"))
+			})
+
 			It("passes volume binding timeout through plugin arguments", func(ctx context.Context) {
 				kaiConfig = kaiConfigForBinderWithConfig(&kaiv1binder.Binder{
 					VolumeBindingTimeoutSeconds: ptr.To(45),
@@ -175,6 +208,17 @@ var _ = Describe("Binder", func() {
 					expectGPUSharingCDI((*deploymentT).Spec.Template.Spec.Containers[0].Args, true)
 				})
 
+				It("resolves CDI flag for the nvfractions plugin from cluster policy, like gpusharing", func(ctx context.Context) {
+					kaiConfig = kaiConfigForBinderNvFractions()
+					Expect(fakeKubeClient.Create(ctx, clusterPolicy)).To(Succeed())
+					objects, err := b.DesiredState(ctx, fakeKubeClient, kaiConfig)
+					Expect(err).To(BeNil())
+
+					deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+					Expect(deploymentT).NotTo(BeNil())
+					expectNvFractionsCDI((*deploymentT).Spec.Template.Spec.Containers[0].Args, true)
+				})
+
 				It("sets CDI flag to false if not set by default cluser policy", func(ctx context.Context) {
 					clusterPolicy.Spec.CDI.Default = ptr.To(false)
 					Expect(fakeKubeClient.Create(ctx, clusterPolicy)).To(Succeed())
@@ -186,10 +230,9 @@ var _ = Describe("Binder", func() {
 					expectGPUSharingCDI((*deploymentT).Spec.Template.Spec.Containers[0].Args, false)
 				})
 
-				It("detects CDI state with GPU Operator >= v25.10.0", func(ctx context.Context) {
-					clusterPolicy.Labels = map[string]string{
-						versionLabelName: "v25.10.1",
-					}
+				It("detects CDI on a GPU Operator whose CRD defaults spec.cdi.enabled to true", func(ctx context.Context) {
+					// GPU Operator 25.10 and newer: spec.cdi.default no longer matters.
+					Expect(fakeKubeClient.Create(ctx, test_utils.ClusterPolicyCRD(ptr.To(true)))).To(Succeed())
 					clusterPolicy.Spec.CDI.Default = ptr.To(false)
 					Expect(fakeKubeClient.Create(ctx, clusterPolicy)).To(Succeed())
 
@@ -201,10 +244,21 @@ var _ = Describe("Binder", func() {
 					expectGPUSharingCDI((*deploymentT).Spec.Template.Spec.Containers[0].Args, true)
 				})
 
-				It("detects CDI state with GPU Operator < v25.10.0", func(ctx context.Context) {
-					clusterPolicy.Labels = map[string]string{
-						versionLabelName: "v24.8.2",
-					}
+				It("detects CDI from the CRD default when the ClusterPolicy leaves spec.cdi out", func(ctx context.Context) {
+					Expect(fakeKubeClient.Create(ctx, test_utils.ClusterPolicyCRD(ptr.To(true)))).To(Succeed())
+					clusterPolicy.Spec.CDI = nvidiav1.CDIConfigSpec{}
+					Expect(fakeKubeClient.Create(ctx, clusterPolicy)).To(Succeed())
+
+					objects, err := b.DesiredState(ctx, fakeKubeClient, kaiConfig)
+					Expect(err).To(BeNil())
+
+					deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+					Expect(deploymentT).NotTo(BeNil())
+					expectGPUSharingCDI((*deploymentT).Spec.Template.Spec.Containers[0].Args, true)
+				})
+
+				It("keeps CDI off on a GPU Operator whose CRD defaults spec.cdi.enabled to false", func(ctx context.Context) {
+					Expect(fakeKubeClient.Create(ctx, test_utils.ClusterPolicyCRD(ptr.To(false)))).To(Succeed())
 					clusterPolicy.Spec.CDI.Default = ptr.To(false)
 					Expect(fakeKubeClient.Create(ctx, clusterPolicy)).To(Succeed())
 
@@ -214,6 +268,19 @@ var _ = Describe("Binder", func() {
 					deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
 					Expect(deploymentT).NotTo(BeNil())
 					expectGPUSharingCDI((*deploymentT).Spec.Template.Spec.Containers[0].Args, false)
+				})
+
+				It("resolves NRI plugin flag from the gpu-operator cluster-policy", func(ctx context.Context) {
+					clusterPolicy.Name = "cluster-policy"
+					clusterPolicy.Spec.CDI.NRIPluginEnabled = ptr.To(true)
+					Expect(fakeKubeClient.Create(ctx, clusterPolicy)).To(Succeed())
+
+					objects, err := b.DesiredState(ctx, fakeKubeClient, kaiConfig)
+					Expect(err).To(BeNil())
+
+					deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+					Expect(deploymentT).NotTo(BeNil())
+					expectGPUSharingNRIPlugin((*deploymentT).Spec.Template.Spec.Containers[0].Args, true)
 				})
 
 				It("uses explicit CDIEnabled=true from config, ignoring ClusterPolicy", func(ctx context.Context) {
@@ -484,6 +551,32 @@ func expectGPUSharingCDI(args []string, enabled bool) {
 	pluginConfig := binderPluginsConfig(args)
 	Expect(pluginConfig[binderplugins.GPUSharingPluginName].Arguments[binderplugins.CDIEnabledArgument]).
 		To(Equal(strconv.FormatBool(enabled)))
+}
+
+func expectNvFractionsCDI(args []string, enabled bool) {
+	expectNoStandalonePluginArgs(args)
+	pluginConfig := binderPluginsConfig(args)
+	Expect(pluginConfig[binderplugins.NvFractionsPluginName].Arguments[binderplugins.CDIEnabledArgument]).
+		To(Equal(strconv.FormatBool(enabled)))
+}
+
+func expectGPUSharingNRIPlugin(args []string, enabled bool) {
+	expectNoStandalonePluginArgs(args)
+	pluginConfig := binderPluginsConfig(args)
+	Expect(pluginConfig[binderplugins.GPUSharingPluginName].Arguments[binderplugins.NRIPluginEnabledArgument]).
+		To(Equal(strconv.FormatBool(enabled)))
+}
+
+func kaiConfigForBinderNvFractions() *kaiv1.Config {
+	kaiConfig := &kaiv1.Config{}
+	kaiConfig.Spec.Binder = &kaiv1binder.Binder{
+		Plugins: map[string]kaiv1binder.PluginConfig{
+			kaiv1binder.NvFractionsPluginName: {Enabled: ptr.To(true)},
+		},
+	}
+	kaiConfig.Spec.SetDefaultsWhereNeeded()
+	kaiConfig.Spec.Binder.Service.Enabled = ptr.To(true)
+	return kaiConfig
 }
 
 func binderPluginsConfig(args []string) binderplugins.Config {

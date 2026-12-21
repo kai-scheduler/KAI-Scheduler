@@ -105,6 +105,10 @@ spec:
                 description: MinRuntime specifies the minimum runtime of a jobs in
                   the shard
                 properties:
+                  consolidationMinRuntime:
+                    description: ConsolidationMinRuntime specifies the default minimum
+                      runtime before a job can be moved by consolidation.
+                    type: string
                   preemptMinRuntime:
                     description: PreemptMinRuntime specifies the minimum runtime of
                       a job in queue before it can be preempted
@@ -159,7 +163,7 @@ spec:
                   ray=1100, subgrouporder=1000, taskorder=900, nominatednode=800,
                   dynamicresources=700, minruntime=600, topology=500, snapshot=400,
                   sg-nodelocalgreedy=360, sg-multinodegang=350, gpupack/gpuspread=300,
-                  nodeplacement=200, gpusharingorder=100.
+                  nodeplacement=200, gpusharingorder=100, backgroundpods=50.
                 type: object
               queueDepthPerAction:
                 additionalProperties:
