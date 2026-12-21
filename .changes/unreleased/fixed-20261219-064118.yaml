@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Charge a fractional GPU request such as 0.55 against queue GPU limits without rounding it up on some GPU memory sizes
+custom:
+  Author: "ducnt3"
+  Issue: "3075"
