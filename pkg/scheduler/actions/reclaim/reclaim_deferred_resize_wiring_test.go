@@ -51,7 +51,7 @@ func TestReclaimForPendingTasksSkipsJobWithoutPendingTasks(t *testing.T) {
 	})
 
 	smallestFailedJobsByQueue := map[common_info.QueueID]*common.MinimalJobRepresentatives{}
-	require.False(t, New().reclaimForPendingTasks(ssn, running, nil, smallestFailedJobsByQueue, nil))
+	require.False(t, New().reclaimForPendingTasks(ssn, running, nil, smallestFailedJobsByQueue))
 	require.Empty(t, smallestFailedJobsByQueue)
 	require.Zero(t, reclaimChecks)
 }

@@ -591,19 +591,6 @@ func (s *Statement) Discard() {
 	s.clearOperations()
 }
 
-func (s *Statement) TouchedQueues() []common_info.QueueID {
-	var queues []common_info.QueueID
-	for _, op := range s.operations {
-		if op.Name() == undo {
-			continue
-		}
-		if job := s.ssn.ClusterInfo.PodGroupInfos[op.TaskInfo().Job]; job != nil {
-			queues = append(queues, job.Queue)
-		}
-	}
-	return queues
-}
-
 func (s *Statement) Commit() error {
 	if len(s.operations) == 0 {
 		// don't even print the info message

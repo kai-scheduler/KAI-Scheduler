@@ -73,7 +73,7 @@ func (ra *reclaimAction) Execute(ssn *framework.Session) {
 	for !jobsOrderByQueues.IsEmpty() {
 		job := jobsOrderByQueues.PopNextJob()
 
-		if shouldStop := ra.reclaimForPendingTasks(ssn, job, actionBudget, smallestFailedJobsByQueue, &jobsOrderByQueues); shouldStop {
+		if shouldStop := ra.reclaimForPendingTasks(ssn, job, actionBudget, smallestFailedJobsByQueue); shouldStop {
 			return
 		}
 
@@ -88,7 +88,6 @@ func (ra *reclaimAction) Execute(ssn *framework.Session) {
 func (ra *reclaimAction) reclaimForPendingTasks(
 	ssn *framework.Session, job *podgroup_info.PodGroupInfo, actionBudget *solvers.ActionSearchBudget,
 	smallestFailedJobsByQueue map[common_info.QueueID]*common.MinimalJobRepresentatives,
-	jobsOrderByQueues *utils.JobsOrderByQueues,
 ) (shouldStop bool) {
 	if job.GetNumPendingTasks() == 0 {
 		return false
@@ -125,11 +124,9 @@ func (ra *reclaimAction) reclaimForPendingTasks(
 			"Reclaimed resources for job <%s/%s>, evicting reclaimee tasks: <%v>.",
 			job.Namespace, job.Name, reclaimeeTasksNames,
 		)
-		changedQueueIDs := statement.TouchedQueues()
 		if err := statement.Commit(); err != nil {
 			log.InfraLogger.Errorf("Failed to commit reclaim statement: %v", err)
 		}
-		jobsOrderByQueues.RepairQueues(changedQueueIDs)
 	} else if shouldStopActionForSearchResult(searchResult) {
 		return true
 	} else {

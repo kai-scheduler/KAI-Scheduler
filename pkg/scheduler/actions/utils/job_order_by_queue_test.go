@@ -676,7 +676,7 @@ func newHierarchyTestJob(name string, priority int32, queue common_info.QueueID)
 func newPrioritySession(t *testing.T) *framework.Session {
 	cacheMock := newCacheMock(t)
 
-	return &framework.Session{
+	ssn := &framework.Session{
 		Cache:       cacheMock,
 		ClusterInfo: &api.ClusterInfo{},
 		JobOrderFns: []common_info.CompareFn{
@@ -696,6 +696,8 @@ func newPrioritySession(t *testing.T) *framework.Session {
 			QueueDepthPerAction: map[string]int{},
 		},
 	}
+	ssn.QueueChanges = framework.NewQueueResourceChanges(ssn)
+	return ssn
 }
 
 func newCacheMock(t *testing.T) *cache.MockCache {
@@ -951,6 +953,35 @@ func TestQueueOrderAfterUsageChange(t *testing.T) {
 			next := order.PopNextJob()
 			require.NotNil(t, next)
 			require.Equal(t, "b-next", next.Name)
+
+			if operation != "pop" {
+				return
+			}
+
+			// Reading from one queue must not consume history needed by another.
+			other := NewJobsOrderByQueues(ssn, JobsOrderInitOptions{MaxJobsQueueDepth: scheduler_util.QueueCapacityInfinite})
+			for _, name := range []string{"a-next", "b-next", "c-next"} {
+				other.PushJob(ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("", name)])
+			}
+			cursor := ssn.QueueChanges.Len()
+			statement.Discard()
+			require.Equal(t, []common_info.QueueID{"a"}, ssn.QueueChanges.ChangesFrom(cursor))
+			require.Equal(t, c, order.PopNextJob())
+			require.Equal(t, b, other.PopNextJob())
+			require.Equal(t, []common_info.QueueID{"a"}, ssn.QueueChanges.ChangesFrom(cursor))
+
+			// Repeated changes to the same queue must remain visible after a reader advances.
+			cursor = ssn.QueueChanges.Len()
+			reallocated := ssn.Statement()
+			defer reallocated.Discard()
+			for _, task := range first.PodStatusIndex[pod_status.Pending] {
+				require.NoError(t, reallocated.Allocate(task, "node"))
+			}
+			require.Equal(t, []common_info.QueueID{"a"}, ssn.QueueChanges.ChangesFrom(cursor))
+			require.Equal(t, c, other.PopNextJob())
+			cursor = ssn.QueueChanges.Len()
+			reallocated.Discard()
+			require.Equal(t, []common_info.QueueID{"a"}, ssn.QueueChanges.ChangesFrom(cursor))
 		})
 	}
 }

@@ -32,7 +32,8 @@ type JobsOrderByQueues struct {
 	rootNodes  *scheduler_util.PriorityQueue      // Top-level queue nodes (nodes with no parent)
 	queueNodes map[common_info.QueueID]*queueNode // All queue nodes by ID for quick lookup
 
-	pendingReorder    *queueNode
+	changedQueues     map[common_info.QueueID]struct{}
+	queueChangeIndex  int
 	poppedJobsByQueue map[common_info.QueueID][]*podgroup_info.PodGroupInfo
 }
 
@@ -42,6 +43,8 @@ func NewJobsOrderByQueues(ssn *framework.Session, options JobsOrderInitOptions) 
 		options:           options,
 		queueNodes:        map[common_info.QueueID]*queueNode{},
 		poppedJobsByQueue: map[common_info.QueueID][]*podgroup_info.PodGroupInfo{},
+		changedQueues:     make(map[common_info.QueueID]struct{}),
+		queueChangeIndex:  ssn.QueueChanges.Len(),
 	}
 }
 
@@ -72,7 +75,7 @@ func (jo *JobsOrderByQueues) PopNextJob() *podgroup_info.PodGroupInfo {
 			jo.rootNodes.Len(), len(jo.queueNodes))
 	})
 
-	jo.repairPendingOrder()
+	jo.repairOrder()
 
 	// Traverse down the tree to find the best leaf node
 	leafNode := jo.traverseToLeaf(jo.rootNodes)
@@ -108,7 +111,7 @@ func (jo *JobsOrderByQueues) PushJob(job *podgroup_info.PodGroupInfo) {
 		return
 	}
 
-	jo.repairPendingOrder()
+	jo.repairOrder()
 
 	// Check if leaf node already exists
 	leafNode, found := jo.queueNodes[job.Queue]
@@ -127,7 +130,7 @@ func (jo *JobsOrderByQueues) PushJob(job *podgroup_info.PodGroupInfo) {
 		jo.ensureAncestorChainForPush(leafNode, leafQueueInfo)
 	}
 
-	jo.fixAncestors(leafNode)
+	jo.fixQueuePath(leafNode)
 
 	log.InfraLogger.V(7).Do(func() {
 		log.InfraLogger.Infof("Pushed job: %v for queue %v", job.Name, leafQueueInfo.Name)
@@ -211,14 +214,31 @@ func setQueueNodeIndex(item interface{}, index int) {
 	item.(*queueNode).index = index
 }
 
-// RepairQueues repairs the pending Pop and all affected Reclaim paths together.
-func (jo *JobsOrderByQueues) RepairQueues(changedQueueIDs []common_info.QueueID) {
-	if jo.pendingReorder != nil {
-		changedQueueIDs = append(changedQueueIDs, jo.pendingReorder.queue.UID)
+func (jo *JobsOrderByQueues) repairOrder() {
+	changes := jo.ssn.QueueChanges.ChangesFrom(jo.queueChangeIndex)
+	for _, id := range changes {
+		jo.changedQueues[id] = struct{}{}
+	}
+	jo.queueChangeIndex += len(changes)
+
+	if len(jo.changedQueues) == 0 {
+		return
+	}
+	if len(jo.changedQueues) == 1 {
+		for id := range jo.changedQueues {
+			for queue := jo.ssn.ClusterInfo.Queues[id]; queue != nil; queue = jo.ssn.ClusterInfo.Queues[queue.ParentQueue] {
+				if node := jo.queueNodes[queue.UID]; node != nil {
+					jo.fixQueuePath(node)
+					break
+				}
+			}
+		}
+		clear(jo.changedQueues)
+		return
 	}
 
 	queuesToReorder := make(map[common_info.QueueID]struct{})
-	for _, id := range changedQueueIDs {
+	for id := range jo.changedQueues {
 		for queue := jo.ssn.ClusterInfo.Queues[id]; queue != nil; queue = jo.ssn.ClusterInfo.Queues[queue.ParentQueue] {
 			if _, found := queuesToReorder[queue.UID]; found {
 				break
@@ -227,25 +247,29 @@ func (jo *JobsOrderByQueues) RepairQueues(changedQueueIDs []common_info.QueueID)
 		}
 	}
 
+	jo.rebuildQueueHeaps(queuesToReorder)
+	clear(jo.changedQueues)
+}
+
+func (jo *JobsOrderByQueues) rebuildQueueHeaps(queuesToReorder map[common_info.QueueID]struct{}) {
 	for id := range queuesToReorder {
 		node := jo.queueNodes[id]
 		if node != nil && node.parent == nil {
-			jo.rebuildQueueHeaps(node, queuesToReorder)
+			jo.rebuildQueueSubtree(node, queuesToReorder)
 		}
 	}
 	if len(queuesToReorder) > 0 && jo.rootNodes != nil {
 		jo.rootNodes.Init()
 	}
-	jo.pendingReorder = nil
 }
 
-func (jo *JobsOrderByQueues) rebuildQueueHeaps(node *queueNode, queuesToReorder map[common_info.QueueID]struct{}) {
+func (jo *JobsOrderByQueues) rebuildQueueSubtree(node *queueNode, queuesToReorder map[common_info.QueueID]struct{}) {
 	if node == nil || node.isLeaf {
 		return
 	}
 	for _, id := range node.queue.ChildQueues {
 		if _, needsReorder := queuesToReorder[id]; needsReorder {
-			jo.rebuildQueueHeaps(jo.queueNodes[id], queuesToReorder)
+			jo.rebuildQueueSubtree(jo.queueNodes[id], queuesToReorder)
 		}
 	}
 	node.children.Init()
@@ -294,7 +318,7 @@ func (jo *JobsOrderByQueues) handlePopFromNode(node *queueNode) {
 		return
 	}
 
-	jo.pendingReorder = node
+	jo.changedQueues[node.queue.UID] = struct{}{}
 }
 
 // removeNodeFromParent removes a node from its parent's children priority queue.
@@ -307,16 +331,9 @@ func (jo *JobsOrderByQueues) removeNodeFromParent(node *queueNode) {
 	}
 }
 
-func (jo *JobsOrderByQueues) fixAncestors(node *queueNode) {
+func (jo *JobsOrderByQueues) fixQueuePath(node *queueNode) {
 	for ; node != nil && node.index >= 0; node = node.parent {
 		jo.priorityQueueForNode(node).Fix(node.index)
-	}
-}
-
-func (jo *JobsOrderByQueues) repairPendingOrder() {
-	if jo.pendingReorder != nil {
-		jo.fixAncestors(jo.pendingReorder)
-		jo.pendingReorder = nil
 	}
 }
 

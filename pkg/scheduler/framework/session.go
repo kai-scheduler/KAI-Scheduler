@@ -110,6 +110,7 @@ type Session struct {
 	plugins map[string]Plugin
 	// pluginsInOrder records the order plugins were opened in, so they can be closed in reverse.
 	pluginsInOrder  []Plugin
+	QueueChanges    *QueueResourceChanges
 	eventHandlers   []*EventHandler
 	SchedulerParams conf.SchedulerParams
 	mux             *http.ServeMux
@@ -465,6 +466,7 @@ func (ssn *Session) clear() {
 	ssn.plugins = nil
 	ssn.pluginsInOrder = nil
 	ssn.eventHandlers = nil
+	ssn.QueueChanges = nil
 	ssn.GpuOrderFns = nil
 	ssn.NodePreOrderFns = nil
 	ssn.NodeOrderFns = nil
@@ -543,6 +545,7 @@ func openSession(cache cache.Cache, sessionId string, schedulerParams conf.Sched
 	}
 
 	ssn.ClusterInfo = snapshot
+	ssn.QueueChanges = NewQueueResourceChanges(ssn)
 
 	log.InfraLogger.V(2).Infof("Session %v with <%d> Jobs, <%d> Queues and <%d> Nodes",
 		ssn.ID, len(ssn.ClusterInfo.PodGroupInfos), len(ssn.ClusterInfo.Queues), len(ssn.ClusterInfo.Nodes))
