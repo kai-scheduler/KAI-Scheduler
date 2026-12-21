@@ -302,17 +302,10 @@ func (pp *proportionPlugin) reconcileCoreUsage(ssn *framework.Session) {
 
 // coreResourceQuantities sums the resource vectors of the job's current core (minimal satisfying) tasks.
 func (pp *proportionPlugin) coreResourceQuantities(job *podgroup_info.PodGroupInfo) rs.ResourceQuantities {
-	return sumCoreResources(podgroup_info.GetCoreTasks(job, pp.taskOrderFunc))
-}
-
-// Accumulate directly to avoid a temporary resource map per protected pod.
-func sumCoreResources(coreTasks map[common_info.PodID]*pod_info.PodInfo) rs.ResourceQuantities {
 	total := rs.EmptyResourceQuantities()
+	coreTasks := podgroup_info.GetCoreTasks(job, pp.taskOrderFunc)
 	for _, task := range coreTasks {
-		vec := task.AcceptedResourceVector
-		total[rs.CpuResource] += vec.Get(resource_info.CPUIndex)
-		total[rs.MemoryResource] += vec.Get(resource_info.MemoryIndex)
-		total[rs.GpuResource] += vec.TotalGPUs(task.VectorMap)
+		total.Add(utils.QuantifyVector(task.AcceptedResourceVector, task.VectorMap))
 	}
 	return total
 }
@@ -469,11 +462,13 @@ func (pp *proportionPlugin) updateQueuesCurrentResourceUsage(ssn *framework.Sess
 				job.Namespace, job.Name)
 		})
 
-		// Use the same core selection for the initial charge and the first delta.
+		// Use the resources charged here as the baseline for later core changes.
 		var semiCoreTasks map[common_info.PodID]*pod_info.PodInfo
+		var chargedCore rs.ResourceQuantities
 		if job.IsSemiPreemptibleJob() {
 			semiCoreTasks = podgroup_info.GetCoreTasks(job, pp.taskOrderFunc)
-			pp.lastSemiPreemptibleCore[job.UID] = sumCoreResources(semiCoreTasks)
+			chargedCore = rs.EmptyResourceQuantities()
+			pp.lastSemiPreemptibleCore[job.UID] = chargedCore
 		}
 
 		for status, tasks := range job.PodStatusIndex {
@@ -484,6 +479,9 @@ func (pp *proportionPlugin) updateQueuesCurrentResourceUsage(ssn *framework.Sess
 					if job.IsSemiPreemptibleJob() {
 						_, isCore := semiCoreTasks[t.UID]
 						isPreemptible = !isCore
+						if isCore {
+							chargedCore.Add(resources)
+						}
 					}
 					pp.updateQueuesResourceUsageForAllocatedJob(job.Queue, resources, isPreemptible)
 				}
