@@ -46,14 +46,20 @@ func TestApplyToClusterSkipsUnchangedJobAfterAPIRoundTrip(t *testing.T) {
 			},
 		}).Build()
 	handler := NewHandler(c, "kai.scheduler/node-pool", "kai.scheduler/queue")
-	require.NoError(t, handler.ApplyToCluster(t.Context(), metadata))
+	created, err := handler.ApplyToCluster(t.Context(), metadata)
+	require.NoError(t, err)
+	require.False(t, created)
 	require.Zero(t, updates, "a sibling pod must not rewrite the same PodGroup")
 
 	metadata.SubGroups = []*SubGroupMetadata{{Name: "workers", MinAvailable: 512}}
-	require.NoError(t, handler.ApplyToCluster(t.Context(), metadata))
+	created, err = handler.ApplyToCluster(t.Context(), metadata)
+	require.NoError(t, err)
+	require.False(t, created)
 	require.Equal(t, 1, updates)
 	metadata.SubGroups = nil
-	require.NoError(t, handler.ApplyToCluster(t.Context(), metadata))
+	created, err = handler.ApplyToCluster(t.Context(), metadata)
+	require.NoError(t, err)
+	require.False(t, created)
 	require.Equal(t, 2, updates, "removing the last subgroup must still update the PodGroup")
 }
 
