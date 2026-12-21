@@ -15,9 +15,12 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/storageclaim_info"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
-func schedulingConstraintsSignature(pod *v1.Pod, storageClaims map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo) common_info.SchedulingConstraintsSignature {
+func schedulingConstraintsSignature(
+	pod *v1.Pod, storageClaims map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo, gpuCompute *resources.GPUCompute,
+) common_info.SchedulingConstraintsSignature {
 	hash := sha256.New()
 
 	// Storage
@@ -99,6 +102,12 @@ func schedulingConstraintsSignature(pod *v1.Pod, storageClaims map[storageclaim_
 		for _, port := range container.Ports {
 			_ = binary.Write(hash, binary.LittleEndian, port.HostPort)
 		}
+	}
+
+	// GPU compute restricts the eligible nodes and is not part of ResReqVector.
+	if gpuCompute != nil {
+		hash.Write([]byte(gpuCompute.Mode))
+		_ = binary.Write(hash, binary.LittleEndian, gpuCompute.Request)
 	}
 
 	return common_info.SchedulingConstraintsSignature(fmt.Sprintf("%x", hash.Sum(nil)))

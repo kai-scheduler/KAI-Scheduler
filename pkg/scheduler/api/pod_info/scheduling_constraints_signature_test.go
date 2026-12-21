@@ -17,6 +17,8 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/storageclaim_info"
+	"github.com/kai-scheduler/api/constants"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 const (
@@ -346,6 +348,30 @@ func TestPodSchedulingConstraintsSignature_InitContainerPorts(t *testing.T) {
 	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
 	assert.NotEqualf(t, key, newKey, "Expected init container ports to affect signature, got same")
+}
+
+// Compute pods are filtered to compute-capable nodes and charged compute, so they must not share a signature with
+// otherwise identical pods that request other compute.
+func TestPodSchedulingConstraintsSignature_GpuCompute(t *testing.T) {
+	basePod := getRandomPod()
+	basePod.Spec.Containers[0].Name = "main"
+	signature := func(mode, request string) common_info.SchedulingConstraintsSignature {
+		pod := basePod.DeepCopy()
+		pod.Annotations = map[string]string{resources.CalcGpuFractionAnnotationForContainer("main"): "1Gi"}
+		if mode != "" {
+			pod.Annotations[resources.CalcGpuComputeSharingModeAnnotationForContainer("main")] = mode
+			pod.Annotations[constants.NvFractionsAnnotationPrefix+"main"+constants.GpuComputeRequestSuffix] = request
+		}
+		return NewTaskInfo(pod, resource_info.NewResourceVectorMap()).GetSchedulingConstraintsSignature()
+	}
+
+	memoryOnly := signature("", "")
+	smSharing := signature("sm-sharing", "2")
+	assert.Equal(t, memoryOnly, signature("", ""))
+	assert.Equal(t, smSharing, signature("sm-sharing", "2"))
+	assert.NotEqual(t, memoryOnly, smSharing)
+	assert.NotEqual(t, smSharing, signature("sm-sharing", "3"))
+	assert.NotEqual(t, memoryOnly, signature("time-slicing", "0.25"))
 }
 
 // GenerateRandomString generates a random string of given length

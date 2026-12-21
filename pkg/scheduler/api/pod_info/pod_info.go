@@ -443,7 +443,7 @@ func (pi *PodInfo) ExtendedResourceClaimAllocation() *schedulingv1alpha2.Extende
 
 func (pi *PodInfo) GetSchedulingConstraintsSignature() common_info.SchedulingConstraintsSignature {
 	if pi.schedulingConstraintsSignature == "" {
-		pi.schedulingConstraintsSignature = schedulingConstraintsSignature(pi.Pod, pi.storageClaims)
+		pi.schedulingConstraintsSignature = schedulingConstraintsSignature(pi.Pod, pi.storageClaims, pi.GpuCompute)
 	}
 	return pi.schedulingConstraintsSignature
 }
