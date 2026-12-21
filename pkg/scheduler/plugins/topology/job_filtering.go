@@ -284,7 +284,6 @@ func (t *topologyPlugin) getJobAllocatableDomains(
 	}
 
 	if len(domains) == 0 {
-		// Fit errors are only reported when no domain fits, so build them here rather than per domain.
 		for _, domain := range topLevelUnfitDomains {
 			job.AddJobFitError(newJobDomainFitError(job, subGroup, tasksResources, tasksCount, domain, topologyTree.VectorMap))
 		}

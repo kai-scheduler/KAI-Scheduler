@@ -1,6 +1,6 @@
 kind: Performance
 body: |-
-  Topology filtering builds domain fit errors only when it reports them, instead of for every domain it rejects.
+  Reduced time and memory consumption of topology filtering by building fit errors lazily
 custom:
   Author: "amitaekbote"
   Issue: "3091"
