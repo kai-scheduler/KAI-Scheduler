@@ -33,7 +33,7 @@ type podGrouper struct {
 	pluginsHub pluginshub.PluginsHub
 
 	// For runtime client with cache enabled, GET/LIST calls create an informer/watch for the specified object.
-	// Unfortunetly, this is true even if the GET call fails with an RBAC error. The created listener will panic and the reconciler crashes.
+	// Unfortunately, this is true even if the GET call fails with an RBAC error. The created listener will panic and the reconciler crashes.
 	// Using a client without cache for calls that might get this error allow ius to handle the error gracefully.
 	// https://github.com/kubernetes/client-go/issues/1310#issuecomment-1921598658
 	// https://github.com/kubernetes-sigs/controller-runtime/issues/1222#issuecomment-713037979
