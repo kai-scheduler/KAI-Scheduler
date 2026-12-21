@@ -178,6 +178,9 @@ type SchedulerCacheParams struct {
 	EvictionActionNames         []string
 
 	NoActions bool
+
+	// DataListerWrapper, when set, wraps the lister that snapshots read cluster objects from.
+	DataListerWrapper func(data_lister.DataLister) data_lister.DataLister
 }
 
 type SchedulerCache struct {
@@ -294,6 +297,9 @@ func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) (*SchedulerCa
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cluster info object: %w", err)
+	}
+	if schedulerCacheParams.DataListerWrapper != nil {
+		clusterInfo.WrapDataLister(schedulerCacheParams.DataListerWrapper)
 	}
 	sc.clusterInfo = clusterInfo
 

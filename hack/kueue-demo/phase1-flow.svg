@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 590" width="900" height="590" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#10223a">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#10223a"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8a97a8"/></marker>
+<marker id="o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff7a1a"/></marker>
+</defs>
+<rect width="900" height="590" fill="#ffffff"/>
+
+<g font-size="15" font-weight="700" text-anchor="middle">
+<rect x="30" y="14" width="300" height="36" rx="6" fill="#10223a"/><text x="180" y="37" fill="#ffffff">Manager cluster</text>
+<rect x="430" y="14" width="200" height="36" rx="6" fill="#ff7a1a"/><text x="530" y="37" fill="#ffffff">Worker A</text>
+<rect x="670" y="14" width="200" height="36" rx="6" fill="#4fb3e8"/><text x="770" y="37" fill="#10223a">Worker B</text>
+</g>
+<g stroke="#10223a" stroke-dasharray="3 5" opacity=".3">
+<line x1="180" y1="50" x2="180" y2="575"/><line x1="530" y1="50" x2="530" y2="575"/><line x1="770" y1="50" x2="770" y2="452"/>
+</g>
+
+<g font-size="13" text-anchor="middle">
+<rect x="40" y="66" width="280" height="44" rx="6" fill="#f4f8fc" stroke="#10223a"/><text x="180" y="85" font-weight="700">Job submitted, kept suspended</text><text x="180" y="102" font-size="11.5">Kueue creates a Workload for it</text>
+<rect x="40" y="124" width="280" height="44" rx="6" fill="#f4f8fc" stroke="#10223a"/><text x="180" y="143" font-weight="700">Quota reserved in manager ClusterQueue</text><text x="180" y="160" font-size="11.5">dispatcher picks the workers to try</text>
+</g>
+
+<g stroke="#10223a" stroke-width="1.5" fill="none">
+<polyline points="320,146 350,146 350,200 770,200"/>
+<line x1="530" y1="200" x2="530" y2="222" marker-end="url(#a)"/><line x1="770" y1="200" x2="770" y2="222" marker-end="url(#a)"/>
+</g>
+<text x="362" y="192" font-size="12.5" font-weight="700">Workload copied to each worker (no Job, no pods)</text>
+
+<g font-size="13" text-anchor="middle">
+<rect x="440" y="226" width="180" height="44" rx="6" fill="#f4f8fc" stroke="#10223a"/><text x="530" y="245" font-weight="700">Quota reserved</text><text x="530" y="262" font-size="11.5">pass-through worker quota</text>
+<rect x="680" y="226" width="180" height="44" rx="6" fill="#f4f8fc" stroke="#10223a"/><text x="770" y="245" font-weight="700">Quota reserved</text><text x="770" y="262" font-size="11.5">pass-through worker quota</text>
+</g>
+<g stroke="#10223a" stroke-width="1.5"><line x1="530" y1="270" x2="530" y2="280" marker-end="url(#a)"/><line x1="770" y1="270" x2="770" y2="280" marker-end="url(#a)"/></g>
+
+<g font-size="13" text-anchor="middle">
+<rect x="440" y="284" width="180" height="44" rx="6" fill="#eef6e2" stroke="#4d8a00" stroke-width="2"/><text x="530" y="303" font-weight="700">KAI dry run: fits free</text><text x="530" y="320" font-size="11.5">one node, no evictions</text>
+<rect x="680" y="284" width="180" height="44" rx="6" fill="#eef6e2" stroke="#4d8a00" stroke-width="2"/><text x="770" y="303" font-weight="700">KAI dry run: needs eviction</text><text x="770" y="320" font-size="11.5">still within preemption delay</text>
+</g>
+<g stroke="#10223a" stroke-width="1.5"><line x1="530" y1="328" x2="530" y2="338" marker-end="url(#a)"/><line x1="770" y1="328" x2="770" y2="338" marker-end="url(#a)"/></g>
+
+<g font-size="13" text-anchor="middle">
+<rect x="440" y="342" width="180" height="44" rx="6" fill="#fff3ea" stroke="#ff7a1a" stroke-width="2"/><text x="530" y="361" font-weight="700">KAI check Ready</text><text x="530" y="378" font-size="11.5">Workload Admitted</text>
+<rect x="680" y="342" width="180" height="44" rx="6" fill="#f4f8fc" stroke="#8a97a8" stroke-dasharray="5 3"/><text x="770" y="361" font-weight="700" fill="#5b6b7e">KAI check stays Pending</text><text x="770" y="378" font-size="11.5" fill="#5b6b7e">re-evaluated every few seconds</text>
+</g>
+
+<line x1="530" y1="412" x2="322" y2="412" stroke="#ff7a1a" stroke-width="2.5" marker-end="url(#o)"/>
+<text x="426" y="405" font-size="12" font-weight="700" text-anchor="middle">Admitted</text>
+<g font-size="13" text-anchor="middle">
+<rect x="40" y="390" width="280" height="44" rx="6" fill="#fff3ea" stroke="#ff7a1a" stroke-width="2"/><text x="180" y="409" font-weight="700">Earliest Admitted copy wins</text><text x="180" y="426" font-size="11.5">Worker A is chosen</text>
+</g>
+
+<line x1="320" y1="462" x2="758" y2="462" stroke="#8a97a8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<g stroke="#8a97a8" stroke-width="2.5"><line x1="760" y1="452" x2="780" y2="472"/><line x1="780" y1="452" x2="760" y2="472"/></g>
+<text x="590" y="455" font-size="12.5" font-weight="700" fill="#5b6b7e">Other copies deleted</text>
+
+<line x1="320" y1="502" x2="528" y2="502" stroke="#ff7a1a" stroke-width="2.5" marker-end="url(#o)"/>
+<text x="332" y="495" font-size="12.5" font-weight="700">Job created on Worker A</text>
+
+<g font-size="13" text-anchor="middle">
+<rect x="40" y="524" width="280" height="44" rx="6" fill="#f4f8fc" stroke="#10223a"/><text x="180" y="543" font-weight="700">Workload Admitted (cluster: A)</text><text x="180" y="560" font-size="11.5">Job status mirrored from Worker A</text>
+<rect x="440" y="524" width="180" height="44" rx="6" fill="#fff3ea" stroke="#ff7a1a" stroke-width="2"/><text x="530" y="543" font-weight="700">Job unsuspended</text><text x="530" y="560" font-size="11.5">KAI places pods as predicted</text>
+</g>
+
+<rect x="648" y="484" width="242" height="98" rx="6" fill="#eef6e2" stroke="#4d8a00" stroke-dasharray="5 3"/>
+<g font-size="11.5">
+<text x="660" y="503" font-size="12.5" font-weight="700" fill="#3c6d00">KAI dry run (kai-kueue-admission)</text>
+<text x="660" y="522">cluster snapshot</text>
+<text x="660" y="539">+ PodGroup projected from Workload</text>
+<text x="660" y="556">+ admitted jobs whose pods don't exist</text>
+<text x="660" y="574" font-size="11" fill="#5b6b7e">one KAI cycle, no writes to the cluster</text>
+</g>
+</svg>

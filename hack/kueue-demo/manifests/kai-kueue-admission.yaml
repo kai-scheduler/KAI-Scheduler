@@ -1,0 +1,95 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+#
+# The KAI admission check controller, deployed next to the scheduler. It reads the scheduler's
+# configuration from the same ConfigMap; install_admission in lib.sh copies the scheduler's flags into args.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kai-kueue-admission
+  namespace: kai-scheduler
+---
+# Read access to everything a scheduling snapshot reads.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kai-kueue-admission-scheduler-read
+subjects:
+- kind: ServiceAccount
+  name: kai-kueue-admission
+  namespace: kai-scheduler
+roleRef:
+  kind: ClusterRole
+  name: kai-scheduler
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kai-kueue-admission
+rules:
+- apiGroups: ["kueue.x-k8s.io"]
+  resources: ["workloads"]
+  verbs: ["get", "list", "watch", "patch"]
+- apiGroups: ["kueue.x-k8s.io"]
+  resources: ["workloads/status"]
+  verbs: ["update"]
+- apiGroups: ["kueue.x-k8s.io"]
+  resources: ["admissionchecks"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["kueue.x-k8s.io"]
+  resources: ["admissionchecks/status"]
+  verbs: ["update"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kai-kueue-admission
+subjects:
+- kind: ServiceAccount
+  name: kai-kueue-admission
+  namespace: kai-scheduler
+roleRef:
+  kind: ClusterRole
+  name: kai-kueue-admission
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kai-kueue-admission
+  namespace: kai-scheduler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kai-kueue-admission
+  template:
+    metadata:
+      labels:
+        app: kai-kueue-admission
+    spec:
+      serviceAccountName: kai-kueue-admission
+      containers:
+      - name: kai-kueue-admission
+        image: kai-kueue-admission:demo
+        imagePullPolicy: Never
+        args:
+        - --scheduler-conf=/etc/config/config.yaml
+        - --scheduler-name=kai-scheduler
+        - --namespace=kai-scheduler
+        - --preemption-delay=60s
+        - --v=3
+        readinessProbe:
+          httpGet: {path: /healthz, port: 8081}
+        volumeMounts:
+        - name: config
+          mountPath: /etc/config/config.yaml
+          subPath: config.yaml
+      volumes:
+      - name: config
+        configMap:
+          name: kai-scheduler-default
