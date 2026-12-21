@@ -38,6 +38,7 @@ This design lets a fractional workload state how much *compute* it needs on top 
 
 - GPU-compute queue quota / limit, and heterogeneous resources (both P1). Quota stays memory-only.
 - Resizing a running fractional pod in place, for memory or compute.
+- Per-GPU placement errors. Fit errors name the node-level cause, not why each GPU on each node was rejected. This matches memory-only fractions today, which also report per node: GPUs within a node are assumed homogeneous (one memory size and one chunk count per node), and per-GPU reasons do not scale to large clusters. It can be added later, for example for nodes with mixed GPUs.
 - A compute amount above one device, or unequal amounts across devices. `gpu-fraction-num-devices` covers multi-device with equal amounts (see [Multi-device requests](#multi-device-requests)).
 - A `limit` under `time-slicing`: MPS offers no cap on time-slice utilization.
 - Fractions of a chunk, compute-based fair share, normalising compute across GPU models, MIG.
