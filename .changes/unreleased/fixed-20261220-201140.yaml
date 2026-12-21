@@ -3,4 +3,4 @@ body: |-
   Account for semi-preemptible core pods using the same task order as eviction.
 custom:
   Author: "ycaptain"
-  Issue: "3096"
+  Issue: "3099"
