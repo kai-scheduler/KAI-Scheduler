@@ -51,7 +51,7 @@ This design lets a fractional workload state how much *compute* it needs on top 
 
 | Term | Meaning |
 |---|---|
-| **Chunk** | The smallest unit of SM capacity MPS can partition on a GPU. The `sm-sharing` API is expressed in chunks. gpu-fractioning publishes the chunk count of each GPU on the node; KAI uses it as the compute capacity. |
+| **Chunk** | The smallest unit of SM capacity MPS can partition on a GPU (see [SM partitions](https://docs.nvidia.com/deploy/mps/latest/mpsv3-interface.html#sm-partitions) in the MPS docs). The `sm-sharing` API is expressed in chunks. gpu-fractioning publishes the chunk count of each GPU on the node; KAI uses it as the compute capacity. |
 | **Share** | A fraction of a GPU's time window in whole percents, `0.01` to `0.99`. The `time-slicing` API. |
 | **`request`** | The compute the container is always entitled to: `r` chunks under `sm-sharing`, a share under `time-slicing`. The only amount the scheduler accounts. |
 | **`limit`** | `sm-sharing` only. The most compute the container may use, in chunks. |
@@ -339,6 +339,7 @@ Any memory:compute ratio is valid, and the application owner is responsible for 
 There is no KAI switch, as with fractions today. Alpha is marked in the docs only. Compute keys take effect when the scheduler runs in `NvFractions` mode (in any other mode admission rejects them), and compute pods run only on nodes whose compute condition is `True`.
 
 - **Memory-only pods** keep the same placement, quota and runtime behaviour. They may share a GPU with compute pods of the same mode: they default to `time-slicing`, charge 0 compute and never block a compute pod. Under `time-slicing`, mixing them with compute pods is discouraged (see [Valid combinations](#valid-combinations)).
+- **Existing workloads need no update** when compute fractions are enabled. A memory-only pod keeps today's behavior until a compute pod lands on its GPU. Then, under `time-slicing` its share shrinks to the leftover `(1 − Σ requests) / n`; under `sm-sharing` it gets the chunks the guarantees leave.
 - **Nodes without compute support** (older CUDA or driver, older gpu-fractioning, MIG) only offer memory fractions, as today.
 - **New KAI, old gpu-fractioning:** no compute condition, so compute pods stay pending with an explicit reason. A compute request is never accepted and then left unenforced.
 - **Old KAI, new gpu-fractioning:** admission rejects unknown `nvidia.com/container.` suffixes, so compute keys fail at submission.
