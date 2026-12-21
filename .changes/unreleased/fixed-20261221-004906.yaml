@@ -2,5 +2,5 @@ kind: Fixed
 body: |-
   Pods with equal non-integer task-priority labels now fall back to creation time and UID ordering
 custom:
-  Author: "kai-scheduler"
+  Author: "ducnt3"
   Issue: "3097"
