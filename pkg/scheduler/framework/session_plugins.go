@@ -23,6 +23,9 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"time"
+
+	v1 "k8s.io/api/core/v1"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -329,7 +332,7 @@ func (ssn *Session) JobOrderFn(l, r interface{}) bool {
 			return j < 0
 		}
 	}
-	return jobOrderCreationFallback(l, r)
+	return jobAgeFallback(l, r)
 }
 
 // VictimOrderFn reports whether l should be evicted before r.
@@ -349,7 +352,51 @@ func (ssn *Session) VictimOrderFn(l, r interface{}) bool {
 			return v < 0
 		}
 	}
-	return !jobOrderCreationFallback(l, r)
+	return !jobAgeFallback(l, r)
+}
+
+// jobAgeFallback puts the job that has done more work first: a started job
+// before one that has not started, then the earlier start, then the earlier
+// creation. Time spent pending does not count. Inverted for victims, the job
+// that has done the least work is evicted first and moved last.
+func jobAgeFallback(l, r interface{}) bool {
+	lv := l.(*podgroup_info.PodGroupInfo)
+	rv := r.(*podgroup_info.PodGroupInfo)
+
+	lStarted, rStarted := hasStarted(lv), hasStarted(rv)
+	if lStarted != rStarted {
+		return lStarted
+	}
+	if lStarted {
+		lStart, rStart := startedAt(lv), startedAt(rv)
+		if !lStart.Equal(rStart) {
+			return lStart.Before(rStart)
+		}
+	}
+	return jobOrderCreationFallback(l, r)
+}
+
+// hasStarted reads the pod phase from the session snapshot rather than the task
+// status: reclaim simulations mark victims Releasing before deciding which of
+// them to move, while the phase still shows whether the pod had started.
+// Pipelined, Binding and Bound pods are still in the Pending phase.
+func hasStarted(job *podgroup_info.PodGroupInfo) bool {
+	for _, task := range job.GetAllPodsMap() {
+		if task.Pod != nil && task.Pod.Status.Phase == v1.PodRunning {
+			return true
+		}
+	}
+	return false
+}
+
+// startedAt falls back to the creation time when the start time is unknown.
+// Using it as the start time, rather than comparing creation times for that
+// pair only, keeps the order consistent across all jobs.
+func startedAt(job *podgroup_info.PodGroupInfo) time.Time {
+	if job.LastStartTimestamp == nil || job.LastStartTimestamp.IsZero() {
+		return job.CreationTimestamp.Time
+	}
+	return *job.LastStartTimestamp
 }
 
 func (ssn *Session) TaskOrderFn(l, r interface{}) bool {

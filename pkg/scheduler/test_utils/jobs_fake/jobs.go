@@ -362,7 +362,11 @@ func createPodOfTask(job *TestJobBasic, taskIndex int,
 	task *tasks_fake.TestTaskBasic, podResourceList *v1.ResourceList,
 	gpuFraction string, gpuMemoryMiB uint64, gpuGroups []string) *v1.Pod {
 	podName := fmt.Sprintf("%s-%d", job.Name, taskIndex)
-	podOfTask := tasks_fake.BuildPod(podName, job.Namespace, task, v1.PodPending, *podResourceList, gpuFraction, gpuMemoryMiB,
+	phase := v1.PodPending
+	if tasks_fake.IsTaskStartedStatus(task.State) {
+		phase = v1.PodRunning
+	}
+	podOfTask := tasks_fake.BuildPod(podName, job.Namespace, task, phase, *podResourceList, gpuFraction, gpuMemoryMiB,
 		gpuGroups, job.Name)
 	addPersistentVolumeClaimVolumes(podOfTask, task.PersistentVolumeClaimNames)
 

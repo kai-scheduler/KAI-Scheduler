@@ -620,6 +620,9 @@ func (pgi *PodGroupInfo) CloneWithTasks(tasks []*pod_info.PodInfo) *PodGroupInfo
 	}
 
 	pgi.CreationTimestamp.DeepCopyInto(&info.CreationTimestamp)
+	if pgi.LastStartTimestamp != nil {
+		info.LastStartTimestamp = ptr.To(*pgi.LastStartTimestamp)
+	}
 
 	info.RootSubGroupSet = pgi.RootSubGroupSet.Clone()
 	info.PodSets = info.RootSubGroupSet.GetDescendantPodSets()

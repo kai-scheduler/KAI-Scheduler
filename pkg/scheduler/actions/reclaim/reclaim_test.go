@@ -15,6 +15,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
@@ -35,6 +36,119 @@ func TestHandleReclaim(t *testing.T) {
 
 		test_utils.MatchExpectedAndRealTasks(t, testNumber, testMetadata.TestTopologyBasic, ssn)
 	}
+}
+
+func runningVictim(name string, ageInMinutes int) *jobs_fake.TestJobBasic {
+	return &jobs_fake.TestJobBasic{
+		Name:                name,
+		RequiredGPUsPerTask: 1,
+		Priority:            constants.PriorityTrainNumber,
+		QueueName:           "queue0",
+		JobAgeInMinutes:     ageInMinutes,
+		Tasks:               []*tasks_fake.TestTaskBasic{{NodeName: "node0", State: pod_status.Running}},
+	}
+}
+
+// Both victims share queue0 and priority. "waited_long_started_late" was
+// created first but has run for 1 minute, "started_early" for 9 minutes.
+func setVictimStartTimes(ssn *framework.Session) {
+	startedAt := map[string]time.Time{
+		"waited_long_started_late": time.Now().Add(-1 * time.Minute),
+		"started_early":            time.Now().Add(-9 * time.Minute),
+	}
+	for _, job := range ssn.ClusterInfo.PodGroupInfos {
+		if start, found := startedAt[job.Name]; found {
+			job.LastStartTimestamp = &start
+		}
+	}
+}
+
+func TestReclaimEvictsVictimWithLeastRunningTime(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	controller := NewController(t)
+	defer controller.Finish()
+
+	topology := test_utils.TestTopologyBasic{
+		Name: "evicting one victim frees enough - evict the one that has run for less time",
+		Jobs: []*jobs_fake.TestJobBasic{
+			runningVictim("waited_long_started_late", 30),
+			runningVictim("started_early", 10),
+			{
+				Name:                "q1_pending_job",
+				RequiredGPUsPerTask: 1,
+				Priority:            constants.PriorityTrainNumber,
+				QueueName:           "queue1",
+				Tasks:               []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}},
+			},
+		},
+		Nodes: map[string]nodes_fake.TestNodeBasic{"node0": {GPUs: 2}},
+		Queues: []test_utils.TestQueueBasic{
+			{Name: "queue0", DeservedGPUs: 0, GPUOverQuotaWeight: 1},
+			{Name: "queue1", DeservedGPUs: 1, GPUOverQuotaWeight: 1},
+		},
+		JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+			"waited_long_started_late": {NodeName: "node0", GPUsRequired: 1, Status: pod_status.Releasing},
+			"started_early":            {NodeName: "node0", GPUsRequired: 1, Status: pod_status.Running},
+			"q1_pending_job":           {NodeName: "node0", GPUsRequired: 1, Status: pod_status.Pipelined},
+		},
+		Mocks: &test_utils.TestMock{
+			CacheRequirements: &test_utils.CacheMocking{
+				NumberOfCacheEvictions:  1,
+				NumberOfPipelineActions: 1,
+			},
+		},
+	}
+	ssn := test_utils.BuildSession(topology, controller)
+	setVictimStartTimes(ssn)
+
+	reclaim.New().Execute(ssn)
+
+	test_utils.MatchExpectedAndRealTasks(t, 0, topology, ssn)
+}
+
+// Both victims must leave node0, and node1 has room for only one of them. The
+// victims are re-placed in job order, so the one that has run longer is moved.
+func TestReclaimMovesVictimWithMostRunningTime(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	controller := NewController(t)
+	defer controller.Finish()
+
+	topology := test_utils.TestTopologyBasic{
+		Name: "only one victim can be moved - move the one that has run for longer",
+		Jobs: []*jobs_fake.TestJobBasic{
+			runningVictim("waited_long_started_late", 30),
+			runningVictim("started_early", 10),
+			{
+				Name:                "q1_pending_job",
+				RequiredGPUsPerTask: 2,
+				Priority:            constants.PriorityTrainNumber,
+				QueueName:           "queue1",
+				Tasks:               []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}},
+			},
+		},
+		Nodes: map[string]nodes_fake.TestNodeBasic{"node0": {GPUs: 2}, "node1": {GPUs: 1}},
+		Queues: []test_utils.TestQueueBasic{
+			{Name: "queue0", DeservedGPUs: 1, GPUOverQuotaWeight: 1},
+			{Name: "queue1", DeservedGPUs: 2, GPUOverQuotaWeight: 1},
+		},
+		JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+			"waited_long_started_late": {NodeName: "node0", GPUsRequired: 1, Status: pod_status.Releasing},
+			"started_early":            {NodeName: "node1", GPUsRequired: 1, Status: pod_status.Pipelined},
+			"q1_pending_job":           {NodeName: "node0", GPUsRequired: 2, Status: pod_status.Pipelined},
+		},
+		Mocks: &test_utils.TestMock{
+			CacheRequirements: &test_utils.CacheMocking{
+				NumberOfCacheEvictions:  2,
+				NumberOfPipelineActions: 2,
+			},
+		},
+	}
+	ssn := test_utils.BuildSession(topology, controller)
+	setVictimStartTimes(ssn)
+
+	reclaim.New().Execute(ssn)
+
+	test_utils.MatchExpectedAndRealTasks(t, 0, topology, ssn)
 }
 
 func getTestsMetadata() []integration_tests_utils.TestTopologyMetadata {
