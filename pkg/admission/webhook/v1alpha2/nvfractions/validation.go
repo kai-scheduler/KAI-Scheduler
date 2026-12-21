@@ -11,15 +11,40 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/admission/webhook/v1alpha2/gpucompute"
 	"github.com/kai-scheduler/api/constants"
 	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 func (p *NvFractions) Validate(ctx context.Context, oldPod, pod *v1.Pod) error {
+	if err := validateComputeImmutable(oldPod, pod); err != nil {
+		return err
+	}
 	if err := p.validateDeviceAnnotations(ctx, oldPod, pod); err != nil {
 		return err
 	}
 	return resources.ValidateGPUFractionRequest(pod)
+}
+
+// validateComputeImmutable rejects adding, changing or removing a compute key after the pod is created. A pending pod
+// may already be in a scheduler snapshot and MPS cannot resize a context while a client is attached.
+func validateComputeImmutable(oldPod, pod *v1.Pod) error {
+	if oldPod == nil {
+		return nil
+	}
+	for _, annotations := range []map[string]string{oldPod.Annotations, pod.Annotations} {
+		for key := range annotations {
+			if !gpucompute.IsComputeKey(key) {
+				continue
+			}
+			oldValue, oldFound := oldPod.Annotations[key]
+			value, found := pod.Annotations[key]
+			if oldFound != found || oldValue != value {
+				return fmt.Errorf("%s is immutable after pod creation", key)
+			}
+		}
+	}
+	return nil
 }
 
 func (p *NvFractions) validateDeviceAnnotations(ctx context.Context, oldPod, pod *v1.Pod) error {

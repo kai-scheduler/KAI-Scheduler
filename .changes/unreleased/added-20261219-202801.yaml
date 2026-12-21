@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Admission enforces GPU compute fraction rules: rejects compute keys outside NvFractions mode, sets shareable, and makes compute keys immutable
+custom:
+  Author: "SiorMeir"
+  Issue: "2912"
