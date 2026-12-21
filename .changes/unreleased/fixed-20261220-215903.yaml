@@ -3,4 +3,4 @@ body: |-
   Use the remaining task ordering rules when both task priorities fail to parse as integers.
 custom:
   Author: "ycaptain"
-  Issue: "3100"
+  Issue: "3097"
