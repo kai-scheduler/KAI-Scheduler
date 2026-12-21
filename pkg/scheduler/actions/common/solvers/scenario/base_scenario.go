@@ -9,7 +9,9 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 )
 
@@ -145,18 +147,27 @@ func (s *BaseScenario) appendTasksAsVictimJob(
 
 	s.victimsJobsTaskGroups[job.UID] = append(s.victimsJobsTaskGroups[job.UID], job)
 
-	victimTasks := make([]*pod_info.PodInfo, 0)
 	victim, found := s.victims[job.UID]
-	if found {
-		victimTasks = victim.Tasks
+	if !found {
+		victim = &api.VictimInfo{Job: originalJob}
+		s.victims[job.UID] = victim
 	}
-	victimTasks = append(victimTasks, tasks...)
-
-	s.victims[job.UID] = &api.VictimInfo{
-		Job:   originalJob,
-		Tasks: victimTasks,
-	}
+	victim.Tasks = append(victim.Tasks, tasks...)
+	recordPipelinedVictimCharges(victim, tasks, originalJob.PodStatusIndex[pod_status.Pipelined])
 	return job
+}
+
+func recordPipelinedVictimCharges(victim *api.VictimInfo, tasks []*pod_info.PodInfo, pipelined pod_info.PodsMap) {
+	for _, task := range tasks {
+		original, found := pipelined[task.UID]
+		if !found {
+			continue
+		}
+		if victim.PipelinedBeforeSimulation == nil {
+			victim.PipelinedBeforeSimulation = make(map[common_info.PodID]resource_info.ResourceVector)
+		}
+		victim.PipelinedBeforeSimulation[task.UID] = original.AcceptedResourceVector.Clone()
+	}
 }
 
 func (s *BaseScenario) GetVictimJobRepresentativeById(victimPodInfo *pod_info.PodInfo) *podgroup_info.PodGroupInfo {
