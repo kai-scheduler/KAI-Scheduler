@@ -6,6 +6,9 @@ package ray
 import (
 	"testing"
 
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -155,27 +158,24 @@ func TestTaskOrderFn(t *testing.T) {
 	}
 }
 
-func TestNew(t *testing.T) {
-	p := New(nil)
-	if p == nil {
-		t.Fatal("New() returned nil")
-	}
-	if _, ok := p.(*rayPlugin); !ok {
-		t.Fatalf("New() returned %T, want *rayPlugin", p)
-	}
+func TestRayPluginSuite(t *testing.T) {
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "Ray Plugin Suite")
 }
 
-func TestName(t *testing.T) {
-	p := &rayPlugin{}
-	if got := p.Name(); got != "ray" {
-		t.Errorf("Name() = %q, want %q", got, "ray")
-	}
-}
+var _ = Describe("rayPlugin identity and lifecycle", func() {
+	It("New returns a rayPlugin", func() {
+		Expect(New(nil)).To(BeAssignableToTypeOf(&rayPlugin{}))
+	})
 
-func TestOnSessionClose(t *testing.T) {
-	p := &rayPlugin{}
-	p.OnSessionClose(nil)
-}
+	It("is named ray", func() {
+		Expect((&rayPlugin{}).Name()).To(Equal("ray"))
+	})
+
+	It("does nothing on session close", func() {
+		Expect(func() { (&rayPlugin{}).OnSessionClose(nil) }).NotTo(Panic())
+	})
+})
 
 func Test_rayPlugin_OnSessionOpen(t *testing.T) {
 	type fields struct {
