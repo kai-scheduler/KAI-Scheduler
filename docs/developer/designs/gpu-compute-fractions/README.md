@@ -164,6 +164,7 @@ A pod with only `gpu-fraction: "0.5"` is memory-only and behaves as today.
 
 - `node n1 does not support GPU compute fractions (sm-sharing)`: the compute condition is missing or not `True`.
 - `node n1 has no GPU with 2 free compute chunks`: other GPUs may have the memory, or the compute, but none has both.
+- `node n1 has no GPU with 25% free compute`: same cause under `time-slicing`, where the amount is a share in whole percents.
 - `node n1 GPUs have 8 compute chunks, requested 10`: the chunk count is node-specific, so admission cannot check it.
 
 ### Multi-device requests
@@ -266,7 +267,7 @@ W1 and W2 are retried every session; W2 clears when compute is released on a GPU
 
 - **Capacity** is the published chunk count under `sm-sharing`, and `100` (percent) under `time-slicing`.
 - **Charge** is the `request`. `limit` is never charged. Memory-only pods are charged zero. Pods that can burst and pods that cannot may share a GPU; all are charged their request.
-- **Fit.** `IsTaskFitOnGpuGroup` adds a compute check that mirrors the memory pipeline check: `capacity − allocated + releasing − r ≥ 0`. `EnoughIdleResourcesOnGpu` gets the same term without `releasing`, so a compute pod is never bound immediately onto compute still being released. The failure message is "enough GPU memory but not enough GPU compute".
+- **Fit.** `IsTaskFitOnGpuGroup` adds a compute check that mirrors the memory pipeline check: `capacity − allocated + releasing − r ≥ 0`. `EnoughIdleResourcesOnGpu` gets the same term without `releasing`, so a compute pod is never bound immediately onto compute still being released. The failure surfaces as the pending reason `no GPU with N free compute chunks` (see "Pending, with a reason" under User API).
 - **Pipelining.** Compute a terminating pod is releasing counts as free only for placement; the pending pod is pipelined onto it and bound once the releasing pod is gone.
 - **Burst is never allocated.** A workload bursting above its request holds no ledger entry for the excess. Giving the burst back when a new request lands is the runtime's job. This is unrelated to KAI's reclaim action.
 - **Topology pre-filter** (`AvailableSharedGPUFractions`) stays memory-based for the Alpha. For compute pods it can over-estimate free capacity in a domain: a wasted simulation, never a wrong placement.
