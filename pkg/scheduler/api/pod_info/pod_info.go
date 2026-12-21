@@ -99,6 +99,9 @@ type PodInfo struct {
 
 	FractionalGpuGroups []schedulingv1alpha2.FractionalGpuGroup
 
+	// GpuCompute is nil for a pod without compute keys.
+	GpuCompute *resources.GPUCompute
+
 	NUMAPlacement NUMAPlacement
 
 	NodeName        string
@@ -311,6 +314,7 @@ func (pi *PodInfo) Clone() *PodInfo {
 		VectorMap:              pi.VectorMap,
 		NUMAPlacement:          pi.NUMAPlacement.Clone(),
 		FractionalGpuGroups:    pi.FractionalGpuGroups,
+		GpuCompute:             pi.GpuCompute,
 		ResourceClaimInfo:      pi.ResourceClaimInfo.Clone(),
 		ExtendedResourceClaim:  pi.ExtendedResourceClaim,
 		ResourceRequestType:    pi.ResourceRequestType,
@@ -439,7 +443,7 @@ func (pi *PodInfo) ExtendedResourceClaimAllocation() *schedulingv1alpha2.Extende
 
 func (pi *PodInfo) GetSchedulingConstraintsSignature() common_info.SchedulingConstraintsSignature {
 	if pi.schedulingConstraintsSignature == "" {
-		pi.schedulingConstraintsSignature = schedulingConstraintsSignature(pi.Pod, pi.storageClaims)
+		pi.schedulingConstraintsSignature = schedulingConstraintsSignature(pi.Pod, pi.storageClaims, pi.GpuCompute)
 	}
 	return pi.schedulingConstraintsSignature
 }
@@ -542,6 +546,7 @@ func (pi *PodInfo) updatePodAdditionalFields(bindRequest *bindrequest_info.BindR
 		log.InfraLogger.Errorf("Failed to parse GPU fraction request for pod %s/%s: %s", pi.Pod.Namespace, pi.Pod.Name, err)
 	}
 	if gpuFractionReq != nil {
+		pi.GpuCompute = gpuFractionReq.Compute
 		if gpuFractionReq.Memory != nil {
 			pi.GpuRequirement = *resource_info.NewGpuResourceRequirementWithGpus(
 				0, gpuFractionReq.Memory.Value()/resources.BytesInMiB)

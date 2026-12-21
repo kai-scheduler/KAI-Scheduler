@@ -21,6 +21,8 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/api/constants"
 	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 func TestCheckMaxPodsWithGpuGroupReservation(t *testing.T) {
@@ -312,4 +314,113 @@ func errorString(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+func TestGpuComputeCapabilityFilter(t *testing.T) {
+	const chunks = "8"
+	nodeStates := []struct {
+		name         string
+		ready        v1.ConditionStatus
+		computeReady v1.ConditionStatus // empty means the condition is missing
+	}{
+		{"Ready=False, compute=True", v1.ConditionFalse, v1.ConditionTrue},
+		{"Ready=False, compute missing", v1.ConditionFalse, ""},
+		{"Ready=True, compute missing", v1.ConditionTrue, ""},
+		{"Ready=True, compute=False", v1.ConditionTrue, v1.ConditionFalse},
+		{"Ready=True, compute=True", v1.ConditionTrue, v1.ConditionTrue},
+	}
+
+	for _, state := range nodeStates {
+		for _, chunkCount := range []string{"", chunks, "0", "many"} {
+			conditionsOk := state.ready == v1.ConditionTrue && state.computeReady == v1.ConditionTrue
+			chunksOk := chunkCount == chunks
+			pods := []struct {
+				name string
+				task *pod_info.PodInfo
+				// ok is whether the pod fits the node. Memory-only pods fail with the Ready condition's own error.
+				ok  bool
+				err string
+			}{
+				{"memory-only", newNvFractionsTask(t, ""), state.ready == v1.ConditionTrue, ""},
+				{"sm-sharing compute", newNvFractionsTask(t, schedulingv1alpha2.GPUComputeSharingModeSMSharing),
+					conditionsOk && chunksOk, "node n1 does not support GPU compute fractions (sm-sharing)"},
+				{"time-slicing compute", newNvFractionsTask(t, schedulingv1alpha2.GPUComputeSharingModeTimeSlicing),
+					conditionsOk, "node n1 does not support GPU compute fractions (time-slicing)"},
+			}
+			for _, pod := range pods {
+				name := fmt.Sprintf("%s/%s/chunks=%q", pod.name, state.name, chunkCount)
+				t.Run(name, func(t *testing.T) {
+					node := newComputeNode("n1", state.ready, state.computeReady, chunkCount)
+					ssn := newSessionWithMode(kaiv1common.GpuSharingModeNvFractions)
+
+					computeErr := checkNvFractionalGPUComputeCapability(pod.task, node, isNvFractionsMode(ssn))
+					readyErr := checkNvFractionalGPUReadyCondition(pod.task, node, isNvFractionsMode(ssn))
+					fits := computeErr == nil && readyErr == nil
+					if fits != pod.ok {
+						t.Fatalf("fits = %v, want %v (compute error: %v, ready error: %v)",
+							fits, pod.ok, computeErr, readyErr)
+					}
+					if pod.task.GpuCompute != nil && !pod.ok {
+						fitErr, isFitErr := computeErr.(*common_info.TasksFitError)
+						if !isFitErr || len(fitErr.Reasons) != 1 || fitErr.Reasons[0] != pod.err {
+							t.Fatalf("compute error = %v, want fit error %q", computeErr, pod.err)
+						}
+					}
+					if pod.task.GpuCompute == nil && computeErr != nil {
+						t.Fatalf("memory-only pod got compute error %q", computeErr)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestGpuComputeCapabilityFilterIgnoredOutsideNvFractionsMode(t *testing.T) {
+	task := newNvFractionsTask(t, schedulingv1alpha2.GPUComputeSharingModeSMSharing)
+	node := newComputeNode("n1", v1.ConditionFalse, "", "")
+	if err := checkNvFractionalGPUComputeCapability(task, node, false); err != nil {
+		t.Fatalf("unexpected error outside NvFractions mode: %v", err)
+	}
+}
+
+func newComputeNode(
+	name string, ready, computeReady v1.ConditionStatus, chunks string,
+) *node_info.NodeInfo {
+	node := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{}}}
+	if ready != "" {
+		node.Status.Conditions = append(node.Status.Conditions,
+			v1.NodeCondition{Type: fractionalGPUReadyConditionType, Status: ready})
+	}
+	if computeReady != "" {
+		node.Status.Conditions = append(node.Status.Conditions,
+			v1.NodeCondition{Type: fractionalGPUComputeReadyConditionType, Status: computeReady})
+	}
+	if chunks != "" {
+		node.Labels[constants.NvidiaGpuComputeChunks] = chunks
+	}
+	return node_info.NewNodeInfo(node, nil, resource_info.NewResourceVectorMap())
+}
+
+// newNvFractionsTask builds a task from a real pod so the compute is parsed from its annotations.
+// An empty mode means a memory-only pod.
+func newNvFractionsTask(t *testing.T, mode schedulingv1alpha2.GPUComputeSharingMode) *pod_info.PodInfo {
+	t.Helper()
+	annotations := map[string]string{
+		resources.CalcGpuFractionAnnotationForContainer("main"): "1Gi",
+	}
+	if mode != "" {
+		annotations[resources.CalcGpuComputeSharingModeAnnotationForContainer("main")] = string(mode)
+		annotations[constants.NvFractionsAnnotationPrefix+"main"+constants.GpuComputeRequestSuffix] = "2"
+		if mode == schedulingv1alpha2.GPUComputeSharingModeTimeSlicing {
+			annotations[constants.NvFractionsAnnotationPrefix+"main"+constants.GpuComputeRequestSuffix] = "0.25"
+		}
+	}
+	task := pod_info.NewTaskInfo(&v1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "ns", Annotations: annotations},
+		Spec:       v1.PodSpec{Containers: []v1.Container{{Name: "main"}}},
+	}, resource_info.NewResourceVectorMap())
+	if !task.IsSharedGPURequest() || (mode != "") != (task.GpuCompute != nil) {
+		t.Fatalf("unexpected task: shared=%v compute=%v", task.IsSharedGPURequest(), task.GpuCompute)
+	}
+	return task
 }
