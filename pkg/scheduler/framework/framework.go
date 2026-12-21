@@ -62,11 +62,25 @@ func OpenSession(cache cache.Cache, config *conf.SchedulerConfiguration,
 		}
 	}
 
+	ssn.RunAfterSessionOpen()
 	if err := ssn.ValidateScenarioGeneratorBudgetKeys(); err != nil {
 		return nil, err
 	}
 
 	return ssn, nil
+}
+
+// AfterSessionOpen schedules work that depends on callbacks registered by later plugins.
+func (ssn *Session) AfterSessionOpen(fn func()) {
+	ssn.afterSessionOpen = append(ssn.afterSessionOpen, fn)
+}
+
+// RunAfterSessionOpen runs the callbacks once, in registration order, before the first action.
+func (ssn *Session) RunAfterSessionOpen() {
+	for _, fn := range ssn.afterSessionOpen {
+		fn()
+	}
+	ssn.afterSessionOpen = nil
 }
 
 func CloseSession(ssn *Session) {
