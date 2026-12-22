@@ -2062,8 +2062,6 @@ func TestNodeInfo_GetGpuMemoryFractionalOnNode(t *testing.T) {
 	}
 }
 
-// Converting the bound 55% share back to MiB and rounding a second time
-// can charge 56% at queue admission, rejecting a task that fits its quota.
 func TestNodeInfo_GetRequiredInitQuotaCountsTheChargedShareOfGpuMemory(t *testing.T) {
 	vectorMap := resource_info.NewResourceVectorMap()
 	node := &NodeInfo{MemoryOfEveryGpuOnNode: 81920, GpuMemorySynced: true, VectorMap: vectorMap}
@@ -2071,13 +2069,91 @@ func TestNodeInfo_GetRequiredInitQuotaCountsTheChargedShareOfGpuMemory(t *testin
 		task := &pod_info.PodInfo{
 			Status:              pod_status.Running,
 			ResourceRequestType: pod_info.RequestTypeGpuMemory,
-			GpuRequirement:      *resource_info.NewGpuResourceRequirementWithMultiFraction(devices, 0, 45000),
+			GpuRequirement:      *resource_info.NewGpuResourceRequirementWithMultiFraction(devices, 0, 45056),
 			ResReqVector:        resource_info.NewResourceVector(vectorMap),
 			VectorMap:           vectorMap,
 		}
 		checked := node.GetRequiredInitQuota(task).Get(resource_info.GPUIndex)
 		node.setAcceptedResources(task)
 		charged := task.AcceptedResourceVector.Get(resource_info.GPUIndex)
-		assert.InDelta(t, charged, checked, 1e-9, "quota for %d devices", devices)
+		assert.Equal(t, 0.55*float64(devices), checked, "quota for %d devices", devices)
+		assert.Equal(t, charged, checked)
 	}
+}
+
+func TestNodeInfo_GpuMemoryUsesBoundLimit(t *testing.T) {
+	const group = "g0"
+	vectorMap := resource_info.NewResourceVectorMap()
+	device := common_info.BuildNode("node1", common_info.BuildResourceListWithGPU("1", "1Gi", "1"))
+	device.Labels[GpuMemoryLabel] = "81920"
+	affinity := pod_affinity.NewMockNodePodAffinityInfo(NewController(t))
+	node := NewNodeInfo(device, affinity, vectorMap)
+
+	// 45,000 MiB rounds up to 55%, leaving exactly 36,864 MiB on this device.
+	pod := common_info.BuildPod("default", "running", device.Name, v1.PodRunning, nil, nil,
+		map[string]string{commonconstants.GPUGroup: group},
+		map[string]string{commonconstants.GpuMemory: "45000", commonconstants.PodGroupAnnotationForPod: "pg"})
+	task := pod_info.NewTaskInfo(pod, vectorMap)
+	affinity.EXPECT().AddPod(pod)
+	affinity.EXPECT().RemovePod(pod)
+	if err := node.AddTask(task); err != nil {
+		t.Fatal(err)
+	}
+
+	assert.Equal(t, int64(45000), node.GetResourceGpuMemory(&task.GpuRequirement))
+	assert.Equal(t, 0.55, node.GetRequiredInitQuota(task).Get(resource_info.GPUIndex))
+	assert.Equal(t, 0.55, task.AcceptedGpuRequirement.GpuFractionalPortion())
+	assert.Equal(t, int64(45056), node.UsedSharedGPUsMemory[group])
+	assert.Equal(t, int64(45056), node.AllocatedSharedGPUsMemory[group])
+	_, idleMiB := node.GetSumOfIdleGPUs()
+	assert.Equal(t, int64(36864), idleMiB)
+	assert.True(t, node.EnoughIdleResourcesOnGpu(resource_info.NewGpuResourceRequirementWithGpus(0, 36864), group))
+	assert.False(t, node.EnoughIdleResourcesOnGpu(resource_info.NewGpuResourceRequirementWithGpus(0, 36865), group))
+
+	if err := node.RemoveTask(task); err != nil {
+		t.Fatal(err)
+	}
+	assert.Zero(t, node.UsedSharedGPUsMemory[group])
+	assert.Zero(t, node.AllocatedSharedGPUsMemory[group])
+}
+
+func TestNodeInfo_GpuMemoryPipelineRollback(t *testing.T) {
+	const group = "g0"
+	device := common_info.BuildNode("node1", common_info.BuildResourceListWithGPU("1", "1Gi", "1"))
+	device.Labels[GpuMemoryLabel] = "81920"
+	node := NewNodeInfo(device, nil, resource_info.NewResourceVectorMap())
+
+	// Keep the group partially occupied. A fully releasing GPU is assigned a new group.
+	running := &pod_info.PodInfo{
+		Status:         pod_status.Running,
+		GpuRequirement: *resource_info.NewGpuResourceRequirementWithGpus(0.4, 0),
+	}
+	node.addSharedGPUTaskResourcesPerPodGroup(running, group)
+
+	// Different requests reserve the same 55% share. Pipelining the second
+	// should consume all of the first pod's release until rollback.
+	releasing := &pod_info.PodInfo{
+		Status:         pod_status.Releasing,
+		GpuRequirement: *resource_info.NewGpuResourceRequirementWithGpus(0, 45000),
+	}
+	next := &pod_info.PodInfo{
+		Status:         pod_status.Pipelined,
+		GpuRequirement: *resource_info.NewGpuResourceRequirementWithGpus(0, 44900),
+	}
+
+	node.addSharedGPUTaskResourcesPerPodGroup(releasing, group)
+	assert.Equal(t, int64(45056), node.ReleasingSharedGPUsMemory[group])
+	assert.False(t, node.EnoughIdleResourcesOnGpu(&next.GpuRequirement, group))
+	assert.True(t, node.enoughResourcesOnGpu(&next.GpuRequirement, group))
+	node.addSharedGPUTaskResourcesPerPodGroup(next, group)
+	assert.Zero(t, node.ReleasingSharedGPUsMemory[group])
+	assert.Zero(t, node.ReleasingVector.Get(resource_info.GPUIndex))
+
+	node.removeSharedTaskResourcesPerPodGroup(next, group)
+	assert.Equal(t, int64(45056), node.ReleasingSharedGPUsMemory[group])
+	assert.Zero(t, node.ReleasingVector.Get(resource_info.GPUIndex))
+	node.removeSharedTaskResourcesPerPodGroup(releasing, group)
+	assert.Zero(t, node.ReleasingSharedGPUsMemory[group])
+	assert.Equal(t, int64(32768), node.AllocatedSharedGPUsMemory[group])
+	assert.Equal(t, int64(32768), node.UsedSharedGPUsMemory[group])
 }

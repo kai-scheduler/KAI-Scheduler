@@ -725,10 +725,12 @@ func (ni *NodeInfo) GetNumberOfGPUsInNode() int64 {
 	return int64(numberOfGPUs)
 }
 
-// GetResourceGpuMemory counts the per-device limit enforced by the binder.
-// Raw gpu-memory requests can fit even when their rounded portions overfill the device.
 func (ni *NodeInfo) GetResourceGpuMemory(res *resource_info.GpuResourceRequirement) int64 {
-	return int64(float64(ni.MemoryOfEveryGpuOnNode) * ni.getResourceGpuPortion(res))
+	if res.GpuMemory() > 0 {
+		return res.GpuMemory()
+	} else {
+		return int64(res.GpuFractionalPortion() * float64(ni.MemoryOfEveryGpuOnNode))
+	}
 }
 
 func (ni *NodeInfo) getResourceGpuPortion(res *resource_info.GpuResourceRequirement) float64 {
@@ -806,11 +808,6 @@ func (ni *NodeInfo) GetRequiredInitQuota(pi *pod_info.PodInfo) resource_info.Res
 	result := pi.ResReqVector.Clone()
 	if len(pi.GpuRequirement.MigResources()) != 0 {
 		result.Set(resource_info.GPUIndex, pi.GpuRequirement.GetGpusQuota())
-	} else if pi.GpuRequirement.GpuMemory() > 0 {
-		// Reuse the bound portion. Converting the rounded limit back to a
-		// portion can round it up a second time at a quota boundary.
-		portion := ni.getResourceGpuPortion(&pi.GpuRequirement)
-		result.Set(resource_info.GPUIndex, float64(pi.GpuRequirement.GetNumOfGpuDevices())*portion)
 	} else {
 		result.Set(resource_info.GPUIndex, float64(pi.GpuRequirement.GetNumOfGpuDevices())*ni.getGpuMemoryFractionalOnNode(ni.GetResourceGpuMemory(&pi.GpuRequirement)))
 	}
