@@ -124,6 +124,7 @@ func (r *Reclaimable) reclaimableBySteadyFairShare(
 	involvedResourcesByQueue := map[common_info.QueueID]map[rs.ResourceName]any{}
 	remaining := map[common_info.QueueID]queueUsage{}
 	reclaimees := map[common_info.QueueID]*rs.QueueAttributes{}
+	takesRunningPods := map[common_info.QueueID]bool{}
 	for reclaimeeQueueID, batches := range reclaimeeResourcesByQueue {
 		reclaimerQueue, reclaimeeQueue := r.getLeveledQueues(queues, reclaimer.Queue, reclaimeeQueueID)
 		if reclaimerQueue == nil || reclaimeeQueue == nil ||
@@ -134,13 +135,14 @@ func (r *Reclaimable) reclaimableBySteadyFairShare(
 		remainingQueueUsage(remaining, reclaimeeQueue)
 		for _, batch := range batches {
 			subtractReclaimedResources(queues, remaining, reclaimeeQueueID, batch, reclaimer.VectorMap)
+			takesRunningPods[reclaimeeQueue.UID] = takesRunningPods[reclaimeeQueue.UID] || batch.NonPipelined != nil
 		}
 		for queue, ok := queues[reclaimeeQueueID]; ok; queue, ok = queues[queue.ParentQueue] {
 			involvedResourcesByQueue[queue.UID] = maps.Clone(involvedResources)
 		}
 	}
 	for _, reclaimeeQueue := range reclaimees {
-		kept := remaining[reclaimeeQueue.UID].allocated
+		kept := eligibleUsage(remaining[reclaimeeQueue.UID], takesRunningPods[reclaimeeQueue.UID])
 		if !strategies.ReclaimeeKeepsSteadyFairShare(reclaimeeQueue, kept) {
 			log.InfraLogger.V(6).Do(func() {
 				log.InfraLogger.Infof("Steady fair-share reclaim for <%s/%s> would leave queue <%s> with <%s>, "+
@@ -222,21 +224,27 @@ func (r *Reclaimable) canReclaimBatch(
 	usage queueUsage,
 	batch VictimResources,
 ) bool {
-	eligibleUsage := usage.allocated
-	if batch.NonPipelined != nil && usage.pipelined != nil {
-		eligibleUsage = usage.allocated.Clone()
-		eligibleUsage.Sub(usage.pipelined)
-	}
+	eligible := eligibleUsage(usage, batch.NonPipelined != nil)
 	if strategies.FitsReclaimStrategy(reclaimer.RequiredResources, reclaimer.VectorMap, reclaimerQueue, reclaimeeQueue,
-		eligibleUsage, r.queuePriorityInQuotaReclaim) {
+		eligible, r.queuePriorityInQuotaReclaim) {
 		return true
 	}
 
 	log.InfraLogger.V(7).Do(func() {
 		log.InfraLogger.Infof("Queue <%s> cannot be reclaimed: eligible usage <%s>, total usage <%s>, deserved <%s>, fair share <%s>",
-			reclaimeeQueue.Name, eligibleUsage, usage.allocated, reclaimeeQueue.GetDeservedShare(), reclaimeeQueue.GetFairShare())
+			reclaimeeQueue.Name, eligible, usage.allocated, reclaimeeQueue.GetDeservedShare(), reclaimeeQueue.GetFairShare())
 	})
 	return false
+}
+
+// eligibleUsage leaves a queue's pipelined resources out of its usage when running pods are taken from it.
+func eligibleUsage(usage queueUsage, takesRunningPods bool) rs.ResourceQuantities {
+	if !takesRunningPods || usage.pipelined == nil {
+		return usage.allocated
+	}
+	eligible := usage.allocated.Clone()
+	eligible.Sub(usage.pipelined)
+	return eligible
 }
 
 func subtractReclaimedResources(

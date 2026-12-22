@@ -1310,6 +1310,17 @@ var _ = Describe("Reclaimable - Steady fair-share reclaim", func() {
 		Expect(steady().Reclaimable(queues, reclaimerInfo, victims(6, 4))).To(BeTrue()) // 100 left
 	})
 
+	It("does not count the victim's queue's pipelined GPUs toward its steady fair share when taking running pods", func() {
+		queues["reclaimer"].GPU.Allocated, queues["reclaimer"].GPU.FairShare = 80, 96 // ends within its own
+		victim := &queues["victim"].GPU
+		victim.Allocated, victim.FairShare, victim.Pipelined = 120, 120, 10
+		Expect(steady().Reclaimable(queues, reclaimerInfo, victims(16))).To(BeFalse()) // 94 running left
+		pipelined := map[common_info.QueueID][]VictimResources{
+			"victim": {{Pipelined: resource_info.NewResource(0, 0, 10).ToVector(testVectorMap)}},
+		}
+		Expect(steady().Reclaimable(queues, reclaimerInfo, pipelined)).To(BeTrue()) // no running pod taken
+	})
+
 	It("needs the reclaimer's queue below its steady fair share", func() {
 		queues["reclaimer"].GPU.Allocated, queues["reclaimer"].GPU.FairShare = 100, 116
 		Expect(steady().Reclaimable(queues, reclaimerInfo, victims(16))).To(BeFalse())
