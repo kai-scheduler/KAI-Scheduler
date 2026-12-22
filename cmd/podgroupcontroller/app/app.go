@@ -6,9 +6,9 @@ package app
 import (
 	"context"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	commonresources "github.com/kai-scheduler/KAI-scheduler/pkg/common/resources"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgroupcontroller/controllers"
+	"github.com/kai-scheduler/api/scheduling/v2alpha2"
+	commonresources "github.com/kai-scheduler/api/utilities/resources"
 
 	v1 "k8s.io/api/core/v1"
 	schedulingv1 "k8s.io/api/scheduling/v1"
@@ -32,6 +32,7 @@ import (
 
 const (
 	schedulerNameField = "spec.schedulerName"
+	podPhaseField      = "status.phase"
 )
 
 var (
@@ -48,8 +49,8 @@ func init() {
 	// +kubebuilder:scaffold:scheme
 }
 
-// +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 
 func Run(options *Options, config *rest.Config, ctx context.Context) error {
 	config.QPS = float32(options.Qps)
@@ -59,21 +60,9 @@ func Run(options *Options, config *rest.Config, ctx context.Context) error {
 	draAPIVersion := commonresources.DetectDRAAPIVersion(draClient)
 	setupLog.Info("Detected DRA API version", "version", draAPIVersion)
 
-	schedulerSelector := fields.Set{schedulerNameField: options.SchedulerName}.AsSelector()
-	cacheOptions := cache.Options{}
-	cacheOptions.ByObject = map[client.Object]cache.ByObject{
-		&v1.Pod{}:                     {Field: schedulerSelector},
-		&v1.Node{}:                    {},
-		&schedulingv1.PriorityClass{}: {},
-		&v2alpha2.PodGroup{}:          {},
-	}
-	if cacheObj := commonresources.DRACacheObject(draAPIVersion); cacheObj != nil {
-		cacheOptions.ByObject[cacheObj] = cache.ByObject{}
-	}
-
 	mgr, err := ctrl.NewManager(config, ctrl.Options{
 		Scheme:                 scheme,
-		Cache:                  cacheOptions,
+		Cache:                  getCacheOptions(options.SchedulerName, draAPIVersion),
 		HealthProbeBindAddress: options.ProbeAddr,
 		LeaderElection:         options.EnableLeaderElection,
 		LeaderElectionID:       "o1x22tjj.kai.scheduler",
@@ -130,4 +119,22 @@ func Run(options *Options, config *rest.Config, ctx context.Context) error {
 	}
 
 	return nil
+}
+
+func getCacheOptions(schedulerName, draAPIVersion string) cache.Options {
+	podSelector := fields.AndSelectors(
+		fields.OneTermEqualSelector(schedulerNameField, schedulerName),
+		fields.OneTermNotEqualSelector(podPhaseField, string(v1.PodFailed)),
+	)
+	cacheOptions := cache.Options{}
+	cacheOptions.ByObject = map[client.Object]cache.ByObject{
+		&v1.Pod{}:                     {Field: podSelector},
+		&v1.Node{}:                    {},
+		&schedulingv1.PriorityClass{}: {},
+		&v2alpha2.PodGroup{}:          {},
+	}
+	if cacheObj := commonresources.DRACacheObject(draAPIVersion); cacheObj != nil {
+		cacheOptions.ByObject[cacheObj] = cache.ByObject{}
+	}
+	return cacheOptions
 }

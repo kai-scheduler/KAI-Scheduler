@@ -21,27 +21,29 @@ package pod_info
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	v1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/types"
 	clientcache "k8s.io/client-go/tools/cache"
+	resourcehelpers "k8s.io/component-helpers/resource"
 
-	schedulingv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/resources"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/storageclaim_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	commonconstants "github.com/kai-scheduler/api/constants"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 const (
-	GpuMemoryAnnotationName            = "gpu-memory"
 	GPUGroup                           = "runai-gpu-group"
 	ReceivedResourceTypeAnnotationName = "received-resource-type"
 	WholeGpuIndicator                  = "-2"
@@ -64,6 +66,11 @@ const (
 	ReceivedTypeRegular     ResourceReceivedType = "Regular"
 	ReceivedTypeNone        ResourceReceivedType = ""
 )
+
+type ExtendedResourceClaim struct {
+	UID        types.UID
+	Allocation *schedulingv1alpha2.ExtendedResourceClaimAllocation
+}
 
 type PodsMap map[common_info.PodID]*PodInfo
 
@@ -90,16 +97,24 @@ type PodInfo struct {
 
 	schedulingConstraintsSignature common_info.SchedulingConstraintsSignature
 
-	GPUGroups []string
+	FractionalGpuGroups []schedulingv1alpha2.FractionalGpuGroup
+
+	NUMAPlacement NUMAPlacement
 
 	NodeName        string
 	Status          pod_status.PodStatus
 	IsVirtualStatus bool
 	IsLegacyMIGtask bool
+	// IsResizeStandIn marks a pending copy of a running pod with a deferred resize; it is never placed.
+	IsResizeStandIn bool
+	// HasDRAGPUClaim marks a pod that references a GPU ResourceClaim, admin access claims included.
+	HasDRAGPUClaim bool
 
 	BindRequest *bindrequest_info.BindRequestInfo
 
 	ResourceClaimInfo bindrequest_info.ResourceClaimInfo
+
+	ExtendedResourceClaim *ExtendedResourceClaim
 
 	// OwnedStorageClaims are StorageClaims that are owned exclusively by the pod, and we can count on them being deleted
 	// if the pod is evicted
@@ -110,6 +125,12 @@ type PodInfo struct {
 	storageClaims map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo
 
 	Pod *v1.Pod
+}
+
+type TaskInfoOptions struct {
+	BindRequest               *bindrequest_info.BindRequestInfo
+	DraPodClaims              []*resourceapi.ResourceClaim
+	StuckInReleasingThreshold time.Duration
 }
 
 func (pi *PodInfo) GetAllStorageClaims() map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo {
@@ -168,19 +189,18 @@ func (pi *PodInfo) UpsertStorageClaim(claimInfo *storageclaim_info.StorageClaimI
 	pi.storageClaims[claimInfo.Key] = claimInfo
 }
 
-func NewTaskInfo(pod *v1.Pod, draPodClaims []*resourceapi.ResourceClaim, vectorMap *resource_info.ResourceVectorMap) *PodInfo {
-	return NewTaskInfoWithBindRequest(pod, nil, draPodClaims, vectorMap)
-}
+func NewTaskInfo(pod *v1.Pod, vectorMap *resource_info.ResourceVectorMap, opts ...TaskInfoOptions) *PodInfo {
+	options := TaskInfoOptions{StuckInReleasingThreshold: commonconstants.DefaultStuckInReleasingThreshold}
+	options.ApplyOptions(opts...)
 
-func NewTaskInfoWithBindRequest(pod *v1.Pod, bindRequest *bindrequest_info.BindRequestInfo, draPodClaims []*resourceapi.ResourceClaim, vectorMap *resource_info.ResourceVectorMap) *PodInfo {
 	initResreq := getPodResourceRequest(pod)
 
 	nodeName := pod.Spec.NodeName
-	if nodeName == "" && bindRequest != nil {
-		nodeName = bindRequest.BindRequest.Spec.SelectedNode
+	if nodeName == "" && options.BindRequest != nil {
+		nodeName = options.BindRequest.BindRequest.Spec.SelectedNode
 	}
 
-	resourceClaimInfo, err := resourceClaimInfoFromPodClaims(draPodClaims, pod, bindRequest)
+	resourceClaimInfo, err := resourceClaimInfoFromPodClaims(options.DraPodClaims, pod, options.BindRequest)
 	if err != nil {
 		log.InfraLogger.Errorf("PodInfo ctor failure - failed to calculate resource claim info for pod %s/%s: %v", pod.Namespace, pod.Name, err)
 	}
@@ -192,7 +212,7 @@ func NewTaskInfoWithBindRequest(pod *v1.Pod, bindRequest *bindrequest_info.BindR
 		Namespace:                      pod.Namespace,
 		SubGroupName:                   pod.Labels[commonconstants.SubGroupLabelKey],
 		NodeName:                       nodeName,
-		Status:                         getTaskStatus(pod, bindRequest),
+		Status:                         getTaskStatus(pod, options.BindRequest, options.StuckInReleasingThreshold),
 		IsVirtualStatus:                false,
 		IsLegacyMIGtask:                false,
 		Pod:                            pod,
@@ -201,17 +221,16 @@ func NewTaskInfoWithBindRequest(pod *v1.Pod, bindRequest *bindrequest_info.BindR
 		ResReqVector:                   initResreq.ToVector(vectorMap),
 		AcceptedResourceVector:         resource_info.NewResourceVector(vectorMap),
 		VectorMap:                      vectorMap,
-		GPUGroups:                      []string{},
 		ResourceRequestType:            RequestTypeRegular,
 		ResourceReceivedType:           ReceivedTypeNone,
-		BindRequest:                    bindRequest,
+		BindRequest:                    options.BindRequest,
 		ResourceClaimInfo:              resourceClaimInfo,
 		schedulingConstraintsSignature: "",
 		storageClaims:                  map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo{},
 		ownedStorageClaims:             map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo{},
 	}
 
-	podInfo.updatePodAdditionalFields(bindRequest, draPodClaims...)
+	podInfo.updatePodAdditionalFields(options.BindRequest, options.DraPodClaims...)
 
 	return podInfo
 }
@@ -243,6 +262,11 @@ func resourceClaimInfoFromPodClaims(draPodClaims []*resourceapi.ResourceClaim, p
 			if podClaim.ResourceClaimTemplateName != nil {
 				continue // The dra controller might not have created the claim yet - this is a valid state. The will fail on the dra plugin.
 			}
+			if pod.DeletionTimestamp != nil {
+				// A terminating pod can outlive its claim, e.g. one garbage-collected with another pod.
+				log.InfraLogger.Warningf("Claim %s of terminating pod %s/%s not found", podClaim.Name, pod.Namespace, pod.Name)
+				continue
+			}
 			return resourceClaimInfo, fmt.Errorf("PodInfo ctor failure - failed to get claim from draPodClaimsMap for pod %s/%s, claim %s", pod.Namespace, pod.Name, podClaim.Name)
 		}
 		resourceClaimInfo[podClaim.Name] = &schedulingv1alpha2.ResourceClaimAllocation{
@@ -264,11 +288,8 @@ func (pi *PodInfo) SetVectorMap(vectorMap *resource_info.ResourceVectorMap) {
 	// AcceptedResourceVector stays as-is since it's set by setAcceptedResources
 }
 
+// Clone shares ResReqVector and GpuRequirement, which are only set while building the pod info.
 func (pi *PodInfo) Clone() *PodInfo {
-	var resReqVectorClone resource_info.ResourceVector
-	if pi.ResReqVector != nil {
-		resReqVectorClone = pi.ResReqVector.Clone()
-	}
 	var acceptedResourceVectorClone resource_info.ResourceVector
 	if pi.AcceptedResourceVector != nil {
 		acceptedResourceVectorClone = pi.AcceptedResourceVector.Clone()
@@ -283,20 +304,70 @@ func (pi *PodInfo) Clone() *PodInfo {
 		NodeName:               pi.NodeName,
 		Status:                 pi.Status,
 		Pod:                    pi.Pod,
-		GpuRequirement:         *pi.GpuRequirement.Clone(),
+		GpuRequirement:         pi.GpuRequirement,
 		AcceptedGpuRequirement: *pi.AcceptedGpuRequirement.Clone(),
-		ResReqVector:           resReqVectorClone,
+		ResReqVector:           pi.ResReqVector,
 		AcceptedResourceVector: acceptedResourceVectorClone,
 		VectorMap:              pi.VectorMap,
-		GPUGroups:              pi.GPUGroups,
+		NUMAPlacement:          pi.NUMAPlacement.Clone(),
+		FractionalGpuGroups:    pi.FractionalGpuGroups,
 		ResourceClaimInfo:      pi.ResourceClaimInfo.Clone(),
+		ExtendedResourceClaim:  pi.ExtendedResourceClaim,
 		ResourceRequestType:    pi.ResourceRequestType,
 		ResourceReceivedType:   pi.ResourceReceivedType,
 		IsVirtualStatus:        pi.IsVirtualStatus,
 		IsLegacyMIGtask:        pi.IsLegacyMIGtask,
+		IsResizeStandIn:        pi.IsResizeStandIn,
+		HasDRAGPUClaim:         pi.HasDRAGPUClaim,
 		storageClaims:          pi.storageClaims,
 		ownedStorageClaims:     pi.ownedStorageClaims,
 	}
+}
+
+func (pi *PodInfo) SetFractionalGpuGroups(fractionalGpuGroups []schedulingv1alpha2.FractionalGpuGroup) {
+	if len(fractionalGpuGroups) == 0 {
+		pi.FractionalGpuGroups = nil
+		return
+	}
+	pi.FractionalGpuGroups = fractionalGpuGroups
+}
+
+func (pi *PodInfo) SetGPUGroupIDs(gpuGroups []string) {
+	pi.SetFractionalGpuGroups(schedulingv1alpha2.NewFractionalGpuGroups(
+		gpuGroups,
+		pi.RequestedGPUComputeSharingMode(),
+	))
+}
+
+func (pi *PodInfo) GPUGroupIDs() []string {
+	fractionalGpuGroups := pi.FractionalGpuGroupsOrDefault()
+	if len(fractionalGpuGroups) == 0 {
+		return nil
+	}
+	gpuGroups := make([]string, 0, len(fractionalGpuGroups))
+	for _, fractionalGpuGroup := range fractionalGpuGroups {
+		gpuGroups = append(gpuGroups, fractionalGpuGroup.ID)
+	}
+	return gpuGroups
+}
+
+func (pi *PodInfo) RequestedGPUComputeSharingMode() schedulingv1alpha2.GPUComputeSharingMode {
+	if pi.Pod == nil {
+		return schedulingv1alpha2.GPUComputeSharingModeTimeSlicing
+	}
+	_, rawMode, _ := resources.ExtractGpuComputeSharingModeAnnotation(pi.Pod)
+	return schedulingv1alpha2.DefaultGPUComputeSharingMode(schedulingv1alpha2.GPUComputeSharingMode(rawMode))
+}
+
+func (pi *PodInfo) FractionalGpuGroupsOrDefault() []schedulingv1alpha2.FractionalGpuGroup {
+	if len(pi.FractionalGpuGroups) > 0 {
+		fractionalGpuGroups := make([]schedulingv1alpha2.FractionalGpuGroup, 0, len(pi.FractionalGpuGroups))
+		for _, fractionalGpuGroup := range pi.FractionalGpuGroups {
+			fractionalGpuGroups = append(fractionalGpuGroups, fractionalGpuGroup.WithDefaults())
+		}
+		return fractionalGpuGroups
+	}
+	return nil
 }
 
 func (pi PodInfo) String() string {
@@ -328,7 +399,7 @@ func (pi *PodInfo) IsMigCandidate() bool {
 	return pi.ResourceRequestType == RequestTypeMigInstance
 }
 
-func (pi *PodInfo) IsMemoryRequest() bool {
+func (pi *PodInfo) IsGpuMemoryRequest() bool {
 	return pi.ResourceRequestType == RequestTypeGpuMemory
 }
 
@@ -337,7 +408,7 @@ func (pi *PodInfo) IsRegularGPURequest() bool {
 }
 
 func (pi *PodInfo) IsSharedGPURequest() bool {
-	return pi.IsFractionRequest() || pi.IsMemoryRequest()
+	return pi.IsFractionRequest() || pi.IsGpuMemoryRequest()
 }
 
 func (pi *PodInfo) IsSharedGPUAllocation() bool {
@@ -345,12 +416,25 @@ func (pi *PodInfo) IsSharedGPUAllocation() bool {
 }
 
 func (pi *PodInfo) IsCPUOnlyRequest() bool {
-	return !pi.IsRequireAnyKindOfGPU()
+	return !pi.requiresGPUCapacity()
 }
 
-func (pi *PodInfo) IsRequireAnyKindOfGPU() bool {
+// RequiresGPUNode is true for GPU requests and for pods holding a GPU claim that requests no GPU,
+// such as an admin access claim, whose device can still only be on a GPU node.
+func (pi *PodInfo) RequiresGPUNode() bool {
+	return pi.requiresGPUCapacity() || pi.HasDRAGPUClaim
+}
+
+func (pi *PodInfo) requiresGPUCapacity() bool {
 	return pi.GpuRequirement.GPUs() > 0 || pi.GpuRequirement.GetDraGpusCount() > 0 ||
-		pi.IsMemoryRequest() || pi.IsMigProfileRequest()
+		pi.IsGpuMemoryRequest() || pi.IsMigProfileRequest()
+}
+
+func (pi *PodInfo) ExtendedResourceClaimAllocation() *schedulingv1alpha2.ExtendedResourceClaimAllocation {
+	if pi.ExtendedResourceClaim == nil {
+		return nil
+	}
+	return pi.ExtendedResourceClaim.Allocation
 }
 
 func (pi *PodInfo) GetSchedulingConstraintsSignature() common_info.SchedulingConstraintsSignature {
@@ -371,27 +455,22 @@ func PodKey(pod *v1.Pod) common_info.PodID {
 
 func getPodGroupID(pod *v1.Pod) common_info.PodGroupID {
 	if gn, found := pod.Annotations[commonconstants.PodGroupAnnotationForPod]; found && len(gn) != 0 {
-		return common_info.PodGroupID(gn)
+		return common_info.NewPodGroupID(pod.Namespace, gn)
 	}
 
 	return ""
 }
 
 func getPodResourceRequest(pod *v1.Pod) *resource_info.ResourceRequirements {
-	result := getPodResourceWithoutInitContainers(pod)
-
-	// take max_resource(sum_pod, any_init_container)
-	for _, container := range pod.Spec.InitContainers {
-		err := result.SetMaxResource(resource_info.RequirementsFromResourceList(container.Resources.Requests))
-		if err != nil {
-			log.InfraLogger.Errorf("Failed to calculate pod required resources for pod %s/%s. Error: %s",
-				pod.Namespace, pod.Name, err.Error())
-		}
-	}
+	reqs := resourcehelpers.PodRequests(pod, resourcehelpers.PodResourcesOptions{
+		UseStatusResources: true,
+		ExcludeOverhead:    true,
+	})
+	result := resource_info.RequirementsFromResourceList(reqs)
 
 	if pod.Spec.Overhead != nil {
 		overheadReq := resource_info.RequirementsFromResourceList(pod.Spec.Overhead)
-		result.Add(&overheadReq.BaseResource)
+		result.BaseResource.Add(&overheadReq.BaseResource)
 	}
 
 	result.ScalarResources()[resource_info.PodsResourceName] = 1
@@ -399,25 +478,13 @@ func getPodResourceRequest(pod *v1.Pod) *resource_info.ResourceRequirements {
 	return result
 }
 
-// getPodResourceWithoutInitContainers returns Pod's resource request, it does not contain
-// init containers' resource request.
-func getPodResourceWithoutInitContainers(pod *v1.Pod) *resource_info.ResourceRequirements {
-	podResourcesList := v1.ResourceList{}
-	for _, container := range pod.Spec.Containers {
-		for key := range container.Resources.Requests {
-			resourceSum := podResourcesList[key]
-			resourceSum.Add(container.Resources.Requests[key])
-			podResourcesList[key] = resourceSum
-		}
-	}
-
-	return resource_info.RequirementsFromResourceList(podResourcesList)
-}
-
-func getTaskStatus(pod *v1.Pod, bindRequest *bindrequest_info.BindRequestInfo) pod_status.PodStatus {
+func getTaskStatus(pod *v1.Pod, bindRequest *bindrequest_info.BindRequestInfo, stuckInReleasingThreshold time.Duration) pod_status.PodStatus {
 	switch pod.Status.Phase {
 	case v1.PodRunning:
 		if pod.DeletionTimestamp != nil {
+			if time.Since(pod.DeletionTimestamp.Time) > stuckInReleasingThreshold {
+				return pod_status.StuckInReleasing
+			}
 			return pod_status.Releasing
 		}
 
@@ -452,10 +519,13 @@ func getTaskStatus(pod *v1.Pod, bindRequest *bindrequest_info.BindRequestInfo) p
 }
 
 func (pi *PodInfo) updatePodAdditionalFields(bindRequest *bindrequest_info.BindRequestInfo, draPodClaims ...*resourceapi.ResourceClaim) {
-	if bindRequest != nil && len(bindRequest.BindRequest.Spec.SelectedGPUGroups) > 0 {
-		pi.GPUGroups = bindRequest.BindRequest.Spec.SelectedGPUGroups
+	if bindRequest != nil && len(bindRequest.BindRequest.Spec.SelectedFractionalGpuGroupsOrDefault()) > 0 {
+		pi.SetFractionalGpuGroups(bindRequest.BindRequest.Spec.SelectedFractionalGpuGroupsOrDefault())
 	} else {
-		pi.GPUGroups = resources.GetGpuGroups(pi.Pod)
+		pi.SetFractionalGpuGroups(schedulingv1alpha2.NewFractionalGpuGroups(
+			resources.GetGpuGroups(pi.Pod),
+			pi.RequestedGPUComputeSharingMode(),
+		))
 	}
 
 	if bindRequest != nil && len(bindRequest.BindRequest.Spec.ReceivedResourceType) > 0 {
@@ -467,30 +537,30 @@ func (pi *PodInfo) updatePodAdditionalFields(bindRequest *bindrequest_info.BindR
 		}
 	}
 
-	gpuMemory, err := strconv.ParseInt(pi.Pod.Annotations[GpuMemoryAnnotationName], 10, 64)
-	if err == nil && gpuMemory > 0 {
-		pi.GpuRequirement = *resource_info.NewGpuResourceRequirementWithGpus(0, gpuMemory)
-		pi.ResourceRequestType = RequestTypeGpuMemory
+	gpuFractionReq, err := resources.ParsePodGPUFractionRequest(pi.Pod)
+	if err != nil {
+		log.InfraLogger.Errorf("Failed to parse GPU fraction request for pod %s/%s: %s", pi.Pod.Namespace, pi.Pod.Name, err)
 	}
-
-	gpuFractionString := pi.Pod.Annotations[common_info.GPUFraction]
-	gpuFraction, GPUFractionErr := strconv.ParseFloat(gpuFractionString, 64)
-	if !(gpuFraction <= 0 || gpuFraction > 1 || GPUFractionErr != nil) {
-		pi.GpuRequirement = *resource_info.NewGpuResourceRequirementWithGpus(gpuFraction, 0)
-		pi.ResourceRequestType = RequestTypeFraction
-	}
-
-	if pi.ResourceRequestType == RequestTypeFraction || pi.ResourceRequestType == RequestTypeGpuMemory {
-		numFractionDevicesStr, found := pi.Pod.Annotations[commonconstants.GpuFractionsNumDevices]
-		if found && numFractionDevicesStr != "" {
-			numFractionDevices, numFractionDevicesErr := strconv.ParseInt(numFractionDevicesStr, 10, 64)
-			if numFractionDevicesErr == nil {
-				pi.GpuRequirement = *resource_info.NewGpuResourceRequirementWithMultiFraction(
-					numFractionDevices, gpuFraction, gpuMemory)
+	if gpuFractionReq != nil {
+		if gpuFractionReq.Memory != nil {
+			pi.GpuRequirement = *resource_info.NewGpuResourceRequirementWithGpus(
+				0, gpuFractionReq.Memory.Value()/resources.BytesInMiB)
+			pi.ResourceRequestType = RequestTypeGpuMemory
+		} else if gpuFractionReq.Portion > 0 {
+			pi.GpuRequirement = *resource_info.NewGpuResourceRequirementWithGpus(gpuFractionReq.Portion, 0)
+			pi.ResourceRequestType = RequestTypeFraction
+		}
+		if gpuFractionReq.NumDevices > 1 {
+			memMiB := int64(0)
+			if gpuFractionReq.Memory != nil {
+				memMiB = gpuFractionReq.Memory.Value() / resources.BytesInMiB
 			}
+			pi.GpuRequirement = *resource_info.NewGpuResourceRequirementWithMultiFraction(
+				gpuFractionReq.NumDevices, gpuFractionReq.Portion, memMiB)
 		}
 	}
 
+	pi.HasDRAGPUClaim = slices.ContainsFunc(draPodClaims, resources.IsGpuResourceClaim)
 	if len(draPodClaims) > 0 {
 		draGpus := resources.ExtractDRAGPUResourcesFromClaims(draPodClaims)
 		pi.GpuRequirement.SetDraGpus(draGpus)
@@ -534,4 +604,23 @@ func (pi *PodInfo) rebuildResReqVector() {
 func (pi *PodInfo) ShouldAllocate(isRealAllocation bool) bool {
 	return pi.Status == pod_status.Pending ||
 		(!isRealAllocation && pi.Status == pod_status.Releasing && pi.IsVirtualStatus)
+}
+
+func (o *TaskInfoOptions) ApplyOptions(opts ...TaskInfoOptions) *TaskInfoOptions {
+	for _, opt := range opts {
+		o.ApplyToList(opt)
+	}
+	return o
+}
+
+func (o *TaskInfoOptions) ApplyToList(inputOptions TaskInfoOptions) {
+	if inputOptions.BindRequest != nil {
+		o.BindRequest = inputOptions.BindRequest
+	}
+	if len(inputOptions.DraPodClaims) > 0 {
+		o.DraPodClaims = inputOptions.DraPodClaims
+	}
+	if inputOptions.StuckInReleasingThreshold > 0 {
+		o.StuckInReleasingThreshold = inputOptions.StuckInReleasingThreshold
+	}
 }

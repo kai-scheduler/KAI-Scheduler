@@ -10,7 +10,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
+	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
 const (
@@ -99,6 +99,56 @@ var _ = Describe("ResourceVector", func() {
 
 			vec3.Sub(vec4)
 			Expect(vec3).To(Equal(ResourceVector{vecValMedium, vecValMemMedium, gpuThree}))
+		})
+	})
+
+	Describe("SetMax", func() {
+		It("should take element-wise maximum for vectors of equal length", func() {
+			vec1 := ResourceVector{vecValMedium, vecValMemSmall, gpuTwo}
+			vec2 := ResourceVector{vecValSmall, vecValMemMedium, gpuOne}
+
+			vec1.SetMax(vec2)
+			Expect(vec1).To(Equal(ResourceVector{vecValMedium, vecValMemMedium, gpuTwo}))
+		})
+
+		It("should extend shorter receiver and pick up values at extended indices", func() {
+			vec1 := ResourceVector{vecValMedium, vecValMemMedium}
+			vec2 := ResourceVector{vecValSmall, vecValMemSmall, gpuOne}
+
+			vec1.SetMax(vec2)
+			Expect(vec1).To(Equal(ResourceVector{vecValMedium, vecValMemMedium, gpuOne}))
+		})
+
+		It("should preserve receiver values beyond the other vector's length", func() {
+			vec1 := ResourceVector{vecValSmall, vecValMemSmall, gpuTwo}
+			vec2 := ResourceVector{vecValMedium, vecValMemMedium}
+
+			vec1.SetMax(vec2)
+			Expect(vec1).To(Equal(ResourceVector{vecValMedium, vecValMemMedium, gpuTwo}))
+		})
+
+		It("should leave receiver unchanged when other values are smaller", func() {
+			vec1 := ResourceVector{vecValMedium, vecValMemMedium, gpuTwo}
+			vec2 := ResourceVector{vecValSmall, vecValMemSmall, gpuOne}
+
+			vec1.SetMax(vec2)
+			Expect(vec1).To(Equal(ResourceVector{vecValMedium, vecValMemMedium, gpuTwo}))
+		})
+
+		It("should adopt the other vector when receiver is empty", func() {
+			vec1 := ResourceVector{}
+			vec2 := ResourceVector{vecValSmall, vecValMemSmall}
+
+			vec1.SetMax(vec2)
+			Expect(vec1).To(Equal(ResourceVector{vecValSmall, vecValMemSmall}))
+		})
+
+		It("should leave receiver unchanged when other vector is empty", func() {
+			vec1 := ResourceVector{vecValMedium, vecValMemMedium}
+			vec2 := ResourceVector{}
+
+			vec1.SetMax(vec2)
+			Expect(vec1).To(Equal(ResourceVector{vecValMedium, vecValMemMedium}))
 		})
 	})
 
@@ -196,6 +246,22 @@ var _ = Describe("ResourceVectorMap", func() {
 			Expect(indexMap.GetIndex(commonconstants.GpuResource)).To(Equal(2))
 			Expect(indexMap.GetIndex("not-exist")).To(Equal(-1))
 			Expect(indexMap.GetIndex("")).To(Equal(-1))
+		})
+
+		It("should map only the exact GPU resource names to the GPU index", func() {
+			indexMap := buildTestVectorMap(v1.ResourceCPU, v1.ResourceMemory, v1.ResourceName(commonconstants.NvidiaGpuResource))
+
+			Expect(indexMap.GetIndex(commonconstants.NvidiaGpuResource)).To(Equal(GPUIndex))
+			Expect(indexMap.GetIndex(amdGpuResourceName)).To(Equal(GPUIndex))
+			Expect(indexMap.GetIndex(commonconstants.GpuResource)).To(Equal(GPUIndex))
+		})
+
+		It("should not treat other resources ending in gpu as GPUs", func() {
+			indexMap := buildTestVectorMap(v1.ResourceCPU, v1.ResourceMemory, v1.ResourceName(commonconstants.NvidiaGpuResource))
+			indexMap.AddResource("nvidia.com/vgpu")
+
+			Expect(indexMap.GetIndex("nvidia.com/vgpu")).ToNot(Equal(GPUIndex))
+			Expect(indexMap.GetIndex("example.com/mygpu")).To(Equal(-1))
 		})
 	})
 })

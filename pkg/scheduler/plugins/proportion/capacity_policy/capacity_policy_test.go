@@ -9,8 +9,6 @@ import (
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -19,6 +17,9 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	rs "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_share"
+	commonconstants "github.com/kai-scheduler/api/constants"
+	"github.com/kai-scheduler/api/scheduling/v2alpha2"
+	"k8s.io/utils/ptr"
 )
 
 var _ = Describe("Capacity Policy Check", func() {
@@ -32,6 +33,210 @@ var _ = Describe("Capacity Policy Check", func() {
 				job            *podgroup_info.PodGroupInfo
 				expectedResult bool
 			}{
+				"limited queues - gpu memory request over limit": {
+					queues: map[common_info.QueueID]*rs.QueueAttributes{
+						"top-queue": {
+							UID:               "top-queue",
+							Name:              "top-queue",
+							ParentQueue:       "",
+							ChildQueues:       []common_info.QueueID{"mid-queue"},
+							CreationTimestamp: metav1.Time{},
+							QueueResourceShare: rs.QueueResourceShare{
+								GPU: rs.ResourceShare{
+									MaxAllowed: 3,
+									Allocated:  3,
+								},
+							},
+						},
+						"mid-queue": {
+							UID:               "mid-queue",
+							Name:              "mid-queue",
+							ParentQueue:       "top-queue",
+							ChildQueues:       []common_info.QueueID{"leaf-queue"},
+							CreationTimestamp: metav1.Time{},
+							QueueResourceShare: rs.QueueResourceShare{
+								GPU: rs.ResourceShare{
+									MaxAllowed: 3,
+									Allocated:  3,
+								},
+							},
+						},
+						"leaf-queue": {
+							UID:               "leaf-queue",
+							Name:              "leaf-queue",
+							ParentQueue:       "mid-queue",
+							ChildQueues:       nil,
+							CreationTimestamp: metav1.Time{},
+							QueueResourceShare: rs.QueueResourceShare{
+								GPU: rs.ResourceShare{
+									MaxAllowed: 3,
+									Allocated:  3,
+								},
+							},
+						},
+					},
+					job: &podgroup_info.PodGroupInfo{
+						Name:           "job-a",
+						Namespace:      "team-a",
+						Queue:          "leaf-queue",
+						Preemptibility: v2alpha2.Preemptible,
+						JobFitErrors:   make([]common_info.JobFitError, 0),
+						PodSets: map[string]*subgroup_info.PodSet{
+							podgroup_info.DefaultSubGroup: subgroup_info.NewPodSet(podgroup_info.DefaultSubGroup, 1, nil).
+								WithPodInfos(map[common_info.PodID]*pod_info.PodInfo{
+									"task-a": {
+										UID:                 "task-a",
+										Job:                 "job-a",
+										Name:                "task-a",
+										Namespace:           "team-a",
+										Status:              pod_status.Pending,
+										ResourceRequestType: pod_info.RequestTypeGpuMemory,
+										GpuRequirement:      *resource_info.NewGpuResourceRequirementWithGpus(0, node_info.DefaultGpuMemory/2),
+										ResReqVector:        resource_info.NewResourceRequirementsWithGpus(0).ToVector(testVectorMap),
+										VectorMap:           testVectorMap,
+									},
+								}),
+						},
+					},
+					expectedResult: false,
+				},
+				"limited queues - gpu memory request below limit": {
+					queues: map[common_info.QueueID]*rs.QueueAttributes{
+						"top-queue": {
+							UID:               "top-queue",
+							Name:              "top-queue",
+							ParentQueue:       "",
+							ChildQueues:       []common_info.QueueID{"mid-queue"},
+							CreationTimestamp: metav1.Time{},
+							QueueResourceShare: rs.QueueResourceShare{
+								GPU: rs.ResourceShare{
+									MaxAllowed: 3,
+									Allocated:  2,
+								},
+							},
+						},
+						"mid-queue": {
+							UID:               "mid-queue",
+							Name:              "mid-queue",
+							ParentQueue:       "top-queue",
+							ChildQueues:       []common_info.QueueID{"leaf-queue"},
+							CreationTimestamp: metav1.Time{},
+							QueueResourceShare: rs.QueueResourceShare{
+								GPU: rs.ResourceShare{
+									MaxAllowed: 3,
+									Allocated:  2,
+								},
+							},
+						},
+						"leaf-queue": {
+							UID:               "leaf-queue",
+							Name:              "leaf-queue",
+							ParentQueue:       "mid-queue",
+							ChildQueues:       nil,
+							CreationTimestamp: metav1.Time{},
+							QueueResourceShare: rs.QueueResourceShare{
+								GPU: rs.ResourceShare{
+									MaxAllowed: 3,
+									Allocated:  2,
+								},
+							},
+						},
+					},
+					job: &podgroup_info.PodGroupInfo{
+						Name:           "job-a",
+						Namespace:      "team-a",
+						Queue:          "leaf-queue",
+						Preemptibility: v2alpha2.Preemptible,
+						JobFitErrors:   make([]common_info.JobFitError, 0),
+						PodSets: map[string]*subgroup_info.PodSet{
+							podgroup_info.DefaultSubGroup: subgroup_info.NewPodSet(podgroup_info.DefaultSubGroup, 1, nil).
+								WithPodInfos(map[common_info.PodID]*pod_info.PodInfo{
+									"task-a": {
+										UID:                 "task-a",
+										Job:                 "job-a",
+										Name:                "task-a",
+										Namespace:           "team-a",
+										Status:              pod_status.Pending,
+										ResourceRequestType: pod_info.RequestTypeGpuMemory,
+										GpuRequirement:      *resource_info.NewGpuResourceRequirementWithGpus(0, node_info.DefaultGpuMemory/2),
+										ResReqVector:        resource_info.NewResourceRequirementsWithGpus(0).ToVector(testVectorMap),
+										VectorMap:           testVectorMap,
+									},
+								}),
+						},
+					},
+					expectedResult: true,
+				},
+				"unlimited queues - non preemptible gpu memory request over quota": {
+					queues: map[common_info.QueueID]*rs.QueueAttributes{
+						"top-queue": {
+							UID:               "top-queue",
+							Name:              "top-queue",
+							ParentQueue:       "",
+							ChildQueues:       []common_info.QueueID{"mid-queue"},
+							CreationTimestamp: metav1.Time{},
+							QueueResourceShare: rs.QueueResourceShare{
+								GPU: rs.ResourceShare{
+									MaxAllowed:              commonconstants.UnlimitedResourceQuantity,
+									AllocatedNotPreemptible: 3,
+									Deserved:                3,
+								},
+							},
+						},
+						"mid-queue": {
+							UID:               "mid-queue",
+							Name:              "mid-queue",
+							ParentQueue:       "top-queue",
+							ChildQueues:       []common_info.QueueID{"leaf-queue"},
+							CreationTimestamp: metav1.Time{},
+							QueueResourceShare: rs.QueueResourceShare{
+								GPU: rs.ResourceShare{
+									MaxAllowed:              commonconstants.UnlimitedResourceQuantity,
+									AllocatedNotPreemptible: 3,
+									Deserved:                3,
+								},
+							},
+						},
+						"leaf-queue": {
+							UID:               "leaf-queue",
+							Name:              "leaf-queue",
+							ParentQueue:       "mid-queue",
+							ChildQueues:       nil,
+							CreationTimestamp: metav1.Time{},
+							QueueResourceShare: rs.QueueResourceShare{
+								GPU: rs.ResourceShare{
+									MaxAllowed:              commonconstants.UnlimitedResourceQuantity,
+									AllocatedNotPreemptible: 3,
+									Deserved:                3,
+								},
+							},
+						},
+					},
+					job: &podgroup_info.PodGroupInfo{
+						Name:           "job-a",
+						Namespace:      "team-a",
+						Queue:          "leaf-queue",
+						Preemptibility: v2alpha2.NonPreemptible,
+						JobFitErrors:   make([]common_info.JobFitError, 0),
+						PodSets: map[string]*subgroup_info.PodSet{
+							podgroup_info.DefaultSubGroup: subgroup_info.NewPodSet(podgroup_info.DefaultSubGroup, 1, nil).
+								WithPodInfos(map[common_info.PodID]*pod_info.PodInfo{
+									"task-a": {
+										UID:                 "task-a",
+										Job:                 "job-a",
+										Name:                "task-a",
+										Namespace:           "team-a",
+										Status:              pod_status.Pending,
+										ResourceRequestType: pod_info.RequestTypeGpuMemory,
+										GpuRequirement:      *resource_info.NewGpuResourceRequirementWithGpus(0, node_info.DefaultGpuMemory/2),
+										ResReqVector:        resource_info.NewResourceRequirementsWithGpus(0).ToVector(testVectorMap),
+										VectorMap:           testVectorMap,
+									},
+								}),
+						},
+					},
+					expectedResult: false,
+				},
 				"limited queues - results below limit": {
 					queues: map[common_info.QueueID]*rs.QueueAttributes{
 						"top-queue": {
@@ -169,9 +374,8 @@ var _ = Describe("Capacity Policy Check", func() {
 				testName := name
 				testData := data
 				It(testName, func() {
-					capacityPolicy := New(testData.queues)
-					tasksToAllocate := podgroup_info.GetTasksToAllocate(testData.job, dummyTasksLessThen,
-						dummyTasksLessThen, true)
+					capacityPolicy := New(testData.queues, ptr.To[int64](node_info.DefaultGpuMemory))
+					tasksToAllocate := getTasksToAllocate(testData.job)
 					result := capacityPolicy.IsJobOverQueueCapacity(testData.job, tasksToAllocate)
 					Expect(result.IsSchedulable).To(Equal(testData.expectedResult))
 				})
@@ -328,9 +532,8 @@ var _ = Describe("Capacity Policy Check", func() {
 				testName := name
 				testData := data
 				It(testName, func() {
-					capacityPolicy := New(testData.queues)
-					tasksToAllocate := podgroup_info.GetTasksToAllocate(testData.job, dummyTasksLessThen,
-						dummyTasksLessThen, true)
+					capacityPolicy := New(testData.queues, ptr.To[int64](node_info.DefaultGpuMemory))
+					tasksToAllocate := getTasksToAllocate(testData.job)
 					result := capacityPolicy.IsJobOverQueueCapacity(testData.job, tasksToAllocate)
 					Expect(result.IsSchedulable).To(Equal(testData.expectedResult))
 				})
@@ -490,9 +693,8 @@ var _ = Describe("Capacity Policy Check", func() {
 				testName := name
 				testData := data
 				It(testName, func() {
-					capacityPolicy := New(testData.queues)
-					tasksToAllocate := podgroup_info.GetTasksToAllocate(testData.job, dummyTasksLessThen,
-						dummyTasksLessThen, true)
+					capacityPolicy := New(testData.queues, ptr.To[int64](node_info.DefaultGpuMemory))
+					tasksToAllocate := getTasksToAllocate(testData.job)
 					result := capacityPolicy.IsNonPreemptibleJobOverQuota(testData.job, tasksToAllocate)
 					Expect(result.IsSchedulable).To(Equal(testData.expectedResult))
 				})
@@ -1090,7 +1292,7 @@ var _ = Describe("Capacity Policy Check", func() {
 				testName := name
 				testData := data
 				It(testName, func() {
-					capacityPolicy := New(testData.queues)
+					capacityPolicy := New(testData.queues, ptr.To[int64](node_info.DefaultGpuMemory))
 					result := capacityPolicy.IsTaskAllocationOnNodeOverCapacity(testData.job.GetAllPodsMap()["task-a"],
 						testData.job, testData.node)
 					Expect(result.IsSchedulable).To(Equal(testData.expectedResult))
@@ -1153,7 +1355,7 @@ var _ = Describe("Capacity Policy Check", func() {
 				testName := name
 				testData := data
 				It(testName, func() {
-					capacityPolicy := New(testData.queues)
+					capacityPolicy := New(testData.queues, ptr.To[int64](node_info.DefaultGpuMemory))
 					result := capacityPolicy.IsTaskAllocationOnNodeOverCapacity(testData.job.GetAllPodsMap()["task-a"],
 						testData.job, testData.node)
 					Expect(result.IsSchedulable).To(Equal(testData.expectedResult))
@@ -1215,7 +1417,7 @@ var _ = Describe("Capacity Policy Check", func() {
 				testName := name
 				testData := data
 				It(testName, func() {
-					capacityPolicy := New(testData.queues)
+					capacityPolicy := New(testData.queues, ptr.To[int64](node_info.DefaultGpuMemory))
 					result := capacityPolicy.IsTaskAllocationOnNodeOverCapacity(testData.job.GetAllPodsMap()["task-a"],
 						testData.job, testData.node)
 					Expect(result.IsSchedulable).To(Equal(testData.expectedResult))
@@ -1227,4 +1429,15 @@ var _ = Describe("Capacity Policy Check", func() {
 
 func dummyTasksLessThen(_ interface{}, _ interface{}) bool {
 	return false
+}
+
+func getTasksToAllocate(job *podgroup_info.PodGroupInfo) []*pod_info.PodInfo {
+	root := subgroup_info.NewSubGroupSet(subgroup_info.RootSubGroupSetName, nil)
+	for _, podSet := range job.PodSets {
+		root.AddPodSet(podSet)
+	}
+	job.RootSubGroupSet = root
+	return podgroup_info.GetTasksToAllocate(
+		job, dummyTasksLessThen, dummyTasksLessThen, podgroup_info.RealTaskAllocation,
+	)
 }

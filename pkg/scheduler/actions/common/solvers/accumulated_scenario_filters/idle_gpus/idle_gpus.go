@@ -53,6 +53,9 @@ type AccumulatedIdleGpus struct {
 
 func NewIdleGpusFilter(
 	scenario *scenario.ByNodeScenario, nodeInfosMap map[string]*node_info.NodeInfo) *AccumulatedIdleGpus {
+	if scenario == nil {
+		return nil
+	}
 	idleGpusMap, relevantNodesSorted := createGpuMap(nodeInfosMap, len(scenario.PendingTasks()))
 
 	filter := &AccumulatedIdleGpus{
@@ -171,6 +174,9 @@ func (ig *AccumulatedIdleGpus) assertRequiredResourcesInCache(scenario *scenario
 func (ig *AccumulatedIdleGpus) updateWithVictim(task *pod_info.PodInfo, minIdleGpusRelevant string) string {
 	if len(ig.nodesNameToIdleGpus) == 0 {
 		return ""
+	}
+	if _, found := ig.nodesNameToIdleGpus[task.NodeName]; !found {
+		return minIdleGpusRelevant
 	}
 
 	prevMinRelevantValue := ig.nodesNameToIdleGpus[minIdleGpusRelevant]

@@ -9,8 +9,9 @@ import (
 
 	"github.com/spf13/pflag"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
+	binderplugins "github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/flags"
+	"github.com/kai-scheduler/api/constants"
 )
 
 type Options struct {
@@ -31,11 +32,12 @@ type Options struct {
 	RateLimiterMaxDelaySeconds                  int
 	EnableLeaderElection                        bool
 	MetricsAddr                                 string
+	MetricsNamespace                            string
 	ProbeAddr                                   string
 	FakeGPUNodes                                bool
-	GpuCdiEnabled                               bool
-	VolumeBindingTimeoutSeconds                 int
+	Plugins                                     flags.JSONFlag[binderplugins.Config]
 	RuntimeClassName                            string
+	FIPSOnly                                    bool
 }
 
 func InitOptions(fs *pflag.FlagSet) *Options {
@@ -97,21 +99,24 @@ func InitOptions(fs *pflag.FlagSet) *Options {
 	fs.StringVar(&options.MetricsAddr,
 		"metrics-bind-address", ":8080",
 		"The address the metric endpoint binds to.")
+	fs.StringVar(&options.MetricsNamespace,
+		"metrics-namespace", constants.DefaultMetricsNamespace,
+		"Metrics namespace.")
 	fs.StringVar(&options.ProbeAddr,
 		"health-probe-bind-address", ":8081",
 		"The address the probe endpoint binds to.")
 	fs.BoolVar(&options.FakeGPUNodes,
 		"fake-gpu-nodes", false,
 		"Enables running fractions on fake gpu nodes for testing")
-	fs.BoolVar(&options.GpuCdiEnabled,
-		"cdi-enabled", false,
-		"Specifies if the gpu device plugin uses the cdi devices api to set gpu devices to the pods")
-	fs.IntVar(&options.VolumeBindingTimeoutSeconds,
-		"volume-binding-timeout-seconds", 120,
-		"Volume binding timeout in seconds")
+	fs.Var(&options.Plugins,
+		"plugins",
+		"JSON-serialized binder plugin configuration keyed by plugin name")
 	fs.StringVar(&options.RuntimeClassName,
 		"runtime-class-name", "",
-		"Runtime class for reservation pods")
+		"Runtime class for GPU reservation pods. Defaults to empty (no runtime class).")
+	fs.BoolVar(&options.FIPSOnly,
+		"fips-only", false,
+		"Set GODEBUG=fips140=only on resource reservation pods")
 
 	utilfeature.DefaultMutableFeatureGate.AddFlag(fs)
 

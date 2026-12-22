@@ -62,7 +62,7 @@ func RequirementsFromResourceList(rl v1.ResourceList) *ResourceRequirements {
 			if IsMigResource(rName) {
 				r.MigResources()[rName] += rQuant.Value()
 			} else if k8s_internal.IsScalarResourceName(rName) {
-				r.scalarResources[rName] += rQuant.MilliValue()
+				r.scalarResources[rName] += rQuant.Value()
 			} else if rName == v1.ResourceEphemeralStorage || rName == v1.ResourceStorage {
 				r.scalarResources[rName] += rQuant.Value()
 			}
@@ -107,6 +107,16 @@ func (r *ResourceRequirements) SetMaxResource(rr *ResourceRequirements) error {
 	}
 	r.BaseResource.SetMaxResource(&rr.BaseResource)
 	return r.GpuResourceRequirement.SetMaxResource(&rr.GpuResourceRequirement)
+}
+
+// Add sums `rr` into `r` across both `BaseResource` and
+// `GpuResourceRequirement`.
+func (r *ResourceRequirements) Add(rr *ResourceRequirements) error {
+	if r == nil || rr == nil {
+		return nil
+	}
+	r.BaseResource.Add(&rr.BaseResource)
+	return r.GpuResourceRequirement.Add(&rr.GpuResourceRequirement)
 }
 
 func (r *ResourceRequirements) LessInAtLeastOneResource(rr *ResourceRequirements) bool {

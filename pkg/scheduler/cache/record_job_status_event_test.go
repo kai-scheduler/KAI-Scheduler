@@ -21,8 +21,8 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/utils/ptr"
 
-	kubeaischedulerfake "github.com/kai-scheduler/KAI-scheduler/pkg/apis/client/clientset/versioned/fake"
-	enginev2alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
+	kubeaischedulerfake "github.com/kai-scheduler/api/client/clientset/versioned/fake"
+	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -320,6 +320,7 @@ func TestRecordJobStatusEvent(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "group-1",
 					Namespace: "namespace-1",
+					UID:       "group-1",
 				},
 				Spec: enginev2alpha2.PodGroupSpec{
 					SchedulingBackoff: ptr.To(int32(1)),
@@ -334,7 +335,7 @@ func TestRecordJobStatusEvent(t *testing.T) {
 				detailedFitErrors = *tt.detailedErrors
 			}
 
-			cache := New(&SchedulerCacheParams{
+			cache, err := New(&SchedulerCacheParams{
 				KubeClient:                  kubeClient,
 				KAISchedulerClient:          kubeAiSchedulerClient,
 				NodePoolParams:              &conf.SchedulingNodePoolParams{},
@@ -343,6 +344,7 @@ func TestRecordJobStatusEvent(t *testing.T) {
 				NumOfStatusRecordingWorkers: 4,
 				DiscoveryClient:             kubeClient.Discovery(),
 			})
+			assert.Nil(t, err)
 
 			stopCh := make(chan struct{})
 			cache.Run(stopCh)
@@ -356,7 +358,7 @@ func TestRecordJobStatusEvent(t *testing.T) {
 				fitErrors := common_info.NewFitErrors()
 				for node, msg := range nodeErrors {
 					fitError := common_info.NewFitError(string(podID), "namespace-1", node, msg)
-					fitErrors.SetNodeError(node, fitError)
+					fitErrors.AddNodeError(fitError)
 				}
 				podGroupInfo.AddTaskFitErrors(podGroupInfo.GetAllPodsMap()[podID], fitErrors)
 			}
@@ -371,7 +373,7 @@ func TestRecordJobStatusEvent(t *testing.T) {
 				podGroupInfo.AddSimpleJobFitError(explanation.Reason, explanation.Message)
 			}
 
-			err := cache.RecordJobStatusEvent(podGroupInfo)
+			err = cache.RecordJobStatusEvent(podGroupInfo, nil)
 			assert.Nil(t, err)
 
 			newPodGroupObj, err := waitForCondition(func() (runtime.Object, error) {
@@ -450,6 +452,105 @@ func TestRecordJobStatusEvent(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRecordJobStatusEventInvalidSubGroupPod(t *testing.T) {
+	validPod := &v1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "pod-valid",
+			Namespace: "namespace-1",
+			UID:       "pod-valid",
+			Annotations: map[string]string{
+				"pod-group-name": "group-1",
+			},
+			Labels: map[string]string{
+				"kai.scheduler/subgroup-name": "valid-subgroup",
+			},
+		},
+	}
+	invalidPod := &v1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "pod-invalid",
+			Namespace: "namespace-1",
+			UID:       "pod-invalid",
+			Annotations: map[string]string{
+				"pod-group-name": "group-1",
+			},
+			Labels: map[string]string{
+				"kai.scheduler/subgroup-name": "missing-subgroup",
+			},
+		},
+	}
+	podGroup := &enginev2alpha2.PodGroup{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "group-1",
+			Namespace: "namespace-1",
+			UID:       "group-1",
+		},
+		Spec: enginev2alpha2.PodGroupSpec{
+			Queue: "queue-1",
+			SubGroups: []enginev2alpha2.SubGroup{
+				{
+					Name:      "valid-subgroup",
+					MinMember: ptr.To(int32(2)),
+				},
+			},
+		},
+	}
+
+	kubeClient := fake.NewSimpleClientset(validPod, invalidPod)
+	kubeAiSchedulerClient := kubeaischedulerfake.NewSimpleClientset(podGroup)
+	cache, err := New(&SchedulerCacheParams{
+		KubeClient:                  kubeClient,
+		KAISchedulerClient:          kubeAiSchedulerClient,
+		NodePoolParams:              &conf.SchedulingNodePoolParams{},
+		DetailedFitErrors:           false,
+		FullHierarchyFairness:       true,
+		NumOfStatusRecordingWorkers: 4,
+		DiscoveryClient:             kubeClient.Discovery(),
+	})
+	assert.Nil(t, err)
+
+	stopCh := make(chan struct{})
+	cache.Run(stopCh)
+	cache.WaitForCacheSync(stopCh)
+	defer close(stopCh)
+
+	vectorMap := resource_info.NewResourceVectorMap()
+	job := podgroup_info.NewPodGroupInfoWithVectorMap("group-1", vectorMap)
+	job.SetPodGroup(podGroup)
+	job.AddTaskInfo(pod_info.NewTaskInfo(validPod, vectorMap))
+	job.AddTaskInfo(pod_info.NewTaskInfo(invalidPod, vectorMap))
+
+	err = cache.RecordJobStatusEvent(job, nil)
+	assert.NoError(t, err)
+
+	invalidPodObj, err := waitForCondition(func() (runtime.Object, error) {
+		pod, err := kubeClient.CoreV1().Pods("namespace-1").Get(context.TODO(), "pod-invalid", metav1.GetOptions{})
+		if err != nil {
+			return nil, err
+		}
+		if len(pod.Status.Conditions) > 0 {
+			return pod, nil
+		}
+		return nil, fmt.Errorf("no conditions found for pod %s", pod.Name)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	updatedInvalidPod := invalidPodObj.(*v1.Pod)
+	assert.Len(t, updatedInvalidPod.Status.Conditions, 1)
+	assert.Equal(t, v1.PodReasonUnschedulable, updatedInvalidPod.Status.Conditions[0].Reason)
+	assert.Contains(t, updatedInvalidPod.Status.Conditions[0].Message, "missing-subgroup")
+
+	updatedValidPod, err := kubeClient.CoreV1().Pods("namespace-1").Get(context.TODO(), "pod-valid", metav1.GetOptions{})
+	assert.NoError(t, err)
+	assert.Empty(t, updatedValidPod.Status.Conditions)
+
+	updatedPodGroup, err := kubeAiSchedulerClient.SchedulingV2alpha2().PodGroups("namespace-1").Get(context.TODO(), "group-1", metav1.GetOptions{})
+	assert.NoError(t, err)
+	assert.Empty(t, updatedPodGroup.Status.SchedulingConditions)
 }
 
 func waitForCondition(condition func() (runtime.Object, error)) (runtime.Object, error) {
@@ -547,7 +648,7 @@ func getPods(pods map[v1.PodPhase][]common_info.PodID) (podsInfos map[common_inf
 				},
 			}
 
-			podInfo := pod_info.NewTaskInfo(pod, nil, resource_info.NewResourceVectorMap())
+			podInfo := pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap())
 
 			podsInfos[podInfo.UID] = podInfo
 			podsAsObjects = append(podsAsObjects, pod)

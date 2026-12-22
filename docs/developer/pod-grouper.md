@@ -22,6 +22,16 @@ The Pod Grouper uses the PodGroup Custom Resource Definition (CRD) to represent 
 
 While users or third-party tools can manually create PodGroup resources, the Pod Grouper automates this process by analyzing incoming pods and applying appropriate grouping logic based on the pod's characteristics and ownership.
 
+### External PodGroups
+
+Podgrouper can also be told to leave PodGroup membership unchanged. When a pod or any readable object in its owner chain has `kai.scheduler/skip-podgrouper: "true"`, podgrouper does not create or update a PodGroup for that pod and does not patch `pod-group-name` or `kai.scheduler/subgroup-name`.
+
+This is the supported path for externally-created PodGroups. External controllers or manifests still need to:
+
+- Create the `PodGroup` resource explicitly.
+- Set `pod-group-name` on the pod template annotations.
+- Set `kai.scheduler/subgroup-name` on the pod template labels when using non-default subgroups.
+
 ## Plugin Architecture
 The Pod Grouper uses a plugin-based architecture similar to the scheduler's plugin framework. Each plugin implements specific grouping logic for different types of workloads:
 
@@ -85,9 +95,14 @@ For Job resources, the Pod Grouper:
 - Sets the priority class of the PodGroup to "Train", to allow it to go over-quota
 
 ### Deployment Grouping
-Deployments are a special case:
-- A Pod Group is created per pod of the deployment
-- Default priority class for deployments is "Inference", as that's the usual use case for them
+For Deployment resources, the Pod Grouper:
+- Creates a single PodGroup per deployment, named `pg-<deployment-name>-<deployment-uid>`, with MinMember 1
+- Overrides MinMember from the `kai.scheduler/batch-min-member` annotation on the deployment
+- Sets the default priority class to "Inference", as that's the usual use case for them
+
+Setting `--deployment-gang-schedule=false` (`podGrouper.args.gangScheduleDeployment` in the KAI config) restores the
+legacy behavior of a PodGroup per pod. Deployments whose pods already belong to a PodGroup per pod keep that layout even
+when the flag is enabled, so that running pods aren't re-parented during an upgrade.
 
 ### MPI Job Grouping
 For MPI workloads:
@@ -95,16 +110,20 @@ For MPI workloads:
 - Use "Train" priority class by default
 
 ### JobSet Grouping
-For JobSet workloads:
-- When `startupPolicy.order` is "InOrder" (default):
-  - Creates one PodGroup per replicatedJob to avoid sequencing deadlocks
-  - PodGroup name: `pg-<jobset-name>-<jobset-uid>-<replicatedjob-name>`
-  - MinAvailable: `replicas * min(parallelism, completions if set)`
-- When `startupPolicy.order` is not "InOrder":
-  - Creates a single PodGroup for all replicatedJobs
-  - PodGroup name: `pg-<jobset-name>-<jobset-uid>`
-  - MinAvailable: sum of all replicatedJobs' minAvailable
-- Uses default priority class from DefaultGrouper
+For JobSet workloads, a single PodGroup is created per JobSet with a two-level SubGroup hierarchy: one parent SubGroup per replicatedJob and one leaf SubGroup per replica. Pods are routed to their leaf via the standard JobSet labels `jobset.sigs.k8s.io/replicatedjob-name` and `jobset.sigs.k8s.io/job-index`.
+
+- PodGroup name: `pg-<jobset-name>-<jobset-uid>`
+- Root `minSubGroup`:
+  - The number of replicatedJobs without `dependsOn` (the initial wave), and at least 1, when any replicatedJob has a non-empty `dependsOn`. JobSet treats `dependsOn` and `startupPolicy` as mutually exclusive. This value is taken from the JobSet spec and does not rise when a later wave starts, so a dependent replicatedJob that begins running joins the PodGroup as elastic capacity above the root threshold. See [JobSet dependsOn](../batch/README.md#jobset-dependson).
+  - `1` when `spec.startupPolicy.startupPolicyOrder` is `InOrder` (the JobSet controller creates one replicatedJob at a time; the scheduler must not block waiting on pods that don't exist yet).
+  - `len(spec.replicatedJobs)` otherwise (AnyOrder default).
+  - Overridable via the `kai.scheduler/batch-min-member` annotation on the JobSet. The annotation is applied first, so it wins over the `dependsOn` and `startupPolicy` rules.
+- Per-replicatedJob parent SubGroup name: `<replicatedJob-name>`, with `minSubGroup = replicas`.
+- Per-replica leaf SubGroup name: `<replicatedJob-name>-replica-<job-index>`, with `minMember` defaulting to `template.spec.parallelism`. Override per replicatedJob by setting `kai.scheduler/batch-min-member` on `replicatedJobs[].template.metadata.annotations`; values exceeding `parallelism` are accepted and logged.
+- Topology constraints are read from two scopes:
+  - On the JobSet's own `metadata.annotations` — `kai.scheduler/topology`, `kai.scheduler/topology-required-placement`, `kai.scheduler/topology-preferred-placement` — populate the root PodGroup's `topologyConstraint` (handled by the default grouper).
+  - On `replicatedJobs[].template.metadata.annotations` — the same three keys — populate every leaf SubGroup's `topologyConstraint` for that replicatedJob. Parent SubGroups never carry topology. The two scopes are independent: a JobSet can constrain the workload to one topology level while constraining each replica's gang to a tighter level.
+- Uses default priority class from DefaultGrouper.
 
 ### Pod Grouping
 For pods with no owner, a "Train"-priority PodGroup with MinMember=1 is created.
@@ -117,9 +136,11 @@ While priority class is inferred from the workload types, this default can usual
 The PodGroup CRD includes the following key fields:
 
 ### Spec Fields
-- `minMember`: Minimum number of pods required for scheduling
+- `minMember`: Minimum number of pods required for scheduling. Mutually exclusive with `minSubGroup`
+- `minSubGroup`: Minimum number of direct child SubGroups required for hierarchical elastic gang scheduling. Mutually exclusive with `minMember`
 - `queue`: Queue name for resource allocation
 - `priorityClassName`: Priority of the PodGroup
+- `subGroups`: Logical subsets of pods. Leaf SubGroups use `minMember`; mid-level SubGroups can use `minSubGroup`
 - `markUnschedulable`: Whether to mark pods as unschedulable after failed scheduling attempts
 - `schedulingBackoff`: Number of cycles before marking the podgroup as unschedulable. Currently supports only 1 or -1 (no backoff)
 
@@ -200,3 +221,9 @@ table := supportedTypes{
     ...
 }
 ```
+
+### Things that are easy to miss
+- Embed or reuse `defaultgrouper` and `minmember` instead of reimplementing min-member and priority logic.
+- Add RBAC markers (`+kubebuilder:rbac`) for the new kind in `hub/hub.go`, including `/finalizers` with `patch;update;create`, then run `make manifests`. Without them the podgrouper cannot read the owner at runtime.
+- `plugins/skiptopowner` lets a workload stop owner traversal at a given kind; check it before special-casing in a new plugin.
+- Unit tests go next to the plugin. For workloads from a third-party operator, add an e2e under `test/e2e/suites/integrations` (setup scripts in `hack/third_party_integrations`). The controller's Ginkgo + envtest suite is `pod_controller_test.go` / `suite_test.go`.

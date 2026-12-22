@@ -14,7 +14,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -29,6 +28,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
+	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
 func TestNewTopologyAwareIdleGpusFilter_NoConstraints(t *testing.T) {
@@ -49,9 +49,13 @@ func TestNewTopologyAwareIdleGpusFilter_NoConstraints(t *testing.T) {
 		RootSubGroupSet:     nil,
 	}}
 	jobsInfoMap, _, _ := jobs_fake.BuildJobsAndTasksMaps(jobs, vectorMap)
-	pendingJob := jobsInfoMap["pending-job"]
+	pendingJob := jobsInfoMap[common_info.NewPodGroupID("default", "pending-job")]
 
-	testScenario := scenario.NewByNodeScenario(nil, pendingJob, pendingJob, nil, nil)
+	tasks := []*pod_info.PodInfo{}
+	for _, task := range pendingJob.GetAllPodsMap() {
+		tasks = append(tasks, task)
+	}
+	testScenario := scenario.NewByNodeScenario(nil, pendingJob, tasks, nil, nil)
 	filter := NewTopologyAwareIdleGpusFilter(testScenario, nodes)
 
 	if filter != nil {
@@ -83,7 +87,11 @@ func TestTopologyAwareIdleGpus_SingleDomainSufficientCapacity(t *testing.T) {
 		{SubGroupName: "default", State: pod_status.Pending, RequiredGPUs: ptr.To(int64(4))},
 	}, rootSubGroupSet, vectorMap)
 
-	testScenario := scenario.NewByNodeScenario(nil, pendingJob, pendingJob, nil, nil)
+	tasks := []*pod_info.PodInfo{}
+	for _, task := range pendingJob.GetAllPodsMap() {
+		tasks = append(tasks, task)
+	}
+	testScenario := scenario.NewByNodeScenario(nil, pendingJob, tasks, nil, nil)
 	filter := NewTopologyAwareIdleGpusFilter(testScenario, nodes)
 
 	if filter == nil {
@@ -116,7 +124,11 @@ func TestTopologyAwareIdleGpus_NoDomainHasSufficientCapacity(t *testing.T) {
 		{SubGroupName: "default", State: pod_status.Pending, RequiredGPUs: ptr.To(int64(8))},
 	}, rootSubGroupSet, vectorMap)
 
-	testScenario := scenario.NewByNodeScenario(nil, pendingJob, pendingJob, nil, nil)
+	tasks := []*pod_info.PodInfo{}
+	for _, task := range pendingJob.GetAllPodsMap() {
+		tasks = append(tasks, task)
+	}
+	testScenario := scenario.NewByNodeScenario(nil, pendingJob, tasks, nil, nil)
 	filter := NewTopologyAwareIdleGpusFilter(testScenario, nodes)
 
 	if filter == nil {
@@ -151,7 +163,11 @@ func TestTopologyAwareIdleGpus_MultiplePodSetsWithSameConstraint(t *testing.T) {
 		{SubGroupName: "podset2", State: pod_status.Pending, RequiredGPUs: ptr.To(int64(10))},
 	}, rootSubGroupSet, vectorMap)
 
-	testScenario := scenario.NewByNodeScenario(nil, pendingJob, pendingJob, nil, nil)
+	tasks := []*pod_info.PodInfo{}
+	for _, task := range pendingJob.GetAllPodsMap() {
+		tasks = append(tasks, task)
+	}
+	testScenario := scenario.NewByNodeScenario(nil, pendingJob, tasks, nil, nil)
 	filter := NewTopologyAwareIdleGpusFilter(testScenario, nodes)
 
 	if filter == nil {
@@ -177,7 +193,7 @@ func TestTopologyAwareIdleGpus_WithVictimTasks(t *testing.T) {
 	}, topologyLabelsPerNodes)
 
 	victimPod := createRunningPodWithGpus("victim-1", "default", "node-2", 8)
-	victimTask := pod_info.NewTaskInfo(victimPod, nil, vectorMap)
+	victimTask := pod_info.NewTaskInfo(victimPod, vectorMap)
 	nodes["node-2"].AddTask(victimTask)
 
 	rootSubGroupSet := subgroup_info.NewSubGroupSet(subgroup_info.RootSubGroupSetName, nil)
@@ -189,15 +205,19 @@ func TestTopologyAwareIdleGpus_WithVictimTasks(t *testing.T) {
 	session := &framework.Session{
 		ClusterInfo: &api.ClusterInfo{
 			PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-				"victim-1-job": podgroup_info.NewPodGroupInfo("victim-1-job"),
+				"default/victim-1-job": podgroup_info.NewPodGroupInfo("default/victim-1-job"),
 			},
 		},
 	}
 
+	tasks := []*pod_info.PodInfo{}
+	for _, task := range pendingJob.GetAllPodsMap() {
+		tasks = append(tasks, task)
+	}
 	testScenario := scenario.NewByNodeScenario(
 		session,
 		pendingJob,
-		pendingJob,
+		tasks,
 		[]*pod_info.PodInfo{victimTask},
 		nil,
 	)
@@ -232,7 +252,7 @@ func TestTopologyAwareIdleGpus_VictimNotDoubleCountedAcrossFilterCalls(t *testin
 	}, topologyLabelsPerNodes)
 
 	victimPod := createRunningPodWithGpus("victim-1", "default", "node-1", 4)
-	victimTask := pod_info.NewTaskInfo(victimPod, nil, vectorMap)
+	victimTask := pod_info.NewTaskInfo(victimPod, vectorMap)
 	nodes["node-1"].AddTask(victimTask)
 
 	rootSubGroupSet := subgroup_info.NewSubGroupSet(subgroup_info.RootSubGroupSetName, nil)
@@ -244,14 +264,18 @@ func TestTopologyAwareIdleGpus_VictimNotDoubleCountedAcrossFilterCalls(t *testin
 	session := &framework.Session{
 		ClusterInfo: &api.ClusterInfo{
 			PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-				"victim-1-job": podgroup_info.NewPodGroupInfo("victim-1-job"),
+				"default/victim-1-job": podgroup_info.NewPodGroupInfo("default/victim-1-job"),
 			},
 		},
 	}
 
+	tasks := []*pod_info.PodInfo{}
+	for _, task := range pendingJob.GetAllPodsMap() {
+		tasks = append(tasks, task)
+	}
 	// Both scenarios present the same victim-1.
-	scenario1 := scenario.NewByNodeScenario(session, pendingJob, pendingJob, []*pod_info.PodInfo{victimTask}, nil)
-	scenario2 := scenario.NewByNodeScenario(session, pendingJob, pendingJob, []*pod_info.PodInfo{victimTask}, nil)
+	scenario1 := scenario.NewByNodeScenario(session, pendingJob, tasks, []*pod_info.PodInfo{victimTask}, nil)
+	scenario2 := scenario.NewByNodeScenario(session, pendingJob, tasks, []*pod_info.PodInfo{victimTask}, nil)
 
 	filter := NewTopologyAwareIdleGpusFilter(scenario1, nodes)
 	if filter == nil {
@@ -289,7 +313,7 @@ func TestTopologyAwareIdleGpus_RecordedVictimsCountedTowardCapacity(t *testing.T
 	}, topologyLabelsPerNodes)
 
 	victimPod := createRunningPodWithGpus("victim-1", "default", "node-1", 8)
-	victimTask := pod_info.NewTaskInfo(victimPod, nil, vectorMap)
+	victimTask := pod_info.NewTaskInfo(victimPod, vectorMap)
 	nodes["node-1"].AddTask(victimTask)
 
 	rootSubGroupSet := subgroup_info.NewSubGroupSet(subgroup_info.RootSubGroupSetName, nil)
@@ -300,20 +324,24 @@ func TestTopologyAwareIdleGpus_RecordedVictimsCountedTowardCapacity(t *testing.T
 
 	// Build a PodGroupInfo for the victim job that contains the running task so that
 	// RecordedVictimsTasks() can return it.
-	victimJob := podgroup_info.NewPodGroupInfo(common_info.PodGroupID("victim-1-job"))
+	victimJob := podgroup_info.NewPodGroupInfo(common_info.NewPodGroupID("default", "victim-1-job"))
 	victimJob.AddTaskInfo(victimTask)
 
 	session := &framework.Session{
 		ClusterInfo: &api.ClusterInfo{
 			PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-				"victim-1-job": victimJob,
+				"default/victim-1-job": victimJob,
 			},
 		},
 	}
 
+	tasks := []*pod_info.PodInfo{}
+	for _, task := range pendingJob.GetAllPodsMap() {
+		tasks = append(tasks, task)
+	}
 	// Pass victim-1 as a recorded (committed) victim, not a potential one.
 	testScenario := scenario.NewByNodeScenario(
-		session, pendingJob, pendingJob, nil, []*podgroup_info.PodGroupInfo{victimJob},
+		session, pendingJob, tasks, nil, []*podgroup_info.PodGroupInfo{victimJob},
 	)
 	filter := NewTopologyAwareIdleGpusFilter(testScenario, nodes)
 	if filter == nil {
@@ -348,8 +376,12 @@ func TestTopologyAwareIdleGpus_MultipleLevels(t *testing.T) {
 		{SubGroupName: "podset2", State: pod_status.Pending, RequiredGPUs: ptr.To(int64(8))},
 		{SubGroupName: "podset2", State: pod_status.Pending, RequiredGPUs: ptr.To(int64(8))},
 	}, rootSubGroupSet, vectorMap)
+	tasks := []*pod_info.PodInfo{}
+	for _, task := range pendingJob.GetAllPodsMap() {
+		tasks = append(tasks, task)
+	}
 
-	testScenario := scenario.NewByNodeScenario(nil, pendingJob, pendingJob, nil, nil)
+	testScenario := scenario.NewByNodeScenario(nil, pendingJob, tasks, nil, nil)
 	filter := NewTopologyAwareIdleGpusFilter(testScenario, nodes)
 
 	if filter == nil {
@@ -403,7 +435,7 @@ func TestTopologyAwareIdleGpus_FilterDomainMovesTwoStepsLeft(t *testing.T) {
 	}, topologyLabels)
 
 	victimPod := createRunningPodWithGpus("victim-1", "default", "node-3", 5)
-	victimTask := pod_info.NewTaskInfo(victimPod, nil, vectorMap)
+	victimTask := pod_info.NewTaskInfo(victimPod, vectorMap)
 	nodes["node-3"].AddTask(victimTask)
 
 	rootSubGroupSet := subgroup_info.NewSubGroupSet(subgroup_info.RootSubGroupSetName, nil)
@@ -415,13 +447,17 @@ func TestTopologyAwareIdleGpus_FilterDomainMovesTwoStepsLeft(t *testing.T) {
 	session := &framework.Session{
 		ClusterInfo: &api.ClusterInfo{
 			PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-				"victim-1-job": podgroup_info.NewPodGroupInfo("victim-1-job"),
+				"default/victim-1-job": podgroup_info.NewPodGroupInfo("default/victim-1-job"),
 			},
 		},
 	}
 
+	tasks := []*pod_info.PodInfo{}
+	for _, task := range pendingJob.GetAllPodsMap() {
+		tasks = append(tasks, task)
+	}
 	testScenario := scenario.NewByNodeScenario(
-		session, pendingJob, pendingJob, []*pod_info.PodInfo{victimTask}, nil,
+		session, pendingJob, tasks, []*pod_info.PodInfo{victimTask}, nil,
 	)
 	filter := NewTopologyAwareIdleGpusFilter(testScenario, nodes)
 	if filter == nil {
@@ -453,8 +489,12 @@ func TestTopologyAwareIdleGpus_BinPackingPreventsOverAllocation(t *testing.T) {
 		{SubGroupName: "podset1", State: pod_status.Pending, RequiredGPUs: ptr.To(int64(10))},
 		{SubGroupName: "podset2", State: pod_status.Pending, RequiredGPUs: ptr.To(int64(10))},
 	}, rootSubGroupSet, vectorMap)
+	tasks := []*pod_info.PodInfo{}
+	for _, task := range job.GetAllPodsMap() {
+		tasks = append(tasks, task)
+	}
 
-	testScenario := scenario.NewByNodeScenario(nil, job, job, nil, nil)
+	testScenario := scenario.NewByNodeScenario(nil, job, tasks, nil, nil)
 	filter := NewTopologyAwareIdleGpusFilter(testScenario, nodes)
 	if filter == nil {
 		t.Fatal("Expected non-nil filter")
@@ -483,8 +523,12 @@ func TestTopologyAwareIdleGpus_BinPackingRejectsInsufficientDomains(t *testing.T
 		{SubGroupName: "podset1", State: pod_status.Pending, RequiredGPUs: ptr.To(int64(10))},
 		{SubGroupName: "podset2", State: pod_status.Pending, RequiredGPUs: ptr.To(int64(10))},
 	}, rootSubGroupSet, vectorMap)
+	tasks := []*pod_info.PodInfo{}
+	for _, task := range job.GetAllPodsMap() {
+		tasks = append(tasks, task)
+	}
 
-	testScenario := scenario.NewByNodeScenario(nil, job, job, nil, nil)
+	testScenario := scenario.NewByNodeScenario(nil, job, tasks, nil, nil)
 	filter := NewTopologyAwareIdleGpusFilter(testScenario, nodes)
 	if filter == nil {
 		t.Fatal("Expected non-nil filter")
@@ -525,8 +569,12 @@ func TestTopologyAwareIdleGpus_FragmentedCapacityRejected(t *testing.T) {
 		{SubGroupName: "subB", State: pod_status.Pending, RequiredGPUs: ptr.To(int64(8))},
 		{SubGroupName: "subC", State: pod_status.Pending, RequiredGPUs: ptr.To(int64(3))},
 	}, rootSubGroupSet, vectorMap)
+	tasks := []*pod_info.PodInfo{}
+	for _, task := range job.GetAllPodsMap() {
+		tasks = append(tasks, task)
+	}
 
-	testScenario := scenario.NewByNodeScenario(nil, job, job, nil, nil)
+	testScenario := scenario.NewByNodeScenario(nil, job, tasks, nil, nil)
 	filter := NewTopologyAwareIdleGpusFilter(testScenario, nodes)
 	if filter == nil {
 		t.Fatal("Expected non-nil filter")
@@ -558,7 +606,7 @@ func buildJob(name string, tasks []*tasks_fake.TestTaskBasic, rootSubGroupSet *s
 		Tasks:           tasks,
 	}}
 	jobsInfoMap, _, _ := jobs_fake.BuildJobsAndTasksMaps(jobs, vectorMap)
-	return jobsInfoMap[common_info.PodGroupID(name)]
+	return jobsInfoMap[common_info.NewPodGroupID("default", name)]
 }
 
 // runFilterCheck runs the filter and asserts the expected validity.

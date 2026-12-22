@@ -13,9 +13,11 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_share"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/subgrouporder"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/taskorder"
+	"k8s.io/utils/ptr"
 )
 
 type testMetadata struct {
@@ -26,7 +28,7 @@ type testMetadata struct {
 	rJobInfo         *podgroup_info.PodGroupInfo
 	expectedResult   int
 	totalResources   resource_share.ResourceQuantities
-	minNodeGPUMemory int64
+	minNodeGPUMemory *int64
 }
 
 var testVectorMap = resource_info.NewResourceVectorMap()
@@ -47,7 +49,7 @@ func createGpuMemoryTask(name string, numDevices int64, gpuMemory int64) *pod_in
 
 func createPodGroupWithGpuMemoryTask(name string, numDevices int64, gpuMemory int64) *podgroup_info.PodGroupInfo {
 	pg := podgroup_info.NewPodGroupInfoWithVectorMap(common_info.PodGroupID(name), testVectorMap)
-	pg.GetSubGroups()[podgroup_info.DefaultSubGroup].SetMinAvailable(1)
+	pg.GetAllPodSets()[podgroup_info.DefaultSubGroup].SetMinAvailable(1)
 	task := createGpuMemoryTask("task-"+name, numDevices, gpuMemory)
 	pg.AddTaskInfo(task)
 	return pg
@@ -55,6 +57,58 @@ func createPodGroupWithGpuMemoryTask(name string, numDevices int64, gpuMemory in
 
 func emptyPodGroup(name string) *podgroup_info.PodGroupInfo {
 	return podgroup_info.NewPodGroupInfoWithVectorMap(common_info.PodGroupID(name), testVectorMap)
+}
+
+func TestPrioritizeUnderUtilizedDoesNotAllocate(t *testing.T) {
+	lQueue := &resource_share.QueueAttributes{
+		QueueResourceShare: resource_share.QueueResourceShare{
+			CPU:    resource_share.ResourceShare{FairShare: 1, Allocated: 1},
+			Memory: resource_share.ResourceShare{FairShare: 1, Allocated: 1},
+			GPU:    resource_share.ResourceShare{FairShare: 1, Allocated: 1},
+		},
+	}
+	rQueue := &resource_share.QueueAttributes{
+		QueueResourceShare: resource_share.QueueResourceShare{
+			CPU:    resource_share.ResourceShare{FairShare: 1, Allocated: 2},
+			Memory: resource_share.ResourceShare{FairShare: 1, Allocated: 2},
+			GPU:    resource_share.ResourceShare{FairShare: 1, Allocated: 2},
+		},
+	}
+	var result int
+
+	allocations := testing.AllocsPerRun(100, func() {
+		result = prioritizeUnderUtilized(lQueue, rQueue)
+	})
+
+	assert.Equal(t, lQueuePrioritized, result)
+	assert.Zero(t, allocations)
+}
+
+func TestPrioritizeUnderQuotaWithJobDoesNotAllocate(t *testing.T) {
+	lQueue := &resource_share.QueueAttributes{
+		QueueResourceShare: resource_share.QueueResourceShare{
+			CPU:    resource_share.ResourceShare{Deserved: 1},
+			Memory: resource_share.ResourceShare{Deserved: 1},
+			GPU:    resource_share.ResourceShare{Deserved: 1},
+		},
+	}
+	rQueue := &resource_share.QueueAttributes{
+		QueueResourceShare: resource_share.QueueResourceShare{
+			CPU:    resource_share.ResourceShare{Allocated: 2, Deserved: 1},
+			Memory: resource_share.ResourceShare{Allocated: 2, Deserved: 1},
+			GPU:    resource_share.ResourceShare{Allocated: 2, Deserved: 1},
+		},
+	}
+	lJob := emptyPodGroup("lJob")
+	rJob := emptyPodGroup("rJob")
+	var result int
+
+	allocations := testing.AllocsPerRun(100, func() {
+		result = prioritizeUnderQuotaWithJob(lQueue, rQueue, lJob, rJob, nil, nil, nil)
+	})
+
+	assert.Equal(t, lQueuePrioritized, result)
+	assert.Zero(t, allocations)
 }
 
 func TestGetQueueOrderResult(t *testing.T) {
@@ -257,7 +311,7 @@ func TestGetQueueOrderResult(t *testing.T) {
 			rJobInfo:         createPodGroupWithGpuMemoryTask("rJob", 2, 10000),
 			expectedResult:   lQueuePrioritized,
 			totalResources:   resource_share.ResourceQuantities{resource_share.GpuResource: 100},
-			minNodeGPUMemory: 10000,
+			minNodeGPUMemory: ptr.To(int64(10000)),
 		},
 		{
 			Name: "GPU memory affects queue order - higher memory request deprioritized",
@@ -299,13 +353,18 @@ func TestGetQueueOrderResult(t *testing.T) {
 			rJobInfo:         createPodGroupWithGpuMemoryTask("rJobLow", 4, 2000),
 			expectedResult:   rQueuePrioritized,
 			totalResources:   resource_share.ResourceQuantities{resource_share.GpuResource: 100},
-			minNodeGPUMemory: 10000,
+			minNodeGPUMemory: ptr.To(int64(10000)),
 		},
 	}
 
 	for i, test := range tests {
 		t.Run(test.Name, func(t *testing.T) {
 			t.Logf("Running test %d/%d: %s", i+1, len(tests), test.Name)
+			session := &framework.Session{
+				SubGroupOrderFns: []common_info.CompareFn{
+					subgrouporder.SubGroupOrderFn,
+				},
+			}
 
 			taskOrderFn := func(l, r interface{}) bool {
 				if comparison := taskorder.TaskOrderFn(l, r); comparison != 0 {
@@ -313,16 +372,154 @@ func TestGetQueueOrderResult(t *testing.T) {
 				}
 				return false
 			}
+			result := GetQueueOrderResult(test.lqueue, test.rqueue, test.lJobInfo, test.rJobInfo, nil, nil,
+				session.SubGroupOrderFn, taskOrderFn, test.totalResources, test.minNodeGPUMemory, false)
+			assert.Equal(t, test.expectedResult, result)
+		})
+	}
+}
 
-			subGroupOrderFn := func(l, r interface{}) bool {
-				if comparison := subgrouporder.PodSetOrderFn(l, r); comparison != 0 {
+func TestGetQueueOrderResultPriorityInQuotaReclaim(t *testing.T) {
+	tests := []testMetadata{
+		{
+			Name: "both queues in-quota with job: higher priority wins even though it's less starved",
+			lqueue: &resource_share.QueueAttributes{
+				Name:     "lQueue",
+				Priority: 1,
+				QueueResourceShare: resource_share.QueueResourceShare{
+					CPU:    resource_share.ResourceShare{},
+					Memory: resource_share.ResourceShare{},
+					GPU: resource_share.ResourceShare{
+						Deserved:   10,
+						FairShare:  10,
+						MaxAllowed: -1,
+						Allocated:  8,
+					},
+				},
+			},
+			rqueue: &resource_share.QueueAttributes{
+				Name:     "rQueue",
+				Priority: 0,
+				QueueResourceShare: resource_share.QueueResourceShare{
+					CPU:    resource_share.ResourceShare{},
+					Memory: resource_share.ResourceShare{},
+					GPU: resource_share.ResourceShare{
+						Deserved:   10,
+						FairShare:  10,
+						MaxAllowed: -1,
+						Allocated:  0,
+					},
+				},
+			},
+			lJobInfo:       emptyPodGroup("lJob"),
+			rJobInfo:       emptyPodGroup("rJob"),
+			expectedResult: lQueuePrioritized,
+		},
+		{
+			Name: "one queue over-quota with job: priority is not consulted, falls back to starvation order",
+			lqueue: &resource_share.QueueAttributes{
+				Name:     "lQueue",
+				Priority: 1,
+				QueueResourceShare: resource_share.QueueResourceShare{
+					CPU:    resource_share.ResourceShare{},
+					Memory: resource_share.ResourceShare{},
+					GPU: resource_share.ResourceShare{
+						Deserved:   10,
+						FairShare:  10,
+						MaxAllowed: -1,
+						Allocated:  12,
+					},
+				},
+			},
+			rqueue: &resource_share.QueueAttributes{
+				Name:     "rQueue",
+				Priority: 0,
+				QueueResourceShare: resource_share.QueueResourceShare{
+					CPU:    resource_share.ResourceShare{},
+					Memory: resource_share.ResourceShare{},
+					GPU: resource_share.ResourceShare{
+						Deserved:   10,
+						FairShare:  10,
+						MaxAllowed: -1,
+						Allocated:  0,
+					},
+				},
+			},
+			lJobInfo:       emptyPodGroup("lJob"),
+			rJobInfo:       emptyPodGroup("rJob"),
+			expectedResult: rQueuePrioritized,
+		},
+	}
+
+	for i, test := range tests {
+		t.Run(test.Name, func(t *testing.T) {
+			t.Logf("Running test %d/%d: %s", i+1, len(tests), test.Name)
+			session := &framework.Session{
+				SubGroupOrderFns: []common_info.CompareFn{
+					subgrouporder.SubGroupOrderFn,
+				},
+			}
+
+			taskOrderFn := func(l, r interface{}) bool {
+				if comparison := taskorder.TaskOrderFn(l, r); comparison != 0 {
 					return comparison < 0
 				}
 				return false
 			}
 			result := GetQueueOrderResult(test.lqueue, test.rqueue, test.lJobInfo, test.rJobInfo, nil, nil,
-				subGroupOrderFn, taskOrderFn, test.totalResources, test.minNodeGPUMemory)
+				session.SubGroupOrderFn, taskOrderFn, test.totalResources, test.minNodeGPUMemory, true)
 			assert.Equal(t, test.expectedResult, result)
 		})
 	}
+}
+
+func TestGetQueueOrderResultPriorityInQuotaReclaimDisabledKeepsCurrentOrder(t *testing.T) {
+	lqueue := &resource_share.QueueAttributes{
+		Name:     "lQueue",
+		Priority: 1,
+		QueueResourceShare: resource_share.QueueResourceShare{
+			CPU:    resource_share.ResourceShare{},
+			Memory: resource_share.ResourceShare{},
+			GPU: resource_share.ResourceShare{
+				Deserved:   10,
+				FairShare:  10,
+				MaxAllowed: -1,
+				Allocated:  8,
+			},
+		},
+	}
+	rqueue := &resource_share.QueueAttributes{
+		Name:     "rQueue",
+		Priority: 0,
+		QueueResourceShare: resource_share.QueueResourceShare{
+			CPU:    resource_share.ResourceShare{},
+			Memory: resource_share.ResourceShare{},
+			GPU: resource_share.ResourceShare{
+				Deserved:   10,
+				FairShare:  10,
+				MaxAllowed: -1,
+				Allocated:  0,
+			},
+		},
+	}
+	lJob := emptyPodGroup("lJob")
+	rJob := emptyPodGroup("rJob")
+	session := &framework.Session{
+		SubGroupOrderFns: []common_info.CompareFn{
+			subgrouporder.SubGroupOrderFn,
+		},
+	}
+	taskOrderFn := func(l, r interface{}) bool {
+		if comparison := taskorder.TaskOrderFn(l, r); comparison != 0 {
+			return comparison < 0
+		}
+		return false
+	}
+
+	// With the flag disabled, both queues are equally "under-utilized" and "under-quota", so the
+	// existing tie-breakers decide - priority (equalPrioritization is skipped since dominant
+	// resource shares differ) determines the winner the same way it did before this feature existed.
+	result := GetQueueOrderResult(lqueue, rqueue, lJob, rJob, nil, nil,
+		session.SubGroupOrderFn, taskOrderFn, nil, nil, false)
+	assert.Equal(t, lQueuePrioritized, result)
 }

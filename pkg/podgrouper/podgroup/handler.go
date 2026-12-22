@@ -12,7 +12,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	schedulingv2alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
+	schedulingv2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 type Handler struct {
@@ -29,7 +29,9 @@ func NewHandler(client client.Client, nodePoolKey string, queueLabelKey string) 
 	}
 }
 
-func (h *Handler) ApplyToCluster(ctx context.Context, pgMetadata Metadata) error {
+// ApplyToCluster creates the PodGroup described by pgMetadata, or updates the existing one if it differs.
+// It reports whether a new PodGroup was created.
+func (h *Handler) ApplyToCluster(ctx context.Context, pgMetadata Metadata) (created bool, err error) {
 	newPodGroup := h.createPodGroupForMetadata(pgMetadata)
 
 	oldPodGroup := &schedulingv2alpha2.PodGroup{}
@@ -37,13 +39,13 @@ func (h *Handler) ApplyToCluster(ctx context.Context, pgMetadata Metadata) error
 		Namespace: pgMetadata.Namespace,
 		Name:      pgMetadata.Name,
 	}
-	err := h.client.Get(ctx, key, oldPodGroup)
+	err = h.client.Get(ctx, key, oldPodGroup)
 	if err != nil {
 		if errors.IsNotFound(err) {
 			err = h.client.Create(ctx, newPodGroup)
-			return err
+			return err == nil, err
 		}
-		return err
+		return false, err
 	}
 
 	newPodGroup = h.ignoreFields(oldPodGroup, newPodGroup)
@@ -51,17 +53,17 @@ func (h *Handler) ApplyToCluster(ctx context.Context, pgMetadata Metadata) error
 	// If we got here then oldPodGroup exists - update if necessary
 	if podGroupsEqual(oldPodGroup, newPodGroup) {
 		// The objects are equal - no need to update.
-		return nil
+		return false, nil
 	}
 
 	updatePodGroup(oldPodGroup, newPodGroup)
 
 	err = h.client.Update(ctx, oldPodGroup)
-	return err
+	return false, err
 }
 
 func (h *Handler) ignoreFields(oldPodGroup, newPodGroup *schedulingv2alpha2.PodGroup) *schedulingv2alpha2.PodGroup {
-	// to avoid overriding the fields that the pod-group-assigner is responsible for
+	// to avoid overriding the fields that external services are responsible for
 	newPodGroupCopy := newPodGroup.DeepCopy()
 
 	newPodGroupCopy.Spec.MarkUnschedulable = oldPodGroup.Spec.MarkUnschedulable
@@ -83,6 +85,10 @@ func (h *Handler) ignoreFields(oldPodGroup, newPodGroup *schedulingv2alpha2.PodG
 		newPodGroupCopy.Labels[h.queueLabelKey] = queueName
 	}
 
+	if newPodGroupCopy.Spec.TopologyConstraint.Topology == "" {
+		newPodGroupCopy.Spec.TopologyConstraint = oldPodGroup.Spec.TopologyConstraint
+	}
+
 	return newPodGroupCopy
 }
 
@@ -98,12 +104,18 @@ func (h *Handler) createPodGroupForMetadata(podGroupMetadata Metadata) *scheduli
 			},
 		},
 		Spec: schedulingv2alpha2.PodGroupSpec{
-			MinMember:         ptr.To(podGroupMetadata.MinAvailable),
-			Queue:             podGroupMetadata.Queue,
-			PriorityClassName: podGroupMetadata.PriorityClassName,
-			SubGroups:         []schedulingv2alpha2.SubGroup{},
-			Preemptibility:    podGroupMetadata.Preemptibility,
+			Queue:                podGroupMetadata.Queue,
+			PriorityClassName:    podGroupMetadata.PriorityClassName,
+			SubGroups:            []schedulingv2alpha2.SubGroup{},
+			Preemptibility:       podGroupMetadata.Preemptibility,
+			PreemptionDelay:      podGroupMetadata.PreemptionDelay,
+			StalenessGracePeriod: podGroupMetadata.StalenessGracePeriod,
 		},
+	}
+	if podGroupMetadata.MinSubGroup != nil {
+		pg.Spec.MinSubGroup = podGroupMetadata.MinSubGroup
+	} else {
+		pg.Spec.MinMember = ptr.To(podGroupMetadata.MinAvailable)
 	}
 
 	for _, subGroup := range podGroupMetadata.SubGroups {
@@ -115,13 +127,17 @@ func (h *Handler) createPodGroupForMetadata(podGroupMetadata Metadata) *scheduli
 				Topology:               subGroup.TopologyConstraints.Topology,
 			}
 		}
-		pg.Spec.SubGroups = append(pg.Spec.SubGroups,
-			schedulingv2alpha2.SubGroup{
-				Name:               subGroup.Name,
-				MinMember:          ptr.To(subGroup.MinAvailable),
-				Parent:             subGroup.Parent,
-				TopologyConstraint: topologyConstraint,
-			})
+		newSubGroup := schedulingv2alpha2.SubGroup{
+			Name:               subGroup.Name,
+			Parent:             subGroup.Parent,
+			TopologyConstraint: topologyConstraint,
+		}
+		if subGroup.MinSubGroup != nil {
+			newSubGroup.MinSubGroup = subGroup.MinSubGroup
+		} else {
+			newSubGroup.MinMember = ptr.To(subGroup.MinAvailable)
+		}
+		pg.Spec.SubGroups = append(pg.Spec.SubGroups, newSubGroup)
 	}
 
 	pg.Spec.TopologyConstraint = schedulingv2alpha2.TopologyConstraint{

@@ -10,7 +10,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
+	"github.com/kai-scheduler/api/constants"
 )
 
 func ValidateGpuRequests(pod *v1.Pod) error {
@@ -80,6 +80,12 @@ func validateGpuFractionAnnotation(hasGpuFractionAnnotation bool, gpuFractionFro
 	if gpuFractionErr != nil || gpuFraction <= 0 || gpuFraction >= 1 {
 		return fmt.Errorf(
 			"gpu-fraction annotation value must be a positive number smaller than 1.0")
+	}
+	_, err := resource.ParseQuantity(gpuFractionFromAnnotation)
+	if err != nil {
+		return fmt.Errorf(
+			"gpu-fraction annotation value must be a float written with a decimal point or a scientific notation .given value: %s",
+			gpuFractionFromAnnotation)
 	}
 	return nil
 }

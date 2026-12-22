@@ -7,17 +7,24 @@ import (
 	"context"
 	"testing"
 
+	nvidiav1 "github.com/kai-scheduler/KAI-scheduler/third_party/nvidia/gpu-operator/api/nvidia/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	kaiv1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1/admission"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	"github.com/kai-scheduler/api/kai/v1/admission"
+	kaiv1binder "github.com/kai-scheduler/api/kai/v1/binder"
+	"github.com/kai-scheduler/api/kai/v1/common"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -25,6 +32,7 @@ func TestDeploymentForKAIConfig(t *testing.T) {
 	tests := []struct {
 		name            string
 		config          *kaiv1.Config
+		clusterPolicy   *nvidiav1.ClusterPolicy
 		expectedArgs    []string
 		notExpectedArgs []string
 	}{
@@ -52,6 +60,8 @@ func TestDeploymentForKAIConfig(t *testing.T) {
 				"--webhook-addr", "9443",
 				"--health-probe-bind-address", ":8081",
 				"--metrics-bind-address", ":8080",
+				"--qps", "20",
+				"--burst", "100",
 			},
 			notExpectedArgs: []string{
 				"--gpu-sharing-enabled=true",
@@ -82,6 +92,42 @@ func TestDeploymentForKAIConfig(t *testing.T) {
 				"--health-probe-bind-address", ":8081",
 				"--metrics-bind-address", ":8080",
 				"--gpu-sharing-enabled=true",
+			},
+		},
+		{
+			name: "nri plugin enabled from gpu-operator cluster-policy",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: constants.DefaultKAINamespace,
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName: ptr.To(constants.DefaultSchedulerName),
+					},
+					Admission: &admission.Admission{
+						Replicas:                    ptr.To(int32(1)),
+						GPUSharing:                  ptr.To(true),
+						GPUFractionRuntimeClassName: ptr.To("custom-runtime-class"),
+						Webhook: &admission.Webhook{
+							TargetPort:  ptr.To(9443),
+							ProbePort:   ptr.To(8081),
+							MetricsPort: ptr.To(8080),
+						},
+					},
+				},
+			},
+			clusterPolicy: &nvidiav1.ClusterPolicy{
+				ObjectMeta: metav1.ObjectMeta{Name: "cluster-policy"},
+				Spec: nvidiav1.ClusterPolicySpec{
+					CDI: nvidiav1.CDIConfigSpec{NRIPluginEnabled: ptr.To(true)},
+				},
+			},
+			expectedArgs: []string{
+				"--gpu-sharing-enabled=true",
+				"--nri-plugin-enabled=true",
+				"--gpu-fraction-runtime-class-name",
+				"",
+			},
+			notExpectedArgs: []string{
+				"custom-runtime-class",
 			},
 		},
 		{
@@ -136,11 +182,11 @@ func TestDeploymentForKAIConfig(t *testing.T) {
 				"--health-probe-bind-address", ":8081",
 				"--metrics-bind-address", ":8080",
 				"--leader-elect",
-				"--gpu-pod-runtime-class-name", constants.DefaultRuntimeClassName,
+				"--gpu-fraction-runtime-class-name", constants.DefaultRuntimeClassName,
 			},
 		},
 		{
-			name: "configuration with custom gpu pod runtime class",
+			name: "configuration with custom gpu fraction runtime class",
 			config: &kaiv1.Config{
 				Spec: kaiv1.ConfigSpec{
 					Namespace: constants.DefaultKAINamespace,
@@ -155,7 +201,7 @@ func TestDeploymentForKAIConfig(t *testing.T) {
 							ProbePort:   ptr.To(8081),
 							MetricsPort: ptr.To(8080),
 						},
-						GPUPodRuntimeClassName: ptr.To("custom-runtime-class"),
+						GPUFractionRuntimeClassName: ptr.To("custom-runtime-class"),
 					},
 				},
 			},
@@ -165,11 +211,11 @@ func TestDeploymentForKAIConfig(t *testing.T) {
 				"--health-probe-bind-address", ":8081",
 				"--metrics-bind-address", ":8080",
 				"--leader-elect",
-				"--gpu-pod-runtime-class-name", "custom-runtime-class",
+				"--gpu-fraction-runtime-class-name", "custom-runtime-class",
 			},
 		},
 		{
-			name: "configuration with no gpu pod runtime class",
+			name: "configuration with deprecated gpu pod runtime class falls back",
 			config: &kaiv1.Config{
 				Spec: kaiv1.ConfigSpec{
 					Namespace: constants.DefaultKAINamespace,
@@ -184,7 +230,7 @@ func TestDeploymentForKAIConfig(t *testing.T) {
 							ProbePort:   ptr.To(8081),
 							MetricsPort: ptr.To(8080),
 						},
-						GPUPodRuntimeClassName: ptr.To(""),
+						GPUPodRuntimeClassName: ptr.To("legacy-runtime-class"),
 					},
 				},
 			},
@@ -194,7 +240,174 @@ func TestDeploymentForKAIConfig(t *testing.T) {
 				"--health-probe-bind-address", ":8081",
 				"--metrics-bind-address", ":8080",
 				"--leader-elect",
-				"--gpu-pod-runtime-class-name", "",
+				"--gpu-pod-runtime-class-name", "legacy-runtime-class",
+			},
+			notExpectedArgs: []string{
+				"--gpu-fraction-runtime-class-name", constants.DefaultRuntimeClassName,
+			},
+		},
+		{
+			name: "configuration with no gpu fraction runtime class",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: constants.DefaultKAINamespace,
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName: ptr.To(constants.DefaultSchedulerName),
+					},
+					Admission: &admission.Admission{
+						Replicas:   ptr.To(int32(2)),
+						GPUSharing: ptr.To(false),
+						Webhook: &admission.Webhook{
+							TargetPort:  ptr.To(9443),
+							ProbePort:   ptr.To(8081),
+							MetricsPort: ptr.To(8080),
+						},
+						GPUFractionRuntimeClassName: ptr.To(""),
+					},
+				},
+			},
+			expectedArgs: []string{
+				"--scheduler-name", constants.DefaultSchedulerName,
+				"--webhook-addr", "9443",
+				"--health-probe-bind-address", ":8081",
+				"--metrics-bind-address", ":8080",
+				"--leader-elect",
+				"--gpu-fraction-runtime-class-name", "",
+			},
+		},
+		{
+			name: "hami-core enabled via binder plugin config",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: constants.DefaultKAINamespace,
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName: ptr.To(constants.DefaultSchedulerName),
+					},
+					Admission: &admission.Admission{
+						Replicas:   ptr.To(int32(1)),
+						GPUSharing: ptr.To(true),
+						Webhook: &admission.Webhook{
+							TargetPort:  ptr.To(9443),
+							ProbePort:   ptr.To(8081),
+							MetricsPort: ptr.To(8080),
+						},
+					},
+					Binder: &kaiv1binder.Binder{
+						Plugins: map[string]kaiv1binder.PluginConfig{
+							kaiv1binder.HamiCorePluginName: {
+								Enabled: ptr.To(true),
+							},
+						},
+					},
+				},
+			},
+			expectedArgs: []string{
+				"--gpu-sharing-enabled=true",
+				"--hami-core-enabled=true",
+			},
+		},
+		{
+			name: "hami-core disabled by default",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: constants.DefaultKAINamespace,
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName: ptr.To(constants.DefaultSchedulerName),
+					},
+					Admission: &admission.Admission{
+						Replicas:   ptr.To(int32(1)),
+						GPUSharing: ptr.To(true),
+						Webhook: &admission.Webhook{
+							TargetPort:  ptr.To(9443),
+							ProbePort:   ptr.To(8081),
+							MetricsPort: ptr.To(8080),
+						},
+					},
+				},
+			},
+			expectedArgs: []string{
+				"--gpu-sharing-enabled=true",
+			},
+			notExpectedArgs: []string{
+				"--hami-core-enabled=true",
+				"--block-nvidia-visible-devices=true",
+				"--nv-fractions-enabled=true",
+			},
+		},
+		{
+			name: "nv-fractions enabled emits flag",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: constants.DefaultKAINamespace,
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName:  ptr.To(constants.DefaultSchedulerName),
+						GpuSharingMode: ptr.To(common.GpuSharingModeNvFractions),
+					},
+					Admission: &admission.Admission{
+						Replicas: ptr.To(int32(1)),
+						Webhook: &admission.Webhook{
+							TargetPort:  ptr.To(9443),
+							ProbePort:   ptr.To(8081),
+							MetricsPort: ptr.To(8080),
+						},
+					},
+				},
+			},
+			expectedArgs: []string{
+				"--nv-fractions-enabled=true",
+				"--binder-service-account-username",
+				"system:serviceaccount:kai-scheduler:binder",
+			},
+			notExpectedArgs: []string{
+				"--gpu-sharing-enabled=true",
+				"--hami-core-enabled=true",
+			},
+		},
+		{
+			name: "block-nvidia-visible-devices enabled",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: constants.DefaultKAINamespace,
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName: ptr.To(constants.DefaultSchedulerName),
+					},
+					Admission: &admission.Admission{
+						Replicas:                  ptr.To(int32(1)),
+						GPUSharing:                ptr.To(true),
+						BlockNvidiaVisibleDevices: ptr.To(true),
+						Webhook: &admission.Webhook{
+							TargetPort:  ptr.To(9443),
+							ProbePort:   ptr.To(8081),
+							MetricsPort: ptr.To(8080),
+						},
+					},
+				},
+			},
+			expectedArgs: []string{
+				"--block-nvidia-visible-devices=true",
+			},
+		},
+		{
+			name: "block-nvidia-visible-devices disabled by default",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: constants.DefaultKAINamespace,
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName: ptr.To(constants.DefaultSchedulerName),
+					},
+					Admission: &admission.Admission{
+						Replicas:   ptr.To(int32(1)),
+						GPUSharing: ptr.To(true),
+						Webhook: &admission.Webhook{
+							TargetPort:  ptr.To(9443),
+							ProbePort:   ptr.To(8081),
+							MetricsPort: ptr.To(8080),
+						},
+					},
+				},
+			},
+			notExpectedArgs: []string{
+				"--block-nvidia-visible-devices=true",
 			},
 		},
 	}
@@ -202,7 +415,13 @@ func TestDeploymentForKAIConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
-			client := fake.NewClientBuilder().Build()
+			testScheme := scheme.Scheme
+			utilruntime.Must(nvidiav1.AddToScheme(testScheme))
+			clientBuilder := fake.NewClientBuilder().WithScheme(testScheme)
+			if tt.clusterPolicy != nil {
+				clientBuilder.WithObjects(tt.clusterPolicy)
+			}
+			client := clientBuilder.Build()
 
 			tt.config.Spec.SetDefaultsWhereNeeded()
 			a := &Admission{BaseResourceName: defaultResourceName}
@@ -215,6 +434,11 @@ func TestDeploymentForKAIConfig(t *testing.T) {
 			assert.Equal(t, constants.DefaultKAINamespace, deploymentObj.GetNamespace())
 
 			deployment := deploymentObj.(*appsv1.Deployment)
+			assert.Equal(t, appsv1.RollingUpdateDeploymentStrategyType, deployment.Spec.Strategy.Type)
+			require.NotNil(t, deployment.Spec.Strategy.RollingUpdate)
+			assert.Equal(t, intstr.FromInt32(0), *deployment.Spec.Strategy.RollingUpdate.MaxUnavailable)
+			assert.Equal(t, intstr.FromInt32(1), *deployment.Spec.Strategy.RollingUpdate.MaxSurge)
+
 			container := deployment.Spec.Template.Spec.Containers[0]
 			args := container.Args
 
@@ -464,6 +688,13 @@ func TestValidatingWCForKAIConfig(t *testing.T) {
 
 			webhook := objects[0].(*admissionv1.ValidatingWebhookConfiguration)
 			require.NotNil(t, webhook, "should have validating webhook configuration")
+			require.Len(t, webhook.Webhooks, 3, "expected pods, pods/resize, and topology webhooks")
+
+			// pods/resize webhook is second; verify it uses failurePolicy=Ignore.
+			resizeWebhook := webhook.Webhooks[1]
+			require.NotNil(t, resizeWebhook.FailurePolicy)
+			assert.Equal(t, admissionv1.Ignore, *resizeWebhook.FailurePolicy)
+			assert.Equal(t, []string{"pods/resize"}, resizeWebhook.Rules[0].Resources)
 
 			// Check namespace selector
 			namespaceSelector := webhook.Webhooks[0].NamespaceSelector
@@ -567,4 +798,77 @@ func TestServiceForKAIConfig(t *testing.T) {
 	require.NotNil(t, metricsPort, "should have metrics port")
 	assert.Equal(t, int32(8080), metricsPort.Port)
 	assert.Equal(t, int32(8080), metricsPort.TargetPort.IntVal)
+}
+
+func TestPodDisruptionBudgetForKAIConfig(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewClientBuilder().Build()
+
+	tests := []struct {
+		name              string
+		replicas          int32
+		pdbEnabled        bool
+		maxUnavailable    int32
+		expectPDBCreation bool
+	}{
+		{
+			name:              "create PDB when replicas greater than one and enabled",
+			replicas:          2,
+			pdbEnabled:        true,
+			maxUnavailable:    1,
+			expectPDBCreation: true,
+		},
+		{
+			name:              "skip PDB when replicas is one",
+			replicas:          1,
+			pdbEnabled:        true,
+			maxUnavailable:    1,
+			expectPDBCreation: false,
+		},
+		{
+			name:              "skip PDB when disabled",
+			replicas:          3,
+			pdbEnabled:        false,
+			maxUnavailable:    1,
+			expectPDBCreation: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: constants.DefaultKAINamespace,
+					Admission: &admission.Admission{
+						Replicas: ptr.To(tt.replicas),
+						Service: &common.Service{
+							PodDisruptionBudget: &common.PodDisruptionBudget{
+								Enabled:        ptr.To(tt.pdbEnabled),
+								MaxUnavailable: ptr.To(tt.maxUnavailable),
+							},
+						},
+					},
+				},
+			}
+
+			a := &Admission{BaseResourceName: defaultResourceName}
+			objects, err := a.podDisruptionBudgetForKAIConfig(ctx, client, config)
+			require.NoError(t, err)
+
+			if !tt.expectPDBCreation {
+				assert.Empty(t, objects)
+				return
+			}
+
+			require.Len(t, objects, 1)
+			pdb, ok := objects[0].(*policyv1.PodDisruptionBudget)
+			require.True(t, ok, "object should be PodDisruptionBudget")
+			assert.Equal(t, "admission", pdb.Name)
+			assert.Equal(t, constants.DefaultKAINamespace, pdb.Namespace)
+			require.NotNil(t, pdb.Spec.MaxUnavailable)
+			assert.Equal(t, tt.maxUnavailable, pdb.Spec.MaxUnavailable.IntVal)
+			require.NotNil(t, pdb.Spec.Selector)
+			assert.Equal(t, "admission", pdb.Spec.Selector.MatchLabels["app"])
+		})
+	}
 }

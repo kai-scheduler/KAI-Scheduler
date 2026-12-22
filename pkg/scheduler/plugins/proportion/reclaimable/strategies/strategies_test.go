@@ -9,9 +9,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	rs "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_share"
+	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
 func TestReclaimStrategies(t *testing.T) {
@@ -19,9 +19,168 @@ func TestReclaimStrategies(t *testing.T) {
 	RunSpecs(t, "Reclaim strategies tests")
 }
 
+func TestReclaimerFitsDeservedQuotaDoesNotAllocate(t *testing.T) {
+	vectorMap := resource_info.NewResourceVectorMap()
+	resources := resource_info.NewResourceVectorWithValues(1, 2, 3, vectorMap)
+	queue := &rs.QueueAttributes{
+		QueueResourceShare: rs.QueueResourceShare{
+			CPU:    rs.ResourceShare{Allocated: 1, Deserved: 2},
+			Memory: rs.ResourceShare{Allocated: 2, Deserved: 4},
+			GPU:    rs.ResourceShare{Allocated: 3, Deserved: 6},
+		},
+	}
+	var result bool
+
+	allocations := testing.AllocsPerRun(100, func() {
+		result = ReclaimerFitsDeservedQuota(resources, vectorMap, queue)
+	})
+
+	if !result {
+		t.Fatal("expected reclaimer to fit deserved quota")
+	}
+	if allocations != 0 {
+		t.Fatalf("expected zero allocations, got %v", allocations)
+	}
+}
+
+func TestMaintainFairShareStrategyDoesNotAllocateWhenVerboseLoggingIsDisabled(t *testing.T) {
+	reclaimerQueue := &rs.QueueAttributes{Name: "reclaimer"}
+	reclaimeeQueue := &rs.QueueAttributes{
+		Name: "reclaimee",
+		QueueResourceShare: rs.QueueResourceShare{
+			CPU: rs.ResourceShare{
+				Deserved:   1,
+				FairShare:  1,
+				MaxAllowed: commonconstants.UnlimitedResourceQuantity,
+			},
+			Memory: rs.ResourceShare{
+				Deserved:   1,
+				FairShare:  1,
+				MaxAllowed: commonconstants.UnlimitedResourceQuantity,
+			},
+			GPU: rs.ResourceShare{
+				Deserved:   1,
+				FairShare:  1,
+				MaxAllowed: commonconstants.UnlimitedResourceQuantity,
+			},
+		},
+	}
+	remaining := rs.NewResourceQuantities(2, 0, 0)
+	strategy := &MaintainFairShareStrategy{}
+	var result bool
+
+	allocations := testing.AllocsPerRun(100, func() {
+		result = strategy.Reclaimable(nil, testVectorMap, reclaimerQueue, reclaimeeQueue, remaining)
+	})
+
+	if !result {
+		t.Fatal("expected maintain-fair-share strategy to allow reclaim")
+	}
+	if allocations != 0 {
+		t.Fatalf("expected zero allocations, got %v", allocations)
+	}
+}
+
+func TestGuaranteeDeservedQuotaStrategyDoesNotAllocateWhenVerboseLoggingIsDisabled(t *testing.T) {
+	reclaimerQueue := &rs.QueueAttributes{
+		Name: "reclaimer",
+		QueueResourceShare: rs.QueueResourceShare{
+			CPU:    rs.ResourceShare{Deserved: 1},
+			Memory: rs.ResourceShare{Deserved: 1},
+			GPU:    rs.ResourceShare{Deserved: 1},
+		},
+	}
+	reclaimeeQueue := &rs.QueueAttributes{
+		Name: "reclaimee",
+		QueueResourceShare: rs.QueueResourceShare{
+			CPU:    rs.ResourceShare{Deserved: 1},
+			Memory: rs.ResourceShare{Deserved: 1},
+			GPU:    rs.ResourceShare{Deserved: 1},
+		},
+	}
+	resources := resource_info.NewResourceVectorWithValues(1, 0, 0, testVectorMap)
+	remaining := rs.NewResourceQuantities(2, 0, 0)
+	strategy := &GuaranteeDeservedQuotaStrategy{}
+	var result bool
+
+	allocations := testing.AllocsPerRun(100, func() {
+		result = strategy.Reclaimable(resources, testVectorMap, reclaimerQueue, reclaimeeQueue, remaining)
+	})
+
+	if !result {
+		t.Fatal("expected guarantee-deserved-quota strategy to allow reclaim")
+	}
+	if allocations != 0 {
+		t.Fatalf("expected zero allocations, got %v", allocations)
+	}
+}
+
 var testVectorMap = resource_info.NewResourceVectorMap()
 
 var _ = Describe("Reclaim strategies", func() {
+	Context("Reclaim strategy predicates", func() {
+		It("checks maintain fair share against allocatable share", func() {
+			reclaimeeQueue := &rs.QueueAttributes{
+				Name: "p2",
+				QueueResourceShare: rs.QueueResourceShare{
+					GPU: rs.ResourceShare{
+						Deserved:   2,
+						FairShare:  4,
+						MaxAllowed: commonconstants.UnlimitedResourceQuantity,
+					},
+					CPU:    rs.ResourceShare{},
+					Memory: rs.ResourceShare{},
+				},
+			}
+
+			Expect(FitsMaintainFairShare(
+				reclaimeeQueue, rs.NewResourceQuantities(0, 0, 3),
+			)).To(BeFalse())
+			Expect(FitsMaintainFairShare(
+				reclaimeeQueue, rs.NewResourceQuantities(0, 0, 5),
+			)).To(BeTrue())
+		})
+
+		It("checks deserved quota strategy boundaries", func() {
+			reclaimerQueue := &rs.QueueAttributes{
+				Name: "p1",
+				QueueResourceShare: rs.QueueResourceShare{
+					GPU: rs.ResourceShare{
+						Deserved:  4,
+						FairShare: 4,
+						Allocated: 2,
+					},
+					CPU:    rs.ResourceShare{},
+					Memory: rs.ResourceShare{},
+				},
+			}
+			reclaimeeQueue := &rs.QueueAttributes{
+				Name: "p2",
+				QueueResourceShare: rs.QueueResourceShare{
+					GPU: rs.ResourceShare{
+						Deserved:  2,
+						FairShare: 4,
+					},
+					CPU:    rs.ResourceShare{},
+					Memory: rs.ResourceShare{},
+				},
+			}
+
+			Expect(ReclaimerFitsDeservedQuota(
+				resource_info.NewResource(0, 0, 2).ToVector(testVectorMap), testVectorMap, reclaimerQueue,
+			)).To(BeTrue())
+			Expect(ReclaimerFitsDeservedQuota(
+				resource_info.NewResource(0, 0, 3).ToVector(testVectorMap), testVectorMap, reclaimerQueue,
+			)).To(BeFalse())
+			Expect(ReclaimeeExceedsDeservedQuota(
+				reclaimeeQueue, rs.NewResourceQuantities(0, 0, 3),
+			)).To(BeTrue())
+			Expect(ReclaimeeExceedsDeservedQuota(
+				reclaimeeQueue, rs.NewResourceQuantities(0, 0, 2),
+			)).To(BeFalse())
+		})
+	})
+
 	Context("Maintain Fair Share Strategy", func() {
 		tests := map[string]struct {
 			reclaimerQueue *rs.QueueAttributes
@@ -803,6 +962,117 @@ var _ = Describe("Reclaim strategies", func() {
 				reclaimable := strategy.Reclaimable(testData.reclaimerResources, testVectorMap, testData.reclaimerQueue,
 					testData.reclaimeeQueue, testData.reclaimeeQueue.GetAllocatedShare())
 				Expect(testData.expected).To(Equal(reclaimable))
+			})
+		}
+	})
+
+	Context("In Quota Queue Priority Strategy", func() {
+		tests := map[string]struct {
+			reclaimerResources resource_info.ResourceVector
+			reclaimerQueue     *rs.QueueAttributes
+			reclaimeeQueue     *rs.QueueAttributes
+			expected           bool
+		}{
+			"Reclaimer has higher priority and fits its own deserved quota": {
+				reclaimerResources: resource_info.NewResource(0, 0, 1).ToVector(testVectorMap),
+				reclaimerQueue: &rs.QueueAttributes{
+					Name:     "p1",
+					Priority: 1,
+					QueueResourceShare: rs.QueueResourceShare{
+						GPU: rs.ResourceShare{Deserved: 5, Allocated: 2},
+					},
+				},
+				reclaimeeQueue: &rs.QueueAttributes{
+					Name:     "p2",
+					Priority: 0,
+					QueueResourceShare: rs.QueueResourceShare{
+						GPU: rs.ResourceShare{Deserved: 5, Allocated: 1},
+					},
+				},
+				expected: true,
+			},
+			"Reclaimer and reclaimee have equal priority": {
+				reclaimerResources: resource_info.NewResource(0, 0, 1).ToVector(testVectorMap),
+				reclaimerQueue: &rs.QueueAttributes{
+					Name:     "p1",
+					Priority: 0,
+					QueueResourceShare: rs.QueueResourceShare{
+						GPU: rs.ResourceShare{Deserved: 5, Allocated: 2},
+					},
+				},
+				reclaimeeQueue: &rs.QueueAttributes{
+					Name:     "p2",
+					Priority: 0,
+					QueueResourceShare: rs.QueueResourceShare{
+						GPU: rs.ResourceShare{Deserved: 5, Allocated: 1},
+					},
+				},
+				expected: false,
+			},
+			"Reclaimer has lower priority than reclaimee": {
+				reclaimerResources: resource_info.NewResource(0, 0, 1).ToVector(testVectorMap),
+				reclaimerQueue: &rs.QueueAttributes{
+					Name:     "p1",
+					Priority: 0,
+					QueueResourceShare: rs.QueueResourceShare{
+						GPU: rs.ResourceShare{Deserved: 5, Allocated: 2},
+					},
+				},
+				reclaimeeQueue: &rs.QueueAttributes{
+					Name:     "p2",
+					Priority: 1,
+					QueueResourceShare: rs.QueueResourceShare{
+						GPU: rs.ResourceShare{Deserved: 5, Allocated: 1},
+					},
+				},
+				expected: false,
+			},
+			"Reclaimer has higher priority but would go over its own deserved quota": {
+				reclaimerResources: resource_info.NewResource(0, 0, 1).ToVector(testVectorMap),
+				reclaimerQueue: &rs.QueueAttributes{
+					Name:     "p1",
+					Priority: 1,
+					QueueResourceShare: rs.QueueResourceShare{
+						GPU: rs.ResourceShare{Deserved: 2, Allocated: 2},
+					},
+				},
+				reclaimeeQueue: &rs.QueueAttributes{
+					Name:     "p2",
+					Priority: 0,
+					QueueResourceShare: rs.QueueResourceShare{
+						GPU: rs.ResourceShare{Deserved: 5, Allocated: 1},
+					},
+				},
+				expected: false,
+			},
+			"Reclaimer has higher priority and reaches exactly its own deserved quota": {
+				reclaimerResources: resource_info.NewResource(0, 0, 1).ToVector(testVectorMap),
+				reclaimerQueue: &rs.QueueAttributes{
+					Name:     "p1",
+					Priority: 1,
+					QueueResourceShare: rs.QueueResourceShare{
+						GPU: rs.ResourceShare{Deserved: 3, Allocated: 2},
+					},
+				},
+				reclaimeeQueue: &rs.QueueAttributes{
+					Name:     "p2",
+					Priority: 0,
+					QueueResourceShare: rs.QueueResourceShare{
+						GPU: rs.ResourceShare{Deserved: 5, Allocated: 1},
+					},
+				},
+				expected: true,
+			},
+		}
+
+		strategy := &InQuotaQueuePriorityStrategy{}
+		for testName, testData := range tests {
+			testName := testName
+			testData := testData
+			It(testName, func() {
+				reclaimable := strategy.Reclaimable(testData.reclaimerResources, testVectorMap, testData.reclaimerQueue,
+					testData.reclaimeeQueue, testData.reclaimeeQueue.GetAllocatedShare())
+				Expect(reclaimable).To(Equal(testData.expected))
 			})
 		}
 	})

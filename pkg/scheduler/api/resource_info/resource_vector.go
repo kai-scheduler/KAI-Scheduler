@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info/resources"
+	"github.com/kai-scheduler/api/constants"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
@@ -189,12 +189,17 @@ func convertResourceToFloat64(rName v1.ResourceName, rQuant resource.Quantity) f
 	return float64(rQuant.Value())
 }
 
-func isGpuResource(resourceName v1.ResourceName) bool {
-	return strings.HasSuffix(string(resourceName), constants.GpuResource)
+// IsGpuResourceName reports whether the resource is one of the GPU resources a pod can request.
+func IsGpuResourceName(resourceName v1.ResourceName) bool {
+	switch string(resourceName) {
+	case constants.GpuResource, GPUResourceName, amdGpuResourceName:
+		return true
+	}
+	return false
 }
 
 func normalizeResourceName(resourceName v1.ResourceName) v1.ResourceName {
-	if isGpuResource(resourceName) {
+	if IsGpuResourceName(resourceName) {
 		return v1.ResourceName(constants.GpuResource)
 	}
 	return resourceName
@@ -258,10 +263,15 @@ func (r *ResourceRequirements) FromVector(vec ResourceVector, indexMap *Resource
 	}
 }
 
-func (v ResourceVector) SetMax(other ResourceVector) {
-	for i := range min(len(v), len(other)) {
-		if other[i] > v[i] {
-			v[i] = other[i]
+func (v *ResourceVector) SetMax(other ResourceVector) {
+	if len(*v) < len(other) {
+		extended := make(ResourceVector, len(other))
+		copy(extended, *v)
+		*v = extended
+	}
+	for i := range other {
+		if other[i] > (*v)[i] {
+			(*v)[i] = other[i]
 		}
 	}
 }

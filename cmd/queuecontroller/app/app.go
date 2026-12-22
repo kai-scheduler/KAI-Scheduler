@@ -7,8 +7,8 @@ import (
 	"context"
 	"fmt"
 
-	v2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
+	"github.com/kai-scheduler/api/scheduling/v2alpha2"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -43,8 +43,8 @@ func init() {
 	// +kubebuilder:scaffold:scheme
 }
 
-// +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 
 func Run(opts *Options, clientConfig *rest.Config, ctx context.Context) error {
 	metrics.InitMetrics(opts.MetricsNamespace, opts.QueueLabelToMetricLabel.Get(), opts.QueueLabelToDefaultMetricValue.Get())
@@ -70,8 +70,7 @@ func Run(opts *Options, clientConfig *rest.Config, ctx context.Context) error {
 	}
 
 	if opts.EnableWebhook {
-		if err = ctrl.NewWebhookManagedBy(mgr).
-			For(&v2.Queue{}).
+		if err = ctrl.NewWebhookManagedBy(mgr, &v2.Queue{}).
 			WithValidator(queuehooks.NewQueueValidator(mgr.GetClient(), opts.EnableQuotaValidation)).
 			Complete(); err != nil {
 			setupLog.Error(err, "unable to create webhook for queue v2", "webhook", "Queue")

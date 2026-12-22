@@ -4,6 +4,8 @@
 package dynamicresources_test
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,12 +13,8 @@ import (
 	. "go.uber.org/mock/gomock"
 	"gopkg.in/h2non/gock.v1"
 	resourceapi "k8s.io/api/resource/v1"
-	utilfeature "k8s.io/apiserver/pkg/util/feature"
-	featuregate "k8s.io/component-base/featuregate/testing"
-	"k8s.io/kubernetes/pkg/features"
 
-	schedulingv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
+	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
@@ -29,6 +27,8 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
+	"github.com/kai-scheduler/api/constants"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -546,12 +546,15 @@ func TestStatementEvictUnevict_WithDRAClaims(t *testing.T) {
 			t.Logf("Running test number: %d, test name: %s", i, test.name)
 
 			ssn := setupTestSession(t, test.topology, controller)
-			job := ssn.ClusterInfo.PodGroupInfos[common_info.PodGroupID("test-job")]
+			job := ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("test", "test-job")]
 			task := job.GetAllPodsMap()[common_info.PodID("test-job-0")]
 
 			if test.bindRequest != nil {
 				bindRequestInfo := bindrequest_info.NewBindRequestInfo(test.bindRequest)
-				newTask := pod_info.NewTaskInfoWithBindRequest(task.Pod, bindRequestInfo, ssn.ClusterInfo.ResourceClaims, resource_info.NewResourceVectorMap())
+				newTask := pod_info.NewTaskInfo(task.Pod, resource_info.NewResourceVectorMap(), pod_info.TaskInfoOptions{
+					BindRequest:  bindRequestInfo,
+					DraPodClaims: ssn.ClusterInfo.ResourceClaims,
+				})
 
 				for _, podSet := range job.PodSets {
 					if _, exists := podSet.GetPodInfos()[task.UID]; exists {
@@ -721,7 +724,7 @@ func TestStatementPipelineUnpipeline_WithDRAClaims(t *testing.T) {
 			initialState := captureTaskState(task)
 			assert.Greater(t, initialState.claimInfoCount, 0, "Pending task should have ResourceClaimInfo")
 
-			err := stmt.Pipeline(task, test.nodeName, false)
+			err := stmt.Pipeline(task, test.nodeName, true)
 			assert.NoError(t, err)
 
 			assert.Equal(t, test.nodeName, task.NodeName)
@@ -743,6 +746,85 @@ func TestStatementPipelineUnpipeline_WithDRAClaims(t *testing.T) {
 	}
 }
 
+func TestStatementRollback_SharedClaimReallocatedOnAnotherNode(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	controller := NewController(t)
+	defer controller.Finish()
+	defer gock.Off()
+
+	sharer := func(name string) *tasks_fake.TestTaskBasic {
+		return &tasks_fake.TestTaskBasic{
+			Name:               name,
+			State:              pod_status.Pending,
+			ResourceClaimNames: []string{"shared-claim"},
+		}
+	}
+	topology := test_utils.TestTopologyBasic{
+		Queues: []test_utils.TestQueueBasic{{Name: "q-1"}},
+		Jobs: []*jobs_fake.TestJobBasic{
+			{
+				Name:      "job-test",
+				Namespace: "test",
+				QueueName: "q-1",
+				Tasks:     []*tasks_fake.TestTaskBasic{sharer("pod-1"), sharer("pod-2"), sharer("pod-3")},
+			},
+		},
+		Nodes: map[string]nodes_fake.TestNodeBasic{
+			"node-a": {GPUs: 1},
+			"node-b": {GPUs: 1},
+		},
+		TestDRAObjects: dra_fake.TestDRAObjects{
+			DeviceClasses: []string{"nvidia.com/gpu"},
+			ResourceSlices: []*dra_fake.TestResourceSlice{
+				{Name: "node-a-gpu", DeviceClassName: "nvidia.com/gpu", NodeName: "node-a", Count: 1},
+				{Name: "node-b-gpu", DeviceClassName: "nvidia.com/gpu", NodeName: "node-b", Count: 1},
+			},
+			ResourceClaims: []*dra_fake.TestResourceClaim{
+				{
+					Name:            "shared-claim",
+					Namespace:       "test",
+					DeviceClassName: "nvidia.com/gpu",
+					Count:           1,
+					Labels:          map[string]string{constants.DefaultQueueLabel: "q-1"},
+				},
+			},
+		},
+	}
+
+	ssn := setupTestSession(t, topology, controller)
+	job := ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("test", "job-test")]
+	tasks := job.GetAllPodsMap()
+	sharers := make([]*pod_info.PodInfo, 0, len(tasks))
+	for _, task := range tasks {
+		sharers = append(sharers, task)
+	}
+	slices.SortFunc(sharers, func(a, b *pod_info.PodInfo) int { return strings.Compare(a.Name, b.Name) })
+
+	allocateAll := func(stmt *framework.Statement, nodeName string) {
+		node := ssn.ClusterInfo.Nodes[nodeName]
+		for _, task := range sharers {
+			assert.NoError(t, ssn.PredicateFn(task, job, node), "%s should fit on %s", task.Name, nodeName)
+			assert.NoError(t, stmt.Allocate(task, nodeName))
+		}
+	}
+
+	stmt := ssn.Statement()
+	cp := stmt.Checkpoint()
+	allocateAll(stmt, "node-a")
+	assert.NoError(t, stmt.Rollback(cp))
+
+	allocateAll(stmt, "node-b")
+
+	claim, err := ssn.InternalK8sPlugins().SessionDRAManager.ResourceClaims().Get("test", "shared-claim")
+	assert.NoError(t, err)
+	assert.NotNil(t, claim.Status.Allocation)
+	assert.Equal(t, "node-b", claim.Status.Allocation.Devices.Results[0].Pool)
+	for _, task := range sharers {
+		assert.Equal(t, "node-b", task.ResourceClaimInfo["shared-claim"].Allocation.Devices.Results[0].Pool,
+			"%s should remember the node-b allocation", task.Name)
+	}
+}
+
 type taskState struct {
 	nodeName       string
 	status         pod_status.PodStatus
@@ -751,14 +833,17 @@ type taskState struct {
 }
 
 func setupTestSession(t *testing.T, topology test_utils.TestTopologyBasic, controller *Controller) *framework.Session {
-	featuregate.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.DynamicResourceAllocation, true)
+	featuregates.SetDynamicResourcesEnabledForTest(true)
+	t.Cleanup(func() {
+		featuregates.SetDynamicResourcesEnabledForTest(false)
+	})
 	ssn := test_utils.BuildSession(topology, controller)
 	time.Sleep(1 * time.Millisecond)
 	return ssn
 }
 
 func getTaskByStatus(t *testing.T, ssn *framework.Session, jobName string, status pod_status.PodStatus) *pod_info.PodInfo {
-	job := ssn.ClusterInfo.PodGroupInfos[common_info.PodGroupID(jobName)]
+	job := ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("test", jobName)]
 	assert.NotNil(t, job, "Job %s should exist", jobName)
 
 	for _, task := range job.GetAllPodsMap() {

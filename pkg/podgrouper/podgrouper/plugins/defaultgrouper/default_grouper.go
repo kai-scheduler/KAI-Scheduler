@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"golang.org/x/exp/maps"
@@ -18,17 +19,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	commonconsts "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
+	commonconsts "github.com/kai-scheduler/api/constants"
+	"github.com/kai-scheduler/api/scheduling/v2alpha2"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/safe_to_disrupt"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/topowner"
+	"github.com/kai-scheduler/api/podgrouper/constants"
 )
 
-var (
-	logger = log.FromContext(context.Background())
-)
+var logger = log.FromContext(context.Background())
 
 type DefaultGrouper struct {
 	queueLabelKey    string
@@ -73,14 +73,19 @@ func (dg *DefaultGrouper) GetPodGroupMetadata(topOwner *unstructured.Unstructure
 			Name:       topOwner.GetName(),
 			UID:        topOwner.GetUID(),
 		},
-		Namespace:         pod.GetNamespace(),
-		Name:              dg.CalcPodGroupName(topOwner),
-		Annotations:       dg.CalcPodGroupAnnotations(topOwner, pod),
-		Labels:            dg.CalcPodGroupLabels(topOwner, pod),
-		Queue:             dg.CalcPodGroupQueue(topOwner, pod),
-		PriorityClassName: priorityClassName,
-		Preemptibility:    preemptibility,
-		MinAvailable:      1,
+		Namespace:            pod.GetNamespace(),
+		Name:                 dg.CalcPodGroupName(topOwner),
+		Annotations:          dg.CalcPodGroupAnnotations(topOwner, pod),
+		Labels:               dg.CalcPodGroupLabels(topOwner, pod),
+		Queue:                dg.CalcPodGroupQueue(topOwner, pod),
+		PriorityClassName:    priorityClassName,
+		Preemptibility:       preemptibility,
+		PreemptionDelay:      dg.calcPodGroupPreemptionDelay(allOwners, pod),
+		StalenessGracePeriod: dg.calcStalenessGracePeriod(allOwners, pod),
+		MinAvailable:         1,
+	}
+	if safe := dg.calcSafeToDisrupt(allOwners, pod); safe != nil {
+		podGroupMetadata.Annotations[safe_to_disrupt.AnnotationKey] = strconv.FormatBool(*safe)
 	}
 
 	annotations := topOwner.GetAnnotations()
@@ -112,6 +117,7 @@ func (dg *DefaultGrouper) CalcPodGroupAnnotations(topOwner *unstructured.Unstruc
 	}
 
 	maps.Copy(pgAnnotations, topOwner.GetAnnotations())
+	delete(pgAnnotations, v1.LastAppliedConfigAnnotation)
 
 	return pgAnnotations
 }
@@ -166,7 +172,8 @@ func (dg *DefaultGrouper) calculateQueueName(topOwner *unstructured.Unstructured
 }
 
 func (dg *DefaultGrouper) CalcPodGroupPriorityClass(topOwner *unstructured.Unstructured, pod *v1.Pod,
-	defaultPriorityClassForJob string) string {
+	defaultPriorityClassForJob string,
+) string {
 	// Convert topOwner to PartialObjectMetadata for compatibility
 	ownerPartial := &metav1.PartialObjectMetadata{
 		TypeMeta: metav1.TypeMeta{
@@ -189,7 +196,8 @@ func (dg *DefaultGrouper) CalcPodGroupPriorityClass(topOwner *unstructured.Unstr
 // 3) final fallback to defaultPriorityClassForJob
 // Returns the resolved priority class name and the defaults mapping used (if any).
 func (dg *DefaultGrouper) calcPriorityClassWithDefaults(allOwners []*metav1.PartialObjectMetadata, pod *v1.Pod,
-	defaultPriorityClassForJob string) (string, map[string]workloadTypePriorityConfig) {
+	defaultPriorityClassForJob string,
+) (string, map[string]workloadTypePriorityConfig) {
 	// First, try to get priority class from explicit labels (owners/pod)
 	for _, owner := range allOwners {
 		priorityClassName := dg.calcPodGroupPriorityClass(owner, pod)
@@ -226,7 +234,8 @@ func (dg *DefaultGrouper) calcPriorityClassWithDefaults(allOwners []*metav1.Part
 func (dg *DefaultGrouper) calcPodGroupPreemptibilityWithDefaults(
 	allOwners []*metav1.PartialObjectMetadata,
 	pod *v1.Pod,
-	defaults map[string]workloadTypePriorityConfig) v2alpha2.Preemptibility {
+	defaults map[string]workloadTypePriorityConfig,
+) v2alpha2.Preemptibility {
 	// First, try to get preemptibility from explicit labels (owners/pod)
 	for _, owner := range allOwners {
 		if preemptibilityStr, found := owner.GetLabels()[constants.PreemptibilityLabelKey]; found {
@@ -272,6 +281,72 @@ func (dg *DefaultGrouper) calcPodGroupPreemptibilityWithDefaults(
 	return ""
 }
 
+// calcPodGroupPreemptionDelay reads the preemption-delay annotation from owners then the pod.
+// First valid value wins; invalid or negative durations are ignored with a warning.
+func (dg *DefaultGrouper) calcPodGroupPreemptionDelay(allOwners []*metav1.PartialObjectMetadata, pod *v1.Pod) *metav1.Duration {
+	for _, owner := range allOwners {
+		if delayStr, found := owner.GetAnnotations()[constants.PreemptionDelayAnnotationKey]; found {
+			if delay, err := v2alpha2.ParsePreemptionDelay(delayStr); err == nil {
+				return delay
+			} else {
+				logger.Error(err, "Invalid preemption-delay annotation found on owner", "owner", owner.GetName(), "preemptionDelay", delayStr)
+			}
+		}
+	}
+	if delayStr, found := pod.GetAnnotations()[constants.PreemptionDelayAnnotationKey]; found {
+		if delay, err := v2alpha2.ParsePreemptionDelay(delayStr); err == nil {
+			return delay
+		} else {
+			logger.Error(err, "Invalid preemption-delay annotation found on pod", "pod", pod.GetName(), "preemptionDelay", delayStr)
+		}
+	}
+	return nil
+}
+
+// calcPodGroupPreemptionDelay reads the staleness-grace-period annotation from owners then the pod.
+// First valid value wins; invalid durations are ignored with a warning.
+func (dg *DefaultGrouper) calcStalenessGracePeriod(allOwners []*metav1.PartialObjectMetadata, pod *v1.Pod) *metav1.Duration {
+	for _, owner := range allOwners {
+		if staleStr, found := owner.GetAnnotations()[constants.StalenessGracePeriodAnnotationKey]; found {
+			if stale, err := v2alpha2.ParseStalenessGracePeriod(staleStr); err == nil {
+				return stale
+			} else {
+				logger.Error(err, "Invalid staleness-grace-period annotation found on owner", "owner", owner.GetName(), "stalenessGracePeriod", staleStr)
+			}
+		}
+	}
+	if staleStr, found := pod.GetAnnotations()[constants.StalenessGracePeriodAnnotationKey]; found {
+		if stale, err := v2alpha2.ParseStalenessGracePeriod(staleStr); err == nil {
+			return stale
+		} else {
+			logger.Error(err, "Invalid staleness-grace-period annotation found on pod", "pod", pod.GetName(), "stalenessGracePeriod", staleStr)
+		}
+	}
+	return nil
+}
+
+// calcSafeToDisrupt reads the safe-to-disrupt annotation from owners then the pod, for the PodGroup's own
+// annotation. First valid value wins; invalid values are ignored with a warning.
+func (dg *DefaultGrouper) calcSafeToDisrupt(allOwners []*metav1.PartialObjectMetadata, pod *v1.Pod) *bool {
+	for _, owner := range allOwners {
+		if safeStr, found := owner.GetAnnotations()[safe_to_disrupt.AnnotationKey]; found {
+			if safe, err := safe_to_disrupt.Parse(safeStr); err == nil {
+				return &safe
+			} else {
+				logger.Error(err, "Invalid safe-to-disrupt annotation found on owner", "owner", owner.GetName(), "safeToDisrupt", safeStr)
+			}
+		}
+	}
+	if safeStr, found := pod.GetAnnotations()[safe_to_disrupt.AnnotationKey]; found {
+		if safe, err := safe_to_disrupt.Parse(safeStr); err == nil {
+			return &safe
+		} else {
+			logger.Error(err, "Invalid safe-to-disrupt annotation found on pod", "pod", pod.GetName(), "safeToDisrupt", safeStr)
+		}
+	}
+	return nil
+}
+
 func (dg *DefaultGrouper) calcPodGroupPriorityClass(owner *metav1.PartialObjectMetadata, pod *v1.Pod) string {
 	if priorityClassName, found := owner.GetLabels()[constants.PriorityLabelKey]; found {
 		return priorityClassName
@@ -315,6 +390,25 @@ func (dg *DefaultGrouper) getDefaultPriorityClassNameForKind(groupKind *schema.G
 	}
 
 	return ""
+}
+
+func (dg *DefaultGrouper) ResolveDefaultsForKind(groupKind schema.GroupKind) (string, string, error) {
+	defaults, err := dg.getDefaultConfigsPerTypeMapping()
+	if err != nil {
+		return "", "", err
+	}
+
+	defaultConfig, found := selectDefaultsForKind(defaults, &groupKind)
+	if !found {
+		return "", "", nil
+	}
+
+	priorityClassName := defaultConfig.PriorityName
+	if !dg.validatePriorityClassExists(priorityClassName) {
+		priorityClassName = ""
+	}
+
+	return priorityClassName, defaultConfig.Preemptibility, nil
 }
 
 // getDefaultConfigsPerTypeMapping - returns a map of workload groupKind to default workload-type config (priorityClassName and preemptibility).
