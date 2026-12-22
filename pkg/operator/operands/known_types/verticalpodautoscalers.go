@@ -92,9 +92,22 @@ func getCurrentVPAState(ctx context.Context, runtimeClient client.Client, reconc
 	vpas := &vpav1.VerticalPodAutoscalerList{}
 	reconcilerKey := getReconcilerKey(reconciler)
 
+	// The owner index is registered at startup only if the VPA CRD existed then. A CRD
+	// installed later makes the indexed list fail, so fall back to listing all VPAs and
+	// filtering by owner, as the ServiceMonitor and Prometheus collectors do.
 	err = runtimeClient.List(ctx, vpas, client.MatchingFields{CollectableOwnerKey: reconcilerKey})
 	if err != nil {
-		return nil, err
+		log.FromContext(ctx).Info("Failed to list VerticalPodAutoscalers by owner index, listing all", "error", err)
+		if err = runtimeClient.List(ctx, vpas); err != nil {
+			return nil, err
+		}
+		for _, vpa := range vpas.Items {
+			owner := metav1.GetControllerOf(&vpa)
+			if owner != nil && checkOwnerType(owner) && getOwnerKey(owner) == reconcilerKey {
+				result[GetKey(vpa.GroupVersionKind(), vpa.Namespace, vpa.Name)] = &vpa
+			}
+		}
+		return result, nil
 	}
 
 	for _, vpa := range vpas.Items {
