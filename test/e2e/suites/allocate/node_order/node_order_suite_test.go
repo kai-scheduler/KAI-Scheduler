@@ -14,6 +14,7 @@ import (
 )
 
 var _ = DescribeAffinitySpecs()
+var _ = DescribePreferredNodeAffinitySpecs()
 var _ = DescribeResourceTypeSpecs()
 
 func TestNodeOrder(t *testing.T) {

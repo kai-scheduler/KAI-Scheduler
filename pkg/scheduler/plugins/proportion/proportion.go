@@ -175,7 +175,7 @@ func (pp *proportionPlugin) reclaimVictimFilterFn(
 // firstEvictionBatch is what reclaim would evict from victim first: its elastic surplus, else the job.
 func (pp *proportionPlugin) firstEvictionBatch(victim *podgroup_info.PodGroupInfo) rs.ResourceQuantities {
 	tasks, _ := podgroup_info.GetTasksToEvict(victim, pp.subGroupOrderFn, pp.taskOrderFunc)
-	return utils.QuantifyVector(getResources(false, tasks...), victim.VectorMap)
+	return utils.QuantifyVector(getResources(false, nil, tasks...).NonPipelined, victim.VectorMap)
 }
 
 func (pp *proportionPlugin) reclaimableFn(
@@ -184,7 +184,7 @@ func (pp *proportionPlugin) reclaimableFn(
 	reclaimerInfo := pp.buildReclaimerInfo(
 		scenario.GetPreemptor(), pp.minNodeGPUMemory, podgroup_info.PartialTaskAllocation,
 	)
-	totalVictimsResources := make(map[common_info.QueueID][]resource_info.ResourceVector)
+	totalVictimsResources := make(map[common_info.QueueID][]rec.VictimResources)
 	victims := scenario.GetVictims()
 	for _, victim := range victims {
 		totalJobResources := pp.getVictimResources(victim)
@@ -201,8 +201,8 @@ func (pp *proportionPlugin) reclaimableFn(
 	return pp.reclaimablePlugin.Reclaimable(pp.jobSimulationQueues, &reclaimerInfo, totalVictimsResources)
 }
 
-func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []resource_info.ResourceVector {
-	var victimResources []resource_info.ResourceVector
+func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []rec.VictimResources {
+	var victimResources []rec.VictimResources
 
 	// Semi-preemptible jobs split by the tree's minimal satisfying set so whole elastic subgroups are
 	// reclaimable; all other jobs use the per-PodSet minAvailable split, unchanged.
@@ -213,20 +213,17 @@ func (pp *proportionPlugin) getVictimResources(victim *api.VictimInfo) []resourc
 		elasticTasks, coreTasks = splitVictimTasksByPodSet(victim.Tasks, victim.Job.GetAllPodSets())
 	}
 
-	// Process elastic tasks individually
-	for _, task := range elasticTasks {
-		resources := getResources(pp.allowConsolidatingReclaim, task)
-		if resources == nil {
-			continue
+	appendBatch := func(tasks ...*pod_info.PodInfo) {
+		resources := getResources(pp.allowConsolidatingReclaim, victim.PipelinedBeforeSimulation, tasks...)
+		if resources.NonPipelined != nil || resources.Pipelined != nil {
+			victimResources = append(victimResources, resources)
 		}
-		victimResources = append(victimResources, resources)
 	}
-
-	// Process core tasks as a group
-	resources := getResources(pp.allowConsolidatingReclaim, coreTasks...)
-	if resources != nil {
-		victimResources = append(victimResources, resources)
+	for _, task := range elasticTasks {
+		appendBatch(task)
 	}
+	// Core tasks must be reclaimed together.
+	appendBatch(coreTasks...)
 
 	return victimResources
 }
@@ -282,25 +279,25 @@ func splitVictimTasksByPodSet(tasks []*pod_info.PodInfo, subGroups map[string]*s
 	return elasticTasks, coreTasks
 }
 
-func getResources(ignoreReallocatedTasks bool, pods ...*pod_info.PodInfo) resource_info.ResourceVector {
-	var vectors []resource_info.ResourceVector
+func getResources(ignoreReallocatedTasks bool, pipelinedBeforeSimulation map[common_info.PodID]resource_info.ResourceVector,
+	pods ...*pod_info.PodInfo,
+) rec.VictimResources {
+	var resources rec.VictimResources
 	for _, task := range pods {
 		if ignoreReallocatedTasks && pod_status.IsActiveAllocatedStatus(task.Status) {
 			continue
 		}
-		vectors = append(vectors, task.AcceptedResourceVector)
+		total, vector := &resources.NonPipelined, task.AcceptedResourceVector
+		if original, wasPipelined := pipelinedBeforeSimulation[task.UID]; wasPipelined {
+			total, vector = &resources.Pipelined, original
+		}
+		if *total == nil {
+			*total = vector.Clone()
+		} else {
+			total.Add(vector)
+		}
 	}
-
-	if len(vectors) == 0 {
-		return nil
-	}
-
-	total := vectors[0].Clone()
-	for _, vec := range vectors[1:] {
-		total.Add(vec)
-	}
-
-	return total
+	return resources
 }
 
 // coreResourceQuantities sums the resource vectors of the job's current core (minimal satisfying) tasks.
@@ -325,15 +322,17 @@ func (pp *proportionPlugin) semiPreemptibleCoreDelta(job *podgroup_info.PodGroup
 	return delta
 }
 
-// addToQueues walks the queue hierarchy from queueId up to the root, adding the allocated delta to each
-// queue's Allocated share and the notPreemptible delta to its AllocatedNotPreemptible share.
+// addToQueues applies allocation changes to the queue and its ancestors.
 func (pp *proportionPlugin) addToQueues(
-	queueId common_info.QueueID, allocated, notPreemptible rs.ResourceQuantities,
+	queueId common_info.QueueID, allocated, notPreemptible rs.ResourceQuantities, pipelined bool,
 ) {
 	for queue, ok := pp.queues[queueId]; ok; queue, ok = pp.queues[queue.ParentQueue] {
 		for _, resource := range rs.AllResources {
 			resourceShare := queue.ResourceShare(resource)
 			resourceShare.Allocated += allocated[resource]
+			if pipelined {
+				resourceShare.Pipelined += allocated[resource]
+			}
 			resourceShare.AllocatedNotPreemptible += notPreemptible[resource]
 		}
 	}
@@ -654,9 +653,11 @@ func (pp *proportionPlugin) queueUsageHandlerFn(
 		taskResources := utils.QuantifyVector(event.Task.AcceptedResourceVector, event.Task.VectorMap)
 
 		delta := taskResources
+		status := event.Task.Status
 		if negate {
 			delta = rs.EmptyResourceQuantities()
 			delta.Sub(taskResources)
+			status = event.PreviousStatus
 		}
 
 		var notPreemptibleDelta rs.ResourceQuantities
@@ -671,7 +672,7 @@ func (pp *proportionPlugin) queueUsageHandlerFn(
 			notPreemptibleDelta = delta
 		}
 
-		pp.addToQueues(job.Queue, delta, notPreemptibleDelta)
+		pp.addToQueues(job.Queue, delta, notPreemptibleDelta, status == pod_status.Pipelined)
 
 		log.InfraLogger.V(7).Do(func() {
 			log.InfraLogger.Infof("Proportion %s: job <%v/%v>, task resources <%s>, "+

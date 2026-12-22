@@ -56,10 +56,18 @@ func TestReconcileBindingResponse(t *testing.T) {
 					Namespace: "workloads", Name: "fractional-pod", UID: "pod-uid",
 					Annotations: map[string]string{"runai/shared-gpu-configmap": "fractional-pod-gpu"},
 				},
-				Spec:   v1.PodSpec{Containers: []v1.Container{{Name: "worker"}}},
+				Spec: v1.PodSpec{Containers: []v1.Container{{
+					Name: "worker",
+					Env: []v1.EnvVar{{
+						Name: constants.NvidiaVisibleDevices,
+						ValueFrom: &v1.EnvVarSource{ConfigMapKeyRef: &v1.ConfigMapKeySelector{
+							LocalObjectReference: v1.LocalObjectReference{Name: "fractional-pod-gpu-0"},
+							Key:                  constants.NvidiaVisibleDevices,
+						}},
+					}},
+				}}},
 				Status: v1.PodStatus{Phase: v1.PodPending},
 			}
-			common.AddGPUSharingEnvVars(&pod.Spec.Containers[0], "fractional-pod-gpu-0")
 			node := &v1.Node{ObjectMeta: metav1.ObjectMeta{
 				Name: "selected-node", Labels: map[string]string{constants.NvidiaGpuMemory: "8192"},
 			}}
@@ -89,7 +97,9 @@ func TestReconcileBindingResponse(t *testing.T) {
 			kubeClient := fake.NewClientBuilder().WithScheme(scheme).
 				WithObjects(pod, node, br, reservation).
 				WithStatusSubresource(&schedulingv1alpha2.BindRequest{}, &v1.Pod{}).
-				WithIndex(&v1.Pod{}, "spec.nodeName", nodeNameIndexer).
+				WithIndex(&v1.Pod{}, resourcereservation.PodNodeNameIndex, resourcereservation.PodNodeName).
+				WithIndex(&v1.Pod{}, resourcereservation.PodGPUGroupIndex, resourcereservation.PodGPUGroups).
+				WithIndex(&schedulingv1alpha2.BindRequest{}, resourcereservation.BindRequestGPUGroupIndex, resourcereservation.BindRequestGPUGroups).
 				WithInterceptorFuncs(interceptor.Funcs{
 					Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 						// Simulate the identity assigned by the API, including for guarded rollback deletion.

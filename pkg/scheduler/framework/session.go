@@ -89,6 +89,7 @@ type Session struct {
 	ConsolidationVictimFilterFns          []api.VictimFilterFn
 	ReclaimScenarioValidatorFns           []api.ScenarioValidatorFn
 	PreemptScenarioValidatorFns           []api.ScenarioValidatorFn
+	ConsolidationScenarioValidatorFns     []api.ScenarioValidatorFn
 	OnJobSolutionStartFns                 []api.OnJobSolutionStartFn
 	GetQueueAllocatedResourcesFns         []api.QueueResource
 	GetQueueDeservedResourcesFns          []api.QueueResource
@@ -167,20 +168,26 @@ func (ssn *Session) Evict(pod *pod_info.PodInfo, message string, evictionMetadat
 	if err := ssn.Cache.Evict(pod.Pod, podGroup, evictionMetadata, message); err != nil {
 		return err
 	}
+	previousStatus := pod.Status
 	if err := ssn.updatePodOnSession(pod, pod_status.Releasing); err != nil {
 		return err
 	}
 	if err := ssn.updatePodOnNode(pod); err != nil {
 		return err
 	}
+	ssn.notifyTaskDeallocated(pod, previousStatus)
+	return nil
+}
+
+func (ssn *Session) notifyTaskDeallocated(task *pod_info.PodInfo, previousStatus pod_status.PodStatus) {
 	for _, eh := range ssn.eventHandlers {
 		if eh.DeallocateFunc != nil {
 			eh.DeallocateFunc(&Event{
-				Task: pod,
+				Task:           task,
+				PreviousStatus: previousStatus,
 			})
 		}
 	}
-	return nil
 }
 
 func (ssn *Session) AddEventHandler(eh *EventHandler) {
@@ -478,6 +485,7 @@ func (ssn *Session) clear() {
 	ssn.ConsolidationVictimFilterFns = nil
 	ssn.ReclaimScenarioValidatorFns = nil
 	ssn.PreemptScenarioValidatorFns = nil
+	ssn.ConsolidationScenarioValidatorFns = nil
 	ssn.OnJobSolutionStartFns = nil
 	ssn.GetQueueAllocatedResourcesFns = nil
 	ssn.GetQueueDeservedResourcesFns = nil

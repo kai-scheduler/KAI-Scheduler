@@ -1262,12 +1262,12 @@ var _ = Describe("Reclaimable - Steady fair-share reclaim", func() {
 			},
 		}
 	}
-	victims := func(gpus ...float64) map[common_info.QueueID][]resource_info.ResourceVector {
-		var batches []resource_info.ResourceVector
+	victims := func(gpus ...float64) map[common_info.QueueID][]VictimResources {
+		var batches []VictimResources
 		for _, g := range gpus {
-			batches = append(batches, resource_info.NewResource(0, 0, g).ToVector(testVectorMap))
+			batches = append(batches, VictimResources{NonPipelined: resource_info.NewResource(0, 0, g).ToVector(testVectorMap)})
 		}
-		return map[common_info.QueueID][]resource_info.ResourceVector{"victim": batches}
+		return map[common_info.QueueID][]VictimResources{"victim": batches}
 	}
 	steady := func() *Reclaimable { return New(1.0, false).WithSteadyFairShareReclaim(true) }
 	batch := func(gpus float64) func() rs.ResourceQuantities {
@@ -1329,8 +1329,8 @@ var _ = Describe("Reclaimable - Steady fair-share reclaim", func() {
 			MaxAllowed: commonconstants.UnlimitedResourceQuantity} // ends at 1050: 1.05
 		queues["victim"].CPU = rs.ResourceShare{SteadyFairShare: 1000, FairShare: 500, Allocated: 500,
 			MaxAllowed: commonconstants.UnlimitedResourceQuantity} // 400 left: 0.4
-		batch := map[common_info.QueueID][]resource_info.ResourceVector{
-			"victim": {resource_info.NewResource(100, 0, 16).ToVector(testVectorMap)},
+		batch := map[common_info.QueueID][]VictimResources{
+			"victim": {{NonPipelined: resource_info.NewResource(100, 0, 16).ToVector(testVectorMap)}},
 		}
 		Expect(steady().Reclaimable(queues, reclaimerInfo, batch)).To(BeTrue())
 		queues["reclaimer"].CPU.Allocated = 1500
@@ -1348,8 +1348,8 @@ var _ = Describe("Reclaimable - Steady fair-share reclaim", func() {
 	It("admits the victims it cannot judge, as FilterVictim does, and rejects scenarios it cannot judge", func() {
 		Expect(steady().FilterVictimWithSteadyFairShare(queues, nil, "victim", unexpectedBatch)).To(BeTrue())
 		Expect(steady().FilterVictimWithSteadyFairShare(queues, reclaimerInfo, "unknown", unexpectedBatch)).To(BeTrue())
-		unknownVictims := map[common_info.QueueID][]resource_info.ResourceVector{
-			"unknown": {resource_info.NewResource(0, 0, 16).ToVector(testVectorMap)},
+		unknownVictims := map[common_info.QueueID][]VictimResources{
+			"unknown": {{NonPipelined: resource_info.NewResource(0, 0, 16).ToVector(testVectorMap)}},
 		}
 		queues["reclaimer"].GPU.FairShare = 100 // only the steady path applies
 		Expect(steady().Reclaimable(queues, reclaimerInfo, unknownVictims)).To(BeFalse())
@@ -1392,17 +1392,17 @@ var _ = Describe("Reclaimable - Steady fair-share reclaim", func() {
 			MaxAllowed: commonconstants.UnlimitedResourceQuantity}
 		queues["victim"].CPU = rs.ResourceShare{SteadyFairShare: 1000, FairShare: 2000, Allocated: 2000,
 			MaxAllowed: commonconstants.UnlimitedResourceQuantity}
-		cpuVictim := map[common_info.QueueID][]resource_info.ResourceVector{
-			"victim": {resource_info.NewResource(100, 0, 0).ToVector(testVectorMap)},
+		cpuVictim := map[common_info.QueueID][]VictimResources{
+			"victim": {{NonPipelined: resource_info.NewResource(100, 0, 0).ToVector(testVectorMap)}},
 		}
 		Expect(steady().CanReclaimResources(queues, reclaimerInfo)).To(BeFalse())
 		Expect(steady().Reclaimable(queues, reclaimerInfo, cpuVictim)).To(BeFalse())
 	})
 
 	Context("in a queue hierarchy", func() {
-		victimsIn := func(queueID common_info.QueueID, gpus float64) map[common_info.QueueID][]resource_info.ResourceVector {
-			return map[common_info.QueueID][]resource_info.ResourceVector{
-				queueID: {resource_info.NewResource(0, 0, gpus).ToVector(testVectorMap)},
+		victimsIn := func(queueID common_info.QueueID, gpus float64) map[common_info.QueueID][]VictimResources {
+			return map[common_info.QueueID][]VictimResources{
+				queueID: {{NonPipelined: resource_info.NewResource(0, 0, gpus).ToVector(testVectorMap)}},
 			}
 		}
 
@@ -1591,14 +1591,12 @@ func buildQueues(queuesData map[common_info.QueueID]queuesTestData) map[common_i
 	return queues
 }
 
-func reclaimeeResourcesByQueue(reclaimees []*podgroup_info.PodGroupInfo) map[common_info.QueueID][]resource_info.ResourceVector {
-	resources := make(map[common_info.QueueID][]resource_info.ResourceVector)
+func reclaimeeResourcesByQueue(reclaimees []*podgroup_info.PodGroupInfo) map[common_info.QueueID][]VictimResources {
+	resources := make(map[common_info.QueueID][]VictimResources)
 	for _, reclaimee := range reclaimees {
-
-		if _, found := resources[reclaimee.Queue]; !found {
-			resources[reclaimee.Queue] = make([]resource_info.ResourceVector, 0)
-		}
-		resources[reclaimee.Queue] = append(resources[reclaimee.Queue], reclaimee.GetTasksActiveAllocatedReqResourceVector())
+		resources[reclaimee.Queue] = append(resources[reclaimee.Queue], VictimResources{
+			NonPipelined: reclaimee.GetTasksActiveAllocatedReqResourceVector(),
+		})
 	}
 
 	return resources
