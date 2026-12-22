@@ -1,6 +1,0 @@
-kind: Fixed
-body: |-
-  Preserve confirmed pod bindings after binding API response errors
-custom:
-  Author: "NVGreg"
-  Issue: "2452"

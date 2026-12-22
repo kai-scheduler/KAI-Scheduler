@@ -49,6 +49,11 @@ The session object provides the plugins with multiple extension points that the 
 - `AddPreemptVictimFilterFn`: Filter the jobs that preempt may evict for a pending job
 - `AddConsolidationVictimFilterFn`: Filter the jobs that consolidation may move for a pending job
 
+#### Capacity Checks
+- `AddIsJobOverCapacityFn`: Reject a job that would exceed its queue's capacity - for example, queue limits
+- `AddIsNonPreemptibleJobOverQueueQuotaFns`: Reject a non-preemptible job that would exceed its queue's quota
+- `AddIsTaskAllocationOnNodeOverCapacityFn`: Reject placing a task on a node when that would exceed its queue's capacity
+
 #### Predicates
 
 ```go
