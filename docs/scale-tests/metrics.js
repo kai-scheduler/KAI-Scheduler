@@ -38,11 +38,40 @@ const migrationLinePlugin = {
 
 Chart.register(migrationLinePlugin);
 
+function renderList(items, tag = 'ul') {
+  return `<${tag}>${items.map(item => `<li>${esc(item)}</li>`).join('')}</${tag}>`;
+}
+
+function renderTestInfo(info) {
+  if (!info) return '';
+  const parts = [
+    `<p>${esc(info.checks)}</p>`,
+    info.notes ? `<p class="info-note">${esc(info.notes)}</p>` : '',
+    `<h4>Services exercised</h4><p>${info.services.map(name => `<code>${esc(name)}</code>`).join(' ')}</p>`,
+    `<h4>Flow</h4>${renderList(info.flow, 'ol')}`,
+    info.variants ? `<h4>Variants</h4>${renderList(info.variants)}` : '',
+    `<h4>What is measured</h4><p>${esc(info.timing)}</p>`,
+    info.latency ? `<p>${esc(info.latency)}</p>` : '',
+  ];
+  return `<details class="test-info"><summary>About this test</summary>${parts.join('')}</details>`;
+}
+
+function renderSetupInfo() {
+  const { SETUP } = ScaleTestInfo;
+  return `
+    <details class="test-info setup-info">
+      <summary>${esc(SETUP.title)}</summary>
+      ${SETUP.paragraphs.map(text => `<p>${esc(text)}</p>`).join('')}
+      <h4>Reproduce locally</h4>${renderList(SETUP.reproduce, 'ol')}
+    </details>`;
+}
+
 function renderChartCards() {
   const grid = document.getElementById('metrics-grid');
-  grid.innerHTML = ScaleTestMetrics.CHART_CONFIGS.map(config => `
+  grid.innerHTML = renderSetupInfo() + ScaleTestMetrics.CHART_CONFIGS.map(config => `
     <section class="chart-card">
-      <h3 class="chart-title">${config.title}</h3>
+      <h3 class="chart-title">${esc(config.title)}</h3>
+      ${renderTestInfo(ScaleTestInfo.INFO[config.id])}
       <div class="chart-wrapper"><canvas id="chart-${config.id}"></canvas></div>
     </section>`).join('');
 }
@@ -61,7 +90,7 @@ function createChart(config, observations, migrationTimestamp) {
   const datasets = groups.map((group, index) => ({
     label: group.seriesLabel,
     data: group.observations.map(observation => ({
-      x: new Date(observation.timestamp),
+      x: Date.parse(observation.timestamp),
       y: observation.timingSeconds,
       observation,
     })),
@@ -79,6 +108,9 @@ function createChart(config, observations, migrationTimestamp) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
+      parsing: false,
+      normalized: true,
       interaction: { mode: 'nearest', intersect: false },
       plugins: {
         legend: {
@@ -88,9 +120,13 @@ function createChart(config, observations, migrationTimestamp) {
         },
         migrationLine: { timestamp: migrationTimestamp },
         tooltip: {
+          padding: 8,
+          caretPadding: 10,
+          titleFont: { size: 11 },
+          bodyFont: { size: 11 },
           callbacks: {
             title: items => items.length ? new Date(items[0].raw.x).toLocaleString() : '',
-            label: context => `${context.dataset.label}: ${context.raw.observation.rawTiming}`,
+            label: context => ScaleTestMetrics.formatDuration(context.raw.y),
             afterLabel: tooltipDetails,
           },
         },
@@ -129,9 +165,9 @@ function initializeMetrics() {
   const observations = ScaleTestMetrics.extractChartObservations(window.allRuns);
   const migrationTimestamp = ScaleTestMetrics.findMigrationTimestamp(window.allRuns);
 
+  const byChart = Map.groupBy(observations, observation => observation.chartId);
   ScaleTestMetrics.CHART_CONFIGS.forEach(config => {
-    const chartObservations = observations.filter(observation => observation.chartId === config.id);
-    createChart(config, chartObservations, migrationTimestamp);
+    createChart(config, byChart.get(config.id) || [], migrationTimestamp);
   });
 }
 
@@ -154,6 +190,7 @@ function initializeTabs() {
       tabs.forEach(item => item.classList.remove('active'));
       tab.classList.add('active');
       contents.forEach(content => content.classList.toggle('hidden', content.dataset.content !== targetTab));
+      window.dispatchEvent(new CustomEvent('scale-tests:tab-changed', { detail: targetTab }));
 
       if (targetTab === 'metrics' && !window._metricsInitialized) initializeVisibleMetrics();
     });

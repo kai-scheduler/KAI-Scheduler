@@ -432,6 +432,27 @@ func TestAccumulatedIdleGpus_updateWithVictim(t *testing.T) {
 				maxFreeGpuNodesSorted: []string{"n3", "n1", "n2"},
 			},
 		},
+		{
+			name: "victim on a node the filter was not given",
+			fields: fields{
+				map[string]float64{"n1": 1.0, "n2": 2.0},
+				[]string{"n2"},
+			},
+			args: args{
+				victimTask: &pod_info.PodInfo{
+					NodeName:               "n3",
+					UID:                    "uid1",
+					AcceptedGpuRequirement: *resource_info.NewGpuResourceRequirementWithGpus(3, 0),
+					AcceptedResourceVector: resource_info.NewResourceVectorWithValues(0, 0, 3, testVectorMap),
+					VectorMap:              testVectorMap,
+				},
+				minIdleGpusRelevant: "n2",
+			},
+			want: want{
+				minIdleGpusRelevant:   "n2",
+				maxFreeGpuNodesSorted: []string{"n2"},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -4,6 +4,7 @@
 package framework
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
@@ -72,6 +73,109 @@ func TestStatementCommitRecordsOneEvictionEventPerPodGroup(t *testing.T) {
 	}
 
 	require.NoError(t, statement.Commit())
+}
+
+func TestStatementCommitRestoresRunningPodWhenRelocationEvictionFails(t *testing.T) {
+	vectorMap := resource_info.NewResourceVectorMap()
+	jobs, tasksToNodes, _ := jobs_fake.BuildJobsAndTasksMaps([]*jobs_fake.TestJobBasic{
+		{
+			Name:                "victim",
+			QueueName:           "queue0",
+			RequiredGPUsPerTask: 1,
+			Tasks:               []*tasks_fake.TestTaskBasic{{State: pod_status.Running, NodeName: "source"}},
+		},
+	}, vectorMap)
+	nodes := nodes_fake.BuildNodesInfoMap(map[string]nodes_fake.TestNodeBasic{
+		"source":      {GPUs: 1},
+		"destination": {GPUs: 1},
+	}, tasksToNodes, nil, vectorMap)
+	job := jobs["victim"]
+	task := job.GetAllPodsMap()["victim-0"]
+	require.NotNil(t, task)
+
+	evictionError := errors.New("eviction failed")
+	cache := schedulercache.NewMockCache(gomock.NewController(t))
+	cache.EXPECT().Evict(task.Pod, job, gomock.Any(), gomock.Any()).Return(evictionError)
+	var publishedPipeline bool
+	cache.EXPECT().TaskPipelined(task, gomock.Any()).Do(func(*pod_info.PodInfo, string) {
+		publishedPipeline = true
+	}).MaxTimes(1)
+
+	session := &Session{ClusterInfo: &api.ClusterInfo{PodGroupInfos: jobs, Nodes: nodes}, Cache: cache}
+	allocatedGPUs := 1.0
+	session.AddEventHandler(&EventHandler{
+		AllocateFunc: func(event *Event) {
+			allocatedGPUs += event.Task.AcceptedResourceVector.Get(resource_info.GPUIndex)
+		},
+		DeallocateFunc: func(event *Event) {
+			allocatedGPUs -= event.Task.AcceptedResourceVector.Get(resource_info.GPUIndex)
+		},
+	})
+
+	statement := session.Statement()
+	require.NoError(t, statement.Evict(task, "relocate", eviction_info.EvictionMetadata{}))
+	require.NoError(t, statement.Pipeline(task, "destination", true))
+	require.Equal(t, pod_status.Pipelined, task.Status)
+	require.Equal(t, 1.0, allocatedGPUs)
+
+	require.ErrorIs(t, statement.Commit(), evictionError)
+
+	assert.Equal(t, pod_status.Running.String(), task.Status.String(), "task status in the session")
+	assert.Equal(t, "source", task.NodeName)
+	key := pod_info.PodKey(task.Pod)
+	if sourceTask := nodes["source"].PodInfos[key]; assert.NotNil(t, sourceTask) {
+		assert.Equal(t, pod_status.Running.String(), sourceTask.Status.String(), "task status on the source node")
+	}
+	assert.NotContains(t, nodes["destination"].PodInfos, key)
+	assert.Equal(t, 1.0, allocatedGPUs)
+	assert.False(t, publishedPipeline, "the failed move should not publish a pipeline")
+}
+
+func TestStatementCommitCancelsPlacementOnNodeWithFailedEviction(t *testing.T) {
+	vectorMap := resource_info.NewResourceVectorMap()
+	jobs, tasksToNodes, _ := jobs_fake.BuildJobsAndTasksMaps([]*jobs_fake.TestJobBasic{
+		{Name: "other-victim", RequiredGPUsPerTask: 1, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Running, NodeName: "other-source"}}},
+		{Name: "victim", RequiredGPUsPerTask: 2, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Running, NodeName: "source"}}},
+		{Name: "replacement", RequiredGPUsPerTask: 1, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}},
+		{Name: "unrelated", RequiredGPUsPerTask: 1, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}},
+	}, vectorMap)
+	nodes := nodes_fake.BuildNodesInfoMap(map[string]nodes_fake.TestNodeBasic{
+		"other-source": {GPUs: 1},
+		"source":       {GPUs: 2},
+		"free":         {GPUs: 1},
+	}, tasksToNodes, nil, vectorMap)
+	otherVictim := jobs["other-victim"].GetAllPodsMap()["other-victim-0"]
+	victim := jobs["victim"].GetAllPodsMap()["victim-0"]
+	replacement := jobs["replacement"].GetAllPodsMap()["replacement-0"]
+	unrelated := jobs["unrelated"].GetAllPodsMap()["unrelated-0"]
+
+	evictionError := errors.New("eviction failed")
+	cache := schedulercache.NewMockCache(gomock.NewController(t))
+	cache.EXPECT().Evict(otherVictim.Pod, jobs["other-victim"], gomock.Any(), gomock.Any()).Return(nil)
+	cache.EXPECT().RecordPodGroupEvictionEvent(jobs["other-victim"], "reclaim")
+	cache.EXPECT().Evict(victim.Pod, jobs["victim"], gomock.Any(), gomock.Any()).Return(evictionError)
+	cache.EXPECT().Bind(gomock.Any(), "free", gomock.Any(), gomock.Any()).Return(nil)
+
+	session := &Session{ClusterInfo: &api.ClusterInfo{PodGroupInfos: jobs, Nodes: nodes}, Cache: cache}
+	statement := session.Statement()
+	metadata := eviction_info.EvictionMetadata{Action: "reclaim"}
+	require.NoError(t, statement.Evict(otherVictim, "reclaim", metadata))
+	require.NoError(t, statement.Evict(victim, "reclaim", metadata))
+	require.NoError(t, statement.Pipeline(otherVictim, "source", true))
+	require.NoError(t, statement.Pipeline(replacement, "source", true))
+	require.NoError(t, statement.Allocate(unrelated, "free"))
+
+	require.ErrorIs(t, statement.Commit(), evictionError)
+
+	assert.Equal(t, pod_status.Releasing, otherVictim.Status)
+	assert.False(t, otherVictim.IsVirtualStatus)
+	assert.Equal(t, "other-source", otherVictim.NodeName)
+	assert.Equal(t, pod_status.Running, victim.Status)
+	assert.Equal(t, pod_status.Pending, replacement.Status)
+	assert.Empty(t, replacement.NodeName)
+	assert.NotContains(t, nodes["source"].PodInfos, pod_info.PodKey(replacement.Pod))
+	assert.Equal(t, "free", unrelated.NodeName)
+	assert.Equal(t, pod_status.Binding, jobs["unrelated"].GetAllPodsMap()["unrelated-0"].Status)
 }
 
 func TestStatement_Evict_Unevict(t *testing.T) {
@@ -674,7 +778,7 @@ func TestStatement_Pipeline_Unpipeline(t *testing.T) {
 			}
 			originalPipelinedToNodeInfo := extractNodeAssertedInfo(nodesInfoMap[tt.args.nodeToPipeline])
 
-			if err := s.Pipeline(pipelinedTask, tt.args.nodeToPipeline, pipelinedTask.NodeName != ""); err != nil {
+			if err := s.Pipeline(pipelinedTask, tt.args.nodeToPipeline, pipelinedTask.NodeName == ""); err != nil {
 				t.Errorf("Pipeline() error = %v", err)
 			}
 			if err := s.undoOperation(0); err != nil {
@@ -706,10 +810,10 @@ func TestStatement_Pipeline_Unpipeline(t *testing.T) {
 
 func TestStatement_Pipeline(t *testing.T) {
 	type args struct {
-		jobName                  common_info.PodGroupID
-		podName                  common_info.PodID
-		nodeToPipeline           string
-		updateTaskIfExistsOnNode bool
+		jobName         common_info.PodGroupID
+		podName         common_info.PodID
+		nodeToPipeline  string
+		canUndoEviction bool
 	}
 	type expected struct {
 		err              error
@@ -762,10 +866,10 @@ func TestStatement_Pipeline(t *testing.T) {
 				},
 			},
 			args{
-				jobName:                  "pending_job0",
-				podName:                  "pending_job0-0",
-				nodeToPipeline:           "node0",
-				updateTaskIfExistsOnNode: true,
+				jobName:         "pending_job0",
+				podName:         "pending_job0-0",
+				nodeToPipeline:  "node0",
+				canUndoEviction: false,
 			},
 			expected{
 				err:              nil,
@@ -800,7 +904,7 @@ func TestStatement_Pipeline(t *testing.T) {
 				dataBeforeEvict.fromNode = extractNodeAssertedInfo(nodesInfoMap[pipelinedTask.NodeName])
 			}
 
-			err := s.Pipeline(pipelinedTask, tt.args.nodeToPipeline, tt.args.updateTaskIfExistsOnNode)
+			err := s.Pipeline(pipelinedTask, tt.args.nodeToPipeline, tt.args.canUndoEviction)
 			if err != tt.expected.err && tt.expected.err.Error() != err.Error() {
 				t.Errorf("Pipeline() expected error = %v, actual error %v", tt.expected.err, err)
 			}
@@ -825,10 +929,10 @@ func TestStatement_Pipeline(t *testing.T) {
 
 func TestStatement_Pipeline_Undo_Undo(t *testing.T) {
 	type args struct {
-		jobName                  common_info.PodGroupID
-		podName                  common_info.PodID
-		nodeToPipeline           string
-		updateTaskIfExistsOnNode bool
+		jobName         common_info.PodGroupID
+		podName         common_info.PodID
+		nodeToPipeline  string
+		canUndoEviction bool
 	}
 	type expected struct {
 		err              error
@@ -881,10 +985,10 @@ func TestStatement_Pipeline_Undo_Undo(t *testing.T) {
 				},
 			},
 			args{
-				jobName:                  "pending_job0",
-				podName:                  "pending_job0-0",
-				nodeToPipeline:           "node0",
-				updateTaskIfExistsOnNode: true,
+				jobName:         "pending_job0",
+				podName:         "pending_job0-0",
+				nodeToPipeline:  "node0",
+				canUndoEviction: false,
 			},
 			expected{
 				err:              nil,
@@ -919,7 +1023,7 @@ func TestStatement_Pipeline_Undo_Undo(t *testing.T) {
 				dataBeforeEvict.fromNode = extractNodeAssertedInfo(nodesInfoMap[pipelinedTask.NodeName])
 			}
 
-			err := s.Pipeline(pipelinedTask, tt.args.nodeToPipeline, tt.args.updateTaskIfExistsOnNode)
+			err := s.Pipeline(pipelinedTask, tt.args.nodeToPipeline, tt.args.canUndoEviction)
 			if err != tt.expected.err && tt.expected.err.Error() != err.Error() {
 				t.Errorf("Pipeline() expected error = %v, actual error %v", tt.expected.err, err)
 			}
@@ -1050,10 +1154,10 @@ func TestStatement_Allocate_Unallocate(t *testing.T) {
 
 func TestStatement_Allocate(t *testing.T) {
 	type args struct {
-		jobName                  common_info.PodGroupID
-		podName                  common_info.PodID
-		nodeToAllocate           string
-		updateTaskIfExistsOnNode bool
+		jobName         common_info.PodGroupID
+		podName         common_info.PodID
+		nodeToAllocate  string
+		canUndoEviction bool
 	}
 	type expected struct {
 		err              error
@@ -1096,10 +1200,10 @@ func TestStatement_Allocate(t *testing.T) {
 				},
 			},
 			args{
-				jobName:                  "pending_job0",
-				podName:                  "pending_job0-0",
-				nodeToAllocate:           "node1",
-				updateTaskIfExistsOnNode: true,
+				jobName:         "pending_job0",
+				podName:         "pending_job0-0",
+				nodeToAllocate:  "node1",
+				canUndoEviction: false,
 			},
 			expected{
 				err:              nil,
@@ -1152,10 +1256,10 @@ func TestStatement_Allocate(t *testing.T) {
 
 func TestStatement_Allocate_Undo_Undo(t *testing.T) {
 	type args struct {
-		jobName                  common_info.PodGroupID
-		podName                  common_info.PodID
-		nodeToAllocate           string
-		updateTaskIfExistsOnNode bool
+		jobName         common_info.PodGroupID
+		podName         common_info.PodID
+		nodeToAllocate  string
+		canUndoEviction bool
 	}
 	type expected struct {
 		err              error
@@ -1198,10 +1302,10 @@ func TestStatement_Allocate_Undo_Undo(t *testing.T) {
 				},
 			},
 			args{
-				jobName:                  "pending_job0",
-				podName:                  "pending_job0-0",
-				nodeToAllocate:           "node1",
-				updateTaskIfExistsOnNode: true,
+				jobName:         "pending_job0",
+				podName:         "pending_job0-0",
+				nodeToAllocate:  "node1",
+				canUndoEviction: false,
 			},
 			expected{
 				err:              nil,
@@ -1446,7 +1550,7 @@ func TestStatement_Pipeline_Undo_Undo_DRA_ResourceClaimInfo(t *testing.T) {
 	}
 
 	// Pipeline (op[0])
-	err := s.Pipeline(task, "node0", true)
+	err := s.Pipeline(task, "node0", false)
 	assert.NoError(t, err)
 
 	// Undo pipeline (op[1]) — unpipeline restores RCI, DeallocateFunc nils allocations
@@ -1600,7 +1704,7 @@ func TestStatement_Pipeline_TaskNotInJob(t *testing.T) {
 	}
 	nodeBefore := extractNodeAssertedInfo(nodesInfoMap["node0"])
 
-	err := s.Pipeline(staleTask, "node0", true)
+	err := s.Pipeline(staleTask, "node0", false)
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to find task")
