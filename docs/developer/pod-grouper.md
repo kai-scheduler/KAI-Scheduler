@@ -95,9 +95,14 @@ For Job resources, the Pod Grouper:
 - Sets the priority class of the PodGroup to "Train", to allow it to go over-quota
 
 ### Deployment Grouping
-Deployments are a special case:
-- A Pod Group is created per pod of the deployment
-- Default priority class for deployments is "Inference", as that's the usual use case for them
+For Deployment resources, the Pod Grouper:
+- Creates a single PodGroup per deployment, named `pg-<deployment-name>-<deployment-uid>`, with MinMember 1
+- Overrides MinMember from the `kai.scheduler/batch-min-member` annotation on the deployment
+- Sets the default priority class to "Inference", as that's the usual use case for them
+
+Setting `--deployment-gang-schedule=false` (`podGrouper.args.gangScheduleDeployment` in the KAI config) restores the
+legacy behavior of a PodGroup per pod. Deployments whose pods already belong to a PodGroup per pod keep that layout even
+when the flag is enabled, so that running pods aren't re-parented during an upgrade.
 
 ### MPI Job Grouping
 For MPI workloads:
@@ -109,9 +114,10 @@ For JobSet workloads, a single PodGroup is created per JobSet with a two-level S
 
 - PodGroup name: `pg-<jobset-name>-<jobset-uid>`
 - Root `minSubGroup`:
+  - The number of replicatedJobs without `dependsOn` (the initial wave), and at least 1, when any replicatedJob has a non-empty `dependsOn`. JobSet treats `dependsOn` and `startupPolicy` as mutually exclusive. This value is taken from the JobSet spec and does not rise when a later wave starts, so a dependent replicatedJob that begins running joins the PodGroup as elastic capacity above the root threshold. See [JobSet dependsOn](../batch/README.md#jobset-dependson).
   - `1` when `spec.startupPolicy.startupPolicyOrder` is `InOrder` (the JobSet controller creates one replicatedJob at a time; the scheduler must not block waiting on pods that don't exist yet).
-  - `len(spec.replicatedJobs)` otherwise.
-  - The user has the option to overridable via the `kai.scheduler/batch-min-member` annotation on the JobSet; 
+  - `len(spec.replicatedJobs)` otherwise (AnyOrder default).
+  - Overridable via the `kai.scheduler/batch-min-member` annotation on the JobSet. The annotation is applied first, so it wins over the `dependsOn` and `startupPolicy` rules.
 - Per-replicatedJob parent SubGroup name: `<replicatedJob-name>`, with `minSubGroup = replicas`.
 - Per-replica leaf SubGroup name: `<replicatedJob-name>-replica-<job-index>`, with `minMember` defaulting to `template.spec.parallelism`. Override per replicatedJob by setting `kai.scheduler/batch-min-member` on `replicatedJobs[].template.metadata.annotations`; values exceeding `parallelism` are accepted and logged.
 - Topology constraints are read from two scopes:
@@ -215,3 +221,9 @@ table := supportedTypes{
     ...
 }
 ```
+
+### Things that are easy to miss
+- Embed or reuse `defaultgrouper` and `minmember` instead of reimplementing min-member and priority logic.
+- Add RBAC markers (`+kubebuilder:rbac`) for the new kind in `hub/hub.go`, including `/finalizers` with `patch;update;create`, then run `make manifests`. Without them the podgrouper cannot read the owner at runtime.
+- `plugins/skiptopowner` lets a workload stop owner traversal at a given kind; check it before special-casing in a new plugin.
+- Unit tests go next to the plugin. For workloads from a third-party operator, add an e2e under `test/e2e/suites/integrations` (setup scripts in `hack/third_party_integrations`). The controller's Ginkgo + envtest suite is `pod_controller_test.go` / `suite_test.go`.

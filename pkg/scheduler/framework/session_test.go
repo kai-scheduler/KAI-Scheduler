@@ -4,6 +4,7 @@
 package framework
 
 import (
+	"errors"
 	"runtime"
 	"strconv"
 	"testing"
@@ -12,15 +13,41 @@ import (
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 
-	schedulingv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	scheduler_cache "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
 
 const benchmarkBindRequestCount = 5000
+
+func TestOrderedNodesByTaskSortsByScoreThenName(t *testing.T) {
+	ssn := &Session{}
+	assert.NoError(t, ssn.InitNodeScoringPool())
+	scores := map[string]float64{"a": 1, "b": 2, "c": 1, "d": 0}
+	ssn.AddNodeOrderFn(func(_ *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {
+		score, ok := scores[node.Name]
+		if !ok {
+			return 0, errors.New("no score")
+		}
+		return score, nil
+	})
+
+	var nodes []*node_info.NodeInfo
+	for _, name := range []string{"d", "c", "failed", "b", "a"} {
+		nodes = append(nodes, &node_info.NodeInfo{Name: name})
+	}
+	var ordered []string
+	for _, node := range ssn.OrderedNodesByTask(nodes, &pod_info.PodInfo{}) {
+		ordered = append(ordered, node.Name)
+	}
+	assert.Equal(t, []string{"b", "a", "c", "d"}, ordered)
+}
 
 func TestSessionClearDropsRetainedReferences(t *testing.T) {
 	ssn := &Session{
@@ -28,7 +55,7 @@ func TestSessionClearDropsRetainedReferences(t *testing.T) {
 			BindRequests: bindrequest_info.BindRequestMap{
 				bindrequest_info.NewKey("namespace", "pod"): &bindrequest_info.BindRequestInfo{},
 			},
-			BindRequestsForDeletedNodes: []*bindrequest_info.BindRequestInfo{{}},
+			FailedBindRequestsForShard: []*bindrequest_info.BindRequestInfo{{}},
 		},
 		Config:               &conf.SchedulerConfiguration{},
 		plugins:              map[string]Plugin{"plugin": nil},
@@ -61,6 +88,40 @@ func TestCloseSessionReleasesSnapshotReferencesWhileSessionIsLive(t *testing.T) 
 	closeSession(ssn)
 
 	requireFinalized(t, finalized, ssn)
+}
+
+func TestCloseSessionSkipsStatusWritesWhenActionsAreEmpty(t *testing.T) {
+	for _, actions := range []string{"", " , ", "   "} {
+		cacheMock := scheduler_cache.NewMockCache(gomock.NewController(t))
+		cacheMock.EXPECT().WaitForWorkers(gomock.Any()).Times(1)
+		closeSession(sessionWithOneJob(cacheMock, &conf.SchedulerConfiguration{Actions: actions}))
+	}
+}
+
+func TestCloseSessionRecordsStatusWhenActionsAreConfigured(t *testing.T) {
+	for _, actions := range []string{"allocate", "allocate, , reclaim"} {
+		cacheMock := scheduler_cache.NewMockCache(gomock.NewController(t))
+		cacheMock.EXPECT().RecordJobStatusEvent(gomock.Any(), gomock.Any()).Return(nil).Times(1)
+		cacheMock.EXPECT().WaitForWorkers(gomock.Any()).Times(1)
+		closeSession(sessionWithOneJob(cacheMock, &conf.SchedulerConfiguration{Actions: actions}))
+	}
+
+	cacheMock := scheduler_cache.NewMockCache(gomock.NewController(t))
+	cacheMock.EXPECT().RecordJobStatusEvent(gomock.Any(), gomock.Any()).Return(nil).Times(1)
+	cacheMock.EXPECT().WaitForWorkers(gomock.Any()).Times(1)
+	closeSession(sessionWithOneJob(cacheMock, nil))
+}
+
+func sessionWithOneJob(cache scheduler_cache.Cache, schedulerConf *conf.SchedulerConfiguration) *Session {
+	return &Session{
+		Cache:  cache,
+		Config: schedulerConf,
+		ClusterInfo: &api.ClusterInfo{
+			PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
+				"job": {Name: "job"},
+			},
+		},
+	}
 }
 
 func BenchmarkOpenCloseSessionWithLargeSnapshot(b *testing.B) {
@@ -114,7 +175,7 @@ func newSessionWithFinalizedBindRequest(
 			BindRequests: bindrequest_info.BindRequestMap{
 				bindrequest_info.NewKey("namespace", "pod"): bindrequest_info.NewBindRequestInfo(bindRequest),
 			},
-			BindRequestsForDeletedNodes: []*bindrequest_info.BindRequestInfo{
+			FailedBindRequestsForShard: []*bindrequest_info.BindRequestInfo{
 				bindrequest_info.NewBindRequestInfo(bindRequest),
 			},
 		},

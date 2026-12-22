@@ -13,13 +13,13 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/utils/ptr"
 
-	v2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
 	testcontext "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/context"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/capacity"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd/queue"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/utils"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/wait"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
 )
 
 func DescribeAllocateElasticSpecs() bool {
@@ -63,7 +63,7 @@ func DescribeAllocateElasticSpecs() bool {
 
 		It("Elastic partial allocation", func(ctx context.Context) {
 			namespace := queue.GetConnectedNamespaceToQueue(testCtx.Queues[0])
-			_, _, pods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testCtx.Queues[0],
+			jobResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testCtx.Queues[0],
 				rd.DistributedBatchJobOptions{
 					Parallelism:       ptr.To(int32(2)),
 					MinMember:         ptr.To(int32(1)),
@@ -75,6 +75,7 @@ func DescribeAllocateElasticSpecs() bool {
 					},
 				})
 			Expect(err).To(Succeed())
+			pods := jobResult.Pods
 
 			wait.ForAtLeastNPodsScheduled(ctx, testCtx.ControllerClient, namespace, pods, 1)
 			wait.ForAtLeastNPodsUnschedulable(ctx, testCtx.ControllerClient, namespace, pods, 1)
@@ -82,7 +83,7 @@ func DescribeAllocateElasticSpecs() bool {
 
 		It("Elastic full allocation", func(ctx context.Context) {
 			namespace := queue.GetConnectedNamespaceToQueue(testCtx.Queues[0])
-			_, _, pods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testCtx.Queues[0],
+			jobResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testCtx.Queues[0],
 				rd.DistributedBatchJobOptions{
 					Parallelism:       ptr.To(int32(2)),
 					MinMember:         ptr.To(int32(1)),
@@ -94,6 +95,7 @@ func DescribeAllocateElasticSpecs() bool {
 					},
 				})
 			Expect(err).To(Succeed())
+			pods := jobResult.Pods
 
 			wait.ForAtLeastNPodsScheduled(ctx, testCtx.ControllerClient, namespace, pods, 2)
 		})
@@ -110,10 +112,12 @@ func DescribeAllocateElasticSpecs() bool {
 				},
 			}
 
-			_, _, pods1, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testCtx.Queues[0], elasticOpts)
+			job1Result, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testCtx.Queues[0], elasticOpts)
 			Expect(err).To(Succeed())
-			_, _, pods2, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testCtx.Queues[0], elasticOpts)
+			pods1 := job1Result.Pods
+			job2Result, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testCtx.Queues[0], elasticOpts)
 			Expect(err).To(Succeed())
+			pods2 := job2Result.Pods
 
 			allPods := append(pods1, pods2...)
 			wait.ForAtLeastNPodsScheduled(ctx, testCtx.ControllerClient, namespace, allPods, 5)
@@ -129,7 +133,7 @@ func DescribeAllocateElasticSpecs() bool {
 			namespace := queue.GetConnectedNamespaceToQueue(testCtx.Queues[0])
 
 			lowPriorityPod := rd.CreatePodObject(testCtx.Queues[0], podRequirements)
-			_, _, pods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testCtx.Queues[0],
+			jobResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testCtx.Queues[0],
 				rd.DistributedBatchJobOptions{
 					Parallelism:       ptr.To(int32(2)),
 					MinMember:         ptr.To(int32(1)),
@@ -137,6 +141,7 @@ func DescribeAllocateElasticSpecs() bool {
 					Resources:         podRequirements,
 				})
 			Expect(err).To(Succeed())
+			pods := jobResult.Pods
 
 			lowPriorityPod.Spec.PriorityClassName = lowPriority
 			lowPriorityPod, err = rd.CreatePod(ctx, testCtx.KubeClientset, lowPriorityPod)

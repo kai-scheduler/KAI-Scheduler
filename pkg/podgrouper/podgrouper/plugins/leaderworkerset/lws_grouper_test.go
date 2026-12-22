@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/defaultgrouper"
+	"github.com/kai-scheduler/api/podgrouper/constants"
 	"github.com/stretchr/testify/assert"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -306,7 +306,8 @@ func TestBuildSubGroups_Segmentation_Divisible_LeaderPod(t *testing.T) {
 
 	seg0 := findSubGroupByName(subGroups, "segment-0")
 	assert.NotNil(t, seg0)
-	assert.Equal(t, int32(3), seg0.MinAvailable) // segmentSize(2) + leader(1)
+	assert.Equal(t, int32(0), seg0.MinAvailable)
+	assert.Equal(t, ptr.To(int32(2)), seg0.MinSubGroup) // leader + workers
 	assert.Empty(t, seg0.PodsReferences)
 
 	seg1 := findSubGroupByName(subGroups, "segment-1")
@@ -340,7 +341,8 @@ func TestBuildSubGroups_Segmentation_Divisible_WorkerInFirstSegment(t *testing.T
 	assert.Len(t, subGroups, 4)
 
 	seg0 := findSubGroupByName(subGroups, "segment-0")
-	assert.Equal(t, int32(3), seg0.MinAvailable) // segmentSize(2) + leader(1)
+	assert.Equal(t, int32(0), seg0.MinAvailable)
+	assert.Equal(t, ptr.To(int32(2)), seg0.MinSubGroup)
 	assert.Empty(t, seg0.PodsReferences)
 
 	seg1 := findSubGroupByName(subGroups, "segment-1")
@@ -372,7 +374,8 @@ func TestBuildSubGroups_Segmentation_Divisible_WorkerInLaterSegment(t *testing.T
 
 	seg0 := findSubGroupByName(subGroups, "segment-0")
 	assert.NotNil(t, seg0)
-	assert.Equal(t, int32(3), seg0.MinAvailable) // segmentSize(2) + leader(1)
+	assert.Equal(t, int32(0), seg0.MinAvailable)
+	assert.Equal(t, ptr.To(int32(2)), seg0.MinSubGroup)
 	assert.Empty(t, seg0.PodsReferences)
 
 	seg1 := findSubGroupByName(subGroups, "segment-1")
@@ -404,7 +407,8 @@ func TestBuildSubGroups_Segmentation_NotDivisible_LeaderPod(t *testing.T) {
 	assert.Len(t, subGroups, 4) // segment-0, segment-1, leader, workers
 
 	seg0 := findSubGroupByName(subGroups, "segment-0")
-	assert.Equal(t, int32(2), seg0.MinAvailable) // not expanded
+	assert.Equal(t, int32(0), seg0.MinAvailable)
+	assert.Equal(t, ptr.To(int32(2)), seg0.MinSubGroup)
 	assert.Empty(t, seg0.PodsReferences)
 
 	seg1 := findSubGroupByName(subGroups, "segment-1")
@@ -493,7 +497,8 @@ func TestBuildSubGroups_Segmentation_TopologyPreferredOnly_LeaderIncluded_NotDiv
 
 	seg0 := findSubGroupByName(subGroups, "segment-0")
 	assert.NotNil(t, seg0)
-	assert.Equal(t, int32(3), seg0.MinAvailable) // not expanded (not divisible)
+	assert.Equal(t, int32(0), seg0.MinAvailable)
+	assert.Equal(t, ptr.To(int32(2)), seg0.MinSubGroup)
 	assert.Equal(t, topology, seg0.TopologyConstraints)
 
 	seg1 := findSubGroupByName(subGroups, "segment-1")
@@ -584,7 +589,8 @@ func TestBuildSubGroups_SegmentSizeFromWorkerTemplateAnnotation(t *testing.T) {
 
 	seg0 := findSubGroupByName(subGroups, "segment-0")
 	assert.NotNil(t, seg0)
-	assert.Equal(t, int32(3), seg0.MinAvailable) // segmentSize(2) + leader(1)
+	assert.Equal(t, int32(0), seg0.MinAvailable)
+	assert.Equal(t, ptr.To(int32(2)), seg0.MinSubGroup)
 	assert.Equal(t, expectedTopology, seg0.TopologyConstraints)
 
 	seg1 := findSubGroupByName(subGroups, "segment-1")
@@ -603,4 +609,176 @@ func TestBuildSubGroups_SegmentSizeFromWorkerTemplateAnnotation(t *testing.T) {
 	assert.Equal(t, int32(2), workersSG.MinAvailable) // 3 - 1
 	assert.Nil(t, workersSG.TopologyConstraints)
 	assert.Equal(t, []string{"lws-seg-0-1"}, workersSG.PodsReferences)
+}
+
+func TestGetPodGroupMetadata_LeaderReady_Segmentation_UnscheduledLeader(t *testing.T) {
+	owner := lwsOwner("lws-ready-seg", "LeaderReady", 8, ptr.To(int64(4)), nil, nil)
+	pod := makeLwsPod("lws-ready-seg-0", "0")
+
+	lwsGrouper := NewLwsGrouper(defaultgrouper.NewDefaultGrouper("", "", fake.NewFakeClient()))
+	podGroupMetadata, err := lwsGrouper.GetPodGroupMetadata(owner, pod)
+
+	assert.NoError(t, err)
+	if assert.NotNil(t, podGroupMetadata) {
+		assert.Equal(t, int32(1), podGroupMetadata.MinAvailable)
+		assert.Len(t, podGroupMetadata.SubGroups, 1)
+		leaderSubGroup := findSubGroupByName(podGroupMetadata.SubGroups, "leader")
+		if assert.NotNil(t, leaderSubGroup) {
+			assert.Equal(t, int32(1), leaderSubGroup.MinAvailable)
+			assert.Equal(t, []string{"lws-ready-seg-0"}, leaderSubGroup.PodsReferences)
+		}
+	}
+}
+
+func TestGetPodGroupMetadata_LeaderReady_Segmentation_WorkerPod(t *testing.T) {
+	owner := lwsOwner("lws-ready-seg", "LeaderReady", 9, ptr.To(int64(4)), nil, nil)
+	pod := makeLwsPod("lws-ready-seg-1", "1")
+
+	lwsGrouper := NewLwsGrouper(defaultgrouper.NewDefaultGrouper("", "", fake.NewFakeClient()))
+	podGroupMetadata, err := lwsGrouper.GetPodGroupMetadata(owner, pod)
+
+	assert.NoError(t, err)
+	if assert.NotNil(t, podGroupMetadata) {
+		assert.Equal(t, int32(9), podGroupMetadata.MinAvailable)
+		assert.NotNil(t, findSubGroupByName(podGroupMetadata.SubGroups, "segment-0"))
+		assert.NotNil(t, findSubGroupByName(podGroupMetadata.SubGroups, "segment-1"))
+	}
+}
+
+func TestGetPodGroupMetadata_LeaderReady_Segmentation_ScheduledLeader(t *testing.T) {
+	owner := lwsOwner("lws-ready-seg", "LeaderReady", 9, ptr.To(int64(4)), nil, nil)
+	pod := makeLwsPod("lws-ready-seg-0", "0")
+	pod.Spec.NodeName = "node-1"
+
+	lwsGrouper := NewLwsGrouper(defaultgrouper.NewDefaultGrouper("", "", fake.NewFakeClient()))
+	podGroupMetadata, err := lwsGrouper.GetPodGroupMetadata(owner, pod)
+
+	assert.NoError(t, err)
+	if assert.NotNil(t, podGroupMetadata) {
+		assert.Equal(t, int32(9), podGroupMetadata.MinAvailable)
+		segment := findSubGroupByName(podGroupMetadata.SubGroups, "segment-0")
+		if assert.NotNil(t, segment) {
+			assert.Nil(t, segment.Parent)
+			assert.Equal(t, ptr.To(int32(2)), segment.MinSubGroup)
+			assert.Equal(t, int32(0), segment.MinAvailable)
+		}
+		leaderSubGroup := findSubGroupByName(podGroupMetadata.SubGroups, "leader")
+		if assert.NotNil(t, leaderSubGroup) {
+			assert.Equal(t, ptr.To("segment-0"), leaderSubGroup.Parent)
+			assert.Equal(t, int32(1), leaderSubGroup.MinAvailable)
+			assert.Equal(t, []string{"lws-ready-seg-0"}, leaderSubGroup.PodsReferences)
+		}
+		workersSubGroup := findSubGroupByName(podGroupMetadata.SubGroups, "workers")
+		if assert.NotNil(t, workersSubGroup) {
+			assert.Equal(t, ptr.To("segment-0"), workersSubGroup.Parent)
+			assert.Equal(t, int32(4), workersSubGroup.MinAvailable)
+			assert.Empty(t, workersSubGroup.PodsReferences)
+		}
+	}
+}
+
+func TestGetPodGroupMetadata_LeaderReady_Segmentation_LeaderExcluded_UnscheduledLeader(t *testing.T) {
+	owner := lwsOwner("lws-ready-seg", "LeaderReady", 9, ptr.To(int64(4)),
+		ptr.To(lws.SubGroupPolicyTypeLeaderExcluded), nil)
+	pod := makeLwsPod("lws-ready-seg-0", "0")
+
+	lwsGrouper := NewLwsGrouper(defaultgrouper.NewDefaultGrouper("", "", fake.NewFakeClient()))
+	podGroupMetadata, err := lwsGrouper.GetPodGroupMetadata(owner, pod)
+
+	assert.NoError(t, err)
+	if assert.NotNil(t, podGroupMetadata) {
+		assert.Equal(t, int32(1), podGroupMetadata.MinAvailable)
+		assert.Len(t, podGroupMetadata.SubGroups, 1)
+		leaderSubGroup := findSubGroupByName(podGroupMetadata.SubGroups, "leader")
+		if assert.NotNil(t, leaderSubGroup) {
+			assert.Nil(t, leaderSubGroup.Parent)
+			assert.Equal(t, int32(1), leaderSubGroup.MinAvailable)
+			assert.Equal(t, []string{"lws-ready-seg-0"}, leaderSubGroup.PodsReferences)
+		}
+	}
+}
+
+func TestGetPodGroupMetadata_LeaderReady_Segmentation_LeaderExcluded_ScheduledLeader(t *testing.T) {
+	owner := lwsOwner("lws-ready-seg", "LeaderReady", 9, ptr.To(int64(4)),
+		ptr.To(lws.SubGroupPolicyTypeLeaderExcluded), nil)
+	pod := makeLwsPod("lws-ready-seg-0", "0")
+	pod.Spec.NodeName = "node-1"
+
+	lwsGrouper := NewLwsGrouper(defaultgrouper.NewDefaultGrouper("", "", fake.NewFakeClient()))
+	podGroupMetadata, err := lwsGrouper.GetPodGroupMetadata(owner, pod)
+
+	assert.NoError(t, err)
+	if assert.NotNil(t, podGroupMetadata) {
+		assert.Equal(t, int32(9), podGroupMetadata.MinAvailable)
+		assert.Len(t, podGroupMetadata.SubGroups, 3)
+		leaderSubGroup := findSubGroupByName(podGroupMetadata.SubGroups, "leader")
+		if assert.NotNil(t, leaderSubGroup) {
+			assert.Nil(t, leaderSubGroup.Parent)
+			assert.Equal(t, int32(1), leaderSubGroup.MinAvailable)
+			assert.Equal(t, []string{"lws-ready-seg-0"}, leaderSubGroup.PodsReferences)
+		}
+		for _, name := range []string{"segment-0", "segment-1"} {
+			segment := findSubGroupByName(podGroupMetadata.SubGroups, name)
+			if assert.NotNil(t, segment, name) {
+				assert.Nil(t, segment.Parent, name)
+				assert.Nil(t, segment.MinSubGroup, name)
+				assert.Equal(t, int32(4), segment.MinAvailable, name)
+				assert.Empty(t, segment.PodsReferences, name)
+			}
+		}
+	}
+}
+
+func TestGetPodGroupMetadata_LeaderReady_SegmentSizeAnnotation_UnscheduledLeader(t *testing.T) {
+	owner := lwsOwner("lws-ready-seg", "LeaderReady", 9, nil, nil, nil)
+	owner.SetAnnotations(map[string]string{constants.SegmentSizeKey: "4"})
+	pod := makeLwsPod("lws-ready-seg-0", "0")
+
+	lwsGrouper := NewLwsGrouper(defaultgrouper.NewDefaultGrouper("", "", fake.NewFakeClient()))
+	podGroupMetadata, err := lwsGrouper.GetPodGroupMetadata(owner, pod)
+
+	assert.NoError(t, err)
+	if assert.NotNil(t, podGroupMetadata) {
+		assert.Equal(t, int32(1), podGroupMetadata.MinAvailable)
+		assert.Len(t, podGroupMetadata.SubGroups, 1)
+		leaderSubGroup := findSubGroupByName(podGroupMetadata.SubGroups, "leader")
+		if assert.NotNil(t, leaderSubGroup) {
+			assert.Equal(t, []string{"lws-ready-seg-0"}, leaderSubGroup.PodsReferences)
+		}
+	}
+}
+
+func TestGetPodGroupMetadata_LeaderReady_SegmentSizeAnnotation_ScheduledLeader(t *testing.T) {
+	owner := lwsOwner("lws-ready-seg", "LeaderReady", 9, nil, nil, nil)
+	owner.SetAnnotations(map[string]string{constants.SegmentSizeKey: "4"})
+	pod := makeLwsPod("lws-ready-seg-0", "0")
+	pod.Spec.NodeName = "node-1"
+
+	lwsGrouper := NewLwsGrouper(defaultgrouper.NewDefaultGrouper("", "", fake.NewFakeClient()))
+	podGroupMetadata, err := lwsGrouper.GetPodGroupMetadata(owner, pod)
+
+	assert.NoError(t, err)
+	if assert.NotNil(t, podGroupMetadata) {
+		assert.Equal(t, int32(9), podGroupMetadata.MinAvailable)
+		segment := findSubGroupByName(podGroupMetadata.SubGroups, "segment-0")
+		if assert.NotNil(t, segment) {
+			assert.Equal(t, ptr.To(int32(2)), segment.MinSubGroup)
+		}
+		assert.NotNil(t, findSubGroupByName(podGroupMetadata.SubGroups, "segment-1"))
+		leaderSubGroup := findSubGroupByName(podGroupMetadata.SubGroups, "leader")
+		if assert.NotNil(t, leaderSubGroup) {
+			assert.Equal(t, ptr.To("segment-0"), leaderSubGroup.Parent)
+			assert.Equal(t, []string{"lws-ready-seg-0"}, leaderSubGroup.PodsReferences)
+		}
+	}
+}
+
+func TestGetPodGroupMetadata_LeaderReady_Segmentation_InvalidSegmentSize(t *testing.T) {
+	owner := lwsOwner("lws-ready-seg", "LeaderReady", 3, ptr.To(int64(4)), nil, nil)
+	pod := makeLwsPod("lws-ready-seg-1", "1")
+
+	lwsGrouper := NewLwsGrouper(defaultgrouper.NewDefaultGrouper("", "", fake.NewFakeClient()))
+	_, err := lwsGrouper.GetPodGroupMetadata(owner, pod)
+
+	assert.ErrorContains(t, err, "greater than replicasSize")
 }

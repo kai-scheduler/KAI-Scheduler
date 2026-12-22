@@ -9,15 +9,15 @@ import (
 	"fmt"
 	"time"
 
-	v2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	testcontext "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/context"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/capacity"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd/queue"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/utils"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/wait"
+	"github.com/kai-scheduler/api/constants"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
+	"github.com/kai-scheduler/api/scheduling/v2alpha2"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -79,7 +79,7 @@ var _ = Describe("Time Aware Fairness", Label("timeaware", "nightly"), Ordered, 
 				constants.NvidiaGpuResource: resource.MustParse("1"),
 			},
 		}
-		_, _, queueAPods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, queueA,
+		queueAResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, queueA,
 			rd.DistributedBatchJobOptions{
 				Parallelism:    ptr.To(int32(idleGPUs)),
 				MinMember:      ptr.To(int32(1)),
@@ -88,6 +88,7 @@ var _ = Describe("Time Aware Fairness", Label("timeaware", "nightly"), Ordered, 
 				Resources:      resources,
 			})
 		Expect(err).To(Succeed())
+		queueAPods := queueAResult.Pods
 		namespace := queue.GetConnectedNamespaceToQueue(queueA)
 		wait.ForAtLeastNPodsScheduled(ctx, testCtx.ControllerClient, namespace, queueAPods, 1)
 
@@ -110,7 +111,7 @@ var _ = Describe("Time Aware Fairness", Label("timeaware", "nightly"), Ordered, 
 		}, prometheusUsageTimeout, 5*time.Second).Should(Succeed())
 
 		By("Submitting a competing job from queue-b (requires reclaim to schedule)")
-		_, _, queueBPods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, queueB,
+		queueBResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, queueB,
 			rd.DistributedBatchJobOptions{
 				Parallelism:    ptr.To(int32(1)),
 				MinMember:      ptr.To(int32(1)),
@@ -119,6 +120,7 @@ var _ = Describe("Time Aware Fairness", Label("timeaware", "nightly"), Ordered, 
 				Resources:      resources,
 			})
 		Expect(err).To(Succeed())
+		queueBPods := queueBResult.Pods
 		podB := queueBPods[0]
 
 		By("Verifying queue-b job gets scheduled due to time-aware fairness reclaim")

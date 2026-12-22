@@ -11,13 +11,13 @@ import (
 	. "github.com/onsi/gomega"
 	"k8s.io/utils/ptr"
 
-	v2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
 	testcontext "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/context"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/capacity"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd/queue"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/utils"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/wait"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
 )
 
 func DescribeEventsSpecs() bool {
@@ -50,11 +50,12 @@ func DescribeEventsSpecs() bool {
 			testQueue := testCtx.Queues[0]
 			namespace := queue.GetConnectedNamespaceToQueue(testQueue)
 
-			_, podGroup, _, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testQueue,
+			jobResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testQueue,
 				rd.DistributedBatchJobOptions{
 					MinMember: ptr.To(int32(2)),
 				})
 			Expect(err).To(Succeed())
+			podGroup := jobResult.PodGroup
 
 			wait.ForPodGroupNotReadyEvent(ctx, testCtx.ControllerClient, namespace, podGroup.Name)
 		})

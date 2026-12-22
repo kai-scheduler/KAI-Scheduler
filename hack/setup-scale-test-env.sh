@@ -10,7 +10,7 @@ SCALE_DIR="${REPO_ROOT}/test/e2e/scale"
 KWOK_LATEST_RELEASE=v0.6.1
 kubectl apply -f "https://github.com/kubernetes-sigs/kwok/releases/download/${KWOK_LATEST_RELEASE}/kwok.yaml"
 kubectl apply -f "https://github.com/kubernetes-sigs/kwok/releases/download/${KWOK_LATEST_RELEASE}/stage-fast.yaml"
-kubectl apply --server-side -f https://github.com/run-ai/kwok-operator/releases/download/1.0.1/kwok-operator.yaml
+kubectl apply --server-side -f https://github.com/run-ai/kwok-operator/releases/download/1.0.4/kwok-operator.yaml
 kubectl apply -f "${SCALE_DIR}/base_kwok_managed_nodepool.yaml"
 
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
@@ -27,15 +27,24 @@ helm -n monitoring upgrade -i pyroscope grafana/pyroscope
 kubectl patch nodepool managed-nodepool -p '{"spec":{"nodeCount": 0, "nodeTemplate": {"metadata": {"labels": {"run.ai/simulated-gpu-node-pool": "default"}}}}}' --type merge
 
 kubectl apply -f "${SCALE_DIR}/scheduler-service-monitor.yaml"
+kubectl apply -f "${SCALE_DIR}/queue-controller-service-monitor.yaml"
 kubectl apply -f "${SCALE_DIR}/binder.yaml"
 
 kubectl delete stage pod-complete --ignore-not-found
 
-# Disable consolidation and enable pyroscope
-kubectl patch schedulingshard default --type merge -p '{"spec":{"args": {"max-consolidation-preemptees": "0", "pyroscope-address": "http://pyroscope.monitoring.svc.cluster.local.:4040"}}}'
+# Allocation creates a BindRequest per pod. Match the binder's API limits
+# so a large batch does not stall at the scheduler's default 50 requests/s.
+kubectl patch schedulingshard default --type merge -p '{
+  "spec": {"args": {
+    "max-consolidation-preemptees": "0",
+    "pyroscope-address": "http://pyroscope.monitoring.svc.cluster.local.:4040",
+    "qps": "500",
+    "burst": "2000"
+  }}
+}'
 
 # Set binder concurrency
-kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"binder": {"maxConcurrentReconciles": 100}}}'
+kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"binder": {"maxConcurrentReconciles": 200}}}'
 # Set admission replicas
 kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"admission": {"replicas": 4}}}'
 
@@ -44,13 +53,13 @@ kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"admissi
 kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"scheduler":{"service":{"resources":{"requests":{"cpu":"3","memory":"7Gi"},"limits":{"cpu":"5","memory":"7Gi"}}}}}}'
 
 # Binder
-kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"binder":{"service":{"resources":{"requests":{"cpu":"100m","memory":"2500Mi"},"limits":{"cpu":"400m","memory":"2500Mi"}}},"args":{"maxConcurrentReconciles": 100, "qps": 500, "burst": 2000}}}}'
+kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"binder":{"service":{"resources":{"requests":{"cpu":"2","memory":"16Gi"},"limits":{"cpu":"4","memory":"16Gi"}},"k8sClientConfig":{"qps":500,"burst":2000}}}}}'
 
 # pod group controller
 kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"podGroupController":{"service":{"resources":{"requests":{"cpu":"50m","memory":"8000Mi"},"limits":{"cpu":"200m","memory":"8000Mi"}}}}}}'
 
 # queue controller
-kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"queueController":{"service":{"resources":{"requests":{"cpu":"50m","memory":"200Mi"},"limits":{"cpu":"200m","memory":"200Mi"}}}}}}'
+kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"queueController":{"service":{"resources":{"requests":{"cpu":"50m","memory":"2Gi"},"limits":{"cpu":"200m","memory":"2Gi"}}}}}}'
 
 # pod grouper
-kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"podGrouper":{"service":{"resources":{"requests":{"cpu":"50m","memory":"2000Mi"},"limits":{"cpu":"200m","memory":"2000Mi"}}}}}}'
+kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"podGrouper":{"service":{"resources":{"requests":{"cpu":"1","memory":"8Gi"},"limits":{"cpu":"2","memory":"8Gi"}}},"maxConcurrentReconciles":50,"k8sClientConfig":{"qps":500,"burst":1000}}}}'

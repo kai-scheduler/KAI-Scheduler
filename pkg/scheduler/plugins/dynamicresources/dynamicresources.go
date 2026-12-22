@@ -12,19 +12,21 @@ import (
 	resourceapi "k8s.io/api/resource/v1"
 	"k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
 	"k8s.io/dynamic-resource-allocation/cel"
+	"k8s.io/dynamic-resource-allocation/deviceclass/extendedresourcecache"
 	"k8s.io/dynamic-resource-allocation/structured"
 	ksf "k8s.io/kube-scheduler/framework"
+	k8splfeature "k8s.io/kubernetes/pkg/scheduler/framework/plugins/feature"
 
-	schedulingv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/k8s_utils"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/resources"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	"github.com/kai-scheduler/api/constants"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 const (
@@ -33,12 +35,28 @@ const (
 )
 
 type draPlugin struct {
-	manager       ksf.SharedDRAManager
-	celCache      *cel.Cache
-	queueLabelKey string
+	manager               ksf.SharedDRAManager
+	celCache              *cel.Cache
+	allocatorFeatures     structured.Features
+	queueLabelKey         string
+	deviceClassByResource *extendedresourcecache.ExtendedResourceCache
 }
 
 // +kubebuilder:rbac:groups="resource.k8s.io",resources=deviceclasses;resourceslices;resourceclaims,verbs=get;list;watch
+
+// allocatorFeatures maps the upstream scheduler feature gates to the
+// structured allocator's Features, mirroring
+// k8s.io/kubernetes/pkg/scheduler/framework/plugins/dynamicresources.AllocatorFeatures.
+func allocatorFeatures(features k8splfeature.Features) structured.Features {
+	return structured.Features{
+		AdminAccess:            features.EnableDRAAdminAccess,
+		PrioritizedList:        features.EnableDRAPrioritizedList,
+		PartitionableDevices:   features.EnableDRAPartitionableDevices,
+		DeviceTaints:           features.EnableDRADeviceTaints,
+		DeviceBindingAndStatus: features.EnableDRADeviceBindingConditions && features.EnableDRAResourceClaimDeviceStatus,
+		ConsumableCapacity:     features.EnableDRAConsumableCapacity,
+	}
+}
 
 func New(pluginArgs framework.PluginArguments) framework.Plugin {
 	maxCelCacheEntries, err := pluginArgs.GetInt(maxCelCacheEntriesKey, defaultMaxCelCacheEntries)
@@ -49,7 +67,8 @@ func New(pluginArgs framework.PluginArguments) framework.Plugin {
 
 	features := k8s_utils.GetK8sFeatures()
 	return &draPlugin{
-		celCache: cel.NewCache(maxCelCacheEntries, cel.Features{EnableConsumableCapacity: features.EnableDRAConsumableCapacity}),
+		celCache:          cel.NewCache(maxCelCacheEntries, cel.Features{EnableConsumableCapacity: features.EnableDRAConsumableCapacity}),
+		allocatorFeatures: allocatorFeatures(features),
 	}
 }
 
@@ -59,6 +78,7 @@ func (drap *draPlugin) Name() string {
 
 func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 	drap.queueLabelKey = ssn.SchedulerParams.QueueLabelKey
+	drap.deviceClassByResource = ssn.ClusterInfo.DeviceClassByResource
 
 	k8sPlugins := ssn.InternalK8sPlugins()
 	if k8sPlugins != nil && k8sPlugins.ResourceSliceTracker != nil {
@@ -82,6 +102,8 @@ func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 }
 
 func (drap *draPlugin) assumePendingClaims(ssn *framework.Session) {
+	extendedClaims := indexExtendedClaimsByPod(ssn.ClusterInfo.ResourceClaims)
+
 	for _, podGroup := range ssn.ClusterInfo.PodGroupInfos {
 		for _, pod := range podGroup.GetAllPodsMap() {
 			if pod.BindRequest == nil {
@@ -91,11 +113,16 @@ func (drap *draPlugin) assumePendingClaims(ssn *framework.Session) {
 				// If the pod has already succeeded or failed, the resources are freed and we can skip assuming pending claims
 				continue
 			}
-			for _, claim := range pod.BindRequest.BindRequest.Spec.ResourceClaimAllocations {
+			spec := &pod.BindRequest.BindRequest.Spec
+			for _, claim := range spec.ResourceClaimAllocations {
 				err := drap.assumePendingClaim(&claim, pod.Pod)
 				if err != nil {
 					log.InfraLogger.Errorf("Failed to assume pending claim %s for pod %s/%s: %v", claim.Name, pod.Namespace, pod.Name, err)
 				}
+			}
+			err := drap.assumePendingExtendedClaim(pod.Pod, spec.ExtendedResourceClaimAllocation, extendedClaims[pod.Pod.UID])
+			if err != nil {
+				log.InfraLogger.Errorf("Failed to assume pending extended resource claim for pod %s/%s: %v", pod.Namespace, pod.Name, err)
 			}
 		}
 	}
@@ -135,10 +162,37 @@ func (drap *draPlugin) assumePendingClaim(claim *schedulingv1alpha2.ResourceClai
 	return drap.manager.ResourceClaims().SignalClaimPendingAllocation(updatedClaim.UID, updatedClaim)
 }
 
+func (drap *draPlugin) assumePendingExtendedClaim(
+	pod *v1.Pod, claimAllocation *schedulingv1alpha2.ExtendedResourceClaimAllocation, claim *resourceapi.ResourceClaim,
+) error {
+	if claimAllocation == nil || claimAllocation.Allocation == nil {
+		return nil
+	}
+	if claim != nil && claim.Status.Allocation != nil {
+		return nil
+	}
+	if drap.manager == nil {
+		return fmt.Errorf("DRA manager is unavailable")
+	}
+	if claim == nil {
+		claim = buildSpecialClaim(pod)
+		claim.Spec.Devices.Requests = claimAllocation.DeviceRequests
+	} else {
+		claim = claim.DeepCopy()
+	}
+
+	claim.Status.Allocation = claimAllocation.Allocation
+	resources.UpsertReservedFor(claim, pod)
+	return drap.manager.ResourceClaims().SignalClaimPendingAllocation(claim.UID, claim)
+}
+
 func (drap *draPlugin) preFilter(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo) error {
 	pod := task.Pod
 
-	if len(pod.Spec.ResourceClaims) == 0 {
+	hasStandardClaims := len(pod.Spec.ResourceClaims) > 0
+	hasDRAExtResources := hasDeviceClassMappedExtendedResources(pod, drap.deviceClassByResource)
+
+	if !hasStandardClaims && !hasDRAExtResources {
 		return nil
 	}
 
@@ -153,7 +207,7 @@ func (drap *draPlugin) preFilter(task *pod_info.PodInfo, job *podgroup_info.PodG
 	}
 
 	if drap.manager == nil {
-		return fmt.Errorf("pod %s/%s has resource claims but DRA manager is not initialized",
+		return fmt.Errorf("pod %s/%s requires DRA (resource claims or DRA-backed extended resources) but DRA manager is not initialized",
 			task.Namespace, task.Name)
 	}
 
@@ -193,12 +247,18 @@ func (drap *draPlugin) preFilter(task *pod_info.PodInfo, job *podgroup_info.PodG
 		}
 	}
 
+	if hasDRAExtResources {
+		task.ExtendedResourceClaim = &pod_info.ExtendedResourceClaim{}
+	}
+
 	return nil
 }
 
 func (drap *draPlugin) filter(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, nodeInfo *node_info.NodeInfo) error {
 	pod := task.Pod
-	if len(pod.Spec.ResourceClaims) == 0 || drap.manager == nil {
+
+	hasDRAExtResources := task.ExtendedResourceClaim != nil
+	if !hasDRAExtResources && (len(pod.Spec.ResourceClaims) == 0 || drap.manager == nil) {
 		return nil
 	}
 
@@ -232,6 +292,17 @@ func (drap *draPlugin) filter(task *pod_info.PodInfo, _ *podgroup_info.PodGroupI
 		claimsToAllocate = append(claimsToAllocate, claim)
 	}
 
+	if hasDRAExtResources {
+		extResources := podExtendedResourcesNeedingDRA(task, nodeInfo, drap.deviceClassByResource)
+		if len(extResources) > 0 {
+			// containerMappings are not needed for fit-checking; they are recomputed in allocateExtendedResourceClaim.
+			deviceRequests, _ := createRequestsAndMappings(pod, extResources, drap.deviceClassByResource)
+			specialClaim := buildSpecialClaim(pod)
+			specialClaim.Spec.Devices.Requests = deviceRequests
+			claimsToAllocate = append(claimsToAllocate, specialClaim)
+		}
+	}
+
 	if len(claimsToAllocate) == 0 {
 		return nil
 	}
@@ -247,7 +318,7 @@ func (drap *draPlugin) filter(task *pod_info.PodInfo, _ *podgroup_info.PodGroupI
 	}
 
 	allocator, err := structured.NewAllocator(
-		context.Background(), structured.Features{},
+		context.Background(), drap.allocatorFeatures,
 		*allocatedState,
 		drap.manager.DeviceClasses(),
 		slices,
@@ -307,6 +378,7 @@ func (drap *draPlugin) allocateHandlerFn(ssn *framework.Session) func(event *fra
 		pod := event.Task.Pod
 		nodeName := event.Task.NodeName
 		node := ssn.ClusterInfo.Nodes[nodeName].Node
+		nodeInfo := ssn.ClusterInfo.Nodes[nodeName]
 
 		for _, podClaim := range pod.Spec.ResourceClaims {
 			err := drap.allocateResourceClaim(event.Task, &podClaim, node)
@@ -315,7 +387,47 @@ func (drap *draPlugin) allocateHandlerFn(ssn *framework.Session) func(event *fra
 				continue
 			}
 		}
+
+		if event.Task.ExtendedResourceClaim != nil {
+			if err := drap.allocateExtendedResourceClaim(event.Task, node, nodeInfo); err != nil {
+				log.InfraLogger.Errorf("Failed to allocate extended resource claim for pod %s/%s: %v", pod.Namespace, pod.Name, err)
+			}
+		}
 	}
+}
+
+func (drap *draPlugin) allocateExtendedResourceClaim(task *pod_info.PodInfo, node *v1.Node, nodeInfo *node_info.NodeInfo) error {
+	extResources := podExtendedResourcesNeedingDRA(task, nodeInfo, drap.deviceClassByResource)
+	if len(extResources) == 0 {
+		// Device-plugin handles the resource on this node; no DRA allocation needed.
+		// Clear the marker set at PreFilter so the BindRequest omits the field entirely.
+		task.ExtendedResourceClaim = nil
+		return nil
+	}
+
+	deviceRequests, containerMappings := createRequestsAndMappings(task.Pod, extResources, drap.deviceClassByResource)
+	specialClaim := buildSpecialClaim(task.Pod)
+	specialClaim.Spec.Devices.Requests = deviceRequests
+
+	results, err := drap.allocate(node, []*resourceapi.ResourceClaim{specialClaim})
+	if err != nil || len(results) == 0 {
+		return fmt.Errorf("failed to allocate extended resources on node %s: %v", node.Name, err)
+	}
+
+	specialClaim.Status.Allocation = &results[0]
+	if err := drap.manager.ResourceClaims().SignalClaimPendingAllocation(specialClaim.UID, specialClaim); err != nil {
+		log.InfraLogger.Warningf("Failed to signal pending allocation for extended resource claim of pod %s/%s: %v",
+			task.Namespace, task.Name, err)
+	}
+	task.ExtendedResourceClaim = &pod_info.ExtendedResourceClaim{
+		UID: specialClaim.UID,
+		Allocation: &schedulingv1alpha2.ExtendedResourceClaimAllocation{
+			Allocation:        specialClaim.Status.Allocation,
+			DeviceRequests:    deviceRequests,
+			ContainerMappings: containerMappings,
+		},
+	}
+	return nil
 }
 
 func (drap *draPlugin) deallocateHandlerFn(_ *framework.Session) func(event *framework.Event) {
@@ -329,10 +441,39 @@ func (drap *draPlugin) deallocateHandlerFn(_ *framework.Session) func(event *fra
 				continue
 			}
 		}
+
+		if event.Task.ExtendedResourceClaim != nil {
+			if event.Task.ExtendedResourceClaim.UID != "" {
+				drap.manager.ResourceClaims().RemoveClaimPendingAllocation(event.Task.ExtendedResourceClaim.UID)
+			}
+			event.Task.ExtendedResourceClaim = nil
+		}
 	}
 }
 
 func (drap *draPlugin) OnSessionClose(_ *framework.Session) {}
+
+func (drap *draPlugin) allocate(node *v1.Node, claims []*resourceapi.ResourceClaim) ([]resourceapi.AllocationResult, error) {
+	allocatedState, err := drap.manager.ResourceClaims().GatherAllocatedState()
+	if err != nil {
+		return nil, fmt.Errorf("failed to gather allocated device state: %v", err)
+	}
+	slices, err := drap.manager.ResourceSlices().ListWithDeviceTaintRules()
+	if err != nil {
+		return nil, fmt.Errorf("failed to list resource slices: %v", err)
+	}
+	allocator, err := structured.NewAllocator(
+		context.Background(), drap.allocatorFeatures,
+		*allocatedState,
+		drap.manager.DeviceClasses(),
+		slices,
+		drap.celCache,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create allocator: %v", err)
+	}
+	return allocator.Allocate(context.Background(), node, claims)
+}
 
 func (drap *draPlugin) allocateResourceClaim(task *pod_info.PodInfo, podClaim *v1.PodResourceClaim, node *v1.Node) error {
 	claimName, err := resources.GetResourceClaimName(task.Pod, podClaim)
@@ -350,44 +491,24 @@ func (drap *draPlugin) allocateResourceClaim(task *pod_info.PodInfo, podClaim *v
 	resources.UpsertReservedFor(claim, task.Pod)
 
 	// If the claim info has already been allocated in the past (the deallocation was virtual), recover previous allocation data
+	// A live allocation wins: another consumer of a shared claim may have allocated it since.
 	allocatedFromMemory := false
-	if claimAllocationInfo, ok := task.ResourceClaimInfo[podClaim.Name]; ok && claimAllocationInfo.Allocation != nil {
-		claim.Status.Allocation = claimAllocationInfo.Allocation.DeepCopy()
-		allocatedFromMemory = true
+	if claim.Status.Allocation == nil {
+		claimAllocationInfo, ok := task.ResourceClaimInfo[podClaim.Name]
+		if ok && claimAllocationInfo.Allocation != nil && allocationMatchesNode(claimAllocationInfo.Allocation, node) {
+			claim.Status.Allocation = claimAllocationInfo.Allocation.DeepCopy()
+			allocatedFromMemory = true
+		}
 	}
 
 	if claim.Status.Allocation == nil {
-		allocatedState, err := drap.manager.ResourceClaims().GatherAllocatedState()
-		if err != nil {
-			return fmt.Errorf("failed to list all allocated devices: %v", err)
-		}
-
-		resourceSlices, err := drap.manager.ResourceSlices().ListWithDeviceTaintRules()
-		if err != nil {
-			return fmt.Errorf("failed to list all resource slices: %v", err)
-		}
-
-		allocator, err := structured.NewAllocator(
-			context.Background(), structured.Features{},
-			*allocatedState,
-			drap.manager.DeviceClasses(),
-			resourceSlices,
-			drap.celCache,
-		)
-
-		if err != nil {
-			return fmt.Errorf("failed to create allocator: %v", err)
-		}
-
-		result, err := allocator.Allocate(context.Background(), node, []*resourceapi.ResourceClaim{claim})
+		result, err := drap.allocate(node, []*resourceapi.ResourceClaim{claim})
 		if err != nil {
 			return fmt.Errorf("failed to allocate resources: %v", err)
-
 		}
 		if result == nil {
 			return fmt.Errorf("failed to allocate resources: no allocation result")
 		}
-
 		claim.Status.Allocation = &result[0]
 	}
 
@@ -396,7 +517,9 @@ func (drap *draPlugin) allocateResourceClaim(task *pod_info.PodInfo, podClaim *v
 		return fmt.Errorf("failed to update resource claim %s/%s: %v", task.Namespace, claimName, err)
 	}
 
-	log.InfraLogger.V(6).Infof("Allocated claim <%s/%s>, devices <%s>, allocation data from podInfo: %t.", task.Namespace, claimName, getClaimDevicesString(claim), allocatedFromMemory)
+	log.InfraLogger.V(6).Do(func() {
+		log.InfraLogger.Infof("Allocated claim <%s/%s>, devices <%s>, allocation data from podInfo: %t.", task.Namespace, claimName, getClaimDevicesString(claim), allocatedFromMemory)
+	})
 
 	task.ResourceClaimInfo[podClaim.Name] = &schedulingv1alpha2.ResourceClaimAllocation{
 		Name:       podClaim.Name,
@@ -404,6 +527,14 @@ func (drap *draPlugin) allocateResourceClaim(task *pod_info.PodInfo, podClaim *v
 	}
 
 	return nil
+}
+
+func allocationMatchesNode(allocation *resourceapi.AllocationResult, node *v1.Node) bool {
+	if allocation.NodeSelector == nil {
+		return true
+	}
+	ns, err := nodeaffinity.NewNodeSelector(allocation.NodeSelector)
+	return err == nil && ns.Match(node)
 }
 
 func (drap *draPlugin) deallocateResourceClaim(task *pod_info.PodInfo, podClaim *v1.PodResourceClaim) error {
@@ -418,8 +549,6 @@ func (drap *draPlugin) deallocateResourceClaim(task *pod_info.PodInfo, podClaim 
 	}
 
 	claim := originalClaim.DeepCopy() // Modifying the original object will cause the manager to think there were no updates
-
-	devicesDeallocatedStr := getClaimDevicesString(claim)
 
 	resources.RemoveReservedFor(claim, task.Pod)
 	if len(claim.Status.ReservedFor) == 0 {
@@ -437,7 +566,9 @@ func (drap *draPlugin) deallocateResourceClaim(task *pod_info.PodInfo, podClaim 
 		}
 	}
 
-	log.InfraLogger.V(6).Infof("Deallocated claim <%s/%s>, devices <%s>.", task.Namespace, claimName, devicesDeallocatedStr)
+	log.InfraLogger.V(6).Do(func() {
+		log.InfraLogger.Infof("Deallocated claim <%s/%s>, devices <%s>.", task.Namespace, claimName, getClaimDevicesString(originalClaim))
+	})
 
 	return nil
 }

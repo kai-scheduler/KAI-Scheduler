@@ -17,9 +17,14 @@ inputs:
     required: false
     default: 'v1.34.0'
   feature_config:
-    description: Named feature configuration (default, dra-enabled, or numa-full)
+    description: Named feature configuration (default, dra-enabled, numa-full, or mokka)
     required: false
     default: 'default'
+
+  mokka_numa:
+    description: Configure NUMA policies on the Mokka GPU workers
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -46,25 +51,47 @@ runs:
         key: images-${{ github.sha }}
 
     - name: Generate kind config
+      if: inputs.feature_config != 'mokka'
       shell: bash
+      env:
+        FEATURE_CONFIG: ${{ inputs.feature_config }}
+        K8S_VERSION: ${{ inputs.k8s_version }}
       run: |
         hack/generate-kind-config.sh \
-          --feature-config "${{ inputs.feature_config }}" \
-          --k8s-version "${{ inputs.k8s_version }}" \
+          --feature-config $FEATURE_CONFIG \
+          --k8s-version $K8S_VERSION \
           --output /tmp/kind-config.yaml
+
+    - name: Raise inotify limits
+      shell: bash
+      # ubuntu-26.04 defaults to max_user_instances=128, which crashes kube-proxy on multi-node kind clusters
+      run: sudo sysctl -w fs.inotify.max_user_instances=1280 fs.inotify.max_user_watches=655360
 
     - name: Create k8s Kind Cluster
       uses: helm/kind-action@v1.14.0
       with:
         cluster_name: kind
         version: v0.32.0
-        config: /tmp/kind-config.yaml
+        config: ${{ inputs.feature_config == 'mokka' && 'hack/e2e/mokka/kind.yaml' || '/tmp/kind-config.yaml' }}
         node_image: kindest/node:${{ inputs.k8s_version }}
 
+    - name: Keep kindnet Burstable for simulated NUMA nodes
+      shell: bash
+      run: |
+        kubectl -n kube-system set resources daemonset/kindnet --containers=kindnet-cni --limits=cpu=200m
+        kubectl -n kube-system rollout status daemonset/kindnet --timeout=180s
+
     - name: Deploy image registry
+      env:
+        FEATURE_CONFIG: ${{ inputs.feature_config }}
       shell: bash
       run: |
         kubectl apply -f ./hack/local_registry.yaml
+        if [[ "$FEATURE_CONFIG" == mokka ]]; then
+          kubectl -n kube-registry patch deployment registry --type=merge \
+            -p '{"spec":{"template":{"spec":{"nodeSelector":{"mokka.nvidia.com/e2e-cpu":"true"}}}}}'
+          kubectl -n kube-registry rollout status deployment/registry --timeout=3m
+        fi
         kubectl wait --for=condition=available --timeout=60s deployment/registry -n kube-registry
 
     - name: Load docker images to registry
@@ -73,18 +100,28 @@ runs:
         PACKAGE_VERSION: ${{ inputs.package_version }}
       run: |
         kubectl port-forward -n kube-registry deploy/registry 5000:5000 &
-        docker load < /mnt/images/docker_images.tgz
+        docker load -i /mnt/images/docker_images.tar
         for image in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep $PACKAGE_VERSION); do
           new_image=$(echo "$image" | sed -E 's|.*/([^/]+:[^/]+)$|localhost:5000/\1|')
           docker tag $image $new_image
           docker push $new_image
         done
 
-    - name: Deploy fake gpu operator
+    - name: Deploy Mokka and GPU Operator
+      if: inputs.feature_config == 'mokka'
       shell: bash
+      env:
+        MOKKA_NUMA: ${{ inputs.mokka_numa }}
+      run: hack/e2e/mokka/install.sh
+
+    - name: Deploy fake gpu operator
+      if: inputs.feature_config != 'mokka'
+      shell: bash
+      env:
+        FEATURE_CONFIG: ${{ inputs.feature_config }}
       run: |
         DRA_PLUGIN_ENABLED="false"
-        if [ "${{ inputs.feature_config }}" = "dra-enabled" ]; then
+        if [ $FEATURE_CONFIG = "dra-enabled" ]; then
           DRA_PLUGIN_ENABLED="true"
         fi
         helm upgrade -i gpu-operator oci://ghcr.io/run-ai/fake-gpu-operator/fake-gpu-operator --namespace gpu-operator --create-namespace \
@@ -96,21 +133,24 @@ runs:
         helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
         helm repo update prometheus-community
         helm install prometheus prometheus-community/kube-prometheus-stack --namespace monitoring --create-namespace \
+        --version 90.0.0 \
         --set "alertmanager.enabled=false" \
         --set "grafana.enabled=false" \
         --set "prometheus.enabled=false" \
+        --set "kubeApiServer.enabled=false" \
+        --set "kubelet.enabled=false" \
+        --set "kubeControllerManager.enabled=false" \
+        --set "coreDns.enabled=false" \
+        --set "kubeEtcd.enabled=false" \
+        --set "kubeScheduler.enabled=false" \
+        --set "kubeProxy.enabled=false" \
         --wait
 
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: '1.26.1'
+        go-version: '1.26.10'
         cache: true
-
-    - name: Install ginkgo
-      shell: bash
-      run: |
-        go install github.com/onsi/ginkgo/v2/ginkgo@v2.25.3
 
     - name: Delete images from disk
       shell: bash
@@ -118,4 +158,4 @@ runs:
         PACKAGE_VERSION: ${{ inputs.package_version }}
       run: |
         docker images --format '{{.Repository}}:{{.Tag}}' | grep $PACKAGE_VERSION | xargs docker rmi -f
-        sudo rm -rf /mnt/images/docker_images.tgz
+        sudo rm -rf /mnt/images/docker_images.tar

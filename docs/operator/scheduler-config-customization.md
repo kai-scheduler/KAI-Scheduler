@@ -8,6 +8,43 @@ User overrides are merged with defaults:
 - `arguments` fully replaces the default arguments when specified.
 - New plugins/actions added by future KAI upgrades are automatically included.
 
+## Scheduler arguments
+
+The default `SchedulingShard` also accepts scheduler command-line arguments through its `args` field. When using Helm, configure the same arguments under `scheduler.args`.
+
+### Detailed fit errors
+
+Set `detailed-fit-errors` to `"true"` to include node-by-node fit diagnostics in unschedulable pod status and events. Detailed PodGroup errors can also include job-level diagnostics, such as topology-domain constraints.
+
+```yaml
+# SchedulingShard
+spec:
+  args:
+    detailed-fit-errors: "true"
+```
+
+```yaml
+# Helm values
+scheduler:
+  args:
+    detailed-fit-errors: "true"
+```
+
+This option is disabled by default. Enable it when investigating unschedulable workloads, then disable it after collecting the needed diagnostics. Generating detailed errors re-evaluates failed tasks against candidate nodes during status reporting. On large clusters with many pending unschedulable tasks, this adds scheduler CPU work and can increase scheduling-cycle latency.
+
+### Deferred resize preemption
+
+Set `deferred-resize-preemption` to `"true"` to let the preempt and reclaim actions evict pods on a node so that an in-place resize the kubelet marked as `Deferred` can be enacted. See [Deferred resize preemption](../in-place-resize/README.md#deferred-resize-preemption-opt-in).
+
+```yaml
+# SchedulingShard
+spec:
+  args:
+    deferred-resize-preemption: "true"
+```
+
+This option is disabled by default.
+
 ## Default Plugins
 
 | Plugin | Priority | Description |
@@ -32,6 +69,20 @@ User overrides are merged with defaults:
 | nodeplacement | 200 | Node-level placement strategy |
 | gpusharingorder | 100 | GPU sharing order (binpack only) |
 
+## Optional Plugins
+
+These plugins are off by default. Turn one on by adding it under `spec.plugins`.
+
+| Plugin | Description |
+|--------|-------------|
+| tainttoleration | Scores nodes lower when they have `PreferNoSchedule` taints the pod does not tolerate. Having any such taint outweighs GPU sharing, node availability and packing. Each extra taint adds a smaller penalty, up to a cap. Topology, pod affinity and node assignment still outweigh it. |
+
+```yaml
+spec:
+  plugins:
+    tainttoleration: {}
+```
+
 ## Default Actions
 
 | Action | Priority | Description |
@@ -43,6 +94,23 @@ User overrides are merged with defaults:
 | stalegangeviction | 100 | Evict stale gang-scheduled pods |
 
 Higher priority values run first.
+
+An empty action list runs no actions. The scheduler still starts, keeps its informer cache, opens a session every cycle, and serves `/get-snapshot`. It does not update PodGroup status or delete stale BindRequests. Leave `actions` unset to keep the defaults above. Disable every action on the shard, or set `actions: ""` in the scheduler config file, to run none.
+
+```yaml
+spec:
+  actions:
+    allocate:
+      enabled: false
+    consolidation:
+      enabled: false
+    reclaim:
+      enabled: false
+    preempt:
+      enabled: false
+    stalegangeviction:
+      enabled: false
+```
 
 ## Examples
 
@@ -90,6 +158,8 @@ spec:
 ```
 
 Custom plugins default to `enabled: true` and `priority: 0` if not specified.
+
+For NUMA-aware scheduling, see [NUMA-Aware Scheduling](../numa/README.md).
 
 ### Disable an action
 

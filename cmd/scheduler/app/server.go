@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"syscall"
 	"time"
 
@@ -46,6 +47,7 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/cmd/scheduler/app/options"
 	"github.com/kai-scheduler/KAI-scheduler/cmd/scheduler/profiling"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/version"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
@@ -53,7 +55,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/metrics"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/version"
+	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
 )
 
 const (
@@ -95,13 +97,14 @@ func BuildSchedulerParams(opt *options.ServerOption) *conf.SchedulerParams {
 		NodePoolLabelValue: opt.NodePoolLabelValue,
 	}
 
-	return &conf.SchedulerParams{
+	params := &conf.SchedulerParams{
 		SchedulerName:                     opt.SchedulerName,
 		RestrictSchedulingNodes:           opt.RestrictSchedulingNodes,
 		PartitionParams:                   schedulingPartitionParams,
 		MaxNumberConsolidationPreemptees:  opt.MaxNumberConsolidationPreemptees,
 		ScheduleCSIStorage:                opt.ScheduleCSIStorage,
 		UseSchedulingSignatures:           opt.UseSchedulingSignatures,
+		DeferredResizePreemption:          opt.DeferredResizePreemption,
 		FullHierarchyFairness:             opt.FullHierarchyFairness,
 		AllowConsolidatingReclaim:         opt.AllowConsolidatingReclaim,
 		NumOfStatusRecordingWorkers:       opt.NumOfStatusRecordingWorkers,
@@ -112,6 +115,11 @@ func BuildSchedulerParams(opt *options.ServerOption) *conf.SchedulerParams {
 		UpdatePodEvictionCondition:        opt.UpdatePodEvictionCondition,
 		QueueLabelKey:                     opt.QueueLabelKey,
 	}
+	if opt.GpuSharingMode != "" {
+		gpuSharingMode := kaiv1common.GpuSharingMode(opt.GpuSharingMode)
+		params.GpuSharingMode = &gpuSharingMode
+	}
+	return params
 }
 
 func RunApp() error {
@@ -124,7 +132,7 @@ func RunApp() error {
 
 	mux := http.NewServeMux()
 	go func() {
-		_ = http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", so.PluginServerPort), mux)
+		glog.Errorf("Plugin Http Server failed %s", http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", so.PluginServerPort), mux))
 	}()
 
 	setupProfiling(so)
@@ -133,6 +141,13 @@ func RunApp() error {
 	} else {
 		defer flushLogs()
 	}
+	log.InfraLogger.Infof("%s", version.StartupMessage("scheduler"))
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := startMemoryLimitManager(ctx); err != nil {
+		return fmt.Errorf("configure Go memory limit: %w", err)
+	}
 	setConfig(so)
 
 	config := clientconfig.GetConfigOrDie()
@@ -140,7 +155,7 @@ func RunApp() error {
 	config.Burst = so.Burst
 	config.Wrap(wrapExitOnUnauthorized)
 
-	return Run(so, config, mux)
+	return Run(ctx, so, config, mux)
 }
 
 func setupProfiling(so *options.ServerOption) {
@@ -174,10 +189,9 @@ func setConfig(so *options.ServerOption) {
 	config.MIGWorkerNodeLabelKey = so.MIGWorkerNodeLabelKey
 }
 
-// +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
 
-func Run(opt *options.ServerOption, config *restclient.Config, mux *http.ServeMux) error {
+func Run(ctx context.Context, opt *options.ServerOption, config *restclient.Config, mux *http.ServeMux) error {
 	if opt.PrintVersion {
 		version.PrintVersion()
 	}
@@ -212,7 +226,7 @@ func Run(opt *options.ServerOption, config *restclient.Config, mux *http.ServeMu
 	}
 
 	if !opt.EnableLeaderElection {
-		run(context.TODO())
+		run(ctx)
 		return fmt.Errorf("finished without leader elect")
 	}
 
@@ -250,7 +264,7 @@ func Run(opt *options.ServerOption, config *restclient.Config, mux *http.ServeMu
 		return fmt.Errorf("couldn't create resource lock: %v", err)
 	}
 
-	leaderelection.RunOrDie(context.TODO(), leaderelection.LeaderElectionConfig{
+	leaderelection.RunOrDie(ctx, leaderelection.LeaderElectionConfig{
 		Lock:          rl,
 		LeaseDuration: leaseDuration,
 		RenewDeadline: renewDeadline,

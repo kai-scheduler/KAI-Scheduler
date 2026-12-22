@@ -14,19 +14,23 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/kai-scheduler/KAI-scheduler/cmd/scheduler/app/options"
-	kaiv1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1"
-	kaiprometheus "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1/prometheus"
-	kaiv1qc "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1/queue_controller"
-	kaiv1scheduler "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1/scheduler"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	operatorcommon "github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common"
 	usagedbapi "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
+	kaiprometheus "github.com/kai-scheduler/api/kai/v1/prometheus"
+	kaiv1qc "github.com/kai-scheduler/api/kai/v1/queue_controller"
+	kaiv1scheduler "github.com/kai-scheduler/api/kai/v1/scheduler"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -156,6 +160,36 @@ func TestDeploymentForShard(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDeploymentForShardGoMemLimit(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewClientBuilder().Build()
+	config := &kaiv1.Config{Spec: kaiv1.ConfigSpec{
+		Global:    &kaiv1.GlobalConfig{},
+		Namespace: "default",
+		Scheduler: &kaiv1scheduler.Scheduler{},
+	}}
+	config.Spec.SetDefaultsWhereNeeded()
+	shard := &kaiv1.SchedulingShard{Spec: kaiv1.SchedulingShardSpec{
+		GoMemLimitRatio: ptr.To(0.85),
+		GoMemLimit:      ptr.To(resource.MustParse("6Gi")),
+	}}
+
+	deployment, err := NewSchedulerForShard(shard).deploymentForShard(ctx, client, config, shard)
+	require.NoError(t, err)
+	container := deployment.(*appsv1.Deployment).Spec.Template.Spec.Containers[0]
+	assert.Equal(t, []corev1.EnvVar{
+		{Name: "GOGC", Value: "400"},
+		{Name: goMemLimitRatioEnv, Value: "0.85"},
+		{
+			Name: "NAMESPACE",
+			ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{
+				FieldPath: "metadata.namespace",
+			}},
+		},
+		{Name: "GOMEMLIMIT", Value: "6442450944"},
+	}, container.Env)
 }
 
 func TestValidateJobDepthMap(t *testing.T) {
@@ -378,6 +412,33 @@ func TestBuildArgsList(t *testing.T) {
 			notExpected: []string{"leader-elect"},
 		},
 		{
+			name: "with deferred resize preemption from shard args",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName: ptr.To("test-scheduler"),
+					},
+					Namespace: "kai-system",
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(1)),
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					Args: map[string]string{
+						"deferred-resize-preemption": "true",
+					},
+				},
+			},
+			expected: map[string]string{
+				"scheduler-conf":             "config.yaml",
+				"scheduler-name":             "test-scheduler",
+				"namespace":                  "kai-system",
+				"deferred-resize-preemption": "true",
+			},
+		},
+		{
 			name: "with json logging",
 			config: &kaiv1.Config{
 				Spec: kaiv1.ConfigSpec{
@@ -399,6 +460,58 @@ func TestBuildArgsList(t *testing.T) {
 				"scheduler-name": "test-scheduler",
 				"namespace":      "kai-system",
 				"log-json":       "true",
+			},
+		},
+		{
+			name: "with gpu sharing mode from global config",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName:  ptr.To("test-scheduler"),
+						GpuSharingMode: ptr.To(kaiv1common.GpuSharingModeNvFractions),
+					},
+					Namespace: "kai-system",
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(1)),
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{},
+			},
+			expected: map[string]string{
+				"scheduler-conf":   "config.yaml",
+				"scheduler-name":   "test-scheduler",
+				"namespace":        "kai-system",
+				"gpu-sharing-mode": "NvFractions",
+			},
+		},
+		{
+			name: "listen-address uses scheduler service targetPort",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName: ptr.To("test-scheduler"),
+					},
+					Namespace: "kai-system",
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(2)),
+						SchedulerService: &kaiv1scheduler.Service{
+							Port:       ptr.To(9090),
+							TargetPort: ptr.To(8080),
+						},
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{},
+			},
+			expected: map[string]string{
+				"scheduler-conf": "config.yaml",
+				"scheduler-name": "test-scheduler",
+				"namespace":      "kai-system",
+				"listen-address": ":8080",
+				"leader-elect":   "true",
 			},
 		},
 	}
@@ -491,7 +604,8 @@ tiers:
     arguments:
       cpu: binpack
       gpu: binpack
-  - name: gpusharingorder`,
+  - name: gpusharingorder
+  - name: backgroundpods`,
 			},
 		},
 		{
@@ -544,7 +658,8 @@ tiers:
   - name: nodeplacement
     arguments:
       cpu: binpack
-      gpu: spread`,
+      gpu: spread
+  - name: backgroundpods`,
 			},
 		},
 		{
@@ -629,7 +744,8 @@ tiers:
     arguments:
       cpu: binpack
       gpu: binpack
-  - name: gpusharingorder`,
+  - name: gpusharingorder
+  - name: backgroundpods`,
 			},
 		},
 		{
@@ -678,7 +794,8 @@ tiers:
     arguments:
       cpu: binpack
       gpu: binpack
-  - name: gpusharingorder`,
+  - name: gpusharingorder
+  - name: backgroundpods`,
 			},
 		},
 		{
@@ -728,7 +845,8 @@ tiers:
     arguments:
       cpu: binpack
       gpu: binpack
-  - name: gpusharingorder`,
+  - name: gpusharingorder
+  - name: backgroundpods`,
 			},
 		},
 		{
@@ -781,7 +899,8 @@ tiers:
     arguments:
       cpu: binpack
       gpu: binpack
-  - name: gpusharingorder`,
+  - name: gpusharingorder
+  - name: backgroundpods`,
 			},
 		},
 		{
@@ -834,7 +953,8 @@ tiers:
     arguments:
       cpu: binpack
       gpu: binpack
-  - name: gpusharingorder`,
+  - name: gpusharingorder
+  - name: backgroundpods`,
 			},
 		},
 		{
@@ -884,7 +1004,8 @@ tiers:
   - name: nodeplacement
     arguments:
       cpu: binpack
-      gpu: spread`,
+      gpu: spread
+  - name: backgroundpods`,
 			},
 		},
 		{
@@ -933,6 +1054,7 @@ tiers:
       cpu: binpack
       gpu: binpack
   - name: gpusharingorder
+  - name: backgroundpods
 usageDBConfig:
   clientType: prometheus
   connectionString: http://prometheus-operated.kai-scheduler.svc.cluster.local:9090
@@ -983,16 +1105,7 @@ usageDBConfig:
 				if expectedConfig.ScenarioSearchBudgets != nil {
 					assert.Equal(t, expectedConfig.ScenarioSearchBudgets, actualConfig.ScenarioSearchBudgets, "ConfigMap ScenarioSearchBudgets content mismatch")
 				}
-				// Trim and split actions
-				expectedActions := make([]string, 0, len(expectedConfig.Actions))
-				for _, action := range strings.Split(expectedConfig.Actions, ",") {
-					expectedActions = append(expectedActions, strings.TrimSpace(action))
-				}
-
-				actualActions := make([]string, 0, len(actualConfig.Actions))
-				for _, action := range strings.Split(actualConfig.Actions, ",") {
-					actualActions = append(actualActions, strings.TrimSpace(action))
-				}
+				assert.Equal(t, expectedConfig.ActionNames(), actualConfig.ActionNames(), "ConfigMap actions content mismatch")
 
 			} else {
 				require.Error(t, err)
@@ -1060,6 +1173,26 @@ func TestServiceForShard(t *testing.T) {
 			},
 			expectedPort: 80,
 		},
+		{
+			name: "service port and targetPort may differ",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Scheduler: &kaiv1scheduler.Scheduler{
+						SchedulerService: &kaiv1scheduler.Service{
+							Port:       ptr.To(9090),
+							TargetPort: ptr.To(8080),
+							Type:       ptr.To(corev1.ServiceTypeClusterIP),
+						},
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "metrics-shard",
+				},
+			},
+			expectedPort: 9090,
+		},
 	}
 
 	for _, tt := range tests {
@@ -1081,9 +1214,48 @@ func TestServiceForShard(t *testing.T) {
 			assert.Equal(t, tt.config.Spec.Namespace, svc.Namespace)
 
 			assert.Equal(t, tt.expectedPort, svc.Spec.Ports[0].Port)
-			assert.Equal(t, tt.expectedPort, svc.Spec.Ports[0].TargetPort.IntVal)
+			if tt.name == "service port and targetPort may differ" {
+				assert.Equal(t, int32(8080), svc.Spec.Ports[0].TargetPort.IntVal)
+			} else {
+				assert.Equal(t, tt.expectedPort, svc.Spec.Ports[0].TargetPort.IntVal)
+			}
 		})
 	}
+}
+
+func TestEndpointSliceForShard_usesTargetPort(t *testing.T) {
+	ctx := context.Background()
+	config := &kaiv1.Config{
+		Spec: kaiv1.ConfigSpec{
+			Global: &kaiv1.GlobalConfig{
+				SchedulerName: ptr.To("kai-scheduler"),
+			},
+			Namespace: "kai-system",
+			Scheduler: &kaiv1scheduler.Scheduler{
+				Replicas: ptr.To(int32(2)),
+				SchedulerService: &kaiv1scheduler.Service{
+					Port:       ptr.To(9090),
+					TargetPort: ptr.To(8080),
+					Type:       ptr.To(corev1.ServiceTypeClusterIP),
+				},
+			},
+		},
+	}
+	shard := &kaiv1.SchedulingShard{
+		ObjectMeta: metav1.ObjectMeta{Name: "default"},
+	}
+	config.Spec.SetDefaultsWhereNeeded()
+
+	s := NewSchedulerForShard(shard)
+	esObj, err := s.endpointSliceForShard(ctx, fake.NewClientBuilder().Build(), config, shard)
+	require.NoError(t, err)
+	require.NotNil(t, esObj)
+
+	es, ok := esObj.(*discoveryv1.EndpointSlice)
+	require.True(t, ok)
+	require.Len(t, es.Ports, 1)
+	require.NotNil(t, es.Ports[0].Port)
+	assert.Equal(t, int32(8080), *es.Ports[0].Port)
 }
 
 func TestServiceAccountForScheduler(t *testing.T) {
@@ -1180,6 +1352,7 @@ tiers:
       cpu: binpack
       gpu: binpack
   - name: gpusharingorder
+  - name: backgroundpods
 usageDBConfig:
   clientType: prometheus
   connectionString: http://prometheus-operated.kai-scheduler.svc.cluster.local:9090
@@ -1314,6 +1487,79 @@ func TestGetUsageDBConfig(t *testing.T) {
 			},
 		},
 		{
+			name: "prometheus with external TSDB connection and internal prometheus enabled",
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					UsageDBConfig: &usagedbapi.UsageDBConfig{
+						ClientType: "prometheus",
+					},
+				},
+			},
+			kaiConfig: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: "kai-system",
+					Prometheus: &kaiprometheus.Prometheus{
+						Enabled:               ptr.To(true),
+						ExternalPrometheusUrl: ptr.To("http://external-tsdb:9090"),
+					},
+				},
+			},
+			expectError: false,
+			validate: func(t *testing.T, result *usagedbapi.UsageDBConfig) {
+				assert.NotNil(t, result)
+				assert.Equal(t, "http://external-tsdb:9090", result.ConnectionString)
+			},
+		},
+		{
+			name: "prometheus with empty external TSDB connection and internal prometheus enabled",
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					UsageDBConfig: &usagedbapi.UsageDBConfig{
+						ClientType: "prometheus",
+					},
+				},
+			},
+			kaiConfig: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: "kai-system",
+					Prometheus: &kaiprometheus.Prometheus{
+						Enabled:               ptr.To(true),
+						ExternalPrometheusUrl: ptr.To(""),
+					},
+				},
+			},
+			expectError: false,
+			validate: func(t *testing.T, result *usagedbapi.UsageDBConfig) {
+				assert.NotNil(t, result)
+				assert.Equal(t, "http://usage-prometheus.kai-system.svc.cluster.local:9090", result.ConnectionString)
+			},
+		},
+		{
+			name: "prometheus with explicit connection string and external TSDB connection",
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					UsageDBConfig: &usagedbapi.UsageDBConfig{
+						ClientType:       "prometheus",
+						ConnectionString: "http://shard-prometheus:9090",
+					},
+				},
+			},
+			kaiConfig: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: "kai-system",
+					Prometheus: &kaiprometheus.Prometheus{
+						Enabled:               ptr.To(true),
+						ExternalPrometheusUrl: ptr.To("http://external-tsdb:9090"),
+					},
+				},
+			},
+			expectError: false,
+			validate: func(t *testing.T, result *usagedbapi.UsageDBConfig) {
+				assert.NotNil(t, result)
+				assert.Equal(t, "http://shard-prometheus:9090", result.ConnectionString)
+			},
+		},
+		{
 			name: "prometheus with nil prometheus config",
 			shard: &kaiv1.SchedulingShard{
 				Spec: kaiv1.SchedulingShardSpec{
@@ -1410,6 +1656,84 @@ func TestGetUsageDBConfig(t *testing.T) {
 					tt.validate(t, result)
 				}
 			}
+		})
+	}
+}
+
+func TestPodDisruptionBudgetForShard(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewClientBuilder().Build()
+
+	shard := &kaiv1.SchedulingShard{
+		ObjectMeta: metav1.ObjectMeta{Name: "default"},
+	}
+	shard.Spec.SetDefaultsWhereNeeded()
+
+	tests := []struct {
+		name              string
+		replicas          int32
+		pdbEnabled        bool
+		maxUnavailable    int32
+		expectPDBCreation bool
+	}{
+		{
+			name:              "skip PDB when replicas is one",
+			replicas:          1,
+			pdbEnabled:        true,
+			maxUnavailable:    1,
+			expectPDBCreation: false,
+		},
+		{
+			name:              "create PDB when replicas greater than one and enabled",
+			replicas:          2,
+			pdbEnabled:        true,
+			maxUnavailable:    1,
+			expectPDBCreation: true,
+		},
+		{
+			name:              "skip PDB when disabled",
+			replicas:          3,
+			pdbEnabled:        false,
+			maxUnavailable:    1,
+			expectPDBCreation: false,
+		},
+		{
+			name:              "custom maxUnavailable",
+			replicas:          2,
+			pdbEnabled:        true,
+			maxUnavailable:    2,
+			expectPDBCreation: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := &kaiv1.Config{}
+			config.Spec.SetDefaultsWhereNeeded()
+			config.Spec.Scheduler.Replicas = ptr.To(tt.replicas)
+			config.Spec.Scheduler.Service.PodDisruptionBudget = &kaiv1common.PodDisruptionBudget{
+				Enabled:        ptr.To(tt.pdbEnabled),
+				MaxUnavailable: ptr.To(tt.maxUnavailable),
+			}
+
+			s := NewSchedulerForShard(shard)
+			obj, err := s.podDisruptionBudgetForShard(ctx, client, config, shard)
+			require.NoError(t, err)
+
+			if !tt.expectPDBCreation {
+				assert.Nil(t, obj)
+				return
+			}
+
+			require.NotNil(t, obj)
+			pdb, ok := obj.(*policyv1.PodDisruptionBudget)
+			require.True(t, ok, "object should be PodDisruptionBudget")
+			assert.Equal(t, "kai-scheduler-default", pdb.Name)
+			assert.Equal(t, constants.DefaultKAINamespace, pdb.Namespace)
+			require.NotNil(t, pdb.Spec.MaxUnavailable)
+			assert.Equal(t, tt.maxUnavailable, pdb.Spec.MaxUnavailable.IntVal)
+			require.NotNil(t, pdb.Spec.Selector)
+			assert.Equal(t, "kai-scheduler-default", pdb.Spec.Selector.MatchLabels["app"])
 		})
 	}
 }

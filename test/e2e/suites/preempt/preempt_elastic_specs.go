@@ -16,14 +16,14 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/utils/ptr"
 
-	v2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	testcontext "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/context"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/capacity"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd/queue"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/utils"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/wait"
+	"github.com/kai-scheduler/api/constants"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
 )
 
 func DescribePreemptElasticSpecs() bool {
@@ -71,7 +71,7 @@ func DescribePreemptElasticSpecs() bool {
 				},
 			}
 
-			job1, _, pods1, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testQueue,
+			job1Result, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testQueue,
 				rd.DistributedBatchJobOptions{
 					Parallelism:       ptr.To(int32(2)),
 					MinMember:         ptr.To(int32(1)),
@@ -81,8 +81,9 @@ func DescribePreemptElasticSpecs() bool {
 					Resources:         lowPodRequirements,
 				})
 			Expect(err).To(Succeed())
+			job1, pods1 := job1Result.Job, job1Result.Pods
 
-			job2, _, pods2, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testQueue,
+			job2Result, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testQueue,
 				rd.DistributedBatchJobOptions{
 					Parallelism:       ptr.To(int32(2)),
 					MinMember:         ptr.To(int32(1)),
@@ -92,6 +93,7 @@ func DescribePreemptElasticSpecs() bool {
 					Resources:         lowPodRequirements,
 				})
 			Expect(err).To(Succeed())
+			job2, pods2 := job2Result.Job, job2Result.Pods
 
 			var preempteePods []*v1.Pod
 			preempteePods = append(preempteePods, pods1...)
@@ -142,7 +144,7 @@ func DescribePreemptElasticSpecs() bool {
 				},
 			}
 
-			preempteeJob, _, preempteePods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testQueue,
+			preempteeResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, testQueue,
 				rd.DistributedBatchJobOptions{
 					Parallelism:       ptr.To(int32(2)),
 					MinMember:         ptr.To(int32(1)),
@@ -152,6 +154,7 @@ func DescribePreemptElasticSpecs() bool {
 					Resources:         lowPodRequirements,
 				})
 			Expect(err).To(Succeed())
+			preempteeJob, preempteePods := preempteeResult.Job, preempteeResult.Pods
 			wait.ForPodsScheduled(ctx, testCtx.ControllerClient, namespace, preempteePods)
 
 			highPodRequirements := v1.ResourceRequirements{

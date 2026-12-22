@@ -15,6 +15,8 @@ import (
 	utilrand "k8s.io/apimachinery/pkg/util/rand"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 const (
@@ -25,56 +27,42 @@ const (
 	configMapNameExtraChars       = configMapNameNumRandomChars + 6
 )
 
-type PodContainerRef struct {
-	Container *v1.Container
-	Index     int
-	Type      ContainerType
-}
-
-func UpsertJobConfigMap(ctx context.Context,
-	kubeClient client.Client, pod *v1.Pod, configMapName string, data map[string]string) (err error) {
-	logger := log.FromContext(ctx)
-	desiredConfigMap := &v1.ConfigMap{
+func NewFractionalConfigMap(fractionalPod *v1.Pod, configMapName string, data map[string]string) *v1.ConfigMap {
+	return &v1.ConfigMap{
 		TypeMeta: metav1.TypeMeta{
 			Kind:       "ConfigMap",
 			APIVersion: "v1",
 		},
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      configMapName,
-			Namespace: pod.Namespace,
+			Namespace: fractionalPod.Namespace,
 			OwnerReferences: []metav1.OwnerReference{
 				{
 					APIVersion: "v1",
 					Kind:       "Pod",
-					Name:       pod.Name,
-					UID:        pod.UID,
+					Name:       fractionalPod.Name,
+					UID:        fractionalPod.UID,
 				},
 			},
 		},
 		Data: data,
 	}
+}
 
-	existingCm := &v1.ConfigMap{}
-	err = kubeClient.Get(ctx, client.ObjectKey{Name: desiredConfigMap.Name, Namespace: pod.Namespace}, existingCm)
-	if err != nil {
-		if !errors.IsNotFound(err) {
-			return fmt.Errorf("failed to check if configmap %s/%s exists for pod %s/%s, error: %v",
-				pod.Namespace, desiredConfigMap.Name, pod.Namespace, pod.Name, err)
-		}
-		err := kubeClient.Create(ctx, desiredConfigMap)
-		if err != nil {
-			return fmt.Errorf("failed to create configmap %s/%s for pod %s/%s, error: %v",
-				pod.Namespace, desiredConfigMap.Name, pod.Namespace, pod.Name, err)
-		}
+// ApplyJobConfigMap persists the fully populated ConfigMap. The reader must bypass
+// the informer cache because an earlier binding attempt may have just created it.
+func ApplyJobConfigMap(ctx context.Context, kubeClient client.Client, apiReader client.Reader,
+	desiredConfigMap *v1.ConfigMap) error {
+	if err := kubeClient.Create(ctx, desiredConfigMap); err == nil {
 		return nil
+	} else if !errors.IsAlreadyExists(err) {
+		return fmt.Errorf("failed to create configmap %s/%s: %w", desiredConfigMap.Namespace, desiredConfigMap.Name, err)
 	}
-	logger.Info("Existing configmap was found for pod",
-		"namespace", pod.Namespace, "name", pod.Name, "configMapName", desiredConfigMap.Name)
-	err = patchConfigMap(ctx, kubeClient, desiredConfigMap, existingCm)
-	if err != nil {
-		err = fmt.Errorf("failed to patch configmap for pod %s/%s, error: %v", pod.Namespace, pod.Name, err)
+	existing := &v1.ConfigMap{}
+	if err := apiReader.Get(ctx, client.ObjectKeyFromObject(desiredConfigMap), existing); err != nil {
+		return fmt.Errorf("failed to get existing configmap %s/%s: %w", desiredConfigMap.Namespace, desiredConfigMap.Name, err)
 	}
-	return err
+	return patchConfigMap(ctx, kubeClient, desiredConfigMap, existing)
 }
 
 func patchConfigMap(
@@ -82,24 +70,19 @@ func patchConfigMap(
 ) error {
 	logger := log.FromContext(ctx)
 	if different, reason := compareObjectOwners(desiredConfigMap.OwnerReferences, existingConfigMap.OwnerReferences); different {
-		logger.Info("Going to override configmap, different owner",
-			"namespace", desiredConfigMap.Namespace, "name", desiredConfigMap.Name, "reason", reason)
-
-		err := kubeClient.Patch(ctx, desiredConfigMap, client.MergeFrom(existingConfigMap))
-		if err != nil {
-			return fmt.Errorf("failed to patch existing configmap %s/%s, error: %v",
-				desiredConfigMap.Namespace, desiredConfigMap.Name, err)
-		}
+		return fmt.Errorf("fractional configmap owner different from the expected pod. configmap %s/%s, pod %s/%s, reason: %s",
+			desiredConfigMap.Namespace, desiredConfigMap.Name, desiredConfigMap.Namespace, desiredConfigMap.OwnerReferences[0].Name, reason)
 	} else {
-		logger.Info("Configmap owner identical to existing configmap, updating data",
-			"namespace", desiredConfigMap.Namespace, "name", desiredConfigMap.Name)
-
 		updatedConfigMap := existingConfigMap.DeepCopy()
 		for k, v := range desiredConfigMap.Data {
 			if len(v) != 0 {
+				if updatedConfigMap.Data == nil {
+					updatedConfigMap.Data = map[string]string{}
+				}
 				updatedConfigMap.Data[k] = v
 			}
 		}
+
 		err := kubeClient.Patch(ctx, updatedConfigMap, client.MergeFrom(existingConfigMap))
 		if err != nil {
 			return fmt.Errorf("failed to patch existing configmap %s/%s, error: %v",
@@ -112,14 +95,14 @@ func patchConfigMap(
 	return nil
 }
 
-func SetGpuCapabilitiesConfigMapName(pod *v1.Pod, containerRef *PodContainerRef) string {
+func SetGpuCapabilitiesConfigMapName(pod *v1.Pod, containerRef *resources.PodContainerRef) string {
 	namePrefix, found := pod.Annotations[gpuSharingConfigMapAnnotation]
 	if !found {
 		namePrefix = generateConfigMapNamePrefix(pod, containerRef.Index)
 		setConfigMapNameAnnotation(pod, namePrefix)
 	}
 	containerIndexStr := strconv.Itoa(containerRef.Index)
-	if containerRef.Type == InitContainer {
+	if containerRef.Type == resources.InitContainer {
 		containerIndexStr = "i" + containerIndexStr
 	}
 	capabilitiesConfigMapName := fmt.Sprintf("%s-%s", namePrefix, containerIndexStr)
@@ -146,9 +129,9 @@ func generateConfigMapNamePrefix(pod *v1.Pod, containerIndex int) string {
 		utilrand.String(configMapNameNumRandomChars), gpuSharingConfigMap)
 }
 
-func ExtractCapabilitiesConfigMapName(pod *v1.Pod, containerRef *PodContainerRef) (string, error) {
+func ExtractCapabilitiesConfigMapName(pod *v1.Pod, containerRef *resources.PodContainerRef) (string, error) {
 	containerIndexStr := strconv.Itoa(containerRef.Index)
-	if containerRef.Type == InitContainer {
+	if containerRef.Type == resources.InitContainer {
 		containerIndexStr = "i" + containerIndexStr
 	}
 
@@ -160,7 +143,7 @@ func ExtractCapabilitiesConfigMapName(pod *v1.Pod, containerRef *PodContainerRef
 	return capabilitiesConfigMapName, nil
 }
 
-func ExtractDirectEnvVarsConfigMapName(pod *v1.Pod, containerRef *PodContainerRef) (string, error) {
+func ExtractDirectEnvVarsConfigMapName(pod *v1.Pod, containerRef *resources.PodContainerRef) (string, error) {
 	configNameBase, err := ExtractCapabilitiesConfigMapName(pod, containerRef)
 	if err != nil {
 		return "", err

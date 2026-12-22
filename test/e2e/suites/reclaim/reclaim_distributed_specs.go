@@ -15,14 +15,14 @@ import (
 	"k8s.io/utils/ptr"
 	runtimeClient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	v2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	testcontext "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/context"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/capacity"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/fillers"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd/queue"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/wait"
+	"github.com/kai-scheduler/api/constants"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
 )
 
 func DescribeReclaimDistributedSpecs() bool {
@@ -96,13 +96,14 @@ func DescribeReclaimDistributedSpecs() bool {
 				reclaimerResources.Requests[constants.NvidiaGpuResource] = resource.MustParse(fmt.Sprintf("%d", reclaimerGPUs))
 				reclaimerResources.Limits[constants.NvidiaGpuResource] = resource.MustParse(fmt.Sprintf("%d", reclaimerGPUs))
 
-				_, _, pods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimerQueue,
+				jobResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimerQueue,
 					rd.DistributedBatchJobOptions{
 						Parallelism:       ptr.To(int32(2)),
 						Resources:         *reclaimerResources,
 						PriorityClassName: lowPriority,
 					})
 				Expect(err).To(Succeed())
+				pods := jobResult.Pods
 				namespace := queue.GetConnectedNamespaceToQueue(reclaimerQueue)
 				wait.ForAtLeastNPodsScheduled(ctx, testCtx.ControllerClient, namespace, pods, 2)
 			})

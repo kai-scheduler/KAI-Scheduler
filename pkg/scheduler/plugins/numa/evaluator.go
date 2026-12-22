@@ -4,217 +4,282 @@
 package numa
 
 import (
+	"fmt"
 	"sort"
 
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/sets"
+	"k8s.io/kubernetes/pkg/kubelet/cm/topologymanager"
+	"k8s.io/kubernetes/pkg/kubelet/cm/topologymanager/bitmask"
 
+	commonpod "github.com/kai-scheduler/KAI-scheduler/pkg/common/pod"
+	commonresources "github.com/kai-scheduler/KAI-scheduler/pkg/common/resources"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 )
 
-// numaEvaluator decides whether a set of requests can be NUMA-aligned on a node and returns the
-// expected per-zone placement. Each request is one alignment unit — the whole pod under pod scope,
-// one container under container scope.
-type numaEvaluator interface {
-	evaluate(topo *node_info.NumaTopology, ignoreList sets.Set[v1.ResourceName], requests []v1.ResourceList) (placement pod_info.NUMAPlacement, admit bool)
+type evaluationState struct {
+	topology        *node_info.NumaTopology
+	zoneResources   []int
+	consumed        []float64
+	zoneAllocations zoneAllocation
+	memory          *memorySolver
 }
 
-func evaluatorFor(policy node_info.TopologyManagerPolicy) numaEvaluator {
-	switch policy {
-	case node_info.TopologyPolicySingleNUMANode:
-		return singleNUMAEvaluator{}
-	case node_info.TopologyPolicyRestricted:
-		return restrictedEvaluator{}
-	default:
+func (pp *numaPlugin) evaluate(task *pod_info.PodInfo, node *node_info.NodeInfo) (pod_info.NUMAPlacement, error) {
+	state, err := pp.prepareEvaluation(task, node)
+	if err != nil || state == nil {
+		return pod_info.NUMAPlacement{}, err
+	}
+	requests := pp.numaRequestsFor(task, state.topology.VectorMap)
+	podHint, err := state.sharedPodHint(requests.podScope)
+	if err != nil {
+		return pod_info.NUMAPlacement{}, err
+	}
+	for sequence, unit := range requests.units {
+		if err := state.allocateUnit(sequence, unit, podHint); err != nil {
+			return pod_info.NUMAPlacement{}, err
+		}
+	}
+	return state.persistentPlacement(), nil
+}
+
+func (pp *numaPlugin) prepareEvaluation(task *pod_info.PodInfo, node *node_info.NodeInfo) (*evaluationState, error) {
+	if node == nil || node.NumaTopology == nil || len(node.NumaTopology.Zones) == 0 || task.Pod == nil {
+		return nil, nil
+	}
+	topo := node.NumaTopology
+	if topo.Policy == node_info.TopologyPolicyNone {
+		return nil, nil
+	}
+	managed := pp.evaluationMemoryResources(task, node)
+	hasMemory := len(managed) > 0
+	if !hasMemory && !pp.shouldScore(task, topo) {
+		return nil, nil
+	}
+	if err := validateEvaluationTopology(topo, hasMemory); err != nil {
+		return nil, err
+	}
+	state := &evaluationState{
+		topology:        topo,
+		zoneResources:   make([]int, 0, len(topo.AwareIndices)),
+		consumed:        make([]float64, len(topo.Zones)*topo.VectorMap.Len()),
+		zoneAllocations: zoneAllocation{},
+	}
+	if hasMemory {
+		state.memory = newMemorySolver(task, topo, managed)
+	}
+	for _, index := range pp.alignedAware(task, node) {
+		if !commonresources.IsMemoryResource(topo.AwareNames[index]) {
+			state.zoneResources = append(state.zoneResources, index)
+		}
+	}
+	return state, nil
+}
+
+func (pp *numaPlugin) evaluationMemoryResources(task *pod_info.PodInfo, node *node_info.NodeInfo) sets.Set[v1.ResourceName] {
+	if !commonpod.IsGuaranteed(task.Pod) {
 		return nil
 	}
+	managed := pp.managedMemoryResources(node)
+	if !requestsMemory(task.Pod, managed) {
+		return nil
+	}
+	return managed
 }
 
-// singleNUMAEvaluator requires each request to fit entirely within one NUMA zone (the lowest
-// that fits). Requests may land on different zones (container scope), but none may span zones.
-type singleNUMAEvaluator struct{}
-
-func (singleNUMAEvaluator) evaluate(topo *node_info.NumaTopology, ignoreList sets.Set[v1.ResourceName], requests []v1.ResourceList) (pod_info.NUMAPlacement, bool) {
-	available := cloneAvailable(topo.Zones)
-	allocation := map[int]v1.ResourceList{}
-
-	for _, request := range requests {
-		req := extractNumaRequest(request, topo.Resources, ignoreList)
-		idx, ok := lowestZoneFitting(available, req)
-		if !ok {
-			return nil, false
+func validateEvaluationTopology(topo *node_info.NumaTopology, hasMemory bool) error {
+	if hasMemory {
+		state := topo.MemoryGroups
+		if state == nil || !state.Known {
+			return errMemoryStateUnknown
 		}
-		subtract(available[idx], req)
-		addAllocation(allocation, idx, req)
 	}
-	return placementFromAllocation(allocation), true
+	if len(topo.Zones) > pod_info.MaxNUMAZones {
+		return fmt.Errorf("NUMA placement supports at most %d NUMA zones", pod_info.MaxNUMAZones)
+	}
+	return nil
 }
 
-// restrictedEvaluator reproduces the kubelet's hint merge: a request is admitted iff there is a
-// single minimal-width NUMA mask that is a preferred (minimal-width) satisfying hint for every
-// resource it requests. Equivalently, all per-resource minimal widths must agree and a mask of
-// that width must satisfy every resource at once. single-numa-node is the |mask|==1 case.
-//
-// Preferred width is computed from Allocatable (matching the kubelet device manager's
-// m.allDevices pass), while feasibility is checked against Available (matching the kubelet's
-// available-device pass). When some devices are already allocated the two can disagree: a
-// single-zone placement may be preferred by capacity but infeasible by availability, making the
-// only feasible mask (multi-zone) non-preferred → restricted rejects, matching kubelet behavior.
-type restrictedEvaluator struct{}
-
-func (restrictedEvaluator) evaluate(topo *node_info.NumaTopology, ignoreList sets.Set[v1.ResourceName], requests []v1.ResourceList) (pod_info.NUMAPlacement, bool) {
-	available := cloneAvailable(topo.Zones)
-	allocatable := cloneAllocatable(topo.Zones)
-	allocation := map[int]v1.ResourceList{}
-
-	for _, request := range requests {
-		req := extractNumaRequest(request, topo.Resources, ignoreList)
-		mask, ok := preferredCommonMask(available, allocatable, req)
-		if !ok {
-			return nil, false
-		}
-		for idx, amt := range splitAcrossMask(available, mask, req) {
-			subtract(available[idx], amt)
-			addAllocation(allocation, idx, amt)
-		}
+func (state *evaluationState) sharedPodHint(request resource_info.ResourceVector) (*topologymanager.TopologyHint, error) {
+	if state.topology.Scope != node_info.TopologyScopePod {
+		return nil, nil
 	}
-	return placementFromAllocation(allocation), true
+	hint, err := state.mergedHint(request)
+	if err != nil {
+		return nil, err
+	}
+	return &hint, nil
 }
 
-// placementFromAllocation converts the evaluator's zone-index→amounts accumulation into a
-// pod_info.NUMAPlacement, ordered by zone index for a deterministic placement (so the eviction
-// dedup's comparison is stable). Index-keyed: the internal scheduler representation. Translation
-// to the durable zone id happens only at the persistence boundary (BindRequest / annotation).
-func placementFromAllocation(allocation map[int]v1.ResourceList) pod_info.NUMAPlacement {
-	indices := make([]int, 0, len(allocation))
-	for idx := range allocation {
-		indices = append(indices, idx)
+func (state *evaluationState) allocateUnit(sequence int, unit admissionUnit, podHint *topologymanager.TopologyHint) error {
+	hint, err := state.unitHint(unit.request, podHint)
+	if err != nil {
+		return err
 	}
-	sort.Ints(indices)
-
-	placement := make(pod_info.NUMAPlacement, 0, len(indices))
-	for _, idx := range indices {
-		placement = append(placement, pod_info.ZonePlacement{
-			ZoneIndex: idx,
-			Amount:    allocation[idx],
-		})
+	if state.memory != nil {
+		if err := state.memory.allocateUnit(sequence, unit, hint); err != nil {
+			return err
+		}
 	}
-	return placement
+	return state.allocateUnitZones(unit, hint.NUMANodeAffinity)
 }
 
-// preferredCommonMask finds the lowest minimal-width NUMA mask that satisfies every requested
-// resource, or reports false. It rejects when per-resource minimal widths disagree.
-//
-// allocatable is used for min-width (preferred) computation; scratch (available) is used for
-// feasibility. This matches the kubelet device manager, which uses m.allDevices for
-// minAffinitySize and the available set for the per-mask device count check.
-func preferredCommonMask(available, allocatable []v1.ResourceList, req v1.ResourceList) ([]int, bool) {
-	width := -1
-	for r, qty := range req {
-		w, ok := minWidthForResource(allocatable, r, qty)
-		if !ok {
-			return nil, false
-		}
-		if width == -1 {
-			width = w
-		} else if w != width {
-			return nil, false
-		}
+func (state *evaluationState) unitHint(request resource_info.ResourceVector, podHint *topologymanager.TopologyHint) (topologymanager.TopologyHint, error) {
+	if podHint != nil {
+		return *podHint, nil
 	}
-	if width <= 0 {
-		return []int{}, true
-	}
-	return lowestSatisfyingMask(available, req, width)
+	return state.mergedHint(request)
 }
 
-// minWidthForResource is the fewest zones whose largest Available values sum to at least qty,
-// i.e. the resource's preferred (minimal) NUMA-node count. Reports false when even all zones
-// together cannot satisfy qty.
-func minWidthForResource(scratch []v1.ResourceList, r v1.ResourceName, qty resource.Quantity) (int, bool) {
-	vals := make([]resource.Quantity, len(scratch))
-	total := resource.Quantity{}
-	for i := range scratch {
-		v := amountOf(scratch[i], r)
-		vals[i] = v
-		total.Add(v)
+func (state *evaluationState) allocateUnitZones(unit admissionUnit, affinity bitmask.BitMask) error {
+	topo := state.topology
+	if affinity == nil {
+		affinity, _ = bitmask.NewBitMask(allZoneIndices(topo)...)
 	}
-	if total.Cmp(qty) < 0 {
-		return 0, false
-	}
-
-	sort.Slice(vals, func(i, j int) bool { return vals[i].Cmp(vals[j]) > 0 })
-	acc := resource.Quantity{}
-	for k := range vals {
-		acc.Add(vals[k])
-		if acc.Cmp(qty) >= 0 {
-			return k + 1, true
+	if !maskSatisfiesReq(topo, state.zoneResources, unit.request, state.consumed, topo.VectorMap.Len(), affinity.GetBits()) {
+		if topo.Policy != node_info.TopologyPolicyBestEffort {
+			return fmt.Errorf("aligned resources do not fit")
+		}
+		affinity, _ = bitmask.NewBitMask(allZoneIndices(topo)...)
+		if !maskSatisfiesReq(topo, state.zoneResources, unit.request, state.consumed, topo.VectorMap.Len(), affinity.GetBits()) {
+			return fmt.Errorf("resources do not fit")
 		}
 	}
-	return 0, false
+	if !unit.ordinaryInit {
+		drawAcrossMask(topo, state.zoneResources, affinity.GetBits(), unit.request, state.consumed, state.zoneAllocations, topo.VectorMap.Len())
+	}
+	return nil
 }
 
-// lowestSatisfyingMask returns the lexicographically-lowest width-sized zone mask whose summed
-// Available satisfies every requested resource.
-func lowestSatisfyingMask(available []v1.ResourceList, req v1.ResourceList, width int) ([]int, bool) {
-	var found []int
-	combinations(len(available), width, func(mask []int) bool {
-		if maskSatisfies(available, req, mask) {
-			found = append([]int(nil), mask...)
-			return false
-		}
-		return true
-	})
-	return found, found != nil
+func (state *evaluationState) persistentPlacement() pod_info.NUMAPlacement {
+	result := placementFromAllocation(state.zoneAllocations, state.topology)
+	if state.memory != nil {
+		result.MemoryGroups = state.memory.persistentGroups()
+	}
+	return result
 }
 
-func maskSatisfies(available []v1.ResourceList, req v1.ResourceList, mask []int) bool {
-	for r, qty := range req {
-		sum := resource.Quantity{}
-		for _, i := range mask {
-			sum.Add(amountOf(available[i], r))
+// zoneAllocation accumulates, per zone index, the amounts to place there (as a ResourceVector delta).
+// placementFromAllocation materializes it into a pod_info.NUMAPlacement.
+type zoneAllocation = map[int]resource_info.ResourceVector
+
+// effectiveAware returns the node's aware indices minus the ignored ones. When nothing is ignored
+// (the default) this is the topology's own AwareIndices with no allocation or lookup.
+func (pp *numaPlugin) effectiveAware(node *node_info.NodeInfo) []int {
+	if len(pp.ignoreIndices) == 0 {
+		return node.NumaTopology.AwareIndices
+	}
+	return pp.effectiveAwareByNode[node.Name]
+}
+
+// alignedAware returns the aware indices the kubelet aligns for this task: effectiveAware for a
+// Guaranteed task, and for a non-Guaranteed task the same minus the cpu/memory/hugepages indices
+// (those align only for Guaranteed pods; devices align for every QoS class).
+func (pp *numaPlugin) alignedAware(task *pod_info.PodInfo, node *node_info.NodeInfo) []int {
+	aware := pp.effectiveAware(node)
+	if commonpod.IsGuaranteed(task.Pod) {
+		return aware
+	}
+	topo := node.NumaTopology
+	out := make([]int, 0, len(aware))
+	for _, idx := range aware {
+		if isQoSGatedResource(topo.AwareNames[idx]) {
+			continue
 		}
-		if sum.Cmp(qty) < 0 {
+		out = append(out, idx)
+	}
+	return out
+}
+
+// maskSatisfiesReq reports whether the summed Available over the mask's zones satisfies every
+// requested resource of the request.
+func maskSatisfiesReq(topo *node_info.NumaTopology, aware []int, req resource_info.ResourceVector, consumed []float64, width int, mask []int) bool {
+	for _, idx := range aware {
+		need := req.Get(idx)
+		if need <= 0 {
+			continue
+		}
+		sum := 0.0
+		for _, z := range mask {
+			sum += availableAt(topo, consumed, width, z, idx)
+		}
+		if sum < need {
 			return false
 		}
 	}
 	return true
 }
 
-// splitAcrossMask distributes each resource greedily across the mask's zones (lowest first),
-// producing the per-zone amounts to allocate. The kubelet does not fix the per-zone split at
-// admission, so any split drawing each resource entirely from the mask is acceptable; this is
-// internal accounting only.
-func splitAcrossMask(scratch []v1.ResourceList, mask []int, req v1.ResourceList) map[int]v1.ResourceList {
-	split := map[int]v1.ResourceList{}
-	for r, qty := range req {
-		remaining := qty.DeepCopy()
-		for _, i := range mask {
-			if remaining.Sign() <= 0 {
+// drawAcrossMask draws req greedily (lowest zone first) across its mask. It reduces `consumed` (when
+// non-nil) so the next concurrent request sees the draw, and records the per-zone amounts into
+// `alloc` (when non-nil) for the placement path. The kubelet does not fix the per-zone split at
+// admission, so any split drawing each resource entirely from the mask is acceptable.
+func drawAcrossMask(topo *node_info.NumaTopology, aware []int, mask []int, req resource_info.ResourceVector, consumed []float64, alloc zoneAllocation, width int) {
+	for _, idx := range aware {
+		remaining := req.Get(idx)
+		if remaining <= 0 {
+			continue
+		}
+		for _, z := range mask {
+			if remaining <= 0 {
 				break
 			}
-			take := amountOf(scratch[i], r)
-			if take.Cmp(remaining) > 0 {
-				take = remaining.DeepCopy()
+			take := availableAt(topo, consumed, width, z, idx)
+			if take > remaining {
+				take = remaining
 			}
-			if take.Sign() <= 0 {
+			if take <= 0 {
 				continue
 			}
-			if split[i] == nil {
-				split[i] = v1.ResourceList{}
+			if consumed != nil {
+				consumed[z*width+idx] += take
 			}
-			cur := amountOf(split[i], r)
-			cur.Add(take)
-			split[i][r] = cur
-			remaining.Sub(take)
+			if alloc != nil {
+				recordAlloc(alloc, z, idx, take, topo.VectorMap)
+			}
+			remaining -= take
 		}
 	}
-	return split
 }
 
-// combinations yields every size-k subset of [0,n) as ascending index slices, in
-// lexicographic order, until yield returns false.
+func recordAlloc(alloc zoneAllocation, z, idx int, amount float64, vectorMap *resource_info.ResourceVectorMap) {
+	vec := alloc[z]
+	if vec == nil {
+		vec = resource_info.NewResourceVector(vectorMap)
+		alloc[z] = vec
+	}
+	vec[idx] += amount
+}
+
+// availableAt is zone z's Available for resource idx, minus what prior requests in this evaluation
+// already consumed (consumed nil = pristine availability).
+func availableAt(topo *node_info.NumaTopology, consumed []float64, width, z, idx int) float64 {
+	v := topo.Zones[z].Available.Get(idx)
+	if consumed != nil {
+		v -= consumed[z*width+idx]
+	}
+	return v
+}
+
+// minWidthFromPrefix returns the fewest zones whose largest Allocatable values sum to at least need
+// (the resource's preferred NUMA width), from precomputed descending prefix sums.
+func minWidthFromPrefix(prefix []float64, need float64) (int, bool) {
+	if len(prefix) == 0 || prefix[len(prefix)-1] < need {
+		return 0, false
+	}
+	for k, sum := range prefix {
+		if sum >= need {
+			return k + 1, true
+		}
+	}
+	return 0, false
+}
+
+// combinations yields every size-k subset of [0,n) as ascending index slices, in lexicographic
+// order, until yield returns false.
 func combinations(n, k int, yield func([]int) bool) {
 	if k <= 0 || k > n {
 		return
@@ -241,92 +306,123 @@ func combinations(n, k int, yield func([]int) bool) {
 	}
 }
 
-// extractNumaRequest keeps only the resources that constrain zone selection: those reported per-zone
-// (aware) and not ignored, dropping zero-quantity entries. ignoreList is applied here rather
-// than at ingestion because it is plugin configuration, unknown to the topology builder.
-func extractNumaRequest(request v1.ResourceList, aware, ignoreList sets.Set[v1.ResourceName]) v1.ResourceList {
+// placementFromAllocation converts the zone-index→amounts accumulation into a pod_info.NUMAPlacement,
+// ordered by zone index for a deterministic placement (so the eviction dedup's comparison is stable).
+// Index-keyed: the internal scheduler representation; translation to the durable zone id happens only
+// at the persistence boundary (BindRequest / annotation).
+func placementFromAllocation(allocation zoneAllocation, topo *node_info.NumaTopology) pod_info.NUMAPlacement {
+	indices := make([]int, 0, len(allocation))
+	for idx := range allocation {
+		indices = append(indices, idx)
+	}
+	sort.Ints(indices)
+
+	placement := pod_info.NUMAPlacement{Zones: make([]pod_info.ZonePlacement, 0, len(indices))}
+	for _, idx := range indices {
+		placement.Zones = append(placement.Zones, pod_info.ZonePlacement{
+			ZoneIndex: idx,
+			Amount:    vectorToResourceList(allocation[idx], topo),
+		})
+	}
+	return placement
+}
+
+// vectorToResourceList materializes a zone's allocated amounts into a ResourceList at the placement
+// boundary: CPU as a milli quantity, every other aware resource as a plain integer quantity. The
+// resource name is the NRT-reported one (AwareNames), not the shared map's normalized name.
+func vectorToResourceList(vec resource_info.ResourceVector, topo *node_info.NumaTopology) v1.ResourceList {
 	out := v1.ResourceList{}
-	for r, qty := range request {
-		if qty.Sign() == 0 || !aware.Has(r) || ignoreList.Has(r) {
+	for _, idx := range topo.AwareIndices {
+		val := vec.Get(idx)
+		if val <= 0 {
 			continue
 		}
-		out[r] = qty.DeepCopy()
+		name := topo.AwareNames[idx]
+		if idx == resource_info.CPUIndex {
+			out[name] = *resource.NewMilliQuantity(int64(val), resource.DecimalSI)
+		} else {
+			out[name] = *resource.NewQuantity(int64(val), resource.DecimalSI)
+		}
 	}
 	return out
 }
 
-func cloneAvailable(zones []*node_info.NumaZone) []v1.ResourceList {
-	available := make([]v1.ResourceList, len(zones))
-	for i, zone := range zones {
-		amounts := make(v1.ResourceList, len(zone.Available))
-		for r, qty := range zone.Available {
-			amounts[r] = qty.DeepCopy()
+func allZoneIndices(topo *node_info.NumaTopology) []int {
+	indices := make([]int, len(topo.Zones))
+	for index := range indices {
+		indices[index] = index
+	}
+	return indices
+}
+
+func enumerateNUMAMasks(topo *node_info.NumaTopology, yield func(pod_info.NUMAMask)) {
+	for width := 1; width <= len(topo.Zones); width++ {
+		combinations(len(topo.Zones), width, func(indices []int) bool { mask, _ := pod_info.NewNUMAMask(indices); yield(mask); return true })
+	}
+}
+
+func (state *evaluationState) mergedHint(request resource_info.ResourceVector) (topologymanager.TopologyHint, error) {
+	providers, err := state.hintProviders(request, true)
+	if err != nil {
+		return topologymanager.TopologyHint{}, err
+	}
+	hint, err := mergeTopologyHints(state.topology, providers)
+	if err != nil || hint.Preferred || state.topology.Policy != node_info.TopologyPolicyBestEffort {
+		return hint, err
+	}
+	providers, err = state.hintProviders(request, false)
+	if err != nil {
+		return topologymanager.TopologyHint{}, err
+	}
+	return mergeTopologyHints(state.topology, providers)
+}
+
+func (state *evaluationState) hintProviders(request resource_info.ResourceVector, preferredOnly bool) ([]map[string][]topologymanager.TopologyHint, error) {
+	topo := state.topology
+	var providers []map[string][]topologymanager.TopologyHint
+	for _, index := range state.zoneResources {
+		if request.Get(index) <= 0 {
+			continue
 		}
-		available[i] = amounts
+		hints := state.zoneResourceHints(request, index, preferredOnly)
+		providers = append(providers, map[string][]topologymanager.TopologyHint{string(topo.AwareNames[index]): hints})
 	}
-	return available
+	if state.memory == nil {
+		return providers, nil
+	}
+	hints, err := state.memory.providerHints(request, preferredOnly)
+	if err != nil {
+		return nil, err
+	}
+	if hints != nil {
+		providers = append(providers, map[string][]topologymanager.TopologyHint{string(v1.ResourceMemory): hints})
+	}
+	return providers, nil
 }
 
-func cloneAllocatable(zones []*node_info.NumaZone) []v1.ResourceList {
-	allocatable := make([]v1.ResourceList, len(zones))
-	for i, zone := range zones {
-		amounts := make(v1.ResourceList, len(zone.Allocatable))
-		for r, qty := range zone.Allocatable {
-			amounts[r] = qty.DeepCopy()
+func (state *evaluationState) zoneResourceHints(request resource_info.ResourceVector, index int, preferredOnly bool) []topologymanager.TopologyHint {
+	topo := state.topology
+	preferredWidth, _ := minWidthFromPrefix(topo.AllocatablePrefix[index], request.Get(index))
+	var hints []topologymanager.TopologyHint
+	appendHint := func(indices []int) bool {
+		if !maskSatisfiesReq(topo, []int{index}, request, state.consumed, topo.VectorMap.Len(), indices) {
+			return true
 		}
-		allocatable[i] = amounts
+		affinity, _ := bitmask.NewBitMask(indices...)
+		hints = append(hints, topologymanager.TopologyHint{NUMANodeAffinity: affinity, Preferred: len(indices) == preferredWidth})
+		return true
 	}
-	return allocatable
-}
-
-func lowestZoneFitting(scratch []v1.ResourceList, req v1.ResourceList) (int, bool) {
-	for i := range scratch {
-		fits := true
-		for r, qty := range req {
-			if avail := amountOf(scratch[i], r); avail.Cmp(qty) < 0 {
-				fits = false
-				break
-			}
+	if preferredOnly {
+		if topo.Policy != node_info.TopologyPolicySingleNUMANode || preferredWidth == 1 {
+			combinations(len(topo.Zones), preferredWidth, appendHint)
 		}
-		if fits {
-			return i, true
-		}
+	} else {
+		enumerateNUMAMasks(topo, func(mask pod_info.NUMAMask) {
+			appendHint(mask.Indices())
+		})
 	}
-	return 0, false
-}
-
-func subtract(amounts, delta v1.ResourceList) {
-	for r, qty := range delta {
-		v := amountOf(amounts, r)
-		v.Sub(qty)
-		amounts[r] = v
+	if len(hints) == 0 {
+		return []topologymanager.TopologyHint{{Preferred: false}}
 	}
-}
-
-func add(amounts, delta v1.ResourceList) {
-	for r, qty := range delta {
-		v := amountOf(amounts, r)
-		v.Add(qty)
-		amounts[r] = v
-	}
-}
-
-func addAllocation(allocation map[int]v1.ResourceList, idx int, amt v1.ResourceList) {
-	cur := allocation[idx]
-	if cur == nil {
-		cur = v1.ResourceList{}
-		allocation[idx] = cur
-	}
-	for r, qty := range amt {
-		v := amountOf(cur, r)
-		v.Add(qty)
-		cur[r] = v
-	}
-}
-
-func amountOf(amounts v1.ResourceList, r v1.ResourceName) resource.Quantity {
-	if qty, ok := amounts[r]; ok {
-		return qty.DeepCopy()
-	}
-	return resource.Quantity{}
+	return hints
 }

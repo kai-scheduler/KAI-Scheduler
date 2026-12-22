@@ -175,6 +175,9 @@ func (ig *AccumulatedIdleGpus) updateWithVictim(task *pod_info.PodInfo, minIdleG
 	if len(ig.nodesNameToIdleGpus) == 0 {
 		return ""
 	}
+	if _, found := ig.nodesNameToIdleGpus[task.NodeName]; !found {
+		return minIdleGpusRelevant
+	}
 
 	prevMinRelevantValue := ig.nodesNameToIdleGpus[minIdleGpusRelevant]
 	ig.nodesNameToIdleGpus[task.NodeName] += task.AcceptedGpuRequirement.GetGpusQuota()

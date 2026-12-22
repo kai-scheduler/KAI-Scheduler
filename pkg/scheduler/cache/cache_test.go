@@ -41,13 +41,14 @@ import (
 	faketesting "k8s.io/client-go/testing"
 	"k8s.io/utils/ptr"
 
-	kubeaischedulerfake "github.com/kai-scheduler/KAI-scheduler/pkg/apis/client/clientset/versioned/fake"
-	fakeschedulingv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/client/clientset/versioned/typed/scheduling/v1alpha2/fake"
-	schedulingv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	kubeaischedulerfake "github.com/kai-scheduler/api/client/clientset/versioned/fake"
+	fakeschedulingv1alpha2 "github.com/kai-scheduler/api/client/clientset/versioned/typed/scheduling/v1alpha2/fake"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
 
 func TestCache(t *testing.T) {
@@ -58,14 +59,15 @@ func TestCache(t *testing.T) {
 var _ = Describe("Cache", func() {
 	Describe("New", func() {
 		Context("Pod informer filtering", func() {
-			It("should filter terminal pods without filtering pods by scheduler name", func() {
+			It("should filter failed pods while keeping succeeded pods, without filtering by scheduler name", func() {
 				kubeClient := fake.NewSimpleClientset()
-				cache := New(&SchedulerCacheParams{
+				cache, err := New(&SchedulerCacheParams{
 					KubeClient:         kubeClient,
 					KAISchedulerClient: kubeaischedulerfake.NewSimpleClientset(),
 					NodePoolParams:     &conf.SchedulingNodePoolParams{},
 					DiscoveryClient:    kubeClient.Discovery(),
 				})
+				Expect(err).NotTo(HaveOccurred())
 
 				stopCh := make(chan struct{})
 				defer close(stopCh)
@@ -95,8 +97,8 @@ var _ = Describe("Cache", func() {
 
 				Expect(podSelectors).NotTo(BeEmpty())
 				for _, selector := range podSelectors {
-					Expect(selector).To(ContainSubstring("status.phase!=Succeeded"))
 					Expect(selector).To(ContainSubstring("status.phase!=Failed"))
+					Expect(selector).NotTo(ContainSubstring("status.phase!=Succeeded"))
 					Expect(selector).NotTo(ContainSubstring("spec.schedulerName"))
 				}
 				Expect(nonPodSelectors).To(BeEmpty())
@@ -123,8 +125,9 @@ var _ = Describe("Cache", func() {
 						DiscoveryClient:    fakeClient.Discovery(),
 					}
 
-					cache := New(params)
+					cache, err := New(params)
 
+					Expect(err).NotTo(HaveOccurred())
 					Expect(cache).NotTo(BeNil())
 					Expect(featuregates.DynamicResourcesEnabled()).To(Equal(expectDRAAvailable))
 				},
@@ -321,6 +324,25 @@ var _ = Describe("Cache", func() {
 		})
 	})
 	Describe("Bind", func() {
+		It("persists zones and memory groups and exposes the request before the informer watch", func() {
+			cache, stopCh := setupCacheWithObjects(true, nil, &schedulingv1alpha2.BindRequest{})
+			defer close(stopCh)
+			pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "group-owner", Namespace: "ns", UID: types.UID("owner")}}
+			task := pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap())
+			groups := []schedulingv1alpha2.NUMAMemoryGroupPlacement{{MemoryNodes: []string{"node-0", "node-1"}, Amount: v1.ResourceList{v1.ResourceMemory: resource.MustParse("120Gi")}}}
+			zones := []schedulingv1alpha2.NUMAZonePlacement{{Zone: "node-0", Amount: v1.ResourceList{v1.ResourceCPU: resource.MustParse("2")}}}
+			schedulerCache := cache.(*SchedulerCache)
+			Expect(schedulerCache.createBindRequest(task, "node-1", nil, NUMAPrediction{Zones: zones, MemoryGroups: groups})).To(Succeed())
+			request, err := schedulerCache.kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests("ns").Get(context.Background(), "group-owner", metav1.GetOptions{})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(request.Spec.PredictedNUMAMemoryGroups).To(Equal(groups))
+			Expect(request.Spec.PredictedNUMAZones).To(Equal(zones))
+			stored, exists, err := schedulerCache.kubeAiSchedulerInformerFactory.Scheduling().V1alpha2().BindRequests().Informer().GetStore().GetByKey("ns/group-owner")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(exists).To(BeTrue())
+			Expect(stored.(*schedulingv1alpha2.BindRequest).Spec.PredictedNUMAMemoryGroups).To(Equal(groups))
+			Expect(stored.(*schedulingv1alpha2.BindRequest).Spec.PredictedNUMAZones).To(Equal(zones))
+		})
 		Context("failure to bind", func() {
 			It("should return error", func() {
 				objects := []runtime.Object{
@@ -367,7 +389,7 @@ var _ = Describe("Cache", func() {
 
 				taskInfo := pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap())
 
-				err := cache.Bind(taskInfo, "node-1", map[string]string{}, nil)
+				err := cache.Bind(taskInfo, "node-1", map[string]string{}, NUMAPrediction{})
 				Expect(err).To(HaveOccurred())
 			})
 		})
@@ -453,6 +475,49 @@ var _ = Describe("Cache", func() {
 			Expect(bindRequestsAfterCleanup.Items).To(HaveLen(1))
 		})
 
+		It("Leaves stale bind requests when the scheduler runs no actions", func() {
+			bindRequest := &schedulingv1alpha2.BindRequest{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "bind-request-1",
+					Namespace: "namespace-1",
+				},
+				Spec: schedulingv1alpha2.BindRequestSpec{
+					PodName:      "pod-1",
+					SelectedNode: "node-1",
+					BackoffLimit: ptr.To(int32(1)),
+				},
+				Status: schedulingv1alpha2.BindRequestStatus{
+					Phase:          schedulingv1alpha2.BindRequestPhaseFailed,
+					FailedAttempts: 1,
+				},
+			}
+			kubeClient := fake.NewSimpleClientset()
+			kubeAiSchedulerClient := kubeaischedulerfake.NewSimpleClientset(bindRequest)
+			cache, err := New(&SchedulerCacheParams{
+				KubeClient:            kubeClient,
+				KAISchedulerClient:    kubeAiSchedulerClient,
+				NodePoolParams:        &conf.SchedulingNodePoolParams{},
+				FullHierarchyFairness: true,
+				DiscoveryClient:       kubeClient.Discovery(),
+				NoActions:             true,
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			stopCh := make(chan struct{})
+			defer close(stopCh)
+			cache.Run(stopCh)
+			cache.WaitForCacheSync(stopCh)
+
+			_, err = cache.Snapshot()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(cache.RecordJobStatusEvent(&podgroup_info.PodGroupInfo{Name: "job"}, nil)).To(Succeed())
+
+			bindRequestsAfterCleanup, err := kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests("namespace-1").List(context.TODO(), metav1.ListOptions{})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(bindRequestsAfterCleanup.Items).To(HaveLen(1))
+			expectNoClusterWrites(append(kubeClient.Actions(), kubeAiSchedulerClient.Actions()...))
+		})
+
 		It("Reports all failed deletions", func() {
 			cache, stopCh := setupCacheWithObjects(
 				false,
@@ -511,17 +576,27 @@ var _ = Describe("Cache", func() {
 	})
 })
 
+func expectNoClusterWrites(actions []faketesting.Action) {
+	for _, action := range actions {
+		switch action.GetVerb() {
+		case "create", "update", "patch", "delete":
+			Fail(fmt.Sprintf("unexpected %s %s", action.GetVerb(), action.GetResource().Resource))
+		}
+	}
+}
+
 func setupCacheWithObjects(snapshot bool, objects []runtime.Object, kaiSchedulerObjects ...runtime.Object) (Cache, chan struct{}) {
 	kubeClient := fake.NewSimpleClientset(objects...)
 	kubeAiSchedulerClient := kubeaischedulerfake.NewSimpleClientset(kaiSchedulerObjects...)
 
-	cache := New(&SchedulerCacheParams{
+	cache, err := New(&SchedulerCacheParams{
 		KubeClient:            kubeClient,
 		KAISchedulerClient:    kubeAiSchedulerClient,
 		NodePoolParams:        &conf.SchedulingNodePoolParams{},
 		FullHierarchyFairness: true,
 		DiscoveryClient:       kubeClient.Discovery(),
 	})
+	Expect(err).NotTo(HaveOccurred())
 
 	stopCh := make(chan struct{})
 	cache.Run(stopCh)

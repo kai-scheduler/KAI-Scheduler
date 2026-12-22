@@ -16,8 +16,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/defaultgrouper"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/minmember"
+	"github.com/kai-scheduler/api/podgrouper/constants"
 )
 
 const (
@@ -113,17 +114,25 @@ func computePodGroupMinSubGroup(jobSet *unstructured.Unstructured, replicatedJob
 	numReplicatedJobs := int32(len(replicatedJobs))
 
 	if override, ok := jobSet.GetAnnotations()[constants.MinMemberOverrideKey]; ok {
-		userSetMinSubGroup, err := strconv.ParseInt(override, 10, 32)
+		userSetMinSubGroup, err := minmember.Parse(override, "JobSet")
 		if err != nil {
-			return 0, fmt.Errorf("invalid %s annotation on JobSet: %w", constants.MinMemberOverrideKey, err)
+			return 0, err
 		}
-		if userSetMinSubGroup < 1 {
-			return 0, fmt.Errorf("invalid %s annotation on JobSet: value %d must be >= 1", constants.MinMemberOverrideKey, userSetMinSubGroup)
-		}
-		if int32(userSetMinSubGroup) < numReplicatedJobs {
-			return int32(userSetMinSubGroup), nil
+		if userSetMinSubGroup < numReplicatedJobs {
+			return userSetMinSubGroup, nil
 		}
 		return numReplicatedJobs, nil
+	}
+
+	// dependsOn and startupPolicy are mutually exclusive in the JobSet API.
+	// Gated replicated jobs have no pods until their dependency is Ready, so
+	// requiring all replicatedJobs (AnyOrder default) makes the gang
+	// permanently unschedulable. Require only the initial wave instead: the
+	// replicatedJobs without dependsOn, which JobSet creates up front. This
+	// keeps several ungated roles all-or-nothing, and is 1 for the common
+	// workers + gated launcher shape.
+	if jobSetUsesDependsOn(replicatedJobs) {
+		return countUngatedReplicatedJobs(replicatedJobs), nil
 	}
 
 	orderPolicy, err := getStartupPolicyOrder(jobSet)
@@ -218,14 +227,11 @@ func singleReplicaSubGroupMinMember(rj map[string]any) (int32, error) {
 		return parallelism, nil
 	}
 
-	userSetMinMember, err := strconv.ParseInt(singleReplicaUserSetMinMember, 10, 32)
+	userSetMinMember, err := minmember.Parse(singleReplicaUserSetMinMember, "replicatedJob template")
 	if err != nil {
-		return 0, fmt.Errorf("invalid %s annotation on replicatedJob template: %w", constants.MinMemberOverrideKey, err)
+		return 0, err
 	}
-	if userSetMinMember < 1 {
-		return 0, fmt.Errorf("invalid %s annotation on replicatedJob template: value %d must be >= 1", constants.MinMemberOverrideKey, userSetMinMember)
-	}
-	if int32(userSetMinMember) > parallelism {
+	if userSetMinMember > parallelism {
 		log.FromContext(context.Background()).Info(
 			"min-member annotation exceeds parallelism; applying user value",
 			"annotation", constants.MinMemberOverrideKey,
@@ -233,7 +239,7 @@ func singleReplicaSubGroupMinMember(rj map[string]any) (int32, error) {
 			"parallelism", parallelism,
 		)
 	}
-	return int32(userSetMinMember), nil
+	return userSetMinMember, nil
 }
 
 func readReplicatedJobTemplateAnnotation(rj map[string]any, key string) (string, error) {
@@ -289,6 +295,36 @@ func getReplicatedJobs(jobSet *unstructured.Unstructured) ([]map[string]any, err
 		out = append(out, rj)
 	}
 	return out, nil
+}
+
+// countUngatedReplicatedJobs returns the number of replicatedJobs without
+// dependsOn (the initial wave). JobSet validation rejects dependsOn on the
+// first replicatedJob, so it is always ungated and counted up front.
+// Callers must pass a non-empty slice.
+func countUngatedReplicatedJobs(replicatedJobs []map[string]any) int32 {
+	n := int32(1)
+	for _, rj := range replicatedJobs[1:] {
+		if !replicatedJobHasDependsOn(rj) {
+			n++
+		}
+	}
+	return n
+}
+
+func replicatedJobHasDependsOn(rj map[string]any) bool {
+	raw, found, err := unstructured.NestedSlice(rj, "dependsOn")
+	return err == nil && found && len(raw) > 0
+}
+
+// jobSetUsesDependsOn reports whether any replicatedJob declares dependsOn.
+// The JobSet API treats dependsOn and startupPolicy as mutually exclusive.
+func jobSetUsesDependsOn(replicatedJobs []map[string]any) bool {
+	for _, rj := range replicatedJobs {
+		if replicatedJobHasDependsOn(rj) {
+			return true
+		}
+	}
+	return false
 }
 
 // getStartupPolicyOrder returns spec.startupPolicy.startupPolicyOrder, defaulting to AnyOrder.

@@ -85,7 +85,10 @@ function createBrowserContext(scalePayload, ginkgoPayload) {
 
   const context = {
     Chart,
-    CustomEvent: class CustomEvent { constructor(type) { this.type = type; } },
+    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    Date: class MockDate extends Date {
+      static now() { return Date.parse('2026-06-29T12:00:00Z'); }
+    },
     console,
     setTimeout,
     clearTimeout,
@@ -108,7 +111,7 @@ function createBrowserContext(scalePayload, ginkgoPayload) {
   context.window.addEventListener = (type, listener) => { windowListeners[type] = listener; };
   context.window.dispatchEvent = event => windowListeners[event.type]?.(event);
 
-  return { context: vm.createContext(context), elements, metricsTab, renderedCharts };
+  return { context: vm.createContext(context), elements, runsTab, metricsTab, renderedCharts };
 }
 
 async function waitFor(predicate) {
@@ -133,24 +136,26 @@ test('opens the metrics tab by default', () => {
 test('versions local dashboard assets with the deployed commit', () => {
   const html = readFileSync(join(__dirname, 'index.html'), 'utf8');
   const workflow = readFileSync(join(__dirname, '../../.github/workflows/deploy-scale-tests-page.yaml'), 'utf8');
-  const assets = ['styles.css', 'results.js', 'results-view.js', 'metrics-data.js', 'app.js', 'metrics.js'];
+  const assets = ['styles.css', 'results.js', 'results-view.js', 'metrics-data.js', 'test-info.js', 'app.js', 'metrics.js'];
 
   assets.forEach(asset => assert.ok(html.includes(`${asset}?v=__ASSET_VERSION__`), asset));
   assert.match(workflow, /__ASSET_VERSION__.*GITHUB_SHA/);
 });
 
-test('renders both result formats and eleven unified charts', async () => {
+test('renders both result formats and fifteen unified charts', async () => {
   const scalePayload = JSON.parse(readFileSync(join(__dirname, 'example-results.json'), 'utf8'));
   const ginkgoPayload = JSON.parse(readFileSync(join(__dirname, 'example-report.json'), 'utf8'));
   const browser = createBrowserContext(scalePayload, ginkgoPayload);
 
-  for (const file of ['results.js', 'results-view.js', 'metrics-data.js', 'app.js']) {
+  for (const file of ['results.js', 'results-view.js', 'metrics-data.js', 'test-info.js', 'app.js']) {
     vm.runInContext(readFileSync(join(__dirname, file), 'utf8'), browser.context, { filename: file });
   }
 
   await waitFor(() => browser.context.window.allRuns?.length === 2);
   assert.equal(browser.renderedCharts.length, 0);
   vm.runInContext(readFileSync(join(__dirname, 'metrics.js'), 'utf8'), browser.context, { filename: 'metrics.js' });
+  assert.equal(browser.elements.get('main').innerHTML, '', 'runs list is not rendered while the metrics tab is active');
+  browser.runsTab.click();
   assert.match(browser.elements.get('main').innerHTML, /source-results/);
   assert.match(browser.elements.get('main').innerHTML, /source-legacy/);
   assert.match(browser.elements.get('main').innerHTML, /total requested gpus/);
@@ -159,7 +164,11 @@ test('renders both result formats and eleven unified charts', async () => {
   assert.doesNotMatch(browser.elements.get('main').innerHTML, /kai_commit_hash/);
   assert.doesNotMatch(browser.elements.get('main').innerHTML, /test_focus/);
 
-  assert.equal(browser.renderedCharts.length, 11);
+  const grid = browser.elements.get('metrics-grid').innerHTML;
+  assert.equal(grid.match(/<details class="test-info">/g).length, 19);
+  assert.match(grid, /<details class="test-info setup-info">/);
+
+  assert.equal(browser.renderedCharts.length, 19);
   assert.ok(browser.renderedCharts.every(chart => (
     chart.config.options.plugins.migrationLine.timestamp === '2026-06-29T08:42:33Z'
   )));

@@ -19,13 +19,13 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	v2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	testcontext "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/context"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/capacity"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd/queue"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/wait"
+	"github.com/kai-scheduler/api/constants"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
 )
 
 var _ = DescribeReclaimElasticSpecs()
@@ -63,7 +63,7 @@ var _ = Describe("Reclaim with Elastic Jobs", Ordered, func() {
 				constants.NvidiaGpuResource: resource.MustParse("1"),
 			},
 		}
-		reclaimeeJob, _, reclaimeePods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimeeQueue,
+		reclaimeeResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimeeQueue,
 			rd.DistributedBatchJobOptions{
 				Parallelism:  ptr.To(int32(2)),
 				MinMember:    ptr.To(int32(1)),
@@ -72,6 +72,7 @@ var _ = Describe("Reclaim with Elastic Jobs", Ordered, func() {
 				Resources:    reclaimeePodRequirements,
 			})
 		Expect(err).To(Succeed())
+		reclaimeeJob, reclaimeePods := reclaimeeResult.Job, reclaimeeResult.Pods
 		wait.ForPodsScheduled(ctx, testCtx.ControllerClient, reclaimeeNamespace, reclaimeePods)
 
 		reclaimerPodRequirements := v1.ResourceRequirements{
@@ -79,12 +80,13 @@ var _ = Describe("Reclaim with Elastic Jobs", Ordered, func() {
 				constants.NvidiaGpuResource: resource.MustParse("1"),
 			},
 		}
-		_, _, reclaimerPods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimerQueue,
+		reclaimerResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimerQueue,
 			rd.DistributedBatchJobOptions{
 				Parallelism: ptr.To(int32(2)),
 				Resources:   reclaimerPodRequirements,
 			})
 		Expect(err).To(Succeed())
+		reclaimerPods := reclaimerResult.Pods
 		reclaimerNamespace := queue.GetConnectedNamespaceToQueue(reclaimerQueue)
 		wait.ForPodsScheduled(ctx, testCtx.ControllerClient, reclaimerNamespace, reclaimerPods)
 
@@ -109,7 +111,7 @@ var _ = Describe("Reclaim with Elastic Jobs", Ordered, func() {
 				constants.NvidiaGpuResource: resource.MustParse("1"),
 			},
 		}
-		reclaimeeJob, reclaimeePodGroup, reclaimeePods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimeeQueue,
+		reclaimeeResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimeeQueue,
 			rd.DistributedBatchJobOptions{
 				Parallelism:  ptr.To(int32(3)),
 				MinMember:    ptr.To(int32(1)),
@@ -118,6 +120,7 @@ var _ = Describe("Reclaim with Elastic Jobs", Ordered, func() {
 				Resources:    reclaimeePodRequirements,
 			})
 		Expect(err).To(Succeed())
+		reclaimeeJob, reclaimeePodGroup, reclaimeePods := reclaimeeResult.Job, reclaimeeResult.PodGroup, reclaimeeResult.Pods
 		Expect(testCtx.ControllerClient.Patch(
 			ctx, reclaimeePodGroup, client.RawPatch(types.JSONPatchType, []byte(`[{"op": "replace", "path": "/spec/minMember", "value": 2}]`)))).To(Succeed())
 		wait.ForPodsScheduled(ctx, testCtx.ControllerClient, reclaimeeNamespace, reclaimeePods)
@@ -127,12 +130,13 @@ var _ = Describe("Reclaim with Elastic Jobs", Ordered, func() {
 				constants.NvidiaGpuResource: resource.MustParse("1"),
 			},
 		}
-		_, _, reclaimerPods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimerQueue,
+		reclaimerResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimerQueue,
 			rd.DistributedBatchJobOptions{
 				Parallelism: ptr.To(int32(2)),
 				Resources:   reclaimerPodRequirements,
 			})
 		Expect(err).To(Succeed())
+		reclaimerPods := reclaimerResult.Pods
 		reclaimerNamespace := queue.GetConnectedNamespaceToQueue(reclaimerQueue)
 		wait.ForPodsScheduled(ctx, testCtx.ControllerClient, reclaimerNamespace, reclaimerPods)
 
@@ -158,7 +162,7 @@ var _ = Describe("Reclaim with Elastic Jobs", Ordered, func() {
 				constants.NvidiaGpuResource: resource.MustParse("1"),
 			},
 		}
-		reclaimeeJob, _, reclaimeePods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimeeQueue,
+		reclaimeeResult, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimeeQueue,
 			rd.DistributedBatchJobOptions{
 				Parallelism:  ptr.To(int32(3)),
 				MinMember:    ptr.To(int32(1)),
@@ -167,6 +171,7 @@ var _ = Describe("Reclaim with Elastic Jobs", Ordered, func() {
 				Resources:    reclaimeePodRequirements,
 			})
 		Expect(err).To(Succeed())
+		reclaimeeJob, reclaimeePods := reclaimeeResult.Job, reclaimeeResult.Pods
 		wait.ForPodsScheduled(ctx, testCtx.ControllerClient, reclaimeeNamespace, reclaimeePods)
 
 		reclaimer1PodRequirements := v1.ResourceRequirements{
@@ -174,13 +179,14 @@ var _ = Describe("Reclaim with Elastic Jobs", Ordered, func() {
 				constants.NvidiaGpuResource: resource.MustParse("1"),
 			},
 		}
-		_, _, reclaimer1Pods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimerQueue,
+		reclaimer1Result, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimerQueue,
 			rd.DistributedBatchJobOptions{
 				Parallelism: ptr.To(int32(2)),
 				NamePrefix:  "reclaimer1-",
 				Resources:   reclaimer1PodRequirements,
 			})
 		Expect(err).To(Succeed())
+		reclaimer1Pods := reclaimer1Result.Pods
 		reclaimerNamespace := queue.GetConnectedNamespaceToQueue(reclaimerQueue)
 		wait.ForPodsScheduled(ctx, testCtx.ControllerClient, reclaimerNamespace, reclaimer1Pods)
 
@@ -197,13 +203,14 @@ var _ = Describe("Reclaim with Elastic Jobs", Ordered, func() {
 				constants.NvidiaGpuResource: resource.MustParse("1"),
 			},
 		}
-		_, _, reclaimer2Pods, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimerQueue,
+		reclaimer2Result, err := rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, reclaimerQueue,
 			rd.DistributedBatchJobOptions{
 				Parallelism: ptr.To(int32(1)),
 				NamePrefix:  "reclaimer2-",
 				Resources:   reclaimer2PodRequirements,
 			})
 		Expect(err).To(Succeed())
+		reclaimer2Pods := reclaimer2Result.Pods
 		wait.ForPodUnschedulable(ctx, testCtx.ControllerClient, reclaimer2Pods[0])
 		wait.ForPodsScheduled(ctx, testCtx.ControllerClient, reclaimerNamespace, reclaimer2Pods)
 	})
