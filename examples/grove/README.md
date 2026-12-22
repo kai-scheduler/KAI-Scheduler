@@ -12,6 +12,8 @@ Key concepts:
 
 Grove is particularly useful for disaggregated inference workloads where different components (prefill workers, decode workers, routers) need to be co-located for performance.
 
+> **Note:** KAI Scheduler includes a dedicated podgrouper plugin for Grove (`Grove Grouper`) that automatically translates Grove `PodGang` resources, sub-groups, and topology constraints into KAI `PodGroup`s.
+
 ## Installation
 
 Install Grove using Helm with topology-aware scheduling enabled:
