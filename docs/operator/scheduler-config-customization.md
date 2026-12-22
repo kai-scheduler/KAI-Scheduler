@@ -69,6 +69,20 @@ This option is disabled by default.
 | nodeplacement | 200 | Node-level placement strategy |
 | gpusharingorder | 100 | GPU sharing order (binpack only) |
 
+## Optional Plugins
+
+These plugins are off by default. Turn one on by adding it under `spec.plugins`.
+
+| Plugin | Description |
+|--------|-------------|
+| tainttoleration | Scores nodes lower when they have `PreferNoSchedule` taints the pod does not tolerate. Having any such taint outweighs GPU sharing, node availability and packing. Each extra taint adds a smaller penalty, up to a cap. Topology, pod affinity and node assignment still outweigh it. |
+
+```yaml
+spec:
+  plugins:
+    tainttoleration: {}
+```
+
 ## Default Actions
 
 | Action | Priority | Description |
@@ -80,6 +94,23 @@ This option is disabled by default.
 | stalegangeviction | 100 | Evict stale gang-scheduled pods |
 
 Higher priority values run first.
+
+An empty action list runs no actions. The scheduler still starts, keeps its informer cache, opens a session every cycle, and serves `/get-snapshot`. It does not update PodGroup status or delete stale BindRequests. Leave `actions` unset to keep the defaults above. Disable every action on the shard, or set `actions: ""` in the scheduler config file, to run none.
+
+```yaml
+spec:
+  actions:
+    allocate:
+      enabled: false
+    consolidation:
+      enabled: false
+    reclaim:
+      enabled: false
+    preempt:
+      enabled: false
+    stalegangeviction:
+      enabled: false
+```
 
 ## Examples
 
