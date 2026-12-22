@@ -95,6 +95,14 @@ func (qrs *QueueResourceShare) GetAllocatedShare() ResourceQuantities {
 	return qrs.buildResourceQuantities(f)
 }
 
+// GetPipelinedShare returns nil when the queue has no pipelined resources.
+func (qrs *QueueResourceShare) GetPipelinedShare() ResourceQuantities {
+	if qrs.CPU.Pipelined == 0 && qrs.Memory.Pipelined == 0 && qrs.GPU.Pipelined == 0 {
+		return nil
+	}
+	return NewResourceQuantities(qrs.CPU.Pipelined, qrs.Memory.Pipelined, qrs.GPU.Pipelined)
+}
+
 func (qrs *QueueResourceShare) GetAllocatedNonPreemptible() ResourceQuantities {
 	f := func(rs *ResourceShare) float64 {
 		return rs.AllocatedNotPreemptible
@@ -229,6 +237,13 @@ func (qrs *QueueResourceShare) GetDominantResourceShare(totalResources ResourceQ
 func (qrs *QueueResourceShare) AddResourceShare(resource ResourceName, amount float64) {
 	resourceShare := qrs.ResourceShare(resource)
 	resourceShare.FairShare += amount
+
+	// invalidate fairshare cache
+	qrs.lastFairShare = nil
+}
+
+func (qrs *QueueResourceShare) SetFairShare(resource ResourceName, fairShare float64) {
+	qrs.ResourceShare(resource).FairShare = fairShare
 
 	// invalidate fairshare cache
 	qrs.lastFairShare = nil

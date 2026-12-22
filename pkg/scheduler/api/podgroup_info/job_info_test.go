@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/safe_to_disrupt"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
@@ -1906,6 +1907,45 @@ func TestPreemptionDelayEnd(t *testing.T) {
 	}
 }
 
+func TestIsSafeToDisrupt(t *testing.T) {
+	tests := []struct {
+		name     string
+		podGroup *enginev2alpha2.PodGroup
+		expected bool
+	}{
+		{name: "no podgroup", podGroup: nil, expected: true},
+		{name: "not set", podGroup: &enginev2alpha2.PodGroup{}, expected: true},
+		{
+			name:     "set to true",
+			podGroup: podGroupWithSafeToDisrupt("true"),
+			expected: true,
+		},
+		{
+			name:     "set to false",
+			podGroup: podGroupWithSafeToDisrupt("false"),
+			expected: false,
+		},
+		{
+			name:     "invalid value is ignored",
+			podGroup: podGroupWithSafeToDisrupt("never"),
+			expected: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pgi := &PodGroupInfo{PodGroup: tt.podGroup}
+			assert.Equal(t, tt.expected, pgi.IsSafeToDisrupt())
+		})
+	}
+}
+
+func podGroupWithSafeToDisrupt(value string) *enginev2alpha2.PodGroup {
+	return &enginev2alpha2.PodGroup{
+		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{safe_to_disrupt.AnnotationKey: value}},
+	}
+}
+
 func TestSetPodGroupLastEvictionTimestamp(t *testing.T) {
 	eviction := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
 
@@ -1930,6 +1970,34 @@ func TestSetPodGroupLastEvictionTimestamp(t *testing.T) {
 			pgi.SetPodGroup(pg)
 
 			assert.Equal(t, tt.expected, pgi.LastEvictionTimestamp)
+		})
+	}
+}
+
+func TestIsResizeStandIn(t *testing.T) {
+	standIn := &pod_info.PodInfo{UID: "stand-in", Status: pod_status.Pending, IsResizeStandIn: true}
+	pending := &pod_info.PodInfo{UID: "pending", Status: pod_status.Pending}
+	running := &pod_info.PodInfo{UID: "running", Status: pod_status.Running}
+	tests := []struct {
+		name  string
+		tasks []*pod_info.PodInfo
+		want  bool
+	}{
+		{name: "stand-in with running siblings", tasks: []*pod_info.PodInfo{standIn, running}, want: true},
+		{name: "regular pending pod", tasks: []*pod_info.PodInfo{pending, running}, want: false},
+		{name: "stand-in with a regular pending pod", tasks: []*pod_info.PodInfo{standIn, pending}, want: false},
+		{name: "no pending pods", tasks: []*pod_info.PodInfo{running}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			job := &PodGroupInfo{PodStatusIndex: map[pod_status.PodStatus]pod_info.PodsMap{}}
+			for _, task := range tt.tasks {
+				if job.PodStatusIndex[task.Status] == nil {
+					job.PodStatusIndex[task.Status] = pod_info.PodsMap{}
+				}
+				job.PodStatusIndex[task.Status][task.UID] = task
+			}
+			assert.Equal(t, tt.want, job.IsResizeStandIn())
 		})
 	}
 }

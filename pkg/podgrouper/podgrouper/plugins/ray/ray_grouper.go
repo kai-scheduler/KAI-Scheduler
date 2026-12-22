@@ -202,6 +202,11 @@ func calcJobNumOfPodsAndSubGroups(topOwner *unstructured.Unstructured) (int32, [
 		return minReplicas, subGroups, nil
 	}
 
+	autoscaling, _, err := unstructured.NestedBool(topOwner.Object, "spec", "enableInTreeAutoscaling")
+	if err != nil {
+		return 0, nil, err
+	}
+
 	for groupIndex, groupSpec := range workerGroupSpecs {
 		groupMinReplicas, groupDesiredReplicas, err := getReplicaCountersForWorkerGroup(groupSpec, groupIndex)
 		if err != nil {
@@ -217,8 +222,9 @@ func calcJobNumOfPodsAndSubGroups(topOwner *unstructured.Unstructured) (int32, [
 		}
 
 		workerGroupMinReplicas := int32(groupDesiredReplicas * numOfHosts)
-		if groupMinReplicas > 0 {
-			// if minReplicas is set, use it to calculate the min number for workload scheduling
+		if autoscaling || groupMinReplicas > 0 {
+			// Autoscaling uses minReplicas for the subgroup minimum, even when
+			// it is zero or omitted, regardless of the desired replica count.
 			workerGroupMinReplicas = int32(groupMinReplicas * numOfHosts)
 		}
 		minReplicas += workerGroupMinReplicas
@@ -324,7 +330,9 @@ func getReplicaCountersForWorkerGroup(groupSpec interface{}, groupIndex int) (
 	var found bool
 	workerGroupSpec := groupSpec.(map[string]interface{})
 
-	suspendedWorkerGroup, found, err := unstructured.NestedBool(workerGroupSpec, "suspended")
+	// KubeRay sets workerGroupSpecs[].suspend (for example for the RayJob DeleteWorkers
+	// deletion policy) and deletes every Pod of a suspended group.
+	suspendedWorkerGroup, found, err := unstructured.NestedBool(workerGroupSpec, "suspend")
 	if err != nil {
 		return 0, 0, err
 	}
