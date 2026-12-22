@@ -1,6 +1,0 @@
-kind: Fixed
-body: |-
-  Scheduler capacity checks now run every plugin's check instead of only the first registered plugin's
-custom:
-  Author: "ron-arbo"
-  Issue: "3024"
