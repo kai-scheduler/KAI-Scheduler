@@ -176,8 +176,7 @@ func (c *cacheTestCluster) unallocatedClaims(tb testing.TB, task *pod_info.PodIn
 	return claims
 }
 
-// freshAllocate allocates on one node with an allocator built from scratch, as every filter call
-// did before allocators were reused.
+// freshAllocate allocates on one node with an allocator built for that call alone.
 func freshAllocate(
 	tb testing.TB, manager ksf.SharedDRAManager, node *v1.Node, claims []*resourceapi.ResourceClaim,
 ) []resourceapi.AllocationResult {
@@ -211,7 +210,7 @@ func (c *cacheTestCluster) requireMatchesFresh(t *testing.T, step string) {
 			require.Equal(t, expectFit, filterErr == nil,
 				"%s: task %s on node %s: filter error %v", step, task.Name, node.Name, filterErr)
 
-			got, err := c.plugin.allocate(node.Node, claims)
+			got, err := c.plugin.allocate(task, node.Node, claims)
 			require.NoError(t, err)
 			require.Equal(t, expected, got, "%s: task %s on node %s", step, task.Name, node.Name)
 		}
@@ -263,12 +262,14 @@ func TestFilterReusesAllocatorUntilClaimsChange(t *testing.T) {
 	built := c.plugin.allocator
 	require.NotNil(t, built)
 	require.NoError(t, c.plugin.filter(taskA, c.job, c.nodes[1]))
-	require.NoError(t, c.plugin.filter(taskB, c.job, node))
 	require.True(t, built == c.plugin.allocator, "allocator should be reused while no claim changes")
+	require.NoError(t, c.plugin.filter(taskB, c.job, node))
+	require.False(t, built == c.plugin.allocator, "another task should get its own allocator")
+	builtB := c.plugin.allocator
 
 	c.allocate(t, taskA, node)
 	require.Error(t, c.plugin.filter(taskB, c.job, node), "the only device on the node is taken")
-	require.False(t, built == c.plugin.allocator, "allocator should be rebuilt after an allocation")
+	require.False(t, builtB == c.plugin.allocator, "allocator should be rebuilt after an allocation")
 
 	c.deallocate(t, taskA)
 	require.NoError(t, c.plugin.filter(taskB, c.job, node), "the device is free again")
