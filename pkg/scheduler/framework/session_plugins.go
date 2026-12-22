@@ -108,6 +108,10 @@ func (ssn *Session) AddPreemptVictimFilterFn(pf api.VictimFilterFn) {
 	ssn.PreemptVictimFilterFns = append(ssn.PreemptVictimFilterFns, pf)
 }
 
+func (ssn *Session) AddConsolidationVictimFilterFn(cf api.VictimFilterFn) {
+	ssn.ConsolidationVictimFilterFns = append(ssn.ConsolidationVictimFilterFns, cf)
+}
+
 func (ssn *Session) AddCanReclaimResourcesFn(crf api.CanReclaimResourcesFn) {
 	ssn.CanReclaimResourcesFns = append(ssn.CanReclaimResourcesFns, crf)
 }
@@ -118,6 +122,10 @@ func (ssn *Session) AddReclaimScenarioValidatorFn(rf api.ScenarioValidatorFn) {
 
 func (ssn *Session) AddPreemptScenarioValidatorFn(rf api.ScenarioValidatorFn) {
 	ssn.PreemptScenarioValidatorFns = append(ssn.PreemptScenarioValidatorFns, rf)
+}
+
+func (ssn *Session) AddConsolidationScenarioValidatorFn(rf api.ScenarioValidatorFn) {
+	ssn.ConsolidationScenarioValidatorFns = append(ssn.ConsolidationScenarioValidatorFns, rf)
 }
 
 func (ssn *Session) AddReclaimVictimFilterFn(rf api.VictimFilterFn) {
@@ -212,11 +220,33 @@ func (ssn *Session) PreemptVictimFilter(preemptor *podgroup_info.PodGroupInfo, v
 	return true
 }
 
+func (ssn *Session) ConsolidationVictimFilter(preemptor *podgroup_info.PodGroupInfo, victim *podgroup_info.PodGroupInfo) bool {
+	for _, cf := range ssn.ConsolidationVictimFilterFns {
+		if !cf(preemptor, victim) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func (ssn *Session) PreemptScenarioValidator(
 	scenario api.ScenarioInfo,
 ) bool {
 	for _, pf := range ssn.PreemptScenarioValidatorFns {
 		if !pf(scenario) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func (ssn *Session) ConsolidationScenarioValidator(
+	scenario api.ScenarioInfo,
+) bool {
+	for _, cf := range ssn.ConsolidationScenarioValidatorFns {
+		if !cf(scenario) {
 			return false
 		}
 	}

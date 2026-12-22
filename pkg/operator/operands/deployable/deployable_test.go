@@ -69,7 +69,7 @@ var _ = Describe("Deployable", func() {
 			deployable *DeployableOperands
 			fakeClient client.Client
 		)
-		Context("object creation successfull", func() {
+		Context("object creation successful", func() {
 
 			BeforeEach(func() {
 				operand := &fakeOperand{}

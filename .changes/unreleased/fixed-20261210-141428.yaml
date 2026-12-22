@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Fix double-counting of shared DRA GPU claims in node accounting and lost exclusive DRA pipeline GPU reservations
+custom:
+  Author: "davidLif"
+  Issue: "2809"
