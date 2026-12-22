@@ -154,6 +154,12 @@ jobs:
           version: v0.30.0
           config: ./hack/e2e-kind-config.yaml
 
+      # Helm 4's --wait requires kstatus-compatible CR conditions, which v0.10 operator resources do not report.
+      - name: Set up Helm
+        uses: azure/setup-helm@v4.3.1
+        with:
+          version: v3.22.2
+
       - name: Deploy image registry
         run: |
           kubectl apply -f ./hack/local_registry.yaml
