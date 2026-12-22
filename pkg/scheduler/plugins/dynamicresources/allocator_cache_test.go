@@ -296,6 +296,31 @@ func TestFilterSeesPendingAllocations(t *testing.T) {
 	require.NoError(t, c.plugin.filter(task, c.job, node))
 }
 
+// Allocators keep no per-pod state between calls, so allocate must succeed on an allocator rebuilt
+// after the task's preFilter and filter.
+func TestAllocateAfterAllocatorRebuilt(t *testing.T) {
+	c := newCacheTestCluster(t, 1, 2, 0, []int64{1, 1})
+	taskA, taskB := c.tasks[0], c.tasks[1]
+	node := c.nodes[0]
+
+	require.NoError(t, c.plugin.preFilter(taskA, c.job))
+	require.NoError(t, c.plugin.filter(taskA, c.job, node))
+	filtered := c.plugin.allocator
+
+	// Another task's preFilter drops the allocator; its allocation then changes the claim state.
+	require.NoError(t, c.plugin.preFilter(taskB, c.job))
+	c.allocate(t, taskB, node)
+	c.allocate(t, taskA, node)
+	require.False(t, filtered == c.plugin.allocator, "allocate should have used a rebuilt allocator")
+
+	device := func(task *pod_info.PodInfo) string {
+		claim, err := c.plugin.manager.ResourceClaims().Get(task.Namespace, *task.Pod.Spec.ResourceClaims[0].ResourceClaimName)
+		require.NoError(t, err)
+		return claim.Status.Allocation.Devices.Results[0].Device
+	}
+	require.NotEqual(t, device(taskB), device(taskA), "the tasks must get different devices")
+}
+
 // BenchmarkFilterAllNodes runs the predicate path of one pending task across every node of a
 // cluster whose nodes are half allocated.
 func BenchmarkFilterAllNodes(b *testing.B) {
