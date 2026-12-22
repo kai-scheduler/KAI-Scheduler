@@ -14,8 +14,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/pointer"
 
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/storageclaim_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/storageclaim_info"
 )
 
 const (
@@ -24,6 +25,8 @@ const (
 
 func TestPodSchedulingConstraintsSignature(t *testing.T) {
 	pod := getRandomPod()
+	pod.Namespace = "test-namespace"
+	pod.Labels = map[string]string{"key": "val"}
 	pod.Spec.NodeSelector = map[string]string{
 		"key": "val",
 	}
@@ -108,7 +111,7 @@ func TestPodSchedulingConstraintsSignature(t *testing.T) {
 	pod.Spec.Priority = pointer.Int32(6)
 	pod.Spec.PriorityClassName = "priority-class-1"
 
-	podInfo := NewTaskInfo(&pod)
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	storageClaimID := storageclaim_info.NewKey("test-namespace", "claim-1")
 	podInfo.storageClaims = map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo{
 		storageClaimID: {
@@ -122,17 +125,17 @@ func TestPodSchedulingConstraintsSignature(t *testing.T) {
 	}
 	key := podInfo.GetSchedulingConstraintsSignature()
 
-	assert.Equal(t, common_info.SchedulingConstraintsSignature("2725d472f13106084b1f64bada8871d17ad60397107940045fb4d59119d7525c"), key)
+	assert.Equal(t, common_info.SchedulingConstraintsSignature("1631890d56291a89b90d0895e154119a3e92ea9e6457aa1d45870945caa579c2"), key)
 }
 
 func TestPodSchedulingConstraintsSignature_NodeSelector(t *testing.T) {
 	pod := getRandomPod()
 
-	podInfo := NewTaskInfo(&pod)
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	key := podInfo.GetSchedulingConstraintsSignature()
 
 	pod.Spec.NodeSelector = nil
-	newPodInfo := NewTaskInfo(&pod)
+	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
 	assert.NotEqualf(t, key, newKey, "Expected node selector to affect signature, got same")
 }
@@ -140,11 +143,11 @@ func TestPodSchedulingConstraintsSignature_NodeSelector(t *testing.T) {
 func TestPodSchedulingConstraintsSignature_Affinity(t *testing.T) {
 	pod := getRandomPod()
 
-	podInfo := NewTaskInfo(&pod)
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	key := podInfo.GetSchedulingConstraintsSignature()
 
 	pod.Spec.Affinity = nil
-	newPodInfo := NewTaskInfo(&pod)
+	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
 	assert.NotEqualf(t, key, newKey, "Expected affinity to affect signature, got same")
 }
@@ -152,11 +155,11 @@ func TestPodSchedulingConstraintsSignature_Affinity(t *testing.T) {
 func TestPodSchedulingConstraintsSignature_Tolerations(t *testing.T) {
 	pod := getRandomPod()
 
-	podInfo := NewTaskInfo(&pod)
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	key := podInfo.GetSchedulingConstraintsSignature()
 
 	pod.Spec.Tolerations = nil
-	newPodInfo := NewTaskInfo(&pod)
+	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
 	assert.NotEqualf(t, key, newKey, "Expected tolerations to affect signature, got same")
 }
@@ -164,11 +167,11 @@ func TestPodSchedulingConstraintsSignature_Tolerations(t *testing.T) {
 func TestPodSchedulingConstraintsSignature_Priority(t *testing.T) {
 	pod := getRandomPod()
 
-	podInfo := NewTaskInfo(&pod)
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	key := podInfo.GetSchedulingConstraintsSignature()
 
 	pod.Spec.Priority = nil
-	newPodInfo := NewTaskInfo(&pod)
+	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
 	assert.NotEqualf(t, key, newKey, "Expected priority to affect signature, got same")
 }
@@ -176,11 +179,11 @@ func TestPodSchedulingConstraintsSignature_Priority(t *testing.T) {
 func TestPodSchedulingConstraintsSignature_TopologySpreadConstraints(t *testing.T) {
 	pod := getRandomPod()
 
-	podInfo := NewTaskInfo(&pod)
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	key := podInfo.GetSchedulingConstraintsSignature()
 
 	pod.Spec.TopologySpreadConstraints = nil
-	newPodInfo := NewTaskInfo(&pod)
+	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
 	assert.NotEqualf(t, key, newKey, "Expected topology spread constraints to affect signature, got same")
 }
@@ -188,11 +191,11 @@ func TestPodSchedulingConstraintsSignature_TopologySpreadConstraints(t *testing.
 func TestPodSchedulingConstraintsSignature_TopologySpreadConstraints_MinDomainsNil(t *testing.T) {
 	pod := getRandomPod()
 
-	podInfo := NewTaskInfo(&pod)
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	key := podInfo.GetSchedulingConstraintsSignature()
 
 	pod.Spec.TopologySpreadConstraints[0].MinDomains = nil
-	newPodInfo := NewTaskInfo(&pod)
+	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
 	assert.NotEqualf(t, key, newKey, "Expected topology spread constraints to affect signature, got same")
 }
@@ -200,11 +203,11 @@ func TestPodSchedulingConstraintsSignature_TopologySpreadConstraints_MinDomainsN
 func TestPodSchedulingConstraintsSignature_TopologySpreadConstraints_nodeAffinityPolicyNil(t *testing.T) {
 	pod := getRandomPod()
 
-	podInfo := NewTaskInfo(&pod)
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	key := podInfo.GetSchedulingConstraintsSignature()
 
 	pod.Spec.TopologySpreadConstraints[0].NodeAffinityPolicy = nil
-	newPodInfo := NewTaskInfo(&pod)
+	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
 	assert.NotEqualf(t, key, newKey, "Expected topology spread constraints to affect signature, got same")
 }
@@ -212,23 +215,123 @@ func TestPodSchedulingConstraintsSignature_TopologySpreadConstraints_nodeAffinit
 func TestPodSchedulingConstraintsSignature_TopologySpreadConstraints_nodeTaintsPolicyNil(t *testing.T) {
 	pod := getRandomPod()
 
-	podInfo := NewTaskInfo(&pod)
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	key := podInfo.GetSchedulingConstraintsSignature()
 
 	pod.Spec.TopologySpreadConstraints[0].NodeTaintsPolicy = nil
-	newPodInfo := NewTaskInfo(&pod)
+	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
 	assert.NotEqualf(t, key, newKey, "Expected topology spread constraints to affect signature, got same")
+}
+
+func TestPodSchedulingConstraintsSignature_TopologySpreadConstraints_Namespace(t *testing.T) {
+	pod := getRandomPod()
+
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
+	key := podInfo.GetSchedulingConstraintsSignature()
+
+	pod.Namespace = pod.Namespace + "-other"
+	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
+	newKey := newPodInfo.GetSchedulingConstraintsSignature()
+	assert.NotEqualf(t, key, newKey, "Expected namespace to affect signature of a pod with topology spread constraints, got same")
+}
+
+func TestPodSchedulingConstraintsSignature_TopologySpreadConstraints_PodLabels(t *testing.T) {
+	basePod := getRandomPod()
+	spreadPod := func(labels map[string]string, matchLabelKeys ...string) v1.Pod {
+		pod := *basePod.DeepCopy()
+		pod.Labels = labels
+		pod.Spec.TopologySpreadConstraints = []v1.TopologySpreadConstraint{{
+			MaxSkew:           1,
+			TopologyKey:       "kubernetes.io/hostname",
+			WhenUnsatisfiable: v1.DoNotSchedule,
+			LabelSelector:     getLabelSelector("app", "spread"),
+			MatchLabelKeys:    matchLabelKeys,
+		}}
+		return pod
+	}
+	signature := func(pod v1.Pod) common_info.SchedulingConstraintsSignature {
+		return NewTaskInfo(&pod, resource_info.NewResourceVectorMap()).GetSchedulingConstraintsSignature()
+	}
+
+	tests := []struct {
+		name          string
+		base          v1.Pod
+		other         v1.Pod
+		sameSignature bool
+	}{
+		{
+			name:          "labels outside the selector and matchLabelKeys, such as the StatefulSet pod index, are ignored",
+			base:          spreadPod(map[string]string{"app": "spread", "apps.kubernetes.io/pod-index": "0"}),
+			other:         spreadPod(map[string]string{"app": "spread", "apps.kubernetes.io/pod-index": "1"}),
+			sameSignature: true,
+		},
+		{
+			name:          "indexed Job completion index is ignored",
+			base:          spreadPod(map[string]string{"app": "spread", "batch.kubernetes.io/job-completion-index": "0"}),
+			other:         spreadPod(map[string]string{"app": "spread", "batch.kubernetes.io/job-completion-index": "7"}),
+			sameSignature: true,
+		},
+		{
+			name:  "self-match changes",
+			base:  spreadPod(map[string]string{"app": "spread"}),
+			other: spreadPod(map[string]string{"app": "other"}),
+		},
+		{
+			name:  "self-match lost by removing the labels",
+			base:  spreadPod(map[string]string{"app": "spread"}),
+			other: spreadPod(nil),
+		},
+		{
+			name:  "matchLabelKeys value changes",
+			base:  spreadPod(map[string]string{"app": "spread", "pod-template-hash": "a"}, "pod-template-hash"),
+			other: spreadPod(map[string]string{"app": "spread", "pod-template-hash": "b"}, "pod-template-hash"),
+		},
+		{
+			name:  "matchLabelKeys key is missing",
+			base:  spreadPod(map[string]string{"app": "spread", "pod-template-hash": ""}, "pod-template-hash"),
+			other: spreadPod(map[string]string{"app": "spread"}, "pod-template-hash"),
+		},
+		{
+			name:          "label outside matchLabelKeys is ignored",
+			base:          spreadPod(map[string]string{"app": "spread", "pod-template-hash": "a", "index": "0"}, "pod-template-hash"),
+			other:         spreadPod(map[string]string{"app": "spread", "pod-template-hash": "a", "index": "1"}, "pod-template-hash"),
+			sameSignature: true,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if test.sameSignature {
+				assert.Equal(t, signature(test.base), signature(test.other))
+			} else {
+				assert.NotEqual(t, signature(test.base), signature(test.other))
+			}
+		})
+	}
+}
+
+func TestPodSchedulingConstraintsSignature_NoTopologySpreadConstraints_NamespaceAndLabelsIgnored(t *testing.T) {
+	pod := getRandomPod()
+	pod.Spec.TopologySpreadConstraints = nil
+
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
+	key := podInfo.GetSchedulingConstraintsSignature()
+
+	pod.Namespace = pod.Namespace + "-other"
+	pod.Labels = map[string]string{"app": randomString(8)}
+	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
+	newKey := newPodInfo.GetSchedulingConstraintsSignature()
+	assert.Equalf(t, key, newKey, "Expected namespace and labels not to affect signature without topology spread constraints")
 }
 
 func TestPodSchedulingConstraintsSignature_ContainerPorts(t *testing.T) {
 	pod := getRandomPod()
 
-	podInfo := NewTaskInfo(&pod)
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	key := podInfo.GetSchedulingConstraintsSignature()
 
 	pod.Spec.Containers[0].Ports[0].HostPort = rand.Int31()
-	newPodInfo := NewTaskInfo(&pod)
+	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
 	assert.NotEqualf(t, key, newKey, "Expected container ports to affect signature, got same")
 }
@@ -236,11 +339,11 @@ func TestPodSchedulingConstraintsSignature_ContainerPorts(t *testing.T) {
 func TestPodSchedulingConstraintsSignature_InitContainerPorts(t *testing.T) {
 	pod := getRandomPod()
 
-	podInfo := NewTaskInfo(&pod)
+	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	key := podInfo.GetSchedulingConstraintsSignature()
 
 	pod.Spec.InitContainers[0].Ports[0].HostPort = rand.Int31()
-	newPodInfo := NewTaskInfo(&pod)
+	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
 	assert.NotEqualf(t, key, newKey, "Expected init container ports to affect signature, got same")
 }

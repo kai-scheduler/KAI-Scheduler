@@ -21,30 +21,34 @@ import (
 	"errors"
 
 	admissionv1 "k8s.io/api/admissionregistration/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	vpav1 "k8s.io/autoscaler/vertical-pod-autoscaler/pkg/apis/autoscaling.k8s.io/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	nvidiav1 "github.com/NVIDIA/gpu-operator/api/nvidia/v1"
+	nvidiav1 "github.com/kai-scheduler/KAI-scheduler/third_party/nvidia/gpu-operator/api/nvidia/v1"
 
-	kaiv1 "github.com/NVIDIA/KAI-scheduler/pkg/apis/kai/v1"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/controller/status_reconciler"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/admission"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/binder"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/common"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/deployable"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/known_types"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/node_scale_adjuster"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/pod_group_controller"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/pod_grouper"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/prometheus"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/queue_controller"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/scheduler"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/controller/status_reconciler"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/admission"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/binder"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/deployable"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/gpu_sharing"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/known_types"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/node_scale_adjuster"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/numa_placement_exporter"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/pod_group_controller"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/pod_grouper"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/prometheus"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/queue_controller"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/scheduler"
 )
 
 var ConfigReconcilerOperands = []operands.Operand{
@@ -55,7 +59,9 @@ var ConfigReconcilerOperands = []operands.Operand{
 	&node_scale_adjuster.NodeScaleAdjuster{},
 	&admission.Admission{},
 	&prometheus.Prometheus{},
+	&gpu_sharing.GpuSharing{},
 	&scheduler.SchedulerForConfig{},
+	&numa_placement_exporter.NumaPlacementExporter{},
 }
 
 // ConfigReconciler reconciles a Config object
@@ -80,9 +86,12 @@ func (r *ConfigReconciler) SetOperands(ops []operands.Operand) {
 // +kubebuilder:rbac:groups="admissionregistration.k8s.io",resources=mutatingwebhookconfigurations;validatingwebhookconfigurations,verbs=get;list;watch;create
 // +kubebuilder:rbac:groups="apiextensions.k8s.io",resources=customresourcedefinitions,resourceNames=queues.scheduling.run.ai,verbs=delete;update;patch
 // +kubebuilder:rbac:groups="apiextensions.k8s.io",resources=customresourcedefinitions,verbs=get;list;watch;create
+// +kubebuilder:rbac:groups="gpu-fractioning.kai.scheduler",resources=gpufractioningconfigs,verbs=get;list;watch
 // +kubebuilder:rbac:groups="nvidia.com",resources=clusterpolicies,verbs=get;list;watch
 // +kubebuilder:rbac:groups="monitoring.coreos.com",resources=prometheuses;servicemonitors,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="scheduling.run.ai",resources=queues,verbs=get;list;watch
+// +kubebuilder:rbac:groups="autoscaling.k8s.io",resources=verticalpodautoscalers,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="policy",resources=poddisruptionbudgets,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -136,6 +145,7 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (res
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *ConfigReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	logger := log.FromContext(context.Background())
 	for _, collectable := range known_types.KAIConfigRegisteredCollectible {
 		if err := collectable.InitWithManager(context.Background(), mgr); err != nil {
 			return err
@@ -147,14 +157,34 @@ func (r *ConfigReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		known_types.ValidatingWebhookConfigurationFieldInherit)
 	r.deployable.RegisterFieldsInheritFromClusterObjects(&admissionv1.MutatingWebhookConfiguration{},
 		known_types.MutatingWebhookConfigurationFieldInherit)
+	r.deployable.RegisterFieldsInheritFromClusterObjects(&vpav1.VerticalPodAutoscaler{},
+		known_types.VPAFieldInherit)
 	r.StatusReconciler = status_reconciler.New(r.Client, r.deployable)
 
 	builder := ctrl.NewControllerManagedBy(mgr).
 		For(&kaiv1.Config{})
 
-	if checkForClusterPolicy(mgr) {
+	clusterPolicyExists, err := common.CheckCRDsAvailable(
+		context.Background(), mgr.GetAPIReader(), "clusterpolicies.nvidia.com",
+	)
+	if err != nil {
+		logger.Info("Failed to check for ClusterPolicy CRD existence", "error", err)
+	} else if clusterPolicyExists {
 		builder = builder.Watches(&nvidiav1.ClusterPolicy{}, handler.EnqueueRequestsFromMapFunc(enqueueWatched))
 	}
+
+	gpuSharingConfigExists, err := common.CheckCRDsAvailable(
+		context.Background(), mgr.GetAPIReader(), gpu_sharing.GpuFractioningConfigCRDName,
+	)
+	if err != nil {
+		logger.Info("Failed to check for GpuFractioningConfig CRD existence", "error", err)
+	} else if gpuSharingConfigExists {
+		gpuSharingConfig := &unstructured.Unstructured{}
+		gpuSharingConfig.SetGroupVersionKind(gpu_sharing.GpuFractioningConfigGVK)
+		builder = builder.Watches(gpuSharingConfig, handler.EnqueueRequestsFromMapFunc(enqueueWatched))
+	}
+
+	builder = builder.Watches(&kaiv1.SchedulingShard{}, handler.EnqueueRequestsFromMapFunc(enqueueWatched))
 
 	for _, collectable := range known_types.KAIConfigRegisteredCollectible {
 		builder = collectable.InitWithBuilder(builder)
@@ -171,23 +201,4 @@ func enqueueWatched(_ context.Context, _ client.Object) []ctrl.Request {
 			},
 		},
 	}
-}
-
-func checkForClusterPolicy(mgr ctrl.Manager) bool {
-	logger := log.FromContext(context.Background())
-	tempClient, err := client.New(mgr.GetConfig(), client.Options{Scheme: mgr.GetScheme()})
-	if err != nil {
-		logger.Info("Failed to create temporary client to check for cluster policy", "error", err)
-		return false
-	}
-
-	clusterPolicyExists, err := common.CheckCRDsAvailable(
-		context.Background(), tempClient, "clusterpolicies.nvidia.com",
-	)
-	if err != nil {
-		logger.Info("Failed to check for ClusterPolicy CRD existence", "error", err)
-		return false
-	}
-
-	return clusterPolicyExists
 }

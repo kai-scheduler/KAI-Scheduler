@@ -11,18 +11,18 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/node_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/resource_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache/cluster_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/constants"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/framework"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/plugins/nodeplacement"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/plugins/scores"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/test_utils/resources_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/cluster_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/nodeplacement"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/scores"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/resources_fake"
 )
 
 type testNodeMetaData = struct {
@@ -35,6 +35,7 @@ type testTopologyMetadata = struct {
 	name                string
 	testNodeMetadataMap map[string]testNodeMetaData
 	taskName            string
+	requestedGPUs       int64
 }
 
 func TestNodePack(t *testing.T) {
@@ -75,7 +76,8 @@ func getTestsMetadata() []testTopologyMetadata {
 					nodeExpectedScore:   0,
 				},
 			},
-			taskName: "job0, requires 1 GPU",
+			taskName:      "job0",
+			requestedGPUs: 1,
 		}, {
 			name: "3 nodes, 3 with GPUs all full",
 			testNodeMetadataMap: map[string]testNodeMetaData{
@@ -95,7 +97,8 @@ func getTestsMetadata() []testTopologyMetadata {
 					nodeExpectedScore:   0,
 				},
 			},
-			taskName: "job1, requires 1 GPU",
+			taskName:      "job1",
+			requestedGPUs: 1,
 		}, {
 			name: "3 nodes, 3 with GPUs all with same allocatable GPUs",
 			testNodeMetadataMap: map[string]testNodeMetaData{
@@ -115,7 +118,8 @@ func getTestsMetadata() []testTopologyMetadata {
 					nodeExpectedScore:   scores.MaxHighDensity,
 				},
 			},
-			taskName: "job3, requires 1 GPU",
+			taskName:      "job3",
+			requestedGPUs: 1,
 		}, {
 			name: "3 nodes, 3 with GPUs all free",
 			testNodeMetadataMap: map[string]testNodeMetaData{
@@ -135,7 +139,8 @@ func getTestsMetadata() []testTopologyMetadata {
 					nodeExpectedScore:   0,
 				},
 			},
-			taskName: "job4, requires 2 GPU",
+			taskName:      "job4",
+			requestedGPUs: 2,
 		}, {
 			name: "3 nodes, 3 with GPUs, 1 with big gap, 2 with small gaps",
 			testNodeMetadataMap: map[string]testNodeMetaData{
@@ -155,7 +160,8 @@ func getTestsMetadata() []testTopologyMetadata {
 					nodeExpectedScore:   0,
 				},
 			},
-			taskName: "job5, requires 2 GPU",
+			taskName:      "job5",
+			requestedGPUs: 2,
 		}, {
 			name: "4 nodes, 1 with GPUs",
 			testNodeMetadataMap: map[string]testNodeMetaData{
@@ -175,7 +181,8 @@ func getTestsMetadata() []testTopologyMetadata {
 					nodeExpectedScore:   scores.MaxHighDensity,
 				},
 			},
-			taskName: "job6, requires 2 GPU",
+			taskName:      "job6",
+			requestedGPUs: 2,
 		}, {
 			name: "3 nodes, 0 with GPUs",
 			testNodeMetadataMap: map[string]testNodeMetaData{
@@ -195,7 +202,8 @@ func getTestsMetadata() []testTopologyMetadata {
 					nodeExpectedScore:   0,
 				},
 			},
-			taskName: "job7, requires 2 GPU",
+			taskName:      "job7",
+			requestedGPUs: 2,
 		},
 	}
 }
@@ -213,14 +221,18 @@ func buildSingleTestParams(testMetadata testTopologyMetadata) (*framework.Sessio
 		node := nodes_fake.BuildNode(nodeName, nodeResource, nodeResource)
 		clusterPodAffinityInfo := cache.NewK8sClusterPodAffinityInfo()
 		podAffinityInfo := cluster_info.NewK8sNodePodAffinityInfo(node, clusterPodAffinityInfo)
-		nodeInfo := node_info.NewNodeInfo(node, podAffinityInfo)
+		vectorMap := resource_info.NewResourceVectorMap()
+		for resourceName := range node.Status.Allocatable {
+			vectorMap.AddResource(resourceName)
+		}
+		nodeInfo := node_info.NewNodeInfo(node, podAffinityInfo, vectorMap)
 		idleResources := resources_fake.BuildResourceList(nil, nil,
 			&nodeMetadata.nodeIdleGPUs, nil)
-		nodeInfo.Idle = resource_info.ResourceFromResourceList(*idleResources)
+		nodeInfo.IdleVector = resource_info.ResourceFromResourceList(*idleResources).ToVector(vectorMap)
 		nodeInfoMap[nodeName] = nodeInfo
 	}
 
-	fakeTask := createFakeTask(testMetadata.taskName)
+	fakeTask := createFakeTask(testMetadata.taskName, testMetadata.requestedGPUs)
 	ssn := createFakeTestSession(nodeInfoMap)
 
 	return ssn, fakeTask, expectedScoreMap
@@ -263,7 +275,7 @@ func createFakeTestSession(nodes map[string]*node_info.NodeInfo) *framework.Sess
 	}
 }
 
-func createFakeTask(taskName string) *pod_info.PodInfo {
+func createFakeTask(taskName string, requestedGPUs int64) *pod_info.PodInfo {
 	return pod_info.NewTaskInfo(&v1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: taskName,
@@ -273,11 +285,11 @@ func createFakeTask(taskName string) *pod_info.PodInfo {
 				{
 					Resources: v1.ResourceRequirements{
 						Requests: v1.ResourceList{
-							resource_info.GPUResourceName: resource.MustParse("1"),
+							resource_info.GPUResourceName: *resource.NewQuantity(requestedGPUs, resource.DecimalSI),
 						},
 					},
 				},
 			},
 		},
-	})
+	}, resource_info.NewResourceVectorMap())
 }

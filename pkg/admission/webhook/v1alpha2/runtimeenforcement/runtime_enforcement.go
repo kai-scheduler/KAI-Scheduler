@@ -4,20 +4,21 @@
 package runtimeenforcement
 
 import (
+	"context"
+
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/utils/ptr"
 
-	"github.com/NVIDIA/KAI-scheduler/pkg/binder/binding/resourcereservation"
-	"github.com/NVIDIA/KAI-scheduler/pkg/common/resources"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 type RuntimeEnforcement struct {
-	gpuPodRuntimeClassName string
+	gpuFractionRuntimeClassName string
 }
 
-func New(gpuPodRuntimeClassName string) *RuntimeEnforcement {
+func New(gpuFractionRuntimeClassName string) *RuntimeEnforcement {
 	return &RuntimeEnforcement{
-		gpuPodRuntimeClassName: gpuPodRuntimeClassName,
+		gpuFractionRuntimeClassName: gpuFractionRuntimeClassName,
 	}
 }
 
@@ -25,22 +26,21 @@ func (p *RuntimeEnforcement) Name() string {
 	return "runtimeenforcement"
 }
 
-func (p *RuntimeEnforcement) Validate(pod *v1.Pod) error {
+func (p *RuntimeEnforcement) Validate(context.Context, *v1.Pod, *v1.Pod) error {
 	return nil
 }
 
 func (p *RuntimeEnforcement) Mutate(pod *v1.Pod) error {
-	// in order to no collide with custom reservation pods runtimeClass
-	if resourcereservation.IsGPUReservationPod(pod) {
+	if p.gpuFractionRuntimeClassName == "" {
 		return nil
 	}
 
-	if !resources.RequestsGPU(pod) {
+	if !resources.RequestsGPUFraction(pod) {
 		return nil
 	}
 
 	if pod.Spec.RuntimeClassName == nil || *pod.Spec.RuntimeClassName == "" {
-		setRuntimeClass(pod, p.gpuPodRuntimeClassName)
+		setRuntimeClass(pod, p.gpuFractionRuntimeClassName)
 		return nil
 	}
 

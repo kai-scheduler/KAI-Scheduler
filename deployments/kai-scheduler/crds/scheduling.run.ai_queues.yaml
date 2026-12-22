@@ -9,7 +9,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.16.1
+    controller-gen.kubebuilder.io/version: v0.20.1
   name: queues.scheduling.run.ai
 spec:
   group: scheduling.run.ai
@@ -58,6 +58,13 @@ spec:
           spec:
             description: QueueSpec defines the desired state of Queue
             properties:
+              consolidationMinRuntime:
+                description: |-
+                  ConsolidationMinRuntime is the minimum runtime before consolidation can move a job in this queue.
+                  If unset, the scheduler uses the nearest ancestor queue that sets it, then the SchedulingShard default.
+                  If neither is set, the scheduler uses the larger of the resolved preempt and reclaim minimum runtimes.
+                  An explicit 0s overrides inheritance and fallback.
+                type: string
               displayName:
                 type: string
               parentQueue:

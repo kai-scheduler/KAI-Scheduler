@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"time"
 
+	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
+	"github.com/prometheus/common/model"
 	"github.com/xyproto/randomstring"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -18,25 +20,25 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/utils/ptr"
 
-	kaiv1alpha2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	schedulingv2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v2"
-	schedulingv2alpha2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	"github.com/NVIDIA/KAI-scheduler/pkg/common/constants"
-	"github.com/NVIDIA/KAI-scheduler/pkg/env-tests/binder"
-	"github.com/NVIDIA/KAI-scheduler/pkg/env-tests/podgroupcontroller"
-	"github.com/NVIDIA/KAI-scheduler/pkg/env-tests/queuecontroller"
-	"github.com/NVIDIA/KAI-scheduler/pkg/env-tests/scheduler"
-	"github.com/NVIDIA/KAI-scheduler/pkg/env-tests/schedulerplugins"
-	"github.com/NVIDIA/KAI-scheduler/pkg/env-tests/utils"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/actions"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/queue_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache/usagedb/fake"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/conf"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/conf_util"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/framework"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/plugins"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/binder"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/podgroupcontroller"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/queuecontroller"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/scheduler"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/schedulerplugins"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf_util"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	schedulingv2 "github.com/kai-scheduler/api/scheduling/v2"
+	schedulingv2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 const simulationCycleInterval = time.Millisecond * 10
@@ -69,8 +71,14 @@ type TestJobs struct {
 }
 
 type TestNodes struct {
-	GPUs  int `yaml:"GPUs"`
-	Count int `yaml:"count"`
+	GPUs  int  `yaml:"GPUs"`
+	Count *int `yaml:"count"` // default is 1; 0 disables this node configuration
+}
+
+func (n *TestNodes) SetDefaults() {
+	if n.Count == nil {
+		n.Count = ptr.To(1)
+	}
 }
 
 type TimeAwareSimulation struct {
@@ -87,11 +95,17 @@ func (s *TimeAwareSimulation) SetDefaults() {
 	for i := range s.Queues {
 		s.Queues[i].SetDefaults()
 	}
+	for i := range s.Nodes {
+		s.Nodes[i].SetDefaults()
+	}
 	if s.Cycles == nil {
 		s.Cycles = ptr.To(100)
 	}
 	if s.WindowSize == nil {
 		s.WindowSize = ptr.To(5)
+	}
+	if s.HalfLifePeriod == nil {
+		s.HalfLifePeriod = ptr.To(0)
 	}
 	if s.KValue == nil {
 		s.KValue = ptr.To(1.0)
@@ -120,7 +134,7 @@ func setupControllers(backgroundCtx context.Context, cfg *rest.Config,
 		ClientType:       "fake-with-history",
 		ConnectionString: "fake-connection",
 		UsageParams: &api.UsageParams{
-			WindowSize:     &metav1.Duration{Duration: time.Second * time.Duration(*windowSize)},
+			WindowSize:     monitoringv1.DurationPointer(model.Duration(time.Second * time.Duration(*windowSize)).String()),
 			FetchInterval:  &metav1.Duration{Duration: time.Millisecond},
 			HalfLifePeriod: &metav1.Duration{Duration: time.Second * time.Duration(*halfLifePeriod)},
 		},
@@ -216,18 +230,8 @@ func RunSimulation(
 		}
 	}()
 
-	var nodes []*corev1.Node
-	for _, node := range simulation.Nodes {
-		nodeConfig := utils.DefaultNodeConfig(fmt.Sprintf("test-node-%d", node.GPUs))
-		nodeConfig.GPUs = node.GPUs
-		nodeObject := utils.CreateNodeObject(ctx, ctrlClient, nodeConfig)
-		nodeObject.ObjectMeta.Labels = map[string]string{
-			"simulation": simulationName,
-		}
-		if err := ctrlClient.Create(ctx, nodeObject); err != nil {
-			return nil, fmt.Errorf("failed to create test node: %w", err), nil
-		}
-		nodes = append(nodes, nodeObject)
+	if err := createNodes(ctx, ctrlClient, simulation.Nodes, simulationName); err != nil {
+		return nil, err, nil
 	}
 
 	var queues []*schedulingv2.Queue
@@ -281,7 +285,7 @@ func RunSimulation(
 		a := map[common_info.QueueID]SimulationDataPoint{}
 		for queueID, fairshare := range fairshares {
 			a[queueID] = SimulationDataPoint{
-				Allocation: allocations[queueID][constants.GpuResource],
+				Allocation: allocations[queueID][constants.NvidiaGpuResource],
 				FairShare:  fairshare.GPUs(),
 			}
 		}
@@ -289,6 +293,25 @@ func RunSimulation(
 	}
 
 	return allocationHistory, err, nil
+}
+
+func createNodes(ctx context.Context, ctrlClient client.Client, nodes []TestNodes, simulationName string) error {
+	nodeIndex := 0
+	for _, node := range nodes {
+		for range *node.Count {
+			nodeConfig := utils.DefaultNodeConfig(fmt.Sprintf("test-node-%d", nodeIndex))
+			nodeIndex++
+			nodeConfig.GPUs = node.GPUs
+			nodeObject := utils.CreateNodeObject(ctx, ctrlClient, nodeConfig)
+			nodeObject.ObjectMeta.Labels = map[string]string{
+				"simulation": simulationName,
+			}
+			if err := ctrlClient.Create(ctx, nodeObject); err != nil {
+				return fmt.Errorf("failed to create test node: %w", err)
+			}
+		}
+	}
+	return nil
 }
 
 func cleanupSimulation(ctx context.Context, ctrlClient client.Client, testNamespace *corev1.Namespace, simulationName string) []error {
@@ -378,7 +401,7 @@ func queueJob(ctx context.Context, ctrlClient client.Client, namespace, queueNam
 		name := randomstring.HumanFriendlyEnglishString(10)
 		testPod := utils.CreatePodObject(namespace, name, corev1.ResourceRequirements{
 			Limits: corev1.ResourceList{
-				constants.GpuResource: resource.MustParse(fmt.Sprintf("%d", gpus)),
+				constants.NvidiaGpuResource: resource.MustParse(fmt.Sprintf("%d", gpus)),
 			},
 		})
 		err := ctrlClient.Create(ctx, testPod)

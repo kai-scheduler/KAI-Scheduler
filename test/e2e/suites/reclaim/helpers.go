@@ -12,19 +12,19 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	v2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v2"
-	"github.com/NVIDIA/KAI-scheduler/pkg/common/constants"
-	testcontext "github.com/NVIDIA/KAI-scheduler/test/e2e/modules/context"
-	"github.com/NVIDIA/KAI-scheduler/test/e2e/modules/resources/rd"
-	"github.com/NVIDIA/KAI-scheduler/test/e2e/modules/resources/rd/queue"
-	"github.com/NVIDIA/KAI-scheduler/test/e2e/modules/utils"
+	testcontext "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/context"
+	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd"
+	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd/queue"
+	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/utils"
+	"github.com/kai-scheduler/api/constants"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
 )
 
 func CreatePod(ctx context.Context, testCtx *testcontext.TestContext, q *v2.Queue, gpus float64) *v1.Pod {
 	pod := rd.CreatePodObject(q, v1.ResourceRequirements{})
 	if gpus >= 1 {
 		pod.Spec.Containers[0].Resources.Limits = map[v1.ResourceName]resource.Quantity{
-			constants.GpuResource: resource.MustParse(fmt.Sprintf("%f", gpus)),
+			constants.NvidiaGpuResource: resource.MustParse(fmt.Sprintf("%f", gpus)),
 		}
 	} else if gpus > 0 {
 		pod.Annotations = map[string]string{

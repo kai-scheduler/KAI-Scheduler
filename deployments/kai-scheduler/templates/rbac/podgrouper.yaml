@@ -122,18 +122,6 @@ rules:
   - update
   - watch
 - apiGroups:
-  - ""
-  resources:
-  - configmaps
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
   - egx.nvidia.io
   resources:
   - spotrequests
@@ -266,6 +254,14 @@ rules:
   - patch
   - update
 - apiGroups:
+  - nvidia.com
+  resources:
+  - dynamographdeployments
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
   - ray.io
   resources:
   - rayclusters
@@ -292,8 +288,10 @@ rules:
   - distributedworkloads
   - inferenceworkloads
   - interactiveworkloads
+  - kartas
   - runaijobs
   - trainingworkloads
+  - workloadrunners
   verbs:
   - get
   - list
@@ -375,6 +373,22 @@ rules:
   resources:
   - pipelineruns/finalizers
   - taskruns/finalizers
+  verbs:
+  - create
+  - patch
+  - update
+- apiGroups:
+  - trainer.kubeflow.org
+  resources:
+  - trainjobs
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - trainer.kubeflow.org
+  resources:
+  - trainjobs/finalizers
   verbs:
   - create
   - patch

@@ -14,15 +14,15 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	runtimeClient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	v2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v2"
-	"github.com/NVIDIA/KAI-scheduler/pkg/common/constants"
-	testcontext "github.com/NVIDIA/KAI-scheduler/test/e2e/modules/context"
-	"github.com/NVIDIA/KAI-scheduler/test/e2e/modules/resources/capacity"
-	"github.com/NVIDIA/KAI-scheduler/test/e2e/modules/resources/fillers"
-	"github.com/NVIDIA/KAI-scheduler/test/e2e/modules/resources/rd"
-	"github.com/NVIDIA/KAI-scheduler/test/e2e/modules/resources/rd/pod_group"
-	"github.com/NVIDIA/KAI-scheduler/test/e2e/modules/resources/rd/queue"
-	"github.com/NVIDIA/KAI-scheduler/test/e2e/modules/wait"
+	testcontext "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/context"
+	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/capacity"
+	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/fillers"
+	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd"
+	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd/pod_group"
+	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd/queue"
+	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/wait"
+	"github.com/kai-scheduler/api/constants"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
 )
 
 func DescribeReclaimDistributedSpecs() bool {
@@ -72,10 +72,10 @@ func DescribeReclaimDistributedSpecs() bool {
 
 				resources := v1.ResourceRequirements{
 					Limits: v1.ResourceList{
-						constants.GpuResource: resource.MustParse("1"),
+						constants.NvidiaGpuResource: resource.MustParse("1"),
 					},
 					Requests: v1.ResourceList{
-						constants.GpuResource: resource.MustParse("1"),
+						constants.NvidiaGpuResource: resource.MustParse("1"),
 					},
 				}
 
@@ -93,8 +93,8 @@ func DescribeReclaimDistributedSpecs() bool {
 
 				reclaimerGPUs := gpusPerNode
 				reclaimerResources := resources.DeepCopy()
-				reclaimerResources.Requests[constants.GpuResource] = resource.MustParse(fmt.Sprintf("%d", reclaimerGPUs))
-				reclaimerResources.Limits[constants.GpuResource] = resource.MustParse(fmt.Sprintf("%d", reclaimerGPUs))
+				reclaimerResources.Requests[constants.NvidiaGpuResource] = resource.MustParse(fmt.Sprintf("%d", reclaimerGPUs))
+				reclaimerResources.Limits[constants.NvidiaGpuResource] = resource.MustParse(fmt.Sprintf("%d", reclaimerGPUs))
 
 				_, pods := pod_group.CreateDistributedJob(
 					ctx, testCtx.KubeClientset, testCtx.ControllerClient,

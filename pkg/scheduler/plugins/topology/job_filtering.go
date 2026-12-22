@@ -10,14 +10,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/node_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_status"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/podgroup_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/resource_info"
-	v1 "k8s.io/api/core/v1"
+	"k8s.io/dynamic-resource-allocation/deviceclass/extendedresourcecache"
+
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 )
 
 const (
@@ -26,13 +27,12 @@ const (
 )
 
 type jobAllocationMetaData struct {
-	maxPodResources    *resource_info.ResourceRequirements
-	allocationTestPods []*pod_info.PodInfo
-	tasksToAllocate    []*pod_info.PodInfo
+	maxPodResourcesVector resource_info.ResourceVector
+	tasksToAllocate       []*pod_info.PodInfo
 }
 
 func (t *topologyPlugin) subSetNodesFn(
-	job *podgroup_info.PodGroupInfo, subGroup *subgroup_info.SubGroupInfo, podSets map[string]*subgroup_info.PodSet,
+	job *podgroup_info.PodGroupInfo, subGroup *subgroup_info.SubGroupInfo, _ map[string]*subgroup_info.PodSet,
 	tasks []*pod_info.PodInfo, nodeSet node_info.NodeSet,
 ) ([]node_info.NodeSet, error) {
 	topologyTree, found := t.getJobTopology(subGroup)
@@ -52,17 +52,21 @@ func (t *topologyPlugin) subSetNodesFn(
 		return nil, fmt.Errorf("domain not found for node set in topology %s", topologyTree.Name)
 	}
 
-	t.treeAllocatableCleanup(topologyTree)
-	calcSubTreeFreeResources(domain)
-	if useRepresentorPodsAccounting(tasks) {
-		if err := t.calcTreeAllocatable(tasks, domain); err != nil {
-			return nil, err
-		}
+	relevantLevels, err := t.calculateRelevantDomainLevels(subGroup, topologyTree, domain.Level)
+	if err != nil {
+		return nil, err
 	}
+
+	t.treeAllocatableCleanup(topologyTree)
+	calcTreeCapacity(tasks, domain)
 
 	tasksResources, tasksCount := getTasksAllocationMetadata(tasks)
 
-	if err := checkJobDomainFit(job, subGroup, tasksResources, tasksCount, domain); err != nil {
+	var dbc *extendedresourcecache.ExtendedResourceCache
+	if t.session != nil {
+		dbc = t.session.ClusterInfo.DeviceClassByResource
+	}
+	if err := checkJobDomainFit(job, subGroup, tasksResources, tasksCount, domain, topologyTree.VectorMap, dbc); err != nil {
 		if domain.ID == rootDomainId {
 			job.AddSimpleJobFitError(
 				podgroup_info.PodSchedulingErrors,
@@ -78,18 +82,13 @@ func (t *topologyPlugin) subSetNodesFn(
 	}
 
 	// Sorting the tree for both packing and closest preferred level domain scoring
-	preferredLevel := DomainLevel(subGroup.GetTopologyConstraint().PreferredLevel)
-	requiredLevel := DomainLevel(subGroup.GetTopologyConstraint().RequiredLevel)
-	maxDepthLevel := preferredLevel
-	if maxDepthLevel == "" {
-		maxDepthLevel = requiredLevel
-	}
-	sortTreeFromRoot(tasks, domain, maxDepthLevel)
-	if preferredLevel != "" {
-		t.subGroupNodeScores[subGroup.GetName()] = calculateNodeScores(domain, preferredLevel)
+	effectivePreferredLevel := relevantLevels[0]
+	sortTree(tasksResources, domain, effectivePreferredLevel, topologyTree.VectorMap, dbc)
+	if subGroup.GetTopologyConstraint().PreferredLevel != "" {
+		t.subGroupNodeScores[subGroup.GetName()] = calculateNodeScores(domain, effectivePreferredLevel)
 	}
 
-	jobAllocatableDomains, err := t.getJobAllocatableDomains(job, subGroup, podSets, tasksResources, tasksCount, topologyTree)
+	jobAllocatableDomains, err := t.getJobAllocatableDomains(job, subGroup, tasksResources, tasksCount, topologyTree, relevantLevels, dbc)
 	if err != nil {
 		return nil, err
 	}
@@ -111,10 +110,14 @@ func (t *topologyPlugin) subSetNodesFn(
 	return domainNodeSets, nil
 }
 
-func getTasksAllocationMetadata(tasks []*pod_info.PodInfo) (*resource_info.Resource, int) {
-	tasksResources := resource_info.NewResource(0, 0, 0)
+func getTasksAllocationMetadata(tasks []*pod_info.PodInfo) (resource_info.ResourceVector, int) {
+	var tasksResources resource_info.ResourceVector
 	for _, task := range tasks {
-		tasksResources.AddResourceRequirements(task.ResReq)
+		if tasksResources == nil {
+			tasksResources = task.ResReqVector.Clone()
+		} else {
+			tasksResources.Add(task.ResReqVector)
+		}
 	}
 	tasksCount := len(tasks)
 	return tasksResources, tasksCount
@@ -135,144 +138,131 @@ func (t *topologyPlugin) getJobTopology(subGroup *subgroup_info.SubGroupInfo) (*
 	return topologyTree, true
 }
 
-func (t *topologyPlugin) calcTreeAllocatable(tasks []*pod_info.PodInfo, domain *DomainInfo) error {
-	jobAllocationData, err := initTasksRepresentorMetadataStruct(tasks)
-	if err != nil {
-		return err
+func calcTreeCapacity(tasks []*pod_info.PodInfo, domain *DomainInfo) {
+	var representor *jobAllocationMetaData
+	if useRepresentorPodsAccounting(tasks) {
+		representor = initTasksRepresentorMetadataStruct(tasks)
 	}
-
-	_, err = t.calcSubTreeAllocatable(jobAllocationData, domain)
-	return err
+	includeSharedFractions := slices.ContainsFunc(tasks, func(task *pod_info.PodInfo) bool {
+		gpuRequest := task.ResReqVector.Get(resource_info.GPUIndex)
+		return gpuRequest > 0 && gpuRequest < 1
+	})
+	calcSubTreeCapacity(domain, representor, includeSharedFractions)
 }
 
-func initTasksRepresentorMetadataStruct(tasksToAllocate []*pod_info.PodInfo) (*jobAllocationMetaData, error) {
-	maxPodResources := resource_info.NewResourceRequirements(0, 0, 0)
+func initTasksRepresentorMetadataStruct(tasksToAllocate []*pod_info.PodInfo) *jobAllocationMetaData {
+	var maxPodVector resource_info.ResourceVector
 	for _, podInfo := range tasksToAllocate {
-		err := maxPodResources.SetMaxResource(podInfo.ResReq)
-		if err != nil {
-			return nil, err
+		if maxPodVector == nil {
+			maxPodVector = podInfo.ResReqVector.Clone()
+		} else {
+			maxPodVector.SetMax(podInfo.ResReqVector)
 		}
 	}
-	initialAllocationTestPods := []*pod_info.PodInfo{
-		{Name: "1-pods-resources", ResReq: maxPodResources},
+	return &jobAllocationMetaData{
+		maxPodResourcesVector: maxPodVector,
+		tasksToAllocate:       tasksToAllocate,
 	}
-	jobAllocationData := &jobAllocationMetaData{
-		maxPodResources:    maxPodResources,
-		allocationTestPods: initialAllocationTestPods,
-		tasksToAllocate:    tasksToAllocate,
-	}
-	return jobAllocationData, nil
 }
 
-func (t *topologyPlugin) calcSubTreeAllocatable(
-	jobAllocationData *jobAllocationMetaData, domain *DomainInfo,
-) (int, error) {
-	if domain == nil {
-		return 0, nil
-	}
-	domain.AllocatablePods = 0 // reset the allocatable pods count for the domain
-
-	if len(domain.Children) == 0 {
-		for _, node := range domain.Nodes {
-			domain.AllocatablePods += calcNodeAccommodation(jobAllocationData, node)
-		}
-		return domain.AllocatablePods, nil
-	}
-
-	for _, child := range domain.Children {
-		childAllocatable, err := t.calcSubTreeAllocatable(jobAllocationData, child)
-		if err != nil {
-			return 0, err
-		}
-		domain.AllocatablePods += childAllocatable
-	}
-	return domain.AllocatablePods, nil
-}
-
-func calcSubTreeFreeResources(domain *DomainInfo) *resource_info.Resource {
-	if domain == nil {
-		return nil
+func calcSubTreeCapacity(domain *DomainInfo, representor *jobAllocationMetaData, includeSharedFractions bool) {
+	if representor != nil {
+		domain.AllocatablePods = 0
 	}
 
 	if len(domain.Children) == 0 {
 		for _, node := range domain.Nodes {
-			domain.IdleOrReleasingResources.Add(node.Idle)
-			domain.IdleOrReleasingResources.Add(node.Releasing)
-			// Ignore fractions of GPUs for now
+			domain.IdleOrReleasingVector.Add(node.IdleVector)
+			domain.IdleOrReleasingVector.Add(node.ReleasingVector)
+
+			var sharedGPUFractions float64
+			if includeSharedFractions {
+				sharedGPUFractions = node.AvailableSharedGPUFractions()
+				domain.IdleOrReleasingVector.Set(resource_info.GPUIndex,
+					domain.IdleOrReleasingVector.Get(resource_info.GPUIndex)+sharedGPUFractions)
+			}
+			if representor != nil {
+				domain.AllocatablePods += calcNodeAccommodation(representor, node, sharedGPUFractions)
+			}
 		}
-		return domain.IdleOrReleasingResources
+		return
 	}
 
 	for _, child := range domain.Children {
-		subdomainFreeResources := calcSubTreeFreeResources(child)
-		domain.IdleOrReleasingResources.Add(subdomainFreeResources)
+		calcSubTreeCapacity(child, representor, includeSharedFractions)
+		domain.IdleOrReleasingVector.Add(child.IdleOrReleasingVector)
+		if representor != nil {
+			domain.AllocatablePods += child.AllocatablePods
+		}
 	}
-	return domain.IdleOrReleasingResources
 }
 
-func calcNodeAccommodation(jobAllocationMetaData *jobAllocationMetaData, node *node_info.NodeInfo) int {
-	if jobAllocationMetaData.maxPodResources.LessEqual(resource_info.EmptyResourceRequirements()) {
+func calcNodeAccommodation(jobAllocationMetaData *jobAllocationMetaData, node *node_info.NodeInfo, sharedGPUFractions float64) int {
+	maxPodVector := jobAllocationMetaData.maxPodResourcesVector.Clone()
+
+	onePodOnlyVector := resource_info.NewResourceVector(node.VectorMap)
+	onePodOnlyVector.Set(resource_info.PodsIndex, 1)
+	if maxPodVector.LessEqual(onePodOnlyVector) {
 		return len(jobAllocationMetaData.tasksToAllocate)
 	}
 
-	allocatablePodsCount := 0
-	for _, resourceRepresentorPod := range jobAllocationMetaData.allocationTestPods {
-		if node.IsTaskAllocatableOnReleasingOrIdle(resourceRepresentorPod) {
-			allocatablePodsCount++
-		} else {
-			break
-		}
-	}
-	// Add more to jobResourcesAllocationsRepresenters until the node cannot accommodate any more pods
-	if allocatablePodsCount == len(jobAllocationMetaData.allocationTestPods) {
-		for i := allocatablePodsCount; ; i++ {
-			latestTestPod := jobAllocationMetaData.allocationTestPods[len(jobAllocationMetaData.allocationTestPods)-1]
+	nonAllocated := node.IdleVector.Clone()
+	nonAllocated.Add(node.ReleasingVector)
 
-			iAllocationsTestPod := &pod_info.PodInfo{
-				Name:   fmt.Sprintf("%d-pods-resources", allocatablePodsCount+1),
-				ResReq: calcNextAllocationTestPodResources(latestTestPod.ResReq, jobAllocationMetaData.maxPodResources),
-			}
-			jobAllocationMetaData.allocationTestPods = append(jobAllocationMetaData.allocationTestPods, iAllocationsTestPod)
-			if node.IsTaskAllocatableOnReleasingOrIdle(iAllocationsTestPod) {
-				allocatablePodsCount++
-			} else {
-				break
+	// Approximate available GPUs for topology pre-filtering. A job may request multiple
+	// fractions or whole GPUs, and accounting for fragmentation precisely is not worth it
+	// here — the goal is to quickly identify which topology domains could possibly fit
+	// the job. Sum all available fractions from partially-used devices together with idle
+	// whole GPUs and compare against the total requested GPUs. This may overcount
+	// multi-device requests, but overestimation is acceptable since binding checks are exact.
+	if sharedGPUFractions > 0 {
+		nonAllocated.Set(resource_info.GPUIndex, nonAllocated.Get(resource_info.GPUIndex)+sharedGPUFractions)
+	}
+
+	// Zero non-GPU DRA-backed dims: they are not tracked in node vectors, so leaving
+	// them in would always fail the check even when DRA can satisfy the request.
+	if node.DeviceClassByResource != nil {
+		for i := 0; i < len(maxPodVector); i++ {
+			if i != resource_info.GPUIndex && node.DeviceClassByResource.GetDeviceClass(node.VectorMap.ResourceAt(i)) != nil {
+				maxPodVector.Set(i, 0)
+				nonAllocated.Set(i, 0)
 			}
 		}
 	}
-	return allocatablePodsCount
-}
-
-func calcNextAllocationTestPodResources(previousTestResources, maxPodResources *resource_info.ResourceRequirements) *resource_info.ResourceRequirements {
-	nPlus1Resources := previousTestResources.Clone()
-	nPlus1Resources.BaseResource.Add(&maxPodResources.BaseResource)
-	if len(nPlus1Resources.GpuResourceRequirement.MigResources()) > 0 {
-		for migResource, quant := range maxPodResources.GpuResourceRequirement.MigResources() {
-			nPlus1Resources.GpuResourceRequirement.MigResources()[migResource] += quant
-		}
-	} else {
-		updatedGpuResource := resource_info.NewGpuResourceRequirementWithMultiFraction(
-			nPlus1Resources.GetNumOfGpuDevices()+maxPodResources.GetNumOfGpuDevices(),
-			nPlus1Resources.GpuFractionalPortion(),
-			nPlus1Resources.GpuMemory())
-		nPlus1Resources.GpuResourceRequirement = *updatedGpuResource
+	if !maxPodVector.LessEqual(nonAllocated) {
+		return 0
 	}
-	return nPlus1Resources
+
+	minPods := math.MaxInt
+	for i := 0; i < len(maxPodVector); i++ {
+		if maxPodVector[i] <= 0 {
+			continue
+		}
+		pods := int(nonAllocated[i] / maxPodVector[i])
+		if pods < minPods {
+			minPods = pods
+		}
+	}
+
+	if minPods == math.MaxInt {
+		return len(jobAllocationMetaData.tasksToAllocate)
+	}
+	return minPods
 }
 
 func (t *topologyPlugin) getJobAllocatableDomains(
-	job *podgroup_info.PodGroupInfo, subGroup *subgroup_info.SubGroupInfo, podSets map[string]*subgroup_info.PodSet,
-	tasksResources *resource_info.Resource, tasksCount int, topologyTree *Info,
+	job *podgroup_info.PodGroupInfo, subGroup *subgroup_info.SubGroupInfo, tasksResources resource_info.ResourceVector,
+	tasksCount int, topologyTree *Info, relevantLevels []DomainLevel,
+	dbc *extendedresourcecache.ExtendedResourceCache,
 ) ([]*DomainInfo, error) {
-	relevantLevels, err := t.calculateRelevantDomainLevels(subGroup, topologyTree)
+	// Validate that the domains do not clash with the chosen domain for active pods of the job
+	var relevantDomainsByLevel domainsByLevel
+	podSetsForAllocatedPodDomains, err := getPodSetsForAllocatedPodDomains(job, subGroup)
 	if err != nil {
 		return nil, err
 	}
-
-	// Validate that the domains do not clash with the chosen domain for active pods of the job
-	var relevantDomainsByLevel domainsByLevel
-	if hasActiveAllocatedTasks(podSets) && hasTopologyRequiredConstraint(subGroup) {
-		relevantDomainsByLevel = getRelevantDomainsWithAllocatedPods(podSets, topologyTree,
+	if hasActiveAllocatedTasks(podSetsForAllocatedPodDomains) && hasTopologyRequiredConstraint(subGroup) {
+		relevantDomainsByLevel = getRelevantDomainsWithAllocatedPods(podSetsForAllocatedPodDomains, topologyTree,
 			DomainLevel(subGroup.GetTopologyConstraint().RequiredLevel))
 	} else {
 		relevantDomainsByLevel = topologyTree.DomainsByLevel
@@ -282,7 +272,7 @@ func (t *topologyPlugin) getJobAllocatableDomains(
 	var topLevelFitErrors []common_info.JobFitError
 	for levelIndex, level := range relevantLevels {
 		for _, domain := range relevantDomainsByLevel[level] {
-			err := checkJobDomainFit(job, subGroup, tasksResources, tasksCount, domain)
+			err := checkJobDomainFit(job, subGroup, tasksResources, tasksCount, domain, topologyTree.VectorMap, dbc)
 			if err != nil { // Filter domains that cannot allocate the job
 				if levelIndex == len(relevantLevels)-1 {
 					topLevelFitErrors = append(topLevelFitErrors, err)
@@ -305,6 +295,40 @@ func (t *topologyPlugin) getJobAllocatableDomains(
 	}
 
 	return domains, nil
+}
+
+func getPodSetsForAllocatedPodDomains(
+	job *podgroup_info.PodGroupInfo, subGroup *subgroup_info.SubGroupInfo,
+) (map[string]*subgroup_info.PodSet, error) {
+	if job.RootSubGroupSet == nil {
+		return nil, fmt.Errorf("job %s/%s has no subgroup tree", job.Namespace, job.Name)
+	}
+
+	if subGroup.GetName() == subgroup_info.RootSubGroupSetName {
+		return job.RootSubGroupSet.GetDescendantPodSets(), nil
+	}
+
+	if podSet, found := job.GetAllPodSets()[subGroup.GetName()]; found {
+		return map[string]*subgroup_info.PodSet{subGroup.GetName(): podSet}, nil
+	}
+
+	if subGroupSet := findSubGroupSet(job.RootSubGroupSet, subGroup.GetName()); subGroupSet != nil {
+		return subGroupSet.GetDescendantPodSets(), nil
+	}
+
+	return nil, fmt.Errorf("subgroup %q not found in job %s/%s", subGroup.GetName(), job.Namespace, job.Name)
+}
+
+func findSubGroupSet(root *subgroup_info.SubGroupSet, name string) *subgroup_info.SubGroupSet {
+	if root.GetName() == name {
+		return root
+	}
+	for _, child := range root.GetDirectSubgroupsSets() {
+		if found := findSubGroupSet(child, name); found != nil {
+			return found
+		}
+	}
+	return nil
 }
 
 func hasActiveAllocatedTasks(podSets map[string]*subgroup_info.PodSet) bool {
@@ -358,7 +382,8 @@ func hasTopologyRequiredConstraint(subGroup *subgroup_info.SubGroupInfo) bool {
 }
 
 func checkJobDomainFit(job *podgroup_info.PodGroupInfo, subGroup *subgroup_info.SubGroupInfo,
-	tasksResources *resource_info.Resource, tasksCount int, domain *DomainInfo) *common_info.TopologyFitError {
+	tasksResources resource_info.ResourceVector, tasksCount int, domain *DomainInfo,
+	vectorMap *resource_info.ResourceVectorMap, dbc *extendedresourcecache.ExtendedResourceCache) *common_info.TopologyFitError {
 	if domain.AllocatablePods != allocatablePodsNotSet {
 		if domain.AllocatablePods < tasksCount {
 			return common_info.NewTopologyFitError(
@@ -368,16 +393,17 @@ func checkJobDomainFit(job *podgroup_info.PodGroupInfo, subGroup *subgroup_info.
 		return nil
 	}
 
-	if getJobRatioToFreeResources(tasksResources, domain) > maxAllocatableTasksRatio {
+	jobRatio := getJobRatioToFreeResources(tasksResources, domain, vectorMap, dbc)
+	if !resource_info.LessOrEqualWithTolerance(jobRatio, maxAllocatableTasksRatio) {
 		err := common_info.NewTopologyInsufficientResourcesError(
-			job.Name, subGroup.GetName(), job.Namespace, string(domain.ID), tasksResources, domain.IdleOrReleasingResources)
+			job.Name, subGroup.GetName(), job.Namespace, string(domain.ID), tasksResources, domain.IdleOrReleasingVector, vectorMap)
 		return err
 	}
 	return nil
 }
 
 func (*topologyPlugin) calculateRelevantDomainLevels(
-	subGroup *subgroup_info.SubGroupInfo, topologyTree *Info,
+	subGroup *subgroup_info.SubGroupInfo, topologyTree *Info, lowestCommonDomainLevel DomainLevel,
 ) ([]DomainLevel, error) {
 	topologyConstraint := subGroup.GetTopologyConstraint()
 	requiredPlacement := DomainLevel(topologyConstraint.RequiredLevel)
@@ -387,8 +413,12 @@ func (*topologyPlugin) calculateRelevantDomainLevels(
 			subGroup.GetName(), topologyTree.Name)
 	}
 
-	foundRequiredLevel := false
-	foundPreferredLevel := false
+	if requiredPlacement == "" {
+		requiredPlacement = rootLevel
+	}
+	if preferredPlacement == "" {
+		preferredPlacement = requiredPlacement
+	}
 
 	levels := make([]DomainLevel, len(topologyTree.TopologyResource.Spec.Levels)+1)
 	levels[len(levels)-1] = rootLevel
@@ -396,29 +426,21 @@ func (*topologyPlugin) calculateRelevantDomainLevels(
 		levels[len(levels)-2-i] = DomainLevel(level.NodeLabel)
 	}
 
-	var relevantLevels []DomainLevel
-	for _, level := range levels {
-		if level == preferredPlacement {
-			foundPreferredLevel = true
-		}
-		if level == requiredPlacement {
-			foundRequiredLevel = true
-		}
-		if foundPreferredLevel || foundRequiredLevel {
-			relevantLevels = append(relevantLevels, level)
-		}
-		if foundRequiredLevel {
-			break
-		}
-	}
-
-	if requiredPlacement != "" && !foundRequiredLevel {
+	requiredIndex := slices.Index(levels, requiredPlacement)
+	preferredIndex := slices.Index(levels, preferredPlacement)
+	if requiredIndex < 0 {
 		return nil, newTopologyConstraintConfigError(subGroup, topologyTree, "required", requiredPlacement)
 	}
-	if preferredPlacement != "" && !foundPreferredLevel {
+	if preferredIndex < 0 || preferredIndex > requiredIndex {
 		return nil, newTopologyConstraintConfigError(subGroup, topologyTree, "preferred", preferredPlacement)
 	}
-	return relevantLevels, nil
+	boundaryIndex := slices.Index(levels, lowestCommonDomainLevel)
+	if boundaryIndex < 0 {
+		return nil, fmt.Errorf("lowest common domain level %q not found in topology %s", lowestCommonDomainLevel, topologyTree.Name)
+	}
+	start := min(preferredIndex, boundaryIndex)
+	end := min(requiredIndex, boundaryIndex)
+	return levels[start : end+1], nil
 }
 
 func newTopologyConstraintConfigError(subGroup *subgroup_info.SubGroupInfo, topologyTree *Info, placementType string, placementName DomainLevel) error {
@@ -437,32 +459,24 @@ func (*topologyPlugin) treeAllocatableCleanup(topologyTree *Info) {
 	for _, levelDomains := range topologyTree.DomainsByLevel {
 		for _, domain := range levelDomains {
 			domain.AllocatablePods = allocatablePodsNotSet
-			domain.IdleOrReleasingResources = resource_info.EmptyResource()
+			domain.IdleOrReleasingVector = resource_info.NewResourceVector(topologyTree.VectorMap)
 		}
 	}
-}
-
-func sortTreeFromRoot(tasks []*pod_info.PodInfo, root *DomainInfo, maxDepthLevel DomainLevel) {
-	tasksResources := resource_info.NewResource(0, 0, 0)
-	for _, task := range tasks {
-		tasksResources.AddResourceRequirements(task.ResReq)
-	}
-
-	sortTree(tasksResources, root, maxDepthLevel)
 }
 
 // sortTree recursively sorts the topology tree for bin-packing behavior.
 // Domains are sorted by AllocatablePods (ascending) to prioritize filling domains
 // with fewer available resources first, implementing a bin-packing strategy.
 // Within domains with equal AllocatablePods, sorts by ID for deterministic ordering.
-func sortTree(tasksResources *resource_info.Resource, root *DomainInfo, maxDepthLevel DomainLevel) {
+func sortTree(tasksResources resource_info.ResourceVector, root *DomainInfo, maxDepthLevel DomainLevel,
+	vectorMap *resource_info.ResourceVectorMap, dbc *extendedresourcecache.ExtendedResourceCache) {
 	if root == nil || maxDepthLevel == "" {
 		return
 	}
 
 	domainRatiosCache := make(map[DomainID]float64, len(root.Children))
 	for _, child := range root.Children {
-		domainRatiosCache[child.ID] = getJobRatioToFreeResources(tasksResources, child)
+		domainRatiosCache[child.ID] = getJobRatioToFreeResources(tasksResources, child, vectorMap, dbc)
 	}
 
 	slices.SortFunc(root.Children, func(i, j *DomainInfo) int {
@@ -479,37 +493,41 @@ func sortTree(tasksResources *resource_info.Resource, root *DomainInfo, maxDepth
 	}
 
 	for _, child := range root.Children {
-		sortTree(tasksResources, child, maxDepthLevel)
+		sortTree(tasksResources, child, maxDepthLevel, vectorMap, dbc)
 	}
 }
 
 // Returns a max ratio for all tasks resources to the free resources in the domain.
 // The higher the ratio, the more "packed" the domain will be after the job is allocated.
 // If the ratio is higher then 1, the domain will not be able to allocate the job.
-func getJobRatioToFreeResources(tasksResources *resource_info.Resource, domain *DomainInfo) float64 {
+func getJobRatioToFreeResources(tasksResources resource_info.ResourceVector, domain *DomainInfo,
+	vectorMap *resource_info.ResourceVectorMap, dbc *extendedresourcecache.ExtendedResourceCache) float64 {
 	dominantResourceRatio := 0.0
 
-	if tasksResources.LessEqual(resource_info.EmptyResource()) {
+	emptyVec := make(resource_info.ResourceVector, len(tasksResources))
+	if tasksResources.LessEqual(emptyVec) {
 		return dominantResourceRatio
 	}
 
-	if tasksResources.GPUs() > 0 {
-		dominantResourceRatio = math.Max(dominantResourceRatio,
-			tasksResources.GPUs()/domain.IdleOrReleasingResources.GPUs())
-	}
-
-	tasksResourcesList := tasksResources.ToResourceList()
-	freeDomainResourcesList := domain.IdleOrReleasingResources.ToResourceList()
-	for rName, taskResourceQuantity := range tasksResourcesList {
-		if taskResourceQuantity.Value() == 0 {
+	for i := 0; i < len(tasksResources); i++ {
+		taskVal := tasksResources.Get(i)
+		if taskVal <= 0 {
+			continue
+		}
+		if i == resource_info.PodsIndex {
+			continue
+		}
+		// Non-GPU DRA-backed resources are not tracked in domain vectors; the DRA
+		// allocator handles fit — skip them to avoid falsely rejecting domains.
+		if i != resource_info.GPUIndex && dbc != nil && dbc.GetDeviceClass(vectorMap.ResourceAt(i)) != nil {
 			continue
 		}
 		var resourceRatio float64
-		freeDomainResourceQuantity := freeDomainResourcesList[rName]
-		if freeDomainResourceQuantity.Value() == 0 {
-			resourceRatio = requiredResourceNotInDomainRatio // required resource doesn't exist in the domain
+		freeVal := domain.IdleOrReleasingVector.Get(i)
+		if freeVal <= 0 {
+			resourceRatio = requiredResourceNotInDomainRatio
 		} else {
-			resourceRatio = float64(taskResourceQuantity.Value()) / float64(freeDomainResourceQuantity.Value())
+			resourceRatio = taskVal / freeVal
 		}
 		dominantResourceRatio = math.Max(dominantResourceRatio, resourceRatio)
 	}
@@ -536,26 +554,19 @@ func sortDomainInfos(topologyTree *Info, domainInfos []*DomainInfo) []*DomainInf
 }
 
 // useRepresentorPodsAccounting checks if the tasks are using representor pods accounting.
-// If all the tasks are homogeneous, i.e. all the tasks have the same type of resource requirements, then use representor pods accounting (AllocatablePods).
-// If the tasks are heterogeneous, i.e. some of the tasks require resources that other tasks do not require,
+// If all the tasks are homogeneous, i.e. all the tasks have the same resource types and quantities, then use representor pods accounting (AllocatablePods).
+// If the tasks are heterogeneous, i.e. some of the tasks require different resource types or quantities,
 // then use the job resources sum to see if a domain can allocate the job.
 func useRepresentorPodsAccounting(tasks []*pod_info.PodInfo) bool {
-	extendedResources := map[v1.ResourceName]int{}
-	podsUsingGpu := 0
-	for _, task := range tasks {
-		for resourceName := range task.ResReq.BaseResource.ScalarResources() {
-			extendedResources[resourceName] += 1
-		}
-		if task.ResReq.GPUs() > 0 {
-			podsUsingGpu += 1
-		}
+	if len(tasks) == 0 {
+		return true
 	}
-	if podsUsingGpu != len(tasks) && podsUsingGpu != 0 {
-		return false
-	}
-	for _, count := range extendedResources {
-		if count != len(tasks) {
-			return false
+	request := tasks[0].ResReqVector
+	for _, task := range tasks[1:] {
+		for i := 0; i < max(len(request), len(task.ResReqVector)); i++ {
+			if request.Get(i) != task.ResReqVector.Get(i) {
+				return false
+			}
 		}
 	}
 	return true

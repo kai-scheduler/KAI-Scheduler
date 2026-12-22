@@ -1,0 +1,80 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+
+suite: test operator health probe port
+templates:
+  - services/operator.yaml
+tests:
+  - it: should listen and probe on 8081 by default
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "--health-probe-bind-address=:8081"
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            containerPort: 8081
+            name: probe
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.port
+          value: 8081
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.port
+          value: 8081
+
+  - it: should probe the port set in probeBindAddress
+    set:
+      operator.probeBindAddress: ":18081"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "--health-probe-bind-address=:18081"
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            containerPort: 18081
+            name: probe
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.port
+          value: 18081
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.port
+          value: 18081
+
+  - it: should probe the port when probeBindAddress has a host
+    set:
+      operator.probeBindAddress: "0.0.0.0:18081"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "--health-probe-bind-address=0.0.0.0:18081"
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            containerPort: 18081
+            name: probe
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.port
+          value: 18081
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.port
+          value: 18081
+
+  - it: should probe the port when probeBindAddress has an IPv6 host
+    set:
+      operator.probeBindAddress: "[::]:18081"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "--health-probe-bind-address=[::]:18081"
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            containerPort: 18081
+            name: probe
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.port
+          value: 18081
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.port
+          value: 18081

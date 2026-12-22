@@ -1,0 +1,127 @@
+# Copyright 2025 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+
+suite: test kaiConfigDeployer enabled configuration
+
+templates:
+  - hooks/post/kai-config-deployer/job.yaml
+  - hooks/post/kai-config-deployer/configmap.yaml
+  - hooks/post/kai-config-deployer/rbac.yaml
+tests:
+  - it: should render the deployer hook resources by default
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: hooks/post/kai-config-deployer/job.yaml
+      - hasDocuments:
+          count: 1
+        template: hooks/post/kai-config-deployer/configmap.yaml
+      - hasDocuments:
+          count: 3
+        template: hooks/post/kai-config-deployer/rbac.yaml
+
+  - it: should render the deployer hook resources when explicitly enabled
+    set:
+      kaiConfigDeployer.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: hooks/post/kai-config-deployer/job.yaml
+      - hasDocuments:
+          count: 1
+        template: hooks/post/kai-config-deployer/configmap.yaml
+      - hasDocuments:
+          count: 3
+        template: hooks/post/kai-config-deployer/rbac.yaml
+
+  - it: should not render the deployer hook resources when disabled
+    set:
+      kaiConfigDeployer.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: hooks/post/kai-config-deployer/job.yaml
+      - hasDocuments:
+          count: 0
+        template: hooks/post/kai-config-deployer/configmap.yaml
+      - hasDocuments:
+          count: 0
+        template: hooks/post/kai-config-deployer/rbac.yaml
+
+  - it: should not add ArgoCD annotations to the hook-applied kai-config manifest
+    asserts:
+      - notMatchRegex:
+          path: data["kai-config.yaml"]
+          pattern: argocd\.argoproj\.io
+        template: hooks/post/kai-config-deployer/configmap.yaml
+
+  - it: should not render the deployer hook resources in GitOps mode
+    set:
+      kaiConfigDeployer.enabled: false
+      kaiConfig.render: true
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: hooks/post/kai-config-deployer/job.yaml
+      - hasDocuments:
+          count: 0
+        template: hooks/post/kai-config-deployer/configmap.yaml
+      - hasDocuments:
+          count: 0
+        template: hooks/post/kai-config-deployer/rbac.yaml
+
+  - it: should apply the mounted kai-config manifest with the apply-config subcommand
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: ["apply-config", "--file=/manifest/kai-config.yaml"]
+        template: hooks/post/kai-config-deployer/job.yaml
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[0].mountPath
+          value: /manifest
+        template: hooks/post/kai-config-deployer/job.yaml
+
+  - it: should omit pod securityContext on the deployer Job by default
+    asserts:
+      - notExists:
+          path: spec.template.spec.securityContext
+        template: hooks/post/kai-config-deployer/job.yaml
+
+  - it: should apply global.podSecurityContext to the deployer Job
+    set:
+      global.podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+        template: hooks/post/kai-config-deployer/job.yaml
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 1000
+        template: hooks/post/kai-config-deployer/job.yaml
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 1000
+        template: hooks/post/kai-config-deployer/job.yaml
+
+  - it: should keep the OpenShift pod securityContext when openshift is set
+    set:
+      openshift: true
+      global.podSecurityContext:
+        runAsUser: 1000
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 10000
+        template: hooks/post/kai-config-deployer/job.yaml
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+        template: hooks/post/kai-config-deployer/job.yaml
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 10000
+        template: hooks/post/kai-config-deployer/job.yaml

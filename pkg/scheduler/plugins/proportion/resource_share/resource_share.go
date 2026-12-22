@@ -6,7 +6,7 @@ package resource_share
 import (
 	"math"
 
-	commonconstants "github.com/NVIDIA/KAI-scheduler/pkg/common/constants"
+	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
 type ResourceShare struct {
@@ -15,6 +15,7 @@ type ResourceShare struct {
 	MaxAllowed              float64
 	OverQuotaWeight         float64
 	Allocated               float64
+	Pipelined               float64 // Included in Allocated.
 	AllocatedNotPreemptible float64
 	Request                 float64
 	Usage                   float64
@@ -31,6 +32,7 @@ func (rs *ResourceShare) Clone() *ResourceShare {
 		MaxAllowed:              rs.MaxAllowed,
 		OverQuotaWeight:         rs.OverQuotaWeight,
 		Allocated:               rs.Allocated,
+		Pipelined:               rs.Pipelined,
 		AllocatedNotPreemptible: rs.AllocatedNotPreemptible,
 		Request:                 rs.Request,
 		Usage:                   rs.Usage,

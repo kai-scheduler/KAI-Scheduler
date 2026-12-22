@@ -14,8 +14,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	"github.com/NVIDIA/KAI-scheduler/pkg/common/constants"
-	"github.com/NVIDIA/KAI-scheduler/pkg/nodescaleadjuster/consts"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/nodescaleadjuster/consts"
+	"github.com/kai-scheduler/api/constants"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 const (
@@ -56,6 +57,16 @@ func CreateUnschedulablePodWithGpuMemory(name, namespace string, gpuMemory strin
 	return CreateUnschedulablePod(name, namespace, annotations)
 }
 
+func CreateUnschedulablePodWithNvFraction(name, namespace string, gpuMemory resource.Quantity, numDevices int) *corev1.Pod {
+	annotations := map[string]string{
+		resources.CalcGpuFractionAnnotationForContainer("c1"): gpuMemory.String(),
+	}
+	if numDevices > 1 {
+		annotations[constants.GpuFractionsNumDevices] = strconv.Itoa(numDevices)
+	}
+	return CreateUnschedulablePod(name, namespace, annotations)
+}
+
 func CreateUnschedulablePod(name, namespace string, annotations map[string]string) *corev1.Pod {
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
@@ -65,6 +76,11 @@ func CreateUnschedulablePod(name, namespace string, annotations map[string]strin
 		},
 		Spec: corev1.PodSpec{
 			SchedulerName: SchedulerName,
+			Containers: []corev1.Container{
+				{
+					Name: "c1",
+				},
+			},
 		},
 		Status: corev1.PodStatus{
 			Phase: corev1.PodPending,
@@ -80,8 +96,30 @@ func CreateUnschedulablePod(name, namespace string, annotations map[string]strin
 	return pod
 }
 
+func CreatePendingFractionPod(name, namespace string, fractionValue string, numDevices int) *corev1.Pod {
+	annotations := map[string]string{
+		constants.GpuFraction: fractionValue,
+	}
+	if numDevices > 1 {
+		annotations[constants.GpuFractionsNumDevices] = strconv.Itoa(numDevices)
+	}
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        name,
+			Namespace:   namespace,
+			Annotations: annotations,
+		},
+		Spec: corev1.PodSpec{
+			SchedulerName: SchedulerName,
+		},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodPending,
+		},
+	}
+}
+
 func CreateScalingPod(unschedulablePodNamespace, unschedulablePodName string, numDevices int) *corev1.Pod {
-	name := fmt.Sprintf("%s-%s", unschedulablePodNamespace, unschedulablePodName)
+	name := fmt.Sprintf("scaling.%s.%s", unschedulablePodNamespace, unschedulablePodName)
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      name,
@@ -96,10 +134,10 @@ func CreateScalingPod(unschedulablePodNamespace, unschedulablePodName string, nu
 				{
 					Resources: corev1.ResourceRequirements{
 						Requests: corev1.ResourceList{
-							constants.GpuResource: *resource.NewQuantity(int64(numDevices), resource.DecimalSI),
+							constants.NvidiaGpuResource: *resource.NewQuantity(int64(numDevices), resource.DecimalSI),
 						},
 						Limits: corev1.ResourceList{
-							constants.GpuResource: *resource.NewQuantity(int64(numDevices), resource.DecimalSI),
+							constants.NvidiaGpuResource: *resource.NewQuantity(int64(numDevices), resource.DecimalSI),
 						},
 					},
 				},

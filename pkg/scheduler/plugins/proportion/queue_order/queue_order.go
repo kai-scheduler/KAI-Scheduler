@@ -4,10 +4,11 @@
 package queue_order
 
 import (
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/podgroup_info"
-	rs "github.com/NVIDIA/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_share"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/plugins/proportion/utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	rs "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_share"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/utils"
 )
 
 const (
@@ -16,14 +17,52 @@ const (
 	equalPrioritization = 0
 )
 
+func quantifyJobInitResources(
+	jobInfo *podgroup_info.PodGroupInfo,
+	subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn,
+	minNodeGPUMemory *int64,
+) rs.ResourceQuantities {
+	if jobInfo == nil {
+		return rs.EmptyResourceQuantities()
+	}
+	return utils.QuantifyVector(jobInitResources(jobInfo, subGroupOrderFn, taskOrderFn, minNodeGPUMemory), jobInfo.VectorMap)
+}
+
+func jobInitResources(
+	jobInfo *podgroup_info.PodGroupInfo,
+	subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn,
+	minNodeGPUMemory *int64,
+) resource_info.ResourceVector {
+	if jobInfo == nil {
+		return nil
+	}
+	return podgroup_info.GetTasksToAllocateInitResourceVector(
+		jobInfo, subGroupOrderFn, taskOrderFn, podgroup_info.PartialTaskAllocation, minNodeGPUMemory,
+	)
+}
+
 func GetQueueOrderResult(
 	lQueue *rs.QueueAttributes, rQueue *rs.QueueAttributes,
 	lJobInfo, rJobInfo *podgroup_info.PodGroupInfo,
 	lVictims, rVictims []*podgroup_info.PodGroupInfo,
 	subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn,
-	totalResources rs.ResourceQuantities, minNodeGPUMemory int64,
+	totalResources rs.ResourceQuantities, minNodeGPUMemory *int64,
+	queuePriorityInQuotaReclaim bool,
 ) int {
 	var result int
+
+	if queuePriorityInQuotaReclaim {
+		// When the in-quota queue priority reclaim strategy is enabled and both queues would stay
+		// within their deserved quota with the candidate job, priority decides before the starvation
+		// checks below - otherwise a lower priority queue's in-quota job could keep a higher priority
+		// queue's in-quota job waiting.
+		result := prioritizeBasedOnPriorityIfBothQueuesInQuota(
+			lQueue, lJobInfo, rQueue, rJobInfo, subGroupOrderFn, taskOrderFn, minNodeGPUMemory)
+		if result != equalPrioritization {
+			return result
+		}
+	}
+
 	// queues that are currently utilize more than their fair share will be ordered after queues that are under utilize their fair share (based on api.LessFn)
 	result = prioritizeUnderUtilized(lQueue, rQueue)
 	if result != equalPrioritization {
@@ -85,8 +124,8 @@ func prioritizePrioritized(lQueue *rs.QueueAttributes, rQueue *rs.QueueAttribute
 }
 
 func prioritizeUnderUtilized(lQueue *rs.QueueAttributes, rQueue *rs.QueueAttributes) int {
-	lOverUtilized := lQueue.GetFairShare().Less(lQueue.GetAllocatedShare())
-	rOverUtilized := rQueue.GetFairShare().Less(rQueue.GetAllocatedShare())
+	lOverUtilized := lQueue.FairShareLessThanAllocated()
+	rOverUtilized := rQueue.FairShareLessThanAllocated()
 
 	if !lOverUtilized && rOverUtilized {
 		return lQueuePrioritized
@@ -101,20 +140,13 @@ func prioritizeUnderUtilized(lQueue *rs.QueueAttributes, rQueue *rs.QueueAttribu
 
 func prioritizeUnderQuotaWithJob(lQueue, rQueue *rs.QueueAttributes,
 	lJobInfo, rJobInfo *podgroup_info.PodGroupInfo,
-	subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn, minNodeGPUMemory int64) int {
+	subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn, minNodeGPUMemory *int64) int {
 
-	lAllocatedWithJob := lQueue.GetAllocatedShare()
-	lJobRequirements := utils.QuantifyResource(
-		podgroup_info.GetTasksToAllocateInitResource(lJobInfo, subGroupOrderFn, taskOrderFn, false, minNodeGPUMemory))
-	lAllocatedWithJob.Add(lJobRequirements)
+	lResources := jobInitResources(lJobInfo, subGroupOrderFn, taskOrderFn, minNodeGPUMemory)
+	rResources := jobInitResources(rJobInfo, subGroupOrderFn, taskOrderFn, minNodeGPUMemory)
 
-	rAllocatedWithJob := rQueue.GetAllocatedShare()
-	rJobRequirements := utils.QuantifyResource(
-		podgroup_info.GetTasksToAllocateInitResource(rJobInfo, subGroupOrderFn, taskOrderFn, false, minNodeGPUMemory))
-	rAllocatedWithJob.Add(rJobRequirements)
-
-	lStarved := lAllocatedWithJob.LessEqual(lQueue.GetDeservedShare())
-	rStarved := rAllocatedWithJob.LessEqual(rQueue.GetDeservedShare())
+	lStarved := lQueue.AllocatedPlusResourcesLessEqualDeserved(lResources, jobVectorMap(lJobInfo))
+	rStarved := rQueue.AllocatedPlusResourcesLessEqualDeserved(rResources, jobVectorMap(rJobInfo))
 
 	if lStarved && !rStarved {
 		return lQueuePrioritized
@@ -127,20 +159,48 @@ func prioritizeUnderQuotaWithJob(lQueue, rQueue *rs.QueueAttributes,
 	return equalPrioritization
 }
 
+// prioritizeBasedOnPriorityIfBothQueuesInQuota returns priority ordering only when both queues
+// would remain within their deserved quota after adding their candidate job; otherwise it defers
+// to the caller's existing starvation-based ordering.
+func prioritizeBasedOnPriorityIfBothQueuesInQuota(
+	lQueue *rs.QueueAttributes, lJobInfo *podgroup_info.PodGroupInfo,
+	rQueue *rs.QueueAttributes, rJobInfo *podgroup_info.PodGroupInfo,
+	subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn, minNodeGPUMemory *int64) int {
+	lInQuota := queuesInQuotaWithJob(lQueue, lJobInfo, subGroupOrderFn, taskOrderFn, minNodeGPUMemory)
+	if !lInQuota {
+		return equalPrioritization
+	}
+	rInQuota := queuesInQuotaWithJob(rQueue, rJobInfo, subGroupOrderFn, taskOrderFn, minNodeGPUMemory)
+	if !rInQuota {
+		return equalPrioritization
+	}
+
+	return prioritizePrioritized(lQueue, rQueue)
+}
+
+// queuesInQuotaWithJob returns true when the queue would remain within its deserved quota after adding its candidate job.
+func queuesInQuotaWithJob(queue *rs.QueueAttributes, jobInfo *podgroup_info.PodGroupInfo, subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn, minNodeGPUMemory *int64) bool {
+	resources := jobInitResources(jobInfo, subGroupOrderFn, taskOrderFn, minNodeGPUMemory)
+	return queue.AllocatedPlusResourcesLessEqualDeserved(resources, jobVectorMap(jobInfo))
+}
+
+func jobVectorMap(jobInfo *podgroup_info.PodGroupInfo) *resource_info.ResourceVectorMap {
+	if jobInfo == nil {
+		return nil
+	}
+	return jobInfo.VectorMap
+}
+
 func penalizeZeroShareWithJob(
 	lQueue *rs.QueueAttributes, rQueue *rs.QueueAttributes,
 	lJobInfo, rJobInfo *podgroup_info.PodGroupInfo,
-	subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn, minNodeGPUMemory int64,
+	subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn, minNodeGPUMemory *int64,
 ) int {
 	lAllocatedWithJob := lQueue.GetAllocatedShare()
-	lJobRequirements := utils.QuantifyResource(
-		podgroup_info.GetTasksToAllocateInitResource(lJobInfo, subGroupOrderFn, taskOrderFn, false, minNodeGPUMemory))
-	lAllocatedWithJob.Add(lJobRequirements)
+	lAllocatedWithJob.Add(quantifyJobInitResources(lJobInfo, subGroupOrderFn, taskOrderFn, minNodeGPUMemory))
 
 	rAllocatedWithJob := rQueue.GetAllocatedShare()
-	rJobRequirements := utils.QuantifyResource(
-		podgroup_info.GetTasksToAllocateInitResource(rJobInfo, subGroupOrderFn, taskOrderFn, false, minNodeGPUMemory))
-	rAllocatedWithJob.Add(rJobRequirements)
+	rAllocatedWithJob.Add(quantifyJobInitResources(rJobInfo, subGroupOrderFn, taskOrderFn, minNodeGPUMemory))
 
 	lQueueViolation := false
 	for _, resource := range rs.AllResources {
@@ -184,7 +244,7 @@ func prioritizeSmallerResourceShare(
 	lJobInfo, rJobInfo *podgroup_info.PodGroupInfo,
 	lVictims, rVictims []*podgroup_info.PodGroupInfo,
 	subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn,
-	totalResources rs.ResourceQuantities, minNodeGPUMemory int64,
+	totalResources rs.ResourceQuantities, minNodeGPUMemory *int64,
 ) int {
 	lShare := calculateDominantResourceShareWithJob(lQueue, lJobInfo, lVictims, subGroupOrderFn, taskOrderFn, totalResources, minNodeGPUMemory)
 	rShare := calculateDominantResourceShareWithJob(rQueue, rJobInfo, rVictims, subGroupOrderFn, taskOrderFn, totalResources, minNodeGPUMemory)
@@ -243,12 +303,11 @@ func calculateDominantResourceShareWithJob(
 	queueAttributes *rs.QueueAttributes, jobInfo *podgroup_info.PodGroupInfo,
 	victims []*podgroup_info.PodGroupInfo,
 	subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn, totalResources rs.ResourceQuantities,
-	minNodeGPUMemory int64,
+	minNodeGPUMemory *int64,
 ) float64 {
 	allocatedShare := queueAttributes.GetAllocatedShare()
 
-	jobResources := podgroup_info.GetTasksToAllocateInitResource(jobInfo, subGroupOrderFn, taskOrderFn, false, minNodeGPUMemory)
-	initResQuantities := utils.QuantifyResource(jobResources)
+	initResQuantities := quantifyJobInitResources(jobInfo, subGroupOrderFn, taskOrderFn, minNodeGPUMemory)
 
 	for _, resource := range rs.AllResources {
 		resourceShare := queueAttributes.ResourceShare(resource)
@@ -256,9 +315,10 @@ func calculateDominantResourceShareWithJob(
 	}
 
 	for _, victim := range victims {
+		victimQuantities := utils.QuantifyVector(victim.AllocatedVector, victim.VectorMap)
 		for _, resource := range rs.AllResources {
 			resourceShare := queueAttributes.ResourceShare(resource)
-			resourceShare.Allocated -= utils.QuantifyResource(victim.Allocated)[resource]
+			resourceShare.Allocated -= victimQuantities[resource]
 		}
 	}
 

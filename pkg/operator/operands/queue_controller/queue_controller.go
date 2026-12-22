@@ -10,8 +10,8 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kaiv1 "github.com/NVIDIA/KAI-scheduler/pkg/apis/kai/v1"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/common"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 )
 
 type QueueController struct {
@@ -49,6 +49,7 @@ func (q *QueueController) DesiredState(
 			return []client.Object{queueSecret[0]}, nil
 		},
 		q.deploymentForKAIConfig,
+		q.podDisruptionBudgetForKAIConfig,
 		q.serviceAccountForKAIConfig,
 		q.serviceForKAIConfig,
 		crdForKAIConfig,
@@ -61,6 +62,10 @@ func (q *QueueController) DesiredState(
 			return nil, err
 		}
 		objects = append(objects, obj...)
+	}
+
+	if vpa := common.BuildVPAFromObjects(kaiConfig.Spec.QueueController.VPA, objects, kaiConfig.Spec.Namespace); vpa != nil {
+		objects = append(objects, vpa)
 	}
 
 	q.lastDesiredState = objects

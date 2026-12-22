@@ -4,12 +4,12 @@
 package nominatednode
 
 import (
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/node_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/framework"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/log"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/plugins/scores"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/scores"
 )
 
 type nominatedNodeNamePlugin struct{}
@@ -33,9 +33,11 @@ func (nnp *nominatedNodeNamePlugin) nodeOrderFn() api.NodeOrderFn {
 			score = scores.NominatedNode
 		}
 
-		log.InfraLogger.V(7).Infof(
-			"Estimating Task: <%v/%v> Job: <%v> for node: <%s>. Pod nomindated node name: <%s>. Score: %f",
-			task.Namespace, task.Name, task.Job, node.Name, task.Pod.Status.NominatedNodeName, score)
+		log.InfraLogger.V(7).Do(func() {
+			log.InfraLogger.Infof(
+				"Estimating Task: <%v/%v> Job: <%v> for node: <%s>. Pod nomindated node name: <%s>. Score: %f",
+				task.Namespace, task.Name, task.Job, node.Name, task.Pod.Status.NominatedNodeName, score)
+		})
 		return score, nil
 	}
 }

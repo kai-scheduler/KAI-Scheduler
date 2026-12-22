@@ -21,14 +21,14 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kaiv1alpha1 "github.com/NVIDIA/KAI-scheduler/pkg/apis/kai/v1alpha1"
-	kaiv1alpha2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	schedulingv2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v2"
-	schedulingv2alpha2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	"github.com/NVIDIA/KAI-scheduler/pkg/common/constants"
-	"github.com/NVIDIA/KAI-scheduler/pkg/env-tests/dynamicresource"
-	"github.com/NVIDIA/KAI-scheduler/pkg/env-tests/scheduler"
-	"github.com/NVIDIA/KAI-scheduler/pkg/env-tests/utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/dynamicresource"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/scheduler"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/utils"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
+	kaiv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	schedulingv2 "github.com/kai-scheduler/api/scheduling/v2"
+	schedulingv2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 var _ = Describe("Scheduler", Ordered, func() {
@@ -107,7 +107,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 			// Create your pod as before
 			testPod := utils.CreatePodObject(testNamespace.Name, "test-pod", corev1.ResourceRequirements{
 				Limits: corev1.ResourceList{
-					constants.GpuResource: resource.MustParse("1"),
+					constants.NvidiaGpuResource: resource.MustParse("1"),
 				},
 			})
 			Expect(ctrlClient.Create(ctx, testPod)).To(Succeed(), "Failed to create test pod")
@@ -136,7 +136,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 		It("Should allow optional projected configmap references", func(ctx context.Context) {
 			testPod := utils.CreatePodObject(testNamespace.Name, "test-pod-optional-configmap", corev1.ResourceRequirements{
 				Limits: corev1.ResourceList{
-					constants.GpuResource: resource.MustParse("1"),
+					constants.NvidiaGpuResource: resource.MustParse("1"),
 				},
 			})
 			testPod.Spec.Containers[0].VolumeMounts = []corev1.VolumeMount{
@@ -187,7 +187,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 			// Create your pod as before
 			testPod := utils.CreatePodObject(testNamespace.Name, "test-pod", corev1.ResourceRequirements{
 				Limits: corev1.ResourceList{
-					constants.GpuResource: resource.MustParse("1"),
+					constants.NvidiaGpuResource: resource.MustParse("1"),
 				},
 			})
 			testPod.Spec.SchedulingGates = []corev1.PodSchedulingGate{
@@ -242,7 +242,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 		It("Should respect scheduling gates - podgroup", func(ctx context.Context) {
 			testPod1 := utils.CreatePodObject(testNamespace.Name, "test-pod-1", corev1.ResourceRequirements{
 				Limits: corev1.ResourceList{
-					constants.GpuResource: resource.MustParse("1"),
+					constants.NvidiaGpuResource: resource.MustParse("1"),
 				},
 			})
 			testPod1.Spec.SchedulingGates = []corev1.PodSchedulingGate{
@@ -254,7 +254,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 
 			testPod2 := utils.CreatePodObject(testNamespace.Name, "test-pod-2", corev1.ResourceRequirements{
 				Limits: corev1.ResourceList{
-					constants.GpuResource: resource.MustParse("1"),
+					constants.NvidiaGpuResource: resource.MustParse("1"),
 				},
 			})
 			testPod2.Spec.SchedulingGates = []corev1.PodSchedulingGate{
@@ -317,7 +317,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 			// Create your pod as before
 			testPod := utils.CreatePodObject(testNamespace.Name, "test-pod", corev1.ResourceRequirements{
 				Limits: corev1.ResourceList{
-					constants.GpuResource: resource.MustParse("999"),
+					constants.NvidiaGpuResource: resource.MustParse("999"),
 				},
 			})
 			Expect(ctrlClient.Create(ctx, testPod)).To(Succeed(), "Failed to create test pod")
@@ -372,7 +372,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 			var podgroup schedulingv2alpha2.PodGroup
 			Expect(ctrlClient.Get(ctx, client.ObjectKey{Name: "test-podgroup", Namespace: testNamespace.Name}, &podgroup)).
 				To(Succeed(), "Failed to get test podgroup")
-			podgroup.Status.Pending = 42
+			podgroup.Status.Conditions = []schedulingv2alpha2.PodGroupCondition{{Type: "test"}}
 			err = ctrlClient.Status().Update(ctx, &podgroup)
 			Expect(err).To(HaveOccurred(), "Expected to fail to update podgroup status")
 
@@ -638,7 +638,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 		It("Schedule pods with rack topology constraints", func(ctx context.Context) {
 			// schedule a single gpu pod outside of the topology to try and "pull" the topology constraint workload pods outside of a valid rack
 			binPackingPullPod := utils.CreatePodObject(testNamespace.Name, "bin-packing-pull-pod", corev1.ResourceRequirements{
-				Limits: corev1.ResourceList{constants.GpuResource: resource.MustParse("1")},
+				Limits: corev1.ResourceList{constants.NvidiaGpuResource: resource.MustParse("1")},
 			})
 			binPackingPullPod.Spec.NodeSelector = map[string]string{
 				hostnameLabelKey: "test-node",
@@ -649,10 +649,10 @@ var _ = Describe("Scheduler", Ordered, func() {
 
 			singlePodResourceRequirements := corev1.ResourceRequirements{
 				Limits: corev1.ResourceList{
-					constants.GpuResource: resource.MustParse(fmt.Sprintf("%d", gpusPerNode-1)),
+					constants.NvidiaGpuResource: resource.MustParse(fmt.Sprintf("%d", gpusPerNode-1)),
 				},
 				Requests: corev1.ResourceList{
-					constants.GpuResource: resource.MustParse(fmt.Sprintf("%d", gpusPerNode-1)),
+					constants.NvidiaGpuResource: resource.MustParse(fmt.Sprintf("%d", gpusPerNode-1)),
 				},
 			}
 

@@ -10,20 +10,27 @@ import (
 	"testing"
 	"time"
 
+	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	"github.com/spf13/pflag"
 
-	"github.com/NVIDIA/KAI-scheduler/cmd/scheduler/app/options"
-	kaiv1 "github.com/NVIDIA/KAI-scheduler/pkg/apis/kai/v1"
-	kaiprometheus "github.com/NVIDIA/KAI-scheduler/pkg/apis/kai/v1/prometheus"
-	kaiv1qc "github.com/NVIDIA/KAI-scheduler/pkg/apis/kai/v1/queue_controller"
-	kaiv1scheduler "github.com/NVIDIA/KAI-scheduler/pkg/apis/kai/v1/scheduler"
-	usagedbapi "github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/conf"
+	"github.com/kai-scheduler/KAI-scheduler/cmd/scheduler/app/options"
+	operatorcommon "github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common"
+	usagedbapi "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
+	kaiprometheus "github.com/kai-scheduler/api/kai/v1/prometheus"
+	kaiv1qc "github.com/kai-scheduler/api/kai/v1/queue_controller"
+	kaiv1scheduler "github.com/kai-scheduler/api/kai/v1/scheduler"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -134,8 +141,10 @@ func TestDeploymentForShard(t *testing.T) {
 			deploy, ok := deployment.(*appsv1.Deployment)
 			require.True(t, ok, "Expected *appsv1.Deployment")
 
-			assert.Equal(t, deploymentName(tt.config, tt.shard), deploy.Name)
+			assert.Equal(t, DeploymentName(tt.config, tt.shard), deploy.Name)
 			assert.Equal(t, tt.config.Spec.Namespace, deploy.Namespace)
+			assert.Equal(t, operatorcommon.OperatorManagedByLabelValue,
+				deploy.Labels[operatorcommon.OperatorManagedByLabelKey])
 
 			container := deploy.Spec.Template.Spec.Containers[0]
 			args := container.Args
@@ -151,6 +160,36 @@ func TestDeploymentForShard(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDeploymentForShardGoMemLimit(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewClientBuilder().Build()
+	config := &kaiv1.Config{Spec: kaiv1.ConfigSpec{
+		Global:    &kaiv1.GlobalConfig{},
+		Namespace: "default",
+		Scheduler: &kaiv1scheduler.Scheduler{},
+	}}
+	config.Spec.SetDefaultsWhereNeeded()
+	shard := &kaiv1.SchedulingShard{Spec: kaiv1.SchedulingShardSpec{
+		GoMemLimitRatio: ptr.To(0.85),
+		GoMemLimit:      ptr.To(resource.MustParse("6Gi")),
+	}}
+
+	deployment, err := NewSchedulerForShard(shard).deploymentForShard(ctx, client, config, shard)
+	require.NoError(t, err)
+	container := deployment.(*appsv1.Deployment).Spec.Template.Spec.Containers[0]
+	assert.Equal(t, []corev1.EnvVar{
+		{Name: "GOGC", Value: "400"},
+		{Name: goMemLimitRatioEnv, Value: "0.85"},
+		{
+			Name: "NAMESPACE",
+			ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{
+				FieldPath: "metadata.namespace",
+			}},
+		},
+		{Name: "GOMEMLIMIT", Value: "6442450944"},
+	}, container.Env)
 }
 
 func TestValidateJobDepthMap(t *testing.T) {
@@ -197,6 +236,104 @@ func TestValidateJobDepthMap(t *testing.T) {
 			err := validateJobDepthMap(tt.shard, innerConfig, tt.actions)
 			if tt.expectError {
 				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestValidateScenarioSearchBudgets(t *testing.T) {
+	tests := []struct {
+		name        string
+		config      *kaiv1.ScenarioSearchBudgets
+		expectError bool
+		errorText   []string
+	}{
+		{
+			name:        "nil config",
+			config:      nil,
+			expectError: false,
+		},
+		{
+			name: "valid config allows defaults for disabled consolidation",
+			config: &kaiv1.ScenarioSearchBudgets{
+				MaxActionSearchDuration: map[string]metav1.Duration{
+					constants.ActionDefault:       scenarioSearchDuration("1s"),
+					constants.ActionReclaim:       scenarioSearchDuration("2s"),
+					constants.ActionPreempt:       scenarioSearchDuration("1s"),
+					constants.ActionConsolidation: scenarioSearchDuration("1s"),
+				},
+				MaxJobSearchDuration: scenarioSearchDurationPtr("250ms"),
+				MinJobSearchDuration: scenarioSearchDurationPtr("0s"),
+				MaxGeneratorSearchDuration: map[string]metav1.Duration{
+					constants.ActionDefault:                scenarioSearchDuration("250ms"),
+					constants.GeneratorNodeLocalGreedy:     scenarioSearchDuration("50ms"),
+					constants.GeneratorMultiNodeGang:       scenarioSearchDuration("250ms"),
+					"PluginProvidedGeneratorFromScheduler": scenarioSearchDuration("1s"),
+				},
+			},
+			expectError: false,
+		},
+		{
+			name: "invalid action budget key",
+			config: &kaiv1.ScenarioSearchBudgets{
+				MaxActionSearchDuration: map[string]metav1.Duration{"allocate": scenarioSearchDuration("1s")},
+			},
+			expectError: true,
+			errorText: []string{
+				"maxActionSearchDuration",
+				"allocate",
+				"valid action keys: default, reclaim, preempt, consolidation",
+			},
+		},
+		{
+			name: "negative duration",
+			config: &kaiv1.ScenarioSearchBudgets{
+				MaxGeneratorSearchDuration: map[string]metav1.Duration{
+					constants.GeneratorNodeLocalGreedy: scenarioSearchDuration("-1s"),
+				},
+			},
+			expectError: true,
+		},
+		{
+			name: "min job budget must be less than max job budget",
+			config: &kaiv1.ScenarioSearchBudgets{
+				MaxJobSearchDuration: scenarioSearchDurationPtr("100ms"),
+				MinJobSearchDuration: scenarioSearchDurationPtr("100ms"),
+			},
+			expectError: true,
+		},
+		{
+			name: "zero max job budget disables min max ordering",
+			config: &kaiv1.ScenarioSearchBudgets{
+				MaxJobSearchDuration: scenarioSearchDurationPtr("0s"),
+				MinJobSearchDuration: scenarioSearchDurationPtr("1s"),
+			},
+			expectError: false,
+		},
+		{
+			name: "zero duration map values are valid explicit budgets",
+			config: &kaiv1.ScenarioSearchBudgets{
+				MaxActionSearchDuration: map[string]metav1.Duration{
+					constants.ActionReclaim: scenarioSearchDuration("0s"),
+				},
+				MaxGeneratorSearchDuration: map[string]metav1.Duration{
+					constants.GeneratorNodeLocalGreedy: scenarioSearchDuration("0s"),
+				},
+			},
+			expectError: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateScenarioSearchBudgets(tt.config)
+			if tt.expectError {
+				require.Error(t, err)
+				for _, expectedText := range tt.errorText {
+					assert.Contains(t, err.Error(), expectedText)
+				}
 			} else {
 				require.NoError(t, err)
 			}
@@ -273,6 +410,109 @@ func TestBuildArgsList(t *testing.T) {
 				"metrics-namespace": "monitoring",
 			},
 			notExpected: []string{"leader-elect"},
+		},
+		{
+			name: "with deferred resize preemption from shard args",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName: ptr.To("test-scheduler"),
+					},
+					Namespace: "kai-system",
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(1)),
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					Args: map[string]string{
+						"deferred-resize-preemption": "true",
+					},
+				},
+			},
+			expected: map[string]string{
+				"scheduler-conf":             "config.yaml",
+				"scheduler-name":             "test-scheduler",
+				"namespace":                  "kai-system",
+				"deferred-resize-preemption": "true",
+			},
+		},
+		{
+			name: "with json logging",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName: ptr.To("test-scheduler"),
+						JSONLog:       ptr.To(true),
+					},
+					Namespace: "kai-system",
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(1)),
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{},
+			},
+			expected: map[string]string{
+				"scheduler-conf": "config.yaml",
+				"scheduler-name": "test-scheduler",
+				"namespace":      "kai-system",
+				"log-json":       "true",
+			},
+		},
+		{
+			name: "with gpu sharing mode from global config",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName:  ptr.To("test-scheduler"),
+						GpuSharingMode: ptr.To(kaiv1common.GpuSharingModeNvFractions),
+					},
+					Namespace: "kai-system",
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(1)),
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{},
+			},
+			expected: map[string]string{
+				"scheduler-conf":   "config.yaml",
+				"scheduler-name":   "test-scheduler",
+				"namespace":        "kai-system",
+				"gpu-sharing-mode": "NvFractions",
+			},
+		},
+		{
+			name: "listen-address uses scheduler service targetPort",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Global: &kaiv1.GlobalConfig{
+						SchedulerName: ptr.To("test-scheduler"),
+					},
+					Namespace: "kai-system",
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(2)),
+						SchedulerService: &kaiv1scheduler.Service{
+							Port:       ptr.To(9090),
+							TargetPort: ptr.To(8080),
+						},
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{},
+			},
+			expected: map[string]string{
+				"scheduler-conf": "config.yaml",
+				"scheduler-name": "test-scheduler",
+				"namespace":      "kai-system",
+				"listen-address": ":8080",
+				"leader-elect":   "true",
+			},
 		},
 	}
 
@@ -357,12 +597,15 @@ tiers:
   - name: minruntime
   - name: topology
   - name: snapshot
+  - name: sg-nodelocalgreedy
+  - name: sg-multinodegang
   - name: gpupack
   - name: nodeplacement
     arguments:
       cpu: binpack
       gpu: binpack
-  - name: gpusharingorder`,
+  - name: gpusharingorder
+  - name: backgroundpods`,
 			},
 		},
 		{
@@ -409,11 +652,14 @@ tiers:
   - name: minruntime
   - name: topology
   - name: snapshot
+  - name: sg-nodelocalgreedy
+  - name: sg-multinodegang
   - name: gpuspread
   - name: nodeplacement
     arguments:
       cpu: binpack
-      gpu: spread`,
+      gpu: spread
+  - name: backgroundpods`,
 			},
 		},
 		{
@@ -435,6 +681,334 @@ tiers:
 			expectedErr: true,
 		},
 		{
+			name: "scenario search budget configuration",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(1)),
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					PlacementStrategy: &kaiv1.PlacementStrategy{
+						GPU: ptr.To(binpackStrategy),
+						CPU: ptr.To(binpackStrategy),
+					},
+					ScenarioSearchBudgets: &kaiv1.ScenarioSearchBudgets{
+						MaxActionSearchDuration: map[string]metav1.Duration{
+							constants.ActionReclaim: scenarioSearchDuration("3s"),
+						},
+						MaxJobSearchDuration: scenarioSearchDurationPtr("500ms"),
+						MinJobSearchDuration: scenarioSearchDurationPtr("50ms"),
+						MaxGeneratorSearchDuration: map[string]metav1.Duration{
+							constants.GeneratorNodeLocalGreedy: scenarioSearchDuration("75ms"),
+						},
+					},
+				},
+			},
+			expected: map[string]string{
+				"config.yaml": `actions: allocate,consolidation,reclaim,preempt,stalegangeviction
+scenarioSearchBudgets:
+  maxActionSearchDuration:
+    default: 5m
+    reclaim: 3s
+  maxGeneratorSearchDuration:
+    MultiNodeGang: 2m
+    NodeLocalGreedy: 75ms
+    default: 2m
+  maxJobSearchDuration: 500ms
+  minJobSearchDuration: 50ms
+tiers:
+- plugins:
+  - name: predicates
+  - name: proportion
+  - name: priority
+  - name: nodeavailability
+  - name: resourcetype
+  - name: podaffinity
+  - name: elastic
+  - name: kubeflow
+  - name: ray
+  - name: subgrouporder
+  - name: taskorder
+  - name: nominatednode
+  - name: dynamicresources
+  - name: minruntime
+  - name: topology
+  - name: snapshot
+  - name: sg-nodelocalgreedy
+  - name: sg-multinodegang
+  - name: gpupack
+  - name: nodeplacement
+    arguments:
+      cpu: binpack
+      gpu: binpack
+  - name: gpusharingorder
+  - name: backgroundpods`,
+			},
+		},
+		{
+			name: "plugin disable: elastic disabled via override",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(1)),
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					PlacementStrategy: &kaiv1.PlacementStrategy{
+						GPU: ptr.To(binpackStrategy),
+						CPU: ptr.To(binpackStrategy),
+					},
+					Plugins: map[string]kaiv1.PluginConfig{
+						"elastic": {Enabled: ptr.To(false)},
+					},
+				},
+			},
+			expected: map[string]string{
+				"config.yaml": `actions: allocate,consolidation,reclaim,preempt,stalegangeviction
+tiers:
+- plugins:
+  - name: predicates
+  - name: proportion
+  - name: priority
+  - name: nodeavailability
+  - name: resourcetype
+  - name: podaffinity
+  - name: kubeflow
+  - name: ray
+  - name: subgrouporder
+  - name: taskorder
+  - name: nominatednode
+  - name: dynamicresources
+  - name: minruntime
+  - name: topology
+  - name: snapshot
+  - name: sg-nodelocalgreedy
+  - name: sg-multinodegang
+  - name: gpupack
+  - name: nodeplacement
+    arguments:
+      cpu: binpack
+      gpu: binpack
+  - name: gpusharingorder
+  - name: backgroundpods`,
+			},
+		},
+		{
+			name: "action disable: consolidation disabled via override",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(1)),
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					PlacementStrategy: &kaiv1.PlacementStrategy{
+						GPU: ptr.To(binpackStrategy),
+						CPU: ptr.To(binpackStrategy),
+					},
+					Actions: map[string]kaiv1.ActionConfig{
+						"consolidation": {Enabled: ptr.To(false)},
+					},
+				},
+			},
+			expected: map[string]string{
+				"config.yaml": `actions: allocate,reclaim,preempt,stalegangeviction
+tiers:
+- plugins:
+  - name: predicates
+  - name: proportion
+  - name: priority
+  - name: nodeavailability
+  - name: resourcetype
+  - name: podaffinity
+  - name: elastic
+  - name: kubeflow
+  - name: ray
+  - name: subgrouporder
+  - name: taskorder
+  - name: nominatednode
+  - name: dynamicresources
+  - name: minruntime
+  - name: topology
+  - name: snapshot
+  - name: sg-nodelocalgreedy
+  - name: sg-multinodegang
+  - name: gpupack
+  - name: nodeplacement
+    arguments:
+      cpu: binpack
+      gpu: binpack
+  - name: gpusharingorder
+  - name: backgroundpods`,
+			},
+		},
+		{
+			name: "plugin argument override: user kValue overrides spec kValue",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(1)),
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					PlacementStrategy: &kaiv1.PlacementStrategy{
+						GPU: ptr.To(binpackStrategy),
+						CPU: ptr.To(binpackStrategy),
+					},
+					KValue: ptr.To(1.5),
+					Plugins: map[string]kaiv1.PluginConfig{
+						"proportion": {Arguments: map[string]string{"kValue": "3.0"}},
+					},
+				},
+			},
+			expected: map[string]string{
+				"config.yaml": `actions: allocate,consolidation,reclaim,preempt,stalegangeviction
+tiers:
+- plugins:
+  - name: predicates
+  - name: proportion
+    arguments:
+      kValue: "3.0"
+  - name: priority
+  - name: nodeavailability
+  - name: resourcetype
+  - name: podaffinity
+  - name: elastic
+  - name: kubeflow
+  - name: ray
+  - name: subgrouporder
+  - name: taskorder
+  - name: nominatednode
+  - name: dynamicresources
+  - name: minruntime
+  - name: topology
+  - name: snapshot
+  - name: sg-nodelocalgreedy
+  - name: sg-multinodegang
+  - name: gpupack
+  - name: nodeplacement
+    arguments:
+      cpu: binpack
+      gpu: binpack
+  - name: gpusharingorder
+  - name: backgroundpods`,
+			},
+		},
+		{
+			name: "custom plugin: added via override with priority and arguments",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(1)),
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					PlacementStrategy: &kaiv1.PlacementStrategy{
+						GPU: ptr.To(binpackStrategy),
+						CPU: ptr.To(binpackStrategy),
+					},
+					Plugins: map[string]kaiv1.PluginConfig{
+						"myplugin": {Priority: ptr.To(1050), Arguments: map[string]string{"key": "val"}},
+					},
+				},
+			},
+			expected: map[string]string{
+				"config.yaml": `actions: allocate,consolidation,reclaim,preempt,stalegangeviction
+tiers:
+- plugins:
+  - name: predicates
+  - name: proportion
+  - name: priority
+  - name: nodeavailability
+  - name: resourcetype
+  - name: podaffinity
+  - name: elastic
+  - name: kubeflow
+  - name: ray
+  - name: myplugin
+    arguments:
+      key: val
+  - name: subgrouporder
+  - name: taskorder
+  - name: nominatednode
+  - name: dynamicresources
+  - name: minruntime
+  - name: topology
+  - name: snapshot
+  - name: sg-nodelocalgreedy
+  - name: sg-multinodegang
+  - name: gpupack
+  - name: nodeplacement
+    arguments:
+      cpu: binpack
+      gpu: binpack
+  - name: gpusharingorder
+  - name: backgroundpods`,
+			},
+		},
+		{
+			name: "spread nodes with pack devices via plugin override",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Scheduler: &kaiv1scheduler.Scheduler{
+						Replicas: ptr.To(int32(1)),
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					PlacementStrategy: &kaiv1.PlacementStrategy{
+						GPU: ptr.To(spreadStrategy),
+						CPU: ptr.To(binpackStrategy),
+					},
+					Plugins: map[string]kaiv1.PluginConfig{
+						"gpuspread": {Enabled: ptr.To(false)},
+						"gpupack":   {Enabled: ptr.To(true)},
+					},
+				},
+			},
+			expected: map[string]string{
+				"config.yaml": `actions: allocate,reclaim,preempt,stalegangeviction
+tiers:
+- plugins:
+  - name: predicates
+  - name: proportion
+  - name: priority
+  - name: nodeavailability
+  - name: resourcetype
+  - name: podaffinity
+  - name: elastic
+  - name: kubeflow
+  - name: ray
+  - name: subgrouporder
+  - name: taskorder
+  - name: nominatednode
+  - name: dynamicresources
+  - name: minruntime
+  - name: topology
+  - name: snapshot
+  - name: sg-nodelocalgreedy
+  - name: sg-multinodegang
+  - name: gpupack
+  - name: nodeplacement
+    arguments:
+      cpu: binpack
+      gpu: spread
+  - name: backgroundpods`,
+			},
+		},
+		{
 			name: "usage DB configuration",
 			config: &kaiv1.Config{
 				Spec: kaiv1.ConfigSpec{},
@@ -446,7 +1020,7 @@ tiers:
 						ConnectionString: "http://prometheus-operated.kai-scheduler.svc.cluster.local:9090",
 						UsageParams: &usagedbapi.UsageParams{
 							HalfLifePeriod: &metav1.Duration{Duration: 10 * time.Minute},
-							WindowSize:     &metav1.Duration{Duration: 10 * time.Minute},
+							WindowSize:     monitoringv1.DurationPointer("10m"),
 							WindowType:     ptr.To(usagedbapi.SlidingWindow),
 						},
 					},
@@ -472,12 +1046,15 @@ tiers:
   - name: minruntime
   - name: topology
   - name: snapshot
+  - name: sg-nodelocalgreedy
+  - name: sg-multinodegang
   - name: gpupack
   - name: nodeplacement
     arguments:
       cpu: binpack
       gpu: binpack
   - name: gpusharingorder
+  - name: backgroundpods
 usageDBConfig:
   clientType: prometheus
   connectionString: http://prometheus-operated.kai-scheduler.svc.cluster.local:9090
@@ -525,22 +1102,28 @@ usageDBConfig:
 				// Compare the configuration structs
 				assert.Equal(t, expectedConfig.Tiers, actualConfig.Tiers, "ConfigMap Tiers content mismatch")
 				assert.Equal(t, expectedConfig.QueueDepthPerAction, actualConfig.QueueDepthPerAction, "ConfigMap QueueDepthPerAction content mismatch")
-				// Trim and split actions
-				expectedActions := make([]string, 0, len(expectedConfig.Actions))
-				for _, action := range strings.Split(expectedConfig.Actions, ",") {
-					expectedActions = append(expectedActions, strings.TrimSpace(action))
+				if expectedConfig.ScenarioSearchBudgets != nil {
+					assert.Equal(t, expectedConfig.ScenarioSearchBudgets, actualConfig.ScenarioSearchBudgets, "ConfigMap ScenarioSearchBudgets content mismatch")
 				}
-
-				actualActions := make([]string, 0, len(actualConfig.Actions))
-				for _, action := range strings.Split(actualConfig.Actions, ",") {
-					actualActions = append(actualActions, strings.TrimSpace(action))
-				}
+				assert.Equal(t, expectedConfig.ActionNames(), actualConfig.ActionNames(), "ConfigMap actions content mismatch")
 
 			} else {
 				require.Error(t, err)
 			}
 		})
 	}
+}
+
+func scenarioSearchDuration(value string) metav1.Duration {
+	duration, err := time.ParseDuration(value)
+	if err != nil {
+		panic(err)
+	}
+	return metav1.Duration{Duration: duration}
+}
+
+func scenarioSearchDurationPtr(value string) *metav1.Duration {
+	return ptr.To(scenarioSearchDuration(value))
 }
 
 func TestServiceForShard(t *testing.T) {
@@ -590,6 +1173,26 @@ func TestServiceForShard(t *testing.T) {
 			},
 			expectedPort: 80,
 		},
+		{
+			name: "service port and targetPort may differ",
+			config: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Scheduler: &kaiv1scheduler.Scheduler{
+						SchedulerService: &kaiv1scheduler.Service{
+							Port:       ptr.To(9090),
+							TargetPort: ptr.To(8080),
+							Type:       ptr.To(corev1.ServiceTypeClusterIP),
+						},
+					},
+				},
+			},
+			shard: &kaiv1.SchedulingShard{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "metrics-shard",
+				},
+			},
+			expectedPort: 9090,
+		},
 	}
 
 	for _, tt := range tests {
@@ -611,9 +1214,48 @@ func TestServiceForShard(t *testing.T) {
 			assert.Equal(t, tt.config.Spec.Namespace, svc.Namespace)
 
 			assert.Equal(t, tt.expectedPort, svc.Spec.Ports[0].Port)
-			assert.Equal(t, tt.expectedPort, svc.Spec.Ports[0].TargetPort.IntVal)
+			if tt.name == "service port and targetPort may differ" {
+				assert.Equal(t, int32(8080), svc.Spec.Ports[0].TargetPort.IntVal)
+			} else {
+				assert.Equal(t, tt.expectedPort, svc.Spec.Ports[0].TargetPort.IntVal)
+			}
 		})
 	}
+}
+
+func TestEndpointSliceForShard_usesTargetPort(t *testing.T) {
+	ctx := context.Background()
+	config := &kaiv1.Config{
+		Spec: kaiv1.ConfigSpec{
+			Global: &kaiv1.GlobalConfig{
+				SchedulerName: ptr.To("kai-scheduler"),
+			},
+			Namespace: "kai-system",
+			Scheduler: &kaiv1scheduler.Scheduler{
+				Replicas: ptr.To(int32(2)),
+				SchedulerService: &kaiv1scheduler.Service{
+					Port:       ptr.To(9090),
+					TargetPort: ptr.To(8080),
+					Type:       ptr.To(corev1.ServiceTypeClusterIP),
+				},
+			},
+		},
+	}
+	shard := &kaiv1.SchedulingShard{
+		ObjectMeta: metav1.ObjectMeta{Name: "default"},
+	}
+	config.Spec.SetDefaultsWhereNeeded()
+
+	s := NewSchedulerForShard(shard)
+	esObj, err := s.endpointSliceForShard(ctx, fake.NewClientBuilder().Build(), config, shard)
+	require.NoError(t, err)
+	require.NotNil(t, esObj)
+
+	es, ok := esObj.(*discoveryv1.EndpointSlice)
+	require.True(t, ok)
+	require.Len(t, es.Ports, 1)
+	require.NotNil(t, es.Ports[0].Port)
+	assert.Equal(t, int32(8080), *es.Ports[0].Port)
 }
 
 func TestServiceAccountForScheduler(t *testing.T) {
@@ -702,12 +1344,15 @@ tiers:
   - name: minruntime
   - name: topology
   - name: snapshot
+  - name: sg-nodelocalgreedy
+  - name: sg-multinodegang
   - name: gpupack
   - name: nodeplacement
     arguments:
       cpu: binpack
       gpu: binpack
   - name: gpusharingorder
+  - name: backgroundpods
 usageDBConfig:
   clientType: prometheus
   connectionString: http://prometheus-operated.kai-scheduler.svc.cluster.local:9090
@@ -842,6 +1487,79 @@ func TestGetUsageDBConfig(t *testing.T) {
 			},
 		},
 		{
+			name: "prometheus with external TSDB connection and internal prometheus enabled",
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					UsageDBConfig: &usagedbapi.UsageDBConfig{
+						ClientType: "prometheus",
+					},
+				},
+			},
+			kaiConfig: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: "kai-system",
+					Prometheus: &kaiprometheus.Prometheus{
+						Enabled:               ptr.To(true),
+						ExternalPrometheusUrl: ptr.To("http://external-tsdb:9090"),
+					},
+				},
+			},
+			expectError: false,
+			validate: func(t *testing.T, result *usagedbapi.UsageDBConfig) {
+				assert.NotNil(t, result)
+				assert.Equal(t, "http://external-tsdb:9090", result.ConnectionString)
+			},
+		},
+		{
+			name: "prometheus with empty external TSDB connection and internal prometheus enabled",
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					UsageDBConfig: &usagedbapi.UsageDBConfig{
+						ClientType: "prometheus",
+					},
+				},
+			},
+			kaiConfig: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: "kai-system",
+					Prometheus: &kaiprometheus.Prometheus{
+						Enabled:               ptr.To(true),
+						ExternalPrometheusUrl: ptr.To(""),
+					},
+				},
+			},
+			expectError: false,
+			validate: func(t *testing.T, result *usagedbapi.UsageDBConfig) {
+				assert.NotNil(t, result)
+				assert.Equal(t, "http://usage-prometheus.kai-system.svc.cluster.local:9090", result.ConnectionString)
+			},
+		},
+		{
+			name: "prometheus with explicit connection string and external TSDB connection",
+			shard: &kaiv1.SchedulingShard{
+				Spec: kaiv1.SchedulingShardSpec{
+					UsageDBConfig: &usagedbapi.UsageDBConfig{
+						ClientType:       "prometheus",
+						ConnectionString: "http://shard-prometheus:9090",
+					},
+				},
+			},
+			kaiConfig: &kaiv1.Config{
+				Spec: kaiv1.ConfigSpec{
+					Namespace: "kai-system",
+					Prometheus: &kaiprometheus.Prometheus{
+						Enabled:               ptr.To(true),
+						ExternalPrometheusUrl: ptr.To("http://external-tsdb:9090"),
+					},
+				},
+			},
+			expectError: false,
+			validate: func(t *testing.T, result *usagedbapi.UsageDBConfig) {
+				assert.NotNil(t, result)
+				assert.Equal(t, "http://shard-prometheus:9090", result.ConnectionString)
+			},
+		},
+		{
 			name: "prometheus with nil prometheus config",
 			shard: &kaiv1.SchedulingShard{
 				Spec: kaiv1.SchedulingShardSpec{
@@ -906,7 +1624,7 @@ func TestGetUsageDBConfig(t *testing.T) {
 						ConnectionString: "http://prometheus:9090",
 						UsageParams: &usagedbapi.UsageParams{
 							HalfLifePeriod: &metav1.Duration{Duration: 10 * time.Minute},
-							WindowSize:     &metav1.Duration{Duration: 20 * time.Minute},
+							WindowSize:     monitoringv1.DurationPointer("20m"),
 						},
 					},
 				},
@@ -917,7 +1635,7 @@ func TestGetUsageDBConfig(t *testing.T) {
 				assert.NotNil(t, result)
 				assert.NotNil(t, result.UsageParams)
 				assert.Equal(t, 10*time.Minute, result.UsageParams.HalfLifePeriod.Duration)
-				assert.Equal(t, 20*time.Minute, result.UsageParams.WindowSize.Duration)
+				assert.Equal(t, monitoringv1.Duration("20m"), *result.UsageParams.WindowSize)
 				assert.Equal(t, "http://prometheus:9090", result.ConnectionString)
 			},
 		},
@@ -938,6 +1656,84 @@ func TestGetUsageDBConfig(t *testing.T) {
 					tt.validate(t, result)
 				}
 			}
+		})
+	}
+}
+
+func TestPodDisruptionBudgetForShard(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewClientBuilder().Build()
+
+	shard := &kaiv1.SchedulingShard{
+		ObjectMeta: metav1.ObjectMeta{Name: "default"},
+	}
+	shard.Spec.SetDefaultsWhereNeeded()
+
+	tests := []struct {
+		name              string
+		replicas          int32
+		pdbEnabled        bool
+		maxUnavailable    int32
+		expectPDBCreation bool
+	}{
+		{
+			name:              "skip PDB when replicas is one",
+			replicas:          1,
+			pdbEnabled:        true,
+			maxUnavailable:    1,
+			expectPDBCreation: false,
+		},
+		{
+			name:              "create PDB when replicas greater than one and enabled",
+			replicas:          2,
+			pdbEnabled:        true,
+			maxUnavailable:    1,
+			expectPDBCreation: true,
+		},
+		{
+			name:              "skip PDB when disabled",
+			replicas:          3,
+			pdbEnabled:        false,
+			maxUnavailable:    1,
+			expectPDBCreation: false,
+		},
+		{
+			name:              "custom maxUnavailable",
+			replicas:          2,
+			pdbEnabled:        true,
+			maxUnavailable:    2,
+			expectPDBCreation: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := &kaiv1.Config{}
+			config.Spec.SetDefaultsWhereNeeded()
+			config.Spec.Scheduler.Replicas = ptr.To(tt.replicas)
+			config.Spec.Scheduler.Service.PodDisruptionBudget = &kaiv1common.PodDisruptionBudget{
+				Enabled:        ptr.To(tt.pdbEnabled),
+				MaxUnavailable: ptr.To(tt.maxUnavailable),
+			}
+
+			s := NewSchedulerForShard(shard)
+			obj, err := s.podDisruptionBudgetForShard(ctx, client, config, shard)
+			require.NoError(t, err)
+
+			if !tt.expectPDBCreation {
+				assert.Nil(t, obj)
+				return
+			}
+
+			require.NotNil(t, obj)
+			pdb, ok := obj.(*policyv1.PodDisruptionBudget)
+			require.True(t, ok, "object should be PodDisruptionBudget")
+			assert.Equal(t, "kai-scheduler-default", pdb.Name)
+			assert.Equal(t, constants.DefaultKAINamespace, pdb.Namespace)
+			require.NotNil(t, pdb.Spec.MaxUnavailable)
+			assert.Equal(t, tt.maxUnavailable, pdb.Spec.MaxUnavailable.IntVal)
+			require.NotNil(t, pdb.Spec.Selector)
+			assert.Equal(t, "kai-scheduler-default", pdb.Spec.Selector.MatchLabels["app"])
 		})
 	}
 }

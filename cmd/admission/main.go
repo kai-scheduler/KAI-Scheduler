@@ -7,12 +7,17 @@ import (
 	"os"
 
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
-	"github.com/NVIDIA/KAI-scheduler/cmd/admission/app"
+	"github.com/kai-scheduler/KAI-scheduler/cmd/admission/app"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/version"
 
-	"github.com/NVIDIA/KAI-scheduler/pkg/admission/plugins"
-	"github.com/NVIDIA/KAI-scheduler/pkg/admission/webhook/v1alpha2/gpusharing"
-	"github.com/NVIDIA/KAI-scheduler/pkg/admission/webhook/v1alpha2/runtimeenforcement"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/admission/plugins"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/admission/webhook/v1alpha2/deviceaccess"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/admission/webhook/v1alpha2/gpusharing"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/admission/webhook/v1alpha2/hamicore"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/admission/webhook/v1alpha2/nvfractions"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/admission/webhook/v1alpha2/runtimeenforcement"
 )
 
 var (
@@ -20,6 +25,8 @@ var (
 )
 
 func main() {
+	version.RegisterMetrics(metrics.Registry, "admission")
+
 	app, err := app.New()
 	if err != nil {
 		setupLog.Error(err, "failed to create app")
@@ -42,11 +49,27 @@ func main() {
 func registerPlugins(app *app.App) error {
 	admissionPlugins := plugins.New()
 
-	admissionGpuSharingPlugin := gpusharing.New(app.Client, app.Options.GPUSharingEnabled)
-	admissionPlugins.RegisterPlugin(admissionGpuSharingPlugin)
+	// NvFractions mode is mutually exclusive with the standard gpusharing
+	// admission plugin: it owns validation and mutation for fraction pods and
+	// does not use the shared GPU configmap.
+	if app.Options.NvFractionsEnabled {
+		admissionPlugins.RegisterPlugin(nvfractions.New(app.Options.BinderServiceAccountUsername))
+	} else {
+		admissionGpuSharingPlugin := gpusharing.New(
+			app.Client, app.Options.GPUSharingEnabled, app.Options.NRIPluginEnabled)
+		admissionPlugins.RegisterPlugin(admissionGpuSharingPlugin)
+	}
 
-	if app.Options.GPUPodRuntimeClassName != "" {
-		admissionRuntimeEnforcementPlugin := runtimeenforcement.New(app.Options.GPUPodRuntimeClassName)
+	if app.Options.HamiCoreEnabled {
+		admissionPlugins.RegisterPlugin(hamicore.New())
+	}
+
+	if app.Options.BlockNvidiaVisibleDevices {
+		admissionPlugins.RegisterPlugin(deviceaccess.New())
+	}
+
+	if rc := app.Options.ResolvedGPUFractionRuntimeClassName(); rc != "" {
+		admissionRuntimeEnforcementPlugin := runtimeenforcement.New(rc)
 		admissionPlugins.RegisterPlugin(admissionRuntimeEnforcementPlugin)
 	}
 

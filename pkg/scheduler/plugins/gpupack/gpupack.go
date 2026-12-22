@@ -4,10 +4,10 @@
 package gpupack
 
 import (
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/node_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/framework"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/log"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 )
 
 const pluginName = "gpupack"
@@ -39,8 +39,10 @@ func gpuOrderFn(task *pod_info.PodInfo, node *node_info.NodeInfo, gpuIdx string)
 	}
 
 	score := usedGpuPortion
-	log.InfraLogger.V(7).Infof(
-		"Estimating Task: <%v/%v> Job: <%v> for gpuIdx: <%s> on node: <%s>. Score: %f",
-		task.Namespace, task.Name, task.Job, gpuIdx, node.Name, score)
+	log.InfraLogger.V(7).Do(func() {
+		log.InfraLogger.Infof(
+			"Estimating Task: <%v/%v> Job: <%v> for gpuIdx: <%s> on node: <%s>. Score: %f",
+			task.Namespace, task.Name, task.Job, gpuIdx, node.Name, score)
+	})
 	return score, nil
 }

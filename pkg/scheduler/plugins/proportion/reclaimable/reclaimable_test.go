@@ -6,18 +6,41 @@ package reclaimable
 import (
 	"testing"
 
-	commonconstants "github.com/NVIDIA/KAI-scheduler/pkg/common/constants"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_status"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/podgroup_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/resource_info"
-	rs "github.com/NVIDIA/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_share"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	rs "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_share"
+	commonconstants "github.com/kai-scheduler/api/constants"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
+
+var testVectorMap = resource_info.NewResourceVectorMap()
+
+func testPodInfo(uid common_info.PodID, gpus float64, status pod_status.PodStatus) *pod_info.PodInfo {
+	return &pod_info.PodInfo{
+		UID:            uid,
+		GpuRequirement: *resource_info.NewGpuResourceRequirementWithGpus(gpus, 0),
+		ResReqVector:   resource_info.NewResourceVectorWithValues(0, 0, gpus, testVectorMap),
+		VectorMap:      testVectorMap,
+		Status:         status,
+	}
+}
+
+func testReclaimee(name string, queue common_info.QueueID, pods pod_info.PodsMap) *podgroup_info.PodGroupInfo {
+	return &podgroup_info.PodGroupInfo{
+		Name:      name,
+		Queue:     queue,
+		VectorMap: testVectorMap,
+		PodSets: map[string]*subgroup_info.PodSet{
+			podgroup_info.DefaultSubGroup: subgroup_info.NewPodSet(podgroup_info.DefaultSubGroup, 1, nil).WithPodInfos(pods),
+		},
+	}
+}
 
 type queuesTestData struct {
 	parentQueue common_info.QueueID
@@ -43,7 +66,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "No allocated resources, below fair share",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1000, 1000, 1),
+					RequiredResources: resource_info.NewResource(1000, 1000, 1).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     true,
 				},
 				queue: &rs.QueueAttributes{
@@ -70,7 +94,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "Some resources allocated, below fair share",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1000, 1000, 1),
+					RequiredResources: resource_info.NewResource(1000, 1000, 1).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     true,
 				},
 				queue: &rs.QueueAttributes{
@@ -97,7 +122,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "Some resources at fair share with job, other stay below",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(500, 1000, 0),
+					RequiredResources: resource_info.NewResource(500, 1000, 0).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     true,
 				},
 				queue: &rs.QueueAttributes{
@@ -124,7 +150,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "Exactly at fair share with job",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1000, 1000, 1),
+					RequiredResources: resource_info.NewResource(1000, 1000, 1).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     true,
 				},
 				queue: &rs.QueueAttributes{
@@ -151,7 +178,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "Partially above fair share",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1, 1000, 1000),
+					RequiredResources: resource_info.NewResource(1, 1000, 1000).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     true,
 				},
 				queue: &rs.QueueAttributes{
@@ -178,7 +206,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "Fully above fair share",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1, 1000, 1000),
+					RequiredResources: resource_info.NewResource(1, 1000, 1000).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     true,
 				},
 				queue: &rs.QueueAttributes{
@@ -205,7 +234,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "Queue partially above fair share without job resources",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1, 1000, 1000),
+					RequiredResources: resource_info.NewResource(1, 1000, 1000).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     true,
 				},
 				queue: &rs.QueueAttributes{
@@ -233,7 +263,7 @@ var _ = Describe("Can Reclaim Resources", func() {
 		for _, data := range tests {
 			testData := data
 			It(testData.name, func() {
-				reclaimable := New(1.0)
+				reclaimable := New(1.0, false)
 				queues := map[common_info.QueueID]*rs.QueueAttributes{
 					testData.queue.UID: testData.queue,
 				}
@@ -254,7 +284,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "No allocated resources, below quota",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1000, 1000, 1),
+					RequiredResources: resource_info.NewResource(1000, 1000, 1).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     false,
 				},
 				queue: &rs.QueueAttributes{
@@ -287,7 +318,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "No allocated resources, exactly at quota",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1000, 1000, 1),
+					RequiredResources: resource_info.NewResource(1000, 1000, 1).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     false,
 				},
 				queue: &rs.QueueAttributes{
@@ -317,10 +349,45 @@ var _ = Describe("Can Reclaim Resources", func() {
 				canReclaim: true,
 			},
 			{
+				name: "Fractional GPU allocation exactly matches quota",
+				reclaimerInfo: &ReclaimerInfo{
+					Queue:             "queue1",
+					RequiredResources: resource_info.NewResource(1, 1, 0.2).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
+					IsPreemptable:     false,
+				},
+				queue: &rs.QueueAttributes{
+					UID:         "queue1",
+					ParentQueue: "",
+					QueueResourceShare: rs.QueueResourceShare{
+						GPU: rs.ResourceShare{
+							Deserved:                0.3,
+							FairShare:               0.3,
+							Allocated:               0.1,
+							AllocatedNotPreemptible: 0.1,
+						},
+						CPU: rs.ResourceShare{
+							Deserved:                2,
+							FairShare:               2,
+							Allocated:               1,
+							AllocatedNotPreemptible: 1,
+						},
+						Memory: rs.ResourceShare{
+							Deserved:                2,
+							FairShare:               2,
+							Allocated:               1,
+							AllocatedNotPreemptible: 1,
+						},
+					},
+				},
+				canReclaim: true,
+			},
+			{
 				name: "No allocated resources, partially above quota",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1, 1000, 1000),
+					RequiredResources: resource_info.NewResource(1, 1000, 1000).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     false,
 				},
 				queue: &rs.QueueAttributes{
@@ -353,7 +420,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "Some resources allocated, below quota",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1000, 1000, 1),
+					RequiredResources: resource_info.NewResource(1000, 1000, 1).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     false,
 				},
 				queue: &rs.QueueAttributes{
@@ -386,7 +454,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "Some preemptible resources allocated, zero quota",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1, 1000, 1000),
+					RequiredResources: resource_info.NewResource(1, 1000, 1000).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     false,
 				},
 				queue: &rs.QueueAttributes{
@@ -419,7 +488,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "Partially above quota",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1, 1000, 1000),
+					RequiredResources: resource_info.NewResource(1, 1000, 1000).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     false,
 				},
 				queue: &rs.QueueAttributes{
@@ -452,7 +522,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "Fully above quota",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1, 1000, 1000),
+					RequiredResources: resource_info.NewResource(1, 1000, 1000).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     false,
 				},
 				queue: &rs.QueueAttributes{
@@ -485,7 +556,8 @@ var _ = Describe("Can Reclaim Resources", func() {
 				name: "Queue partially over quota without job resources",
 				reclaimerInfo: &ReclaimerInfo{
 					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1, 1000, 1000),
+					RequiredResources: resource_info.NewResource(1, 1000, 1000).ToVector(testVectorMap),
+					VectorMap:         testVectorMap,
 					IsPreemptable:     false,
 				},
 				queue: &rs.QueueAttributes{
@@ -519,7 +591,7 @@ var _ = Describe("Can Reclaim Resources", func() {
 		for _, data := range tests {
 			testData := data
 			It(testData.name, func() {
-				reclaimable := New(1.0)
+				reclaimable := New(1.0, false)
 				queues := map[common_info.QueueID]*rs.QueueAttributes{
 					testData.queue.UID: testData.queue,
 				}
@@ -543,23 +615,13 @@ var _ = Describe("Reclaimable - Single department", func() {
 			Namespace:         "n1",
 			Queue:             "p1",
 			IsPreemptable:     true,
-			RequiredResources: resource_info.NewResource(0, 0, 1),
+			RequiredResources: resource_info.NewResource(0, 0, 1).ToVector(testVectorMap),
+			VectorMap:         testVectorMap,
 		}
 
-		reclaimeePods := pod_info.PodsMap{
-			"1": &pod_info.PodInfo{
-				UID:    "1",
-				ResReq: &resource_info.ResourceRequirements{GpuResourceRequirement: *resource_info.NewGpuResourceRequirementWithGpus(1, 0)},
-				Status: pod_status.Running,
-			},
-		}
-		reclaimee := &podgroup_info.PodGroupInfo{
-			Name:  "reclaimee",
-			Queue: "p2",
-			PodSets: map[string]*subgroup_info.PodSet{
-				podgroup_info.DefaultSubGroup: subgroup_info.NewPodSet(podgroup_info.DefaultSubGroup, 1, nil).WithPodInfos(reclaimeePods),
-			},
-		}
+		reclaimee := testReclaimee("reclaimee", "p2", pod_info.PodsMap{
+			"1": testPodInfo("1", 1, pod_status.Running),
+		})
 		reclaimees = []*podgroup_info.PodGroupInfo{reclaimee}
 
 		queues = map[common_info.QueueID]*rs.QueueAttributes{
@@ -611,7 +673,7 @@ var _ = Describe("Reclaimable - Single department", func() {
 				},
 			},
 		}
-		reclaimable = New(1.0)
+		reclaimable = New(1.0, false)
 	})
 	It("Reclaimer is below fair share, reclaimee above fair share", func() {
 		result := reclaimable.Reclaimable(queues, reclaimerInfo, reclaimeeResourcesByQueue(reclaimees))
@@ -695,23 +757,13 @@ var _ = Describe("Reclaimable - Multiple departments", func() {
 			Namespace:         "n1",
 			Queue:             "p1",
 			IsPreemptable:     true,
-			RequiredResources: resource_info.NewResource(0, 0, 1),
+			RequiredResources: resource_info.NewResource(0, 0, 1).ToVector(testVectorMap),
+			VectorMap:         testVectorMap,
 		}
 
-		reclaimeePods := pod_info.PodsMap{
-			"1": &pod_info.PodInfo{
-				UID:    "1",
-				ResReq: &resource_info.ResourceRequirements{GpuResourceRequirement: *resource_info.NewGpuResourceRequirementWithGpus(1, 0)},
-				Status: pod_status.Running,
-			},
-		}
-		reclaimee := &podgroup_info.PodGroupInfo{
-			Name:  "reclaimee",
-			Queue: "p2",
-			PodSets: map[string]*subgroup_info.PodSet{
-				podgroup_info.DefaultSubGroup: subgroup_info.NewPodSet(podgroup_info.DefaultSubGroup, 1, nil).WithPodInfos(reclaimeePods),
-			},
-		}
+		reclaimee := testReclaimee("reclaimee", "p2", pod_info.PodsMap{
+			"1": testPodInfo("1", 1, pod_status.Running),
+		})
 		reclaimees = []*podgroup_info.PodGroupInfo{reclaimee}
 
 		queues = map[common_info.QueueID]*rs.QueueAttributes{
@@ -774,7 +826,7 @@ var _ = Describe("Reclaimable - Multiple departments", func() {
 				},
 			},
 		}
-		reclaimable = New(1.0)
+		reclaimable = New(1.0, false)
 	})
 	It("Reclaimer is below fair share, reclaimee above fair share - sanity", func() {
 		result := reclaimable.Reclaimable(queues, reclaimerInfo, reclaimeeResourcesByQueue(reclaimees))
@@ -809,23 +861,13 @@ var _ = Describe("Reclaimable - Multiple hierarchy levels", func() {
 			Namespace:         "n1",
 			Queue:             "left-leaf",
 			IsPreemptable:     true,
-			RequiredResources: resource_info.NewResource(0, 0, 1),
+			RequiredResources: resource_info.NewResource(0, 0, 1).ToVector(testVectorMap),
+			VectorMap:         testVectorMap,
 		}
 
-		reclaimeePods := pod_info.PodsMap{
-			"1": &pod_info.PodInfo{
-				UID:    "1",
-				ResReq: &resource_info.ResourceRequirements{GpuResourceRequirement: *resource_info.NewGpuResourceRequirementWithGpus(2, 0)},
-				Status: pod_status.Running,
-			},
-		}
-		reclaimee = &podgroup_info.PodGroupInfo{
-			Name:  "reclaimee",
-			Queue: "right-leaf",
-			PodSets: map[string]*subgroup_info.PodSet{
-				podgroup_info.DefaultSubGroup: subgroup_info.NewPodSet(podgroup_info.DefaultSubGroup, 1, nil).WithPodInfos(reclaimeePods),
-			},
-		}
+		reclaimee = testReclaimee("reclaimee", "right-leaf", pod_info.PodsMap{
+			"1": testPodInfo("1", 2, pod_status.Running),
+		})
 	})
 	It("Reclaimer is below fair share, reclaimee above fair share - sanity", func() {
 		queuesData = map[common_info.QueueID]queuesTestData{
@@ -868,7 +910,7 @@ var _ = Describe("Reclaimable - Multiple hierarchy levels", func() {
 			},
 		}
 		queues := buildQueues(queuesData)
-		reclaimable = New(1.0)
+		reclaimable = New(1.0, false)
 		reclaimees := []*podgroup_info.PodGroupInfo{reclaimee}
 		result := reclaimable.Reclaimable(queues, reclaimerInfo, reclaimeeResourcesByQueue(reclaimees))
 		Expect(result).To(Equal(true))
@@ -920,7 +962,7 @@ var _ = Describe("Reclaimable - Multiple hierarchy levels", func() {
 			},
 		}
 		queues := buildQueues(queuesData)
-		reclaimable = New(1.0)
+		reclaimable = New(1.0, false)
 		reclaimees := []*podgroup_info.PodGroupInfo{reclaimee}
 		result := reclaimable.Reclaimable(queues, reclaimerInfo, reclaimeeResourcesByQueue(reclaimees))
 		Expect(result).To(Equal(false))
@@ -965,11 +1007,12 @@ var _ = Describe("Reclaimable - Multiple hierarchy levels", func() {
 			},
 		}
 		queues := buildQueues(queuesData)
-		reclaimable = New(1.0)
+		reclaimable = New(1.0, false)
 
-		reclaimee.GetAllPodsMap()["1"].ResReq.GpuResourceRequirement =
-			*resource_info.NewGpuResourceRequirementWithGpus(1.5, 0)
-		reclaimerInfo.RequiredResources = resource_info.NewResource(0, 0, 1)
+		pod := reclaimee.GetAllPodsMap()["1"]
+		pod.GpuRequirement = *resource_info.NewGpuResourceRequirementWithGpus(1.5, 0)
+		pod.ResReqVector = resource_info.NewResourceVectorWithValues(0, 0, 1.5, testVectorMap)
+		reclaimerInfo.RequiredResources = resource_info.NewResource(0, 0, 1).ToVector(testVectorMap)
 		reclaimerInfo.Queue = "left-leaf1"
 
 		reclaimees := []*podgroup_info.PodGroupInfo{reclaimee}
@@ -1016,27 +1059,16 @@ var _ = Describe("Reclaimable - Multiple hierarchy levels", func() {
 			},
 		}
 		queues := buildQueues(queuesData)
-		reclaimable = New(1.0)
+		reclaimable = New(1.0, false)
 
-		reclaimerInfo.RequiredResources = resource_info.NewResource(0, 0, 1)
+		reclaimerInfo.RequiredResources = resource_info.NewResource(0, 0, 1).ToVector(testVectorMap)
 		reclaimerInfo.Queue = "left-leaf1"
-		reclaimee.GetAllPodsMap()["1"].ResReq.GpuResourceRequirement =
-			*resource_info.NewGpuResourceRequirementWithGpus(1.5, 0)
-		reclaimee2 := &podgroup_info.PodGroupInfo{
-			Name:  "reclaimee",
-			Queue: "left-leaf2",
-			PodSets: map[string]*subgroup_info.PodSet{
-				podgroup_info.DefaultSubGroup: subgroup_info.NewPodSet(podgroup_info.DefaultSubGroup, 1, nil).WithPodInfos(pod_info.PodsMap{
-					"1": &pod_info.PodInfo{
-						UID: "1",
-						ResReq: &resource_info.ResourceRequirements{
-							GpuResourceRequirement: *resource_info.NewGpuResourceRequirementWithGpus(0.5, 0),
-						},
-						Status: pod_status.Running,
-					},
-				}),
-			},
-		}
+		pod := reclaimee.GetAllPodsMap()["1"]
+		pod.GpuRequirement = *resource_info.NewGpuResourceRequirementWithGpus(1.5, 0)
+		pod.ResReqVector = resource_info.NewResourceVectorWithValues(0, 0, 1.5, testVectorMap)
+		reclaimee2 := testReclaimee("reclaimee", "left-leaf2", pod_info.PodsMap{
+			"1": testPodInfo("1", 0.5, pod_status.Running),
+		})
 
 		reclaimees := []*podgroup_info.PodGroupInfo{reclaimee, reclaimee2}
 		result := reclaimable.Reclaimable(queues, reclaimerInfo, reclaimeeResourcesByQueue(reclaimees))
@@ -1076,26 +1108,13 @@ var _ = Describe("Reclaimable - Multiple hierarchy levels", func() {
 			},
 		}
 		queues := buildQueues(queuesData)
-		reclaimable = New(1.0)
+		reclaimable = New(1.0, false)
 
-		reclaimerInfo.RequiredResources = resource_info.NewResource(0, 0, 1)
+		reclaimerInfo.RequiredResources = resource_info.NewResource(0, 0, 1).ToVector(testVectorMap)
 		reclaimerInfo.Queue = "d1-project-1"
-		reclaimee2 := &podgroup_info.PodGroupInfo{
-			Name:  "reclaimee2",
-			Queue: "d2-project-1",
-			PodSets: map[string]*subgroup_info.PodSet{
-				podgroup_info.DefaultSubGroup: subgroup_info.NewPodSet(podgroup_info.DefaultSubGroup, 1, nil).
-					WithPodInfos(pod_info.PodsMap{
-						"1": &pod_info.PodInfo{
-							UID: "1",
-							ResReq: &resource_info.ResourceRequirements{
-								GpuResourceRequirement: *resource_info.NewGpuResourceRequirementWithGpus(1, 0),
-							},
-							Status: pod_status.Running,
-						},
-					}),
-			},
-		}
+		reclaimee2 := testReclaimee("reclaimee2", "d2-project-1", pod_info.PodsMap{
+			"1": testPodInfo("1", 1, pod_status.Running),
+		})
 
 		reclaimees := []*podgroup_info.PodGroupInfo{reclaimee2}
 		result := reclaimable.Reclaimable(queues, reclaimerInfo, reclaimeeResourcesByQueue(reclaimees))
@@ -1135,30 +1154,213 @@ var _ = Describe("Reclaimable - Multiple hierarchy levels", func() {
 		queues["d2"].CPU.Allocated = 1000
 		queues["d2"].CPU.FairShare = 1000 // This creates a 1.0 utilization ratio
 
-		reclaimable = New(1.0)
+		reclaimable = New(1.0, false)
 
-		reclaimerInfo.RequiredResources = resource_info.NewResource(0, 0, 1) // Only requests GPU
+		reclaimerInfo.RequiredResources = resource_info.NewResource(0, 0, 1).ToVector(testVectorMap) // Only requests GPU
 		reclaimerInfo.Queue = "d1-project-1"
-		reclaimee2 := &podgroup_info.PodGroupInfo{
-			Name:  "reclaimee2",
-			Queue: "d2-project-1",
-			PodSets: map[string]*subgroup_info.PodSet{
-				podgroup_info.DefaultSubGroup: subgroup_info.NewPodSet(podgroup_info.DefaultSubGroup, 1, nil).
-					WithPodInfos(pod_info.PodsMap{
-						"1": &pod_info.PodInfo{
-							UID: "1",
-							ResReq: &resource_info.ResourceRequirements{
-								GpuResourceRequirement: *resource_info.NewGpuResourceRequirementWithGpus(1, 0),
-							},
-							Status: pod_status.Running,
-						},
-					}),
-			},
-		}
+		reclaimee2 := testReclaimee("reclaimee2", "d2-project-1", pod_info.PodsMap{
+			"1": testPodInfo("1", 1, pod_status.Running),
+		})
 
 		reclaimees := []*podgroup_info.PodGroupInfo{reclaimee2}
 		result := reclaimable.Reclaimable(queues, reclaimerInfo, reclaimeeResourcesByQueue(reclaimees))
 		Expect(result).To(Equal(true))
+	})
+})
+
+var _ = Describe("Reclaimable - In-quota queue priority strategy", func() {
+	var (
+		reclaimerInfo *ReclaimerInfo
+		reclaimees    []*podgroup_info.PodGroupInfo
+		queues        map[common_info.QueueID]*rs.QueueAttributes
+	)
+	BeforeEach(func() {
+		reclaimerInfo = &ReclaimerInfo{
+			Name:              "reclaimer",
+			Namespace:         "n1",
+			Queue:             "high-priority",
+			IsPreemptable:     true,
+			RequiredResources: resource_info.NewResource(0, 0, 1).ToVector(testVectorMap),
+			VectorMap:         testVectorMap,
+		}
+
+		reclaimee := testReclaimee("reclaimee", "low-priority", pod_info.PodsMap{
+			"1": testPodInfo("1", 3, pod_status.Running),
+		})
+		reclaimees = []*podgroup_info.PodGroupInfo{reclaimee}
+
+		// Both queues are within their deserved quota, so neither MaintainFairShareStrategy nor
+		// GuaranteeDeservedQuotaStrategy would allow this reclaim.
+		queues = map[common_info.QueueID]*rs.QueueAttributes{
+			"high-priority": {
+				UID:      "high-priority",
+				Name:     "high-priority",
+				Priority: 1,
+				QueueResourceShare: rs.QueueResourceShare{
+					GPU: rs.ResourceShare{
+						Deserved:   5,
+						FairShare:  5,
+						Allocated:  0,
+						MaxAllowed: commonconstants.UnlimitedResourceQuantity,
+					},
+					CPU:    rs.ResourceShare{},
+					Memory: rs.ResourceShare{},
+				},
+			},
+			"low-priority": {
+				UID:      "low-priority",
+				Name:     "low-priority",
+				Priority: 0,
+				QueueResourceShare: rs.QueueResourceShare{
+					GPU: rs.ResourceShare{
+						Deserved:   5,
+						FairShare:  5,
+						Allocated:  3,
+						MaxAllowed: commonconstants.UnlimitedResourceQuantity,
+					},
+					CPU:    rs.ResourceShare{},
+					Memory: rs.ResourceShare{},
+				},
+			},
+		}
+	})
+
+	It("does not reclaim an in-quota victim when the flag is disabled", func() {
+		reclaimable := New(1.0, false)
+		result := reclaimable.Reclaimable(queues, reclaimerInfo, reclaimeeResourcesByQueue(reclaimees))
+		Expect(result).To(Equal(false))
+	})
+
+	It("reclaims an in-quota victim from a strictly lower priority queue when the flag is enabled", func() {
+		reclaimable := New(1.0, true)
+		result := reclaimable.Reclaimable(queues, reclaimerInfo, reclaimeeResourcesByQueue(reclaimees))
+		Expect(result).To(Equal(true))
+	})
+
+	It("does not reclaim when queues have equal priority even if the flag is enabled", func() {
+		queues["low-priority"].Priority = 1
+		reclaimable := New(1.0, true)
+		result := reclaimable.Reclaimable(queues, reclaimerInfo, reclaimeeResourcesByQueue(reclaimees))
+		Expect(result).To(Equal(false))
+	})
+})
+
+var _ = Describe("FilterVictim", func() {
+	reclaimerInfo := &ReclaimerInfo{
+		Queue:             "reclaimer",
+		RequiredResources: resource_info.NewResource(0, 0, 2).ToVector(testVectorMap),
+		VectorMap:         testVectorMap,
+		IsPreemptable:     true,
+	}
+
+	It("filters victims whose leveled queue is strictly under deserved quota", func() {
+		reclaimable := New(1, false)
+		queues := buildQueues(map[common_info.QueueID]queuesTestData{
+			"reclaimer": {deserved: 4, fairShare: 4, allocated: 0},
+			"victim":    {deserved: 4, fairShare: 4, allocated: 2},
+		})
+
+		Expect(reclaimable.FilterVictim(queues, reclaimerInfo, "victim")).To(BeFalse())
+	})
+
+	It("keeps victims whose leveled queue is over deserved quota", func() {
+		reclaimable := New(1, false)
+		queues := buildQueues(map[common_info.QueueID]queuesTestData{
+			"reclaimer": {deserved: 4, fairShare: 4, allocated: 0},
+			"victim":    {deserved: 0, fairShare: 4, allocated: 4},
+		})
+
+		Expect(reclaimable.FilterVictim(queues, reclaimerInfo, "victim")).To(BeTrue())
+	})
+
+	It("keeps victims exactly at deserved quota for consolidation", func() {
+		reclaimable := New(1, false)
+		queues := buildQueues(map[common_info.QueueID]queuesTestData{
+			"reclaimer": {deserved: 4, fairShare: 4, allocated: 0},
+			"victim":    {deserved: 2, fairShare: 4, allocated: 2},
+		})
+
+		Expect(reclaimable.FilterVictim(queues, reclaimerInfo, "victim")).To(BeTrue())
+	})
+
+	It("filters victims under allocatable share when the reclaimer cannot use deserved quota", func() {
+		reclaimable := New(1, false)
+		queues := buildQueues(map[common_info.QueueID]queuesTestData{
+			"reclaimer": {deserved: 1, fairShare: 4, allocated: 0},
+			"victim":    {deserved: 2, fairShare: 4, allocated: 3},
+		})
+
+		Expect(reclaimable.FilterVictim(queues, reclaimerInfo, "victim")).To(BeFalse())
+	})
+
+	It("keeps victims over allocatable share when the reclaimer cannot use deserved quota", func() {
+		reclaimable := New(1, false)
+		queues := buildQueues(map[common_info.QueueID]queuesTestData{
+			"reclaimer": {deserved: 1, fairShare: 4, allocated: 0},
+			"victim":    {deserved: 2, fairShare: 4, allocated: 5},
+		})
+
+		Expect(reclaimable.FilterVictim(queues, reclaimerInfo, "victim")).To(BeTrue())
+	})
+
+	It("filters an in-quota victim from a strictly lower priority queue when the flag is disabled", func() {
+		reclaimable := New(1, false)
+		queues := map[common_info.QueueID]*rs.QueueAttributes{
+			"reclaimer": {
+				UID: "reclaimer", Priority: 1,
+				QueueResourceShare: rs.QueueResourceShare{
+					GPU: rs.ResourceShare{Deserved: 4, FairShare: 4, Allocated: 0, MaxAllowed: commonconstants.UnlimitedResourceQuantity},
+				},
+			},
+			"victim": {
+				UID: "victim", Priority: 0,
+				QueueResourceShare: rs.QueueResourceShare{
+					GPU: rs.ResourceShare{Deserved: 4, FairShare: 4, Allocated: 2, MaxAllowed: commonconstants.UnlimitedResourceQuantity},
+				},
+			},
+		}
+
+		Expect(reclaimable.FilterVictim(queues, reclaimerInfo, "victim")).To(BeFalse())
+	})
+
+	It("keeps an in-quota victim from a strictly lower priority queue when the flag is enabled", func() {
+		reclaimable := New(1, true)
+		queues := map[common_info.QueueID]*rs.QueueAttributes{
+			"reclaimer": {
+				UID: "reclaimer", Priority: 1,
+				QueueResourceShare: rs.QueueResourceShare{
+					GPU: rs.ResourceShare{Deserved: 4, FairShare: 4, Allocated: 0, MaxAllowed: commonconstants.UnlimitedResourceQuantity},
+				},
+			},
+			"victim": {
+				UID: "victim", Priority: 0,
+				QueueResourceShare: rs.QueueResourceShare{
+					GPU: rs.ResourceShare{Deserved: 4, FairShare: 4, Allocated: 2, MaxAllowed: commonconstants.UnlimitedResourceQuantity},
+				},
+			},
+		}
+
+		Expect(reclaimable.FilterVictim(queues, reclaimerInfo, "victim")).To(BeTrue())
+	})
+
+	It("still filters an in-quota victim with equal priority even when the flag is enabled", func() {
+		reclaimable := New(1, true)
+		queues := map[common_info.QueueID]*rs.QueueAttributes{
+			"reclaimer": {
+				UID: "reclaimer", Priority: 1,
+				QueueResourceShare: rs.QueueResourceShare{
+					GPU: rs.ResourceShare{Deserved: 4, FairShare: 4, Allocated: 0, MaxAllowed: commonconstants.UnlimitedResourceQuantity},
+				},
+			},
+			"victim": {
+				UID: "victim", Priority: 1,
+				QueueResourceShare: rs.QueueResourceShare{
+					GPU: rs.ResourceShare{Deserved: 4, FairShare: 4, Allocated: 2, MaxAllowed: commonconstants.UnlimitedResourceQuantity},
+				},
+			},
+		}
+
+		Expect(reclaimable.FilterVictim(queues, reclaimerInfo, "victim")).To(BeFalse())
 	})
 })
 
@@ -1184,14 +1386,12 @@ func buildQueues(queuesData map[common_info.QueueID]queuesTestData) map[common_i
 	return queues
 }
 
-func reclaimeeResourcesByQueue(reclaimees []*podgroup_info.PodGroupInfo) map[common_info.QueueID][]*resource_info.Resource {
-	resources := make(map[common_info.QueueID][]*resource_info.Resource)
+func reclaimeeResourcesByQueue(reclaimees []*podgroup_info.PodGroupInfo) map[common_info.QueueID][]VictimResources {
+	resources := make(map[common_info.QueueID][]VictimResources)
 	for _, reclaimee := range reclaimees {
-
-		if _, found := resources[reclaimee.Queue]; !found {
-			resources[reclaimee.Queue] = make([]*resource_info.Resource, 0)
-		}
-		resources[reclaimee.Queue] = append(resources[reclaimee.Queue], reclaimee.GetTasksActiveAllocatedReqResource())
+		resources[reclaimee.Queue] = append(resources[reclaimee.Queue], VictimResources{
+			NonPipelined: reclaimee.GetTasksActiveAllocatedReqResourceVector(),
+		})
 	}
 
 	return resources

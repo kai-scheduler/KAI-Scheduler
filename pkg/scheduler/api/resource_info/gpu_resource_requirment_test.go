@@ -11,6 +11,17 @@ import (
 )
 
 var _ = Describe("GpuResourceRequirement mechanism", func() {
+	Context("GetGpusQuota", func() {
+		It("Counts MIG profiles with attributes like the plain profile", func() {
+			gpuResource := NewGpuResourceRequirementWithMig(map[v1.ResourceName]int64{
+				"nvidia.com/mig-2g.48gb":     1,
+				"nvidia.com/mig-2g.48gb.me":  1,
+				"nvidia.com/mig-1g.24gb.gfx": 2,
+				"nvidia.com/mig-1g.24gb-me":  1,
+			})
+			Expect(gpuResource.GetGpusQuota()).To(Equal(float64(7)))
+		})
+	})
 	Context("IsEmpty", func() {
 		It("Whole number of GPU", func() {
 			gpuResource := NewGpuResourceRequirementWithGpus(1, 0)
@@ -41,6 +52,25 @@ var _ = Describe("GpuResourceRequirement mechanism", func() {
 				},
 			)
 			Expect(gpuResource.IsEmpty()).To(BeFalse())
+		})
+	})
+
+	Context("GpuMemoryAsGpuFraction", func() {
+		It("converts memory to an equivalent gpu fraction", func() {
+			gpuResource := NewGpuResourceRequirementWithGpus(0, 50)
+			Expect(gpuResource.GpuMemoryAsGpuFraction(100)).To(Equal(0.5))
+		})
+		It("scales by the number of devices", func() {
+			gpuResource := NewGpuResourceRequirementWithMultiFraction(2, 0, 50)
+			Expect(gpuResource.GpuMemoryAsGpuFraction(100)).To(Equal(1.0))
+		})
+		It("returns 0 for a non-memory request", func() {
+			gpuResource := NewGpuResourceRequirementWithGpus(0.5, 0)
+			Expect(gpuResource.GpuMemoryAsGpuFraction(100)).To(Equal(float64(0)))
+		})
+		It("returns 0 when the device memory basis is non-positive", func() {
+			gpuResource := NewGpuResourceRequirementWithGpus(0, 50)
+			Expect(gpuResource.GpuMemoryAsGpuFraction(0)).To(Equal(float64(0)))
 		})
 	})
 
