@@ -26,20 +26,10 @@ node.
   scarce hardware kind kept for the team that owns it, a group's guaranteed
   share held idle rather than lent out. Same object, one more value of one
   field.
-- **Pre-allocation, later.** A hold on capacity that is still busy, taken as
-  it frees. Three uses:
-  - A large gang that never sees its capacity free at once accumulates holds
-    node by node instead of losing each freed GPU to a smaller job.
-  - Safe preemption: a hold on the victims' releasing capacity guarantees
-    the preemptor gets what was freed for it.
-  - Replacing a pod in place: a rolling update, a restart from a local
-    checkpoint, or a planned move holds the slot a pod still occupies for
-    its replacement, so nothing else takes it in between.
 
-In every case the hold behaves like a scheduled pod, or for pre-allocation
-like a pipelined one: placed under the same rules, charged to the queue,
-evictable under the same preemption rules, and durable across a restart,
-which pipelined pods are not today.
+In every case the hold behaves like a scheduled pod: placed under the same
+rules, charged to the queue, evictable under the same preemption rules, and
+durable across a restart.
 
 ## Terms
 
@@ -79,21 +69,6 @@ Later:
   the Reservation at T. The guaranteed form, where nothing that would
   overrun T is allowed to start, needs an expected run time on every
   PodGroup, declared as Slurm's time limit is or estimated from history.
-  That same field lets pre-allocation plan when held capacity frees.
-- **Pre-allocation.** Reserving on a node whose capacity is not free yet
-  and taking it as running pods finish, the hold equivalent of pipelining.
-  Uses:
-  - A large gang that never sees its capacity free at once, because every
-    GPU that frees is taken by a smaller job first, accumulates holds node
-    by node instead.
-  - A preemptor waiting out its victims' grace period keeps its placement
-    across a scheduler restart, which pipelining does not.
-  - A pod replaced in place, by a rolling update, a restart from a local
-    checkpoint or a planned move, hands its slot to its replacement with
-    nothing else taking it in between.
-
-  Needs a waiting state, so clients must tolerate states they do not know,
-  and a durable record, since pipelined pods get no BindRequest today.
 - **Looser matching.** A consumer fitting within a larger hold, and the
   `Aligned` overflow taking the rest from the node.
 - **Fractional holds and consumers**, which need a GPU group for the held
@@ -641,8 +616,8 @@ to release some holds. Not decided.
   recorded.
 - Slurm advance reservations: named nodes for named users in a time
   window. `MAGNETIC` is selector-based eligibility, `PURGE_COMP` is the TTL,
-  `REPLACE` is the `Shared` pool growing back, and backfill's planned starts
-  are pre-allocation. No template, no gang, no consumption.
+  and `REPLACE` is the `Shared` pool growing back. No template, no gang, no
+  consumption.
 - Kueue `Workload.spec.podSets`: the shape of the template-list alternative.
 - KEP-4671 gang scheduling names a future upstream `Reservation` as the
   output of a PodGroup placement; this is a KAI-local form of it.
