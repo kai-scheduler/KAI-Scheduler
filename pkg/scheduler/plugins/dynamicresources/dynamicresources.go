@@ -11,6 +11,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
 	"k8s.io/dynamic-resource-allocation/cel"
 	"k8s.io/dynamic-resource-allocation/deviceclass/extendedresourcecache"
@@ -45,11 +46,12 @@ const (
 // tracked in flight; an existing implicit claim uses the same cache as ordinary claims.
 // Rollback data stays in task metadata, BindRequests and the immutable session snapshot.
 type draPlugin struct {
-	manager               ksf.SharedDRAManager
-	celCache              *cel.Cache
-	allocatorFeatures     structured.Features
-	queueLabelKey         string
-	deviceClassByResource *extendedresourcecache.ExtendedResourceCache
+	manager                     ksf.SharedDRAManager
+	celCache                    *cel.Cache
+	allocatorFeatures           structured.Features
+	queueLabelKey               string
+	deviceClassByResource       *extendedresourcecache.ExtendedResourceCache
+	existingExtendedClaimsByPod map[types.UID]types.NamespacedName
 }
 
 // +kubebuilder:rbac:groups="resource.k8s.io",resources=deviceclasses;resourceslices;resourceclaims,verbs=get;list;watch
@@ -113,6 +115,7 @@ func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 
 func (drap *draPlugin) assumePendingClaims(ssn *framework.Session) {
 	extendedResourceClaims := indexExtendedClaimsByPod(ssn.ClusterInfo.ResourceClaims)
+	drap.mapExtendedClaims(extendedResourceClaims)
 
 	for _, podGroup := range ssn.ClusterInfo.PodGroupInfos {
 		for _, pod := range podGroup.GetAllPodsMap() {
@@ -140,6 +143,13 @@ func (drap *draPlugin) assumePendingClaims(ssn *framework.Session) {
 				log.InfraLogger.Errorf("Failed to assume pending extended resource claim for pod %s/%s: %v", pod.Namespace, pod.Name, err)
 			}
 		}
+	}
+}
+
+func (drap *draPlugin) mapExtendedClaims(extendedResourceClaims map[types.UID]*resourceapi.ResourceClaim) {
+	drap.existingExtendedClaimsByPod = make(map[types.UID]types.NamespacedName, len(extendedResourceClaims))
+	for uid, claim := range extendedResourceClaims {
+		drap.existingExtendedClaimsByPod[uid] = types.NamespacedName{Namespace: claim.Namespace, Name: claim.Name}
 	}
 }
 
@@ -500,7 +510,9 @@ func (drap *draPlugin) deallocateHandlerFn(_ *framework.Session) func(event *fra
 	}
 }
 
-func (drap *draPlugin) OnSessionClose(_ *framework.Session) {}
+func (drap *draPlugin) OnSessionClose(_ *framework.Session) {
+	drap.existingExtendedClaimsByPod = nil
+}
 
 func (drap *draPlugin) allocate(node *v1.Node, claims []*resourceapi.ResourceClaim) ([]resourceapi.AllocationResult, error) {
 	allocatedState, err := drap.manager.ResourceClaims().GatherAllocatedState()
@@ -697,7 +709,13 @@ func (drap *draPlugin) getPodExtendedResourcesClaim(pod *v1.Pod) (*resourceapi.R
 			}
 		}
 	}
-	// Claim creation can reach the snapshot before the binder records its name on the Pod.
+	if name, ok := drap.existingExtendedClaimsByPod[pod.UID]; ok {
+		claim, err := drap.manager.ResourceClaims().Get(name.Namespace, name.Name)
+		if err == nil && isExtendedClaimForPod(claim, pod) {
+			return claim.DeepCopy(), nil
+		}
+	}
+	// Fall back when status and the session index cannot resolve the claim.
 	claims, err := drap.manager.ResourceClaims().List()
 	if err != nil {
 		return nil, err
@@ -714,6 +732,10 @@ func (drap *draPlugin) getPodExtendedResourcesClaim(pod *v1.Pod) (*resourceapi.R
 	if selected == nil {
 		return nil, nil
 	}
+	if drap.existingExtendedClaimsByPod == nil {
+		drap.existingExtendedClaimsByPod = make(map[types.UID]types.NamespacedName)
+	}
+	drap.existingExtendedClaimsByPod[pod.UID] = types.NamespacedName{Namespace: selected.Namespace, Name: selected.Name}
 	return selected.DeepCopy(), nil
 }
 
