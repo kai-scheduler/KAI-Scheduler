@@ -69,8 +69,10 @@ func DescribeSteadyFairShareReclaimSpecs() bool {
 					gpuNodes = append(gpuNodes, nodeName)
 				}
 			}
-			if len(gpuNodes) < 2 {
-				Skip("needs at least two nodes with at least 3 idle GPUs")
+			// With two nodes the victim queue has a single job, larger than its surplus above its steady
+			// fair share, so the floor rightly keeps it; a second victim node gives it a job to lose.
+			if len(gpuNodes) < 3 {
+				Skip("needs at least three nodes with at least 3 idle GPUs")
 			}
 			sort.Strings(gpuNodes)
 
