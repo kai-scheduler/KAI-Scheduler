@@ -18,6 +18,8 @@ import (
 
 const (
 	outputFileName = "kwok_scale_test.json"
+	statusSuccess  = "success"
+	statusFailure  = "failure"
 )
 
 type TestResult struct {
@@ -79,14 +81,14 @@ func serviceClientConfig(spec *kaiv1.ConfigSpec) map[string]ServiceClientConfig 
 func writeTestResults(testName string, success bool, data interface{}) error {
 	testResult := TestResult{
 		TestName: testName,
-		Status:   "failure",
+		Status:   statusFailure,
 		Details:  data,
 	}
 
-	suiteResult := "failure"
+	suiteResult := statusFailure
 	if success {
-		testResult.Status = "success"
-		suiteResult = "success"
+		testResult.Status = statusSuccess
+		suiteResult = statusSuccess
 	}
 
 	return updateSuiteResult(func(previousData *SuiteResult) {
@@ -124,7 +126,7 @@ func updateSuiteResult(update func(*SuiteResult)) error {
 	if err != nil {
 		GinkgoLogr.Info("Failed to unmarshal file", "error", err)
 		previousData = SuiteResult{
-			Status: "success",
+			Status: statusSuccess,
 			Tests:  []TestResult{},
 		}
 	}
