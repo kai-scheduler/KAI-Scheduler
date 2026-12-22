@@ -22,46 +22,54 @@ package cache
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
+	nrtclientset "github.com/k8stopologyawareschedwg/noderesourcetopology-api/pkg/generated/clientset/versioned"
+	nrtinformers "github.com/k8stopologyawareschedwg/noderesourcetopology-api/pkg/generated/informers/externalversions"
 	"go.uber.org/multierr"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/informers"
+	corev1informers "k8s.io/client-go/informers/core/v1"
 	"k8s.io/client-go/kubernetes"
 	corev1 "k8s.io/client-go/kubernetes/typed/core/v1"
 	listv1 "k8s.io/client-go/listers/core/v1"
+	k8scache "k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/tools/record"
-	k8sframework "k8s.io/kubernetes/pkg/scheduler/framework"
+	ksf "k8s.io/kube-scheduler/framework"
 
-	kubeaischedulerver "github.com/NVIDIA/KAI-scheduler/pkg/apis/client/clientset/versioned"
-	kubeaischedulerschema "github.com/NVIDIA/KAI-scheduler/pkg/apis/client/clientset/versioned/scheme"
-	kubeaischedulerinfo "github.com/NVIDIA/KAI-scheduler/pkg/apis/client/informers/externalversions"
-	enginelisters "github.com/NVIDIA/KAI-scheduler/pkg/apis/client/listers/scheduling/v2alpha2"
-	schedulingv1alpha2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	enginev2alpha2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	featuregates "github.com/NVIDIA/KAI-scheduler/pkg/common/feature_gates"
-	draversionawareclient "github.com/NVIDIA/KAI-scheduler/pkg/common/resources/dra_version_aware_client"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/eviction_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/podgroup_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache/cluster_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache/cluster_info/data_lister"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache/evictor"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache/status_updater"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache/usagedb"
-	usageapi "github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/conf"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/constants/status"
-	k8splugins "github.com/NVIDIA/KAI-scheduler/pkg/scheduler/k8s_internal/plugins"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/log"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/metrics"
+	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/cluster_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/cluster_info/data_lister"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/evictor"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/status_updater"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb"
+	usageapi "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants/status"
+	k8splugins "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/k8s_internal/plugins"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/metrics"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/utils"
+	kubeaischedulerver "github.com/kai-scheduler/api/client/clientset/versioned"
+	kubeaischedulerschema "github.com/kai-scheduler/api/client/clientset/versioned/scheme"
+	kubeaischedulerinfo "github.com/kai-scheduler/api/client/informers/externalversions"
+	enginelisters "github.com/kai-scheduler/api/client/listers/scheduling/v2alpha2"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
+	draversionawareclient "github.com/kai-scheduler/api/utilities/resources/dra_version_aware_client"
 )
 
 func init() {
@@ -72,8 +80,81 @@ func init() {
 	utilruntime.Must(schemeBuilder.AddToScheme(kubeaischedulerschema.Scheme))
 }
 
+var terminalPodPhases = []v1.PodPhase{
+	v1.PodSucceeded,
+	v1.PodFailed,
+}
+
+var watchFilteredPodPhases = []v1.PodPhase{
+	v1.PodFailed,
+}
+
+func filterFailedPods(options *metav1.ListOptions) {
+	selectors := make([]string, 0, len(watchFilteredPodPhases))
+	for _, phase := range watchFilteredPodPhases {
+		selectors = append(selectors, fmt.Sprintf("status.phase!=%s", phase))
+	}
+	selector := strings.Join(selectors, ",")
+	if options.FieldSelector == "" {
+		options.FieldSelector = selector
+		return
+	}
+	options.FieldSelector = fmt.Sprintf("%s,%s", options.FieldSelector, selector)
+}
+
+func registerSchedulerPodInformer(informerFactory informers.SharedInformerFactory) {
+	informerFactory.InformerFor(&v1.Pod{}, func(client kubernetes.Interface, resyncPeriod time.Duration) k8scache.SharedIndexInformer {
+		return corev1informers.NewFilteredPodInformer(
+			client,
+			metav1.NamespaceAll,
+			resyncPeriod,
+			k8scache.Indexers{k8scache.NamespaceIndex: k8scache.MetaNamespaceIndexFunc},
+			filterFailedPods,
+		)
+	})
+}
+
+func registerPodGroupEvictionMetricHandlers(
+	informer k8scache.SharedIndexInformer,
+	partitionSelector labels.Selector,
+	nodePoolLabelKey string,
+	evictionActionNames []string,
+) error {
+	_, err := informer.AddEventHandler(k8scache.ResourceEventHandlerFuncs{
+		AddFunc: func(obj interface{}) {
+			if podGroup, ok := obj.(*enginev2alpha2.PodGroup); ok {
+				metrics.InitPodGroupEvictionMetrics(podGroup, partitionSelector, nodePoolLabelKey, evictionActionNames)
+			}
+		},
+		UpdateFunc: func(oldObj, newObj interface{}) {
+			oldPodGroup, oldOK := oldObj.(*enginev2alpha2.PodGroup)
+			newPodGroup, newOK := newObj.(*enginev2alpha2.PodGroup)
+			if oldOK && newOK {
+				metrics.InitPodGroupEvictionMetricsOnUpdate(
+					oldPodGroup, newPodGroup, partitionSelector, nodePoolLabelKey, evictionActionNames,
+				)
+			}
+		},
+		DeleteFunc: func(obj interface{}) {
+			podGroup, ok := obj.(*enginev2alpha2.PodGroup)
+			if !ok {
+				tombstone, tombstoneOK := obj.(k8scache.DeletedFinalStateUnknown)
+				if !tombstoneOK {
+					return
+				}
+				podGroup, ok = tombstone.Obj.(*enginev2alpha2.PodGroup)
+				if !ok {
+					return
+				}
+			}
+			metrics.DeletePodGroupEvictionMetrics(podGroup, partitionSelector, nodePoolLabelKey, evictionActionNames)
+		},
+	})
+	return err
+}
+
 // New returns a Cache implementation.
-func New(schedulerCacheParams *SchedulerCacheParams) Cache {
+func New(schedulerCacheParams *SchedulerCacheParams) (Cache, error) {
 	return newSchedulerCache(schedulerCacheParams)
 }
 
@@ -83,6 +164,7 @@ type SchedulerCacheParams struct {
 	RestrictNodeScheduling      bool
 	KubeClient                  kubernetes.Interface
 	KAISchedulerClient          kubeaischedulerver.Interface
+	NRTClient                   nrtclientset.Interface
 	UsageDBParams               *usageapi.UsageParams
 	UsageDBClient               usageapi.Interface
 	DetailedFitErrors           bool
@@ -91,7 +173,11 @@ type SchedulerCacheParams struct {
 	AllowConsolidatingReclaim   bool
 	NumOfStatusRecordingWorkers int
 	UpdatePodEvictionCondition  bool
+	StuckInReleasingThreshold   time.Duration
 	DiscoveryClient             discovery.DiscoveryInterface
+	EvictionActionNames         []string
+
+	NoActions bool
 }
 
 type SchedulerCache struct {
@@ -100,6 +186,7 @@ type SchedulerCache struct {
 	kubeAiSchedulerClient          kubeaischedulerver.Interface
 	informerFactory                informers.SharedInformerFactory
 	kubeAiSchedulerInformerFactory kubeaischedulerinfo.SharedInformerFactory
+	nrtInformerFactory             nrtinformers.SharedInformerFactory
 	podLister                      listv1.PodLister
 	podGroupLister                 enginelisters.PodGroupLister
 	clusterInfo                    *cluster_info.ClusterInfo
@@ -110,35 +197,42 @@ type SchedulerCache struct {
 	Evictor       evictor.Interface
 	StatusUpdater status_updater.Interface
 
-	detailedFitErrors      bool
-	restrictNodeScheduling bool
-	scheduleCSIStorage     bool
-	fullHierarchyFairness  bool
+	detailedFitErrors         bool
+	restrictNodeScheduling    bool
+	scheduleCSIStorage        bool
+	fullHierarchyFairness     bool
+	stuckInReleasingThreshold time.Duration
+
+	noActions bool
 
 	internalPlugins *k8splugins.K8sPlugins
 
 	K8sClusterPodAffinityInfo
 }
 
-func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) *SchedulerCache {
+func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) (*SchedulerCache, error) {
 	sc := &SchedulerCache{
-		schedulingNodePoolParams: schedulerCacheParams.NodePoolParams,
-		restrictNodeScheduling:   schedulerCacheParams.RestrictNodeScheduling,
-		detailedFitErrors:        schedulerCacheParams.DetailedFitErrors,
-		scheduleCSIStorage:       schedulerCacheParams.ScheduleCSIStorage,
-		fullHierarchyFairness:    schedulerCacheParams.FullHierarchyFairness,
-		kubeClient:               draversionawareclient.NewDRAAwareClient(schedulerCacheParams.KubeClient),
-		kubeAiSchedulerClient:    schedulerCacheParams.KAISchedulerClient,
+		schedulingNodePoolParams:  schedulerCacheParams.NodePoolParams,
+		restrictNodeScheduling:    schedulerCacheParams.RestrictNodeScheduling,
+		detailedFitErrors:         schedulerCacheParams.DetailedFitErrors,
+		scheduleCSIStorage:        schedulerCacheParams.ScheduleCSIStorage,
+		fullHierarchyFairness:     schedulerCacheParams.FullHierarchyFairness,
+		stuckInReleasingThreshold: schedulerCacheParams.StuckInReleasingThreshold,
+		kubeClient:                draversionawareclient.NewDRAAwareClient(schedulerCacheParams.KubeClient),
+		kubeAiSchedulerClient:     schedulerCacheParams.KAISchedulerClient,
 	}
+	sc.noActions = schedulerCacheParams.NoActions
 
 	schedulerName := schedulerCacheParams.SchedulerName
 
 	// Prepare event clients.
-	broadcaster := record.NewBroadcaster()
+	broadcaster := newEventBroadcaster()
 	// The new broadcaster objects uses watch.NewLongQueueBroadcaster(maxQueuedEvents, watch.DropIfChannelFull) under the hood.
 	// This means that we need to be careful when writing events using the recorder.
 	// If the broadcaster will have more then maxQueuedEvents waiting to be published, he will drop all incoming recording requests.
-	broadcaster.StartRecordingToSink(&corev1.EventSinkImpl{Interface: sc.kubeClient.CoreV1().Events("")})
+	if !schedulerCacheParams.NoActions {
+		broadcaster.StartRecordingToSink(&corev1.EventSinkImpl{Interface: sc.kubeClient.CoreV1().Events("")})
+	}
 	recorder := broadcaster.NewRecorder(kubeaischedulerschema.Scheme, v1.EventSource{Component: schedulerName})
 
 	sc.Evictor = evictor.New(sc.kubeClient, schedulerCacheParams.UpdatePodEvictionCondition)
@@ -147,13 +241,42 @@ func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) *SchedulerCac
 		sc.kubeClient, sc.kubeAiSchedulerClient, recorder, schedulerCacheParams.NumOfStatusRecordingWorkers,
 		sc.detailedFitErrors, sc.schedulingNodePoolParams.NodePoolLabelKey,
 	)
+	if schedulerCacheParams.NoActions {
+		sc.StatusUpdater = status_updater.NewNoop()
+	}
 
 	sc.informerFactory = informers.NewSharedInformerFactory(sc.kubeClient, 0)
+	registerSchedulerPodInformer(sc.informerFactory)
+	if err := setSchedulerPodTransform(sc.informerFactory.Core().V1().Pods().Informer()); err != nil {
+		return nil, fmt.Errorf("failed to set scheduler pod transform: %w", err)
+	}
+	if err := setSchedulerConfigMapTransform(sc.informerFactory.Core().V1().ConfigMaps().Informer()); err != nil {
+		return nil, fmt.Errorf("failed to set scheduler configmap transform: %w", err)
+	}
 	sc.kubeAiSchedulerInformerFactory = kubeaischedulerinfo.NewSharedInformerFactory(sc.kubeAiSchedulerClient, 0)
+	partitionSelector, err := sc.schedulingNodePoolParams.GetLabelSelector()
+	if err != nil {
+		return nil, fmt.Errorf("failed to create scheduling partition selector: %w", err)
+	}
+	if err := registerPodGroupEvictionMetricHandlers(
+		sc.kubeAiSchedulerInformerFactory.Scheduling().V2alpha2().PodGroups().Informer(),
+		partitionSelector,
+		sc.schedulingNodePoolParams.NodePoolLabelKey,
+		schedulerCacheParams.EvictionActionNames,
+	); err != nil {
+		return nil, fmt.Errorf("failed to register PodGroup eviction metric handlers: %w", err)
+	}
 
 	if err := featuregates.SetDRAFeatureGate(schedulerCacheParams.DiscoveryClient); err != nil {
-		log.InfraLogger.Warningf("Failed to set DRA feature gate: ", err)
+		return nil, fmt.Errorf("failed to determine dynamic resource allocation availability: %w", err)
 	}
+	if err := featuregates.SetNodeResourceTopologyFeatureGate(schedulerCacheParams.DiscoveryClient); err != nil {
+		return nil, fmt.Errorf("failed to determine node resource topology availability: %w", err)
+	}
+	if featuregates.NodeResourceTopologyEnabled() && schedulerCacheParams.NRTClient != nil {
+		sc.nrtInformerFactory = nrtinformers.NewSharedInformerFactory(schedulerCacheParams.NRTClient, 0)
+	}
+
 	sc.internalPlugins = k8splugins.InitializeInternalPlugins(sc.kubeClient, sc.informerFactory, sc.SnapshotSharedLister())
 
 	sc.podLister = sc.informerFactory.Core().V1().Pods().Lister()
@@ -166,16 +289,15 @@ func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) *SchedulerCac
 			&schedulerCacheParams.UsageDBParams.WaitTimeout.Duration)
 	}
 
-	clusterInfo, err := cluster_info.New(sc.informerFactory, sc.kubeAiSchedulerInformerFactory, sc.usageLister, sc.schedulingNodePoolParams,
-		sc.restrictNodeScheduling, &sc.K8sClusterPodAffinityInfo, sc.scheduleCSIStorage, sc.fullHierarchyFairness, sc.StatusUpdater)
+	clusterInfo, err := cluster_info.New(sc.informerFactory, sc.kubeAiSchedulerInformerFactory, sc.nrtInformerFactory, sc.usageLister, sc.schedulingNodePoolParams,
+		sc.restrictNodeScheduling, &sc.K8sClusterPodAffinityInfo, sc.scheduleCSIStorage, sc.fullHierarchyFairness, sc.StatusUpdater, sc.stuckInReleasingThreshold)
 
 	if err != nil {
-		log.InfraLogger.Errorf("Failed to create cluster info object: %v", err)
-		return nil
+		return nil, fmt.Errorf("failed to create cluster info object: %w", err)
 	}
 	sc.clusterInfo = clusterInfo
 
-	return sc
+	return sc, nil
 }
 
 func (sc *SchedulerCache) Snapshot() (*api.ClusterInfo, error) {
@@ -186,9 +308,12 @@ func (sc *SchedulerCache) Snapshot() (*api.ClusterInfo, error) {
 		return nil, err
 	}
 
-	if cleanErr := sc.cleanStaleBindRequest(snapshot.BindRequests, snapshot.BindRequestsForDeletedNodes); cleanErr != nil {
-		log.InfraLogger.V(2).Warnf("Failed to clean stale bind requests: %v", cleanErr)
-		err = multierr.Append(err, cleanErr)
+	// Deleting stale BindRequests is a cluster write, which a NoActions scheduler must not do.
+	if !sc.noActions {
+		if cleanErr := sc.cleanStaleBindRequest(snapshot.BindRequests, snapshot.FailedBindRequestsForShard); cleanErr != nil {
+			log.InfraLogger.V(2).Warnf("Failed to clean stale bind requests: %v", cleanErr)
+			err = multierr.Append(err, cleanErr)
+		}
 	}
 
 	return snapshot, err
@@ -197,6 +322,9 @@ func (sc *SchedulerCache) Snapshot() (*api.ClusterInfo, error) {
 func (sc *SchedulerCache) Run(stopCh <-chan struct{}) {
 	sc.informerFactory.Start(stopCh)
 	sc.kubeAiSchedulerInformerFactory.Start(stopCh)
+	if sc.nrtInformerFactory != nil {
+		sc.nrtInformerFactory.Start(stopCh)
+	}
 	sc.StatusUpdater.Run(stopCh)
 
 	if sc.usageLister != nil {
@@ -207,6 +335,9 @@ func (sc *SchedulerCache) Run(stopCh <-chan struct{}) {
 func (sc *SchedulerCache) WaitForCacheSync(stopCh <-chan struct{}) {
 	sc.informerFactory.WaitForCacheSync(stopCh)
 	sc.kubeAiSchedulerInformerFactory.WaitForCacheSync(stopCh)
+	if sc.nrtInformerFactory != nil {
+		sc.nrtInformerFactory.WaitForCacheSync(stopCh)
+	}
 
 	if sc.usageLister != nil {
 		sc.usageLister.WaitForCacheSync(stopCh)
@@ -234,16 +365,26 @@ func (sc *SchedulerCache) Evict(evictedPod *v1.Pod, evictedPodGroup *podgroup_in
 	return nil
 }
 
+func (sc *SchedulerCache) RecordPodGroupEvictionEvent(podGroup *podgroup_info.PodGroupInfo, action string) {
+	nodepool := utils.GetNodePoolNameFromLabels(
+		podGroup.PodGroup.Labels,
+		sc.schedulingNodePoolParams.NodePoolLabelKey,
+	)
+	metrics.IncPodGroupEvictionEvents(podGroup.PodGroup, nodepool, action)
+}
+
 func (sc *SchedulerCache) evict(evictedPod *v1.Pod, evictedPodGroup *enginev2alpha2.PodGroup, evictionMetadata eviction_info.EvictionMetadata, message string) {
 	sc.workersWaitGroup.Add(1)
 	go func() {
 		defer sc.workersWaitGroup.Done()
 		if len(message) > 0 {
-			sc.StatusUpdater.Evicted(evictedPodGroup, evictionMetadata, message)
+			sc.StatusUpdater.Evicted(evictedPod, evictedPodGroup, evictionMetadata, message)
 		}
 
-		log.InfraLogger.V(6).Infof("Evicting pod %v/%v, reason: %v, message: %v",
-			evictedPod.Namespace, evictedPod.Name, status.Preempted, message)
+		log.InfraLogger.V(6).Do(func() {
+			log.InfraLogger.Infof("Evicting pod %v/%v, reason: %v, message: %v",
+				evictedPod.Namespace, evictedPod.Name, status.Preempted, message)
+		})
 		err := sc.Evictor.Evict(evictedPod, message)
 		if err != nil {
 			log.InfraLogger.Errorf("Failed to evict pod: %v/%v, error: %v", evictedPod.Namespace, evictedPod.Name, err)
@@ -264,15 +405,19 @@ func (sc *SchedulerCache) WaitForWorkers(stopCh <-chan struct{}) {
 }
 
 // Bind binds task to the target host.
-func (sc *SchedulerCache) Bind(taskInfo *pod_info.PodInfo, hostname string, bindRequestAnnotations map[string]string) error {
+func (sc *SchedulerCache) Bind(taskInfo *pod_info.PodInfo,
+	hostname string,
+	bindRequestAnnotations map[string]string,
+	numa NUMAPrediction,
+) error {
 	startTime := time.Now()
 	defer metrics.UpdateTaskBindDuration(startTime)
 	sc.StatusUpdater.PreBind(taskInfo.Pod)
 
 	log.InfraLogger.V(3).Infof(
 		"Creating bind request for task <%v/%v> to node <%v> gpuGroup: <%v>, requires: <%v> GPUs",
-		taskInfo.Namespace, taskInfo.Name, hostname, taskInfo.GPUGroups, taskInfo.ResReq)
-	if bindRequestError := sc.createBindRequest(taskInfo, hostname, bindRequestAnnotations); bindRequestError != nil {
+		taskInfo.Namespace, taskInfo.Name, hostname, taskInfo.GPUGroupIDs(), taskInfo.ResReqVector)
+	if bindRequestError := sc.createBindRequest(taskInfo, hostname, bindRequestAnnotations, numa); bindRequestError != nil {
 		return sc.StatusUpdater.Bound(taskInfo.Pod, hostname, bindRequestError, sc.getNodPoolName())
 	}
 
@@ -287,7 +432,7 @@ func (sc *SchedulerCache) Bind(taskInfo *pod_info.PodInfo, hostname string, bind
 // +kubebuilder:rbac:groups="scheduling.run.ai",resources=bindrequests,verbs=create;update;patch
 // +kubebuilder:rbac:groups="",resources=pods/finalizers,verbs=create;delete;update;patch;get;list
 
-func (sc *SchedulerCache) createBindRequest(podInfo *pod_info.PodInfo, nodeName string, bindRequestAnnotations map[string]string) error {
+func (sc *SchedulerCache) createBindRequest(podInfo *pod_info.PodInfo, nodeName string, bindRequestAnnotations map[string]string, numa NUMAPrediction) error {
 	labels := map[string]string{
 		"selected-node": nodeName,
 	}
@@ -311,21 +456,37 @@ func (sc *SchedulerCache) createBindRequest(podInfo *pod_info.PodInfo, nodeName 
 			Labels:      labels,
 		},
 		Spec: schedulingv1alpha2.BindRequestSpec{
-			PodName:              podInfo.Name,
-			SelectedNode:         nodeName,
-			SelectedGPUGroups:    podInfo.GPUGroups,
-			ReceivedResourceType: string(podInfo.ResourceReceivedType),
+			PodName:                     podInfo.Name,
+			SelectedNode:                nodeName,
+			SelectedGPUGroups:           podInfo.GPUGroupIDs(),
+			SelectedFractionalGpuGroups: podInfo.FractionalGpuGroupsOrDefault(),
+			ReceivedResourceType:        string(podInfo.ResourceReceivedType),
 			ReceivedGPU: &schedulingv1alpha2.ReceivedGPU{
-				Count:   int(podInfo.AcceptedResource.GetNumOfGpuDevices()),
-				Portion: fmt.Sprintf("%.2f", podInfo.AcceptedResource.GpuFractionalPortion()),
+				Count:   int(podInfo.AcceptedGpuRequirement.GetNumOfGpuDevices()),
+				Portion: fmt.Sprintf("%.2f", podInfo.AcceptedGpuRequirement.GpuFractionalPortion()),
 			},
-			ResourceClaimAllocations: podInfo.ResourceClaimInfo,
+			ResourceClaimAllocations:        podInfo.ResourceClaimInfo.ToSlice(),
+			ExtendedResourceClaimAllocation: podInfo.ExtendedResourceClaimAllocation(),
+			PredictedNUMAZones:              numa.Zones,
+			PredictedNUMAMemoryGroups:       numa.MemoryGroups,
 		},
 	}
 
-	_, err := sc.kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests(
+	createdBindRequest, err := sc.kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests(
 		podInfo.Namespace).Create(context.TODO(), bindRequest, metav1.CreateOptions{})
-	return err
+	if err != nil {
+		return err
+	}
+
+	// Expose scheduler-created BindRequests to the next snapshot before the informer watch catches up.
+	if err := sc.kubeAiSchedulerInformerFactory.Scheduling().V1alpha2().BindRequests().Informer().GetStore().Add(
+		createdBindRequest.DeepCopy(),
+	); err != nil {
+		log.InfraLogger.Warningf("Failed to add BindRequest <%s/%s> to informer store: %v",
+			createdBindRequest.Namespace, createdBindRequest.Name, err)
+	}
+
+	return nil
 }
 
 func (sc *SchedulerCache) getNodPoolName() string {
@@ -357,8 +518,14 @@ func (sc *SchedulerCache) String() string {
 }
 
 // RecordJobStatusEvent records related events according to job status.
-func (sc *SchedulerCache) RecordJobStatusEvent(job *podgroup_info.PodGroupInfo) error {
-	return sc.StatusUpdater.RecordJobStatusEvent(job)
+func (sc *SchedulerCache) RecordJobStatusEvent(
+	job *podgroup_info.PodGroupInfo,
+	resolveDetailedFitErrors func(
+		*podgroup_info.PodGroupInfo,
+		*pod_info.PodInfo,
+	) ([]*common_info.TasksFitError, error),
+) error {
+	return sc.StatusUpdater.RecordJobStatusEvent(job, resolveDetailedFitErrors)
 }
 
 func (sc *SchedulerCache) TaskPipelined(task *pod_info.PodInfo, message string) {
@@ -370,12 +537,12 @@ func (sc *SchedulerCache) TaskPipelined(task *pod_info.PodInfo, message string) 
 // Clean Stale BindRequest
 func (sc *SchedulerCache) cleanStaleBindRequest(
 	snapshotBindRequests bindrequest_info.BindRequestMap,
-	snapshotBindRequestsForDeletedNodes []*bindrequest_info.BindRequestInfo,
+	failedBindRequestsForShard []*bindrequest_info.BindRequestInfo,
 ) error {
 	var err error
 
 	deletionsCompleted := sync.WaitGroup{}
-	errChan := make(chan error, len(snapshotBindRequestsForDeletedNodes)+len(snapshotBindRequests))
+	errChan := make(chan error, len(failedBindRequestsForShard)+len(snapshotBindRequests))
 
 	deleteBindRequest := func(bri *bindrequest_info.BindRequestInfo) {
 		if deleteError := sc.kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests(
@@ -387,7 +554,7 @@ func (sc *SchedulerCache) cleanStaleBindRequest(
 		deletionsCompleted.Done()
 	}
 
-	for _, bindRequest := range snapshotBindRequestsForDeletedNodes {
+	for _, bindRequest := range failedBindRequestsForShard {
 		deletionsCompleted.Add(1)
 		go deleteBindRequest(bindRequest)
 	}
@@ -411,7 +578,12 @@ func (sc *SchedulerCache) cleanStaleBindRequest(
 }
 
 func isTerminated(phase v1.PodPhase) bool {
-	return phase == v1.PodFailed || phase == v1.PodSucceeded
+	for _, terminalPhase := range terminalPodPhases {
+		if phase == terminalPhase {
+			return true
+		}
+	}
+	return false
 }
 
 func (sc *SchedulerCache) KubeClient() kubernetes.Interface {
@@ -422,7 +594,7 @@ func (sc *SchedulerCache) KubeInformerFactory() informers.SharedInformerFactory 
 	return sc.informerFactory
 }
 
-func (sc *SchedulerCache) SnapshotSharedLister() k8sframework.NodeInfoLister {
+func (sc *SchedulerCache) SnapshotSharedLister() ksf.NodeInfoLister {
 	return &sc.K8sClusterPodAffinityInfo
 }
 
@@ -437,5 +609,15 @@ func (sc *SchedulerCache) GetDataLister() data_lister.DataLister {
 		log.InfraLogger.Errorf("Failed to get label selector: %v", err)
 		return nil
 	}
-	return data_lister.New(sc.informerFactory, sc.kubeAiSchedulerInformerFactory, sc.usageLister, selector)
+	return data_lister.New(sc.informerFactory, sc.kubeAiSchedulerInformerFactory, sc.nrtInformerFactory, sc.usageLister, selector)
+}
+
+// newEventBroadcaster keys client-go's per-object event budget on reason too, so status events
+// re-sent every cycle cannot starve Evict events.
+func newEventBroadcaster() record.EventBroadcaster {
+	return record.NewBroadcaster(record.WithCorrelatorOptions(record.CorrelatorOptions{
+		SpamKeyFunc: func(e *v1.Event) string {
+			return string(e.InvolvedObject.UID) + "/" + e.Type + "/" + e.Reason
+		},
+	}))
 }

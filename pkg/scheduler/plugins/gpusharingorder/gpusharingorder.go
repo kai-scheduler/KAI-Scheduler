@@ -4,11 +4,11 @@
 package gpusharingorder
 
 import (
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/node_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/framework"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/log"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/plugins/scores"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/scores"
 )
 
 type gpuSharingOrderPlugin struct {
@@ -28,8 +28,13 @@ func (g *gpuSharingOrderPlugin) OnSessionOpen(ssn *framework.Session) {
 
 func (g *gpuSharingOrderPlugin) nodeOrderFn(pod *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {
 	score := 0.0
+
+	if !pod.IsSharedGPURequest() {
+		return score, nil
+	}
+
 	for gpuGroup := range node.UsedSharedGPUsMemory {
-		if !node.IsTaskFitOnGpuGroup(pod.ResReq, gpuGroup) {
+		if !node.IsTaskFitOnGpuGroup(pod, gpuGroup) {
 			continue
 		}
 
@@ -38,8 +43,10 @@ func (g *gpuSharingOrderPlugin) nodeOrderFn(pod *pod_info.PodInfo, node *node_in
 		score = scores.GpuSharing
 	}
 
-	log.InfraLogger.V(7).Infof("Estimating Task: <%v/%v> Job: <%v> for node: <%s>. Score: %f",
-		pod.Namespace, pod.Name, pod.Job, node.Name, score)
+	log.InfraLogger.V(7).Do(func() {
+		log.InfraLogger.Infof("Estimating Task: <%v/%v> Job: <%v> for node: <%s>. Score: %f",
+			pod.Namespace, pod.Name, pod.Job, node.Name, score)
+	})
 	return score, nil
 }
 

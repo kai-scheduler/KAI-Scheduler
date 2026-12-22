@@ -4,9 +4,14 @@
 package utils
 
 import (
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_status"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"fmt"
+	"time"
+
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 type JobsOrderInitOptions struct {
@@ -14,33 +19,32 @@ type JobsOrderInitOptions struct {
 	FilterNonPending         bool
 	FilterNonPreemptible     bool
 	FilterNonActiveAllocated bool
-	VictimQueue              bool
-	MaxJobsQueueDepth        int
+	// FilterWithinPreemptionDelay skips jobs that may not yet trigger eviction
+	// of other workloads. Set only by eviction-triggering actions.
+	FilterWithinPreemptionDelay bool
+	VictimQueue                 bool
+	MaxJobsQueueDepth           int
+	NonPendingJobFilter         func(*podgroup_info.PodGroupInfo) bool
 }
 
 func (jobsOrder *JobsOrderByQueues) InitializeWithJobs(
 	jobsToOrder map[common_info.PodGroupID]*podgroup_info.PodGroupInfo) {
+	now := time.Now()
 	for _, job := range jobsToOrder {
 		if jobsOrder.options.FilterUnready && !job.IsReadyForScheduling() {
 			continue
 		}
 
-		if jobsOrder.options.FilterNonPending && len(job.PodStatusIndex[pod_status.Pending]) == 0 {
+		if jobsOrder.options.FilterNonPending && len(job.PodStatusIndex[pod_status.Pending]) == 0 &&
+			(jobsOrder.options.NonPendingJobFilter == nil || !jobsOrder.options.NonPendingJobFilter(job)) {
 			continue
 		}
 
-		if jobsOrder.options.FilterNonPreemptible && !job.IsPreemptibleJob() {
+		if jobsOrder.options.FilterNonPreemptible && !job.HasEvictableTasks() {
 			continue
 		}
 
-		isJobActive := false
-		for _, task := range job.GetAllPodsMap() {
-			if pod_status.IsActiveAllocatedStatus(task.Status) {
-				isJobActive = true
-				break
-			}
-		}
-		if jobsOrder.options.FilterNonActiveAllocated && !isJobActive {
+		if jobsOrder.options.FilterNonActiveAllocated && job.GetActiveAllocatedTasksCount() == 0 {
 			continue
 		}
 
@@ -63,6 +67,27 @@ func (jobsOrder *JobsOrderByQueues) InitializeWithJobs(
 			continue
 		}
 
+		if jobsOrder.options.FilterWithinPreemptionDelay && job.IsWithinPreemptionDelay(now) {
+			// A running job included only for a deferred resize is not unschedulable.
+			if len(job.PodStatusIndex[pod_status.Pending]) > 0 {
+				recordPreemptionDelayFitError(job)
+			}
+			log.InfraLogger.V(3).Infof("Job <%s> is within its preemption delay window, skipping as eviction trigger",
+				job.NamespacedName)
+			continue
+		}
+
 		jobsOrder.PushJob(job)
 	}
+}
+
+func recordPreemptionDelayFitError(job *podgroup_info.PodGroupInfo) {
+	for _, fitErr := range job.JobFitErrors {
+		if fitErr.Reason() == enginev2alpha2.PreemptionDelayNotElapsed {
+			return
+		}
+	}
+	job.AddSimpleJobFitError(enginev2alpha2.PreemptionDelayNotElapsed,
+		fmt.Sprintf("Workload is within its preemption delay window (%s) and may not trigger evictions before %s",
+			job.PodGroup.Spec.PreemptionDelay.Duration, job.PreemptionDelayEnd().UTC().Format(time.RFC3339)))
 }

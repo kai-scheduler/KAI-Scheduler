@@ -78,9 +78,9 @@ For detailed information about snapshots and the snapshot plugin, see [Snapshot 
 
 ## PodGroups
 
-**PodGroups** define gang scheduling requirements for workloads, specifying how multiple pods should be scheduled together.
+**PodGroups** define gang scheduling requirements for workloads, specifying how multiple pods or SubGroups should be scheduled together.
 
-PodGroups are automatically created by the pod-grouper component based on workload types and can specify minimum member requirements, queue assignments, and priority classes.
+For existing workload integrations, PodGroups can be created automatically by the pod-grouper component based on workload types and can specify minimum member requirements, minimum child SubGroup requirements, queue assignments, and priority classes. `minMember` defines a pod-count threshold, while `minSubGroup` defines how many direct child SubGroups must satisfy their own thresholds before a hierarchical workload can start.
 
 For detailed information about PodGroup creation and gang scheduling, see [Pod Grouper](pod-grouper.md).
 
@@ -106,6 +106,8 @@ For detailed information about session implementation, lifecycle, and plugin int
 ## Actions
 
 **Actions** are discrete scheduling operations executed in sequence during each cycle. Each action operates on the session's snapshot data and uses statements to ensure atomicity.
+
+An empty action list is valid. Each cycle still snapshots the cluster and opens a session, so plugins such as snapshot can serve `/get-snapshot`. The scheduler does not update PodGroup status or delete stale BindRequests in that mode.
 
 For detailed information about action types, execution order, and implementation details, see [Action Framework](action-framework.md).
 
@@ -144,3 +146,4 @@ For detailed information about the binding process and BindRequest lifecycle, se
 - [Snapshot Plugin](../plugins/snapshot.md) - Snapshot capture and analysis tools
 - [Scheduling Queues](../queues/README.md) - Queue configuration and management
 - [Fairness](../fairness/README.md) - Resource fairness and distribution algorithms
+- [Scheduling Deep Dive](../scheduling-deep-dive/README.md) - Visual guide to how scheduling concepts interact

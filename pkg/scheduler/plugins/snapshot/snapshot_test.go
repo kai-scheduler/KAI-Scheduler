@@ -7,6 +7,7 @@ import (
 	"archive/zip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,17 +15,25 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
+	resourcev1beta1 "k8s.io/api/resource/v1beta1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	version "k8s.io/apimachinery/pkg/version"
+	fakediscovery "k8s.io/client-go/discovery/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+	"k8s.io/utils/ptr"
 
-	kubeaischedulerver "github.com/NVIDIA/KAI-scheduler/pkg/apis/client/clientset/versioned/fake"
-	kaiv1alpha1 "github.com/NVIDIA/KAI-scheduler/pkg/apis/kai/v1alpha1"
-	enginev2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v2"
-	enginev2alpha2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/conf"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/cluster_info/data_lister"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	kubeaischedulerver "github.com/kai-scheduler/api/client/clientset/versioned/fake"
+	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
+	enginev2 "github.com/kai-scheduler/api/scheduling/v2"
+	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 const (
@@ -35,6 +44,14 @@ const (
 func TestSnapshotPlugin(t *testing.T) {
 	fakeKubeClient := fake.NewSimpleClientset()
 	fakeKubeAISchedulerClient := kubeaischedulerver.NewSimpleClientset()
+	fakeDiscoveryClient := fakeKubeClient.Discovery().(*fakediscovery.FakeDiscovery)
+	fakeDiscoveryClient.FakedServerVersion = &version.Info{
+		Major: "1",
+		Minor: "32+",
+	}
+	fakeKubeClient.Resources = append(fakeKubeClient.Resources, &metav1.APIResourceList{
+		GroupVersion: resourcev1beta1.SchemeGroupVersion.String(),
+	})
 
 	testPod := &v1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
@@ -114,7 +131,7 @@ func TestSnapshotPlugin(t *testing.T) {
 			},
 		},
 		Spec: enginev2alpha2.PodGroupSpec{
-			MinMember: 1,
+			MinMember: ptr.To(int32(1)),
 		},
 	}
 
@@ -145,7 +162,7 @@ func TestSnapshotPlugin(t *testing.T) {
 		},
 	}
 
-	schedulerCache := cache.New(&cache.SchedulerCacheParams{
+	schedulerCache, cacheErr := cache.New(&cache.SchedulerCacheParams{
 		KubeClient:                  fakeKubeClient,
 		KAISchedulerClient:          fakeKubeAISchedulerClient,
 		SchedulerName:               schedulerParams.SchedulerName,
@@ -157,11 +174,18 @@ func TestSnapshotPlugin(t *testing.T) {
 		NumOfStatusRecordingWorkers: 1,
 		DiscoveryClient:             fakeKubeClient.Discovery(),
 	})
+	assert.NoError(t, cacheErr)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	_, err := fakeKubeClient.CoreV1().Pods("default").Create(ctx, testPod, metav1.CreateOptions{})
+	assert.NoError(t, err)
+	_, err = fakeKubeClient.CoreV1().ConfigMaps("default").Create(ctx, &v1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-config", Namespace: "default"},
+		Data:       map[string]string{"payload": "unused"},
+		BinaryData: map[string][]byte{"payload": []byte("unused")},
+	}, metav1.CreateOptions{})
 	assert.NoError(t, err)
 
 	for _, node := range testNodes {
@@ -180,6 +204,11 @@ func TestSnapshotPlugin(t *testing.T) {
 
 	schedulerCache.Run(ctx.Done())
 	schedulerCache.WaitForCacheSync(ctx.Done())
+
+	// One unavailable API group must not drop the resources of the groups that were discovered.
+	fakeDiscoveryClient.PrependReactor("get", "resource", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("metrics.k8s.io/v1beta1: the server is currently unable to handle the request")
+	})
 
 	session := &framework.Session{
 		Config:          schedulerConfig,
@@ -225,6 +254,13 @@ func TestSnapshotPlugin(t *testing.T) {
 	assert.Equal(t, schedulerParams.PartitionParams.NodePoolLabelValue, snapshot.SchedulerParams.PartitionParams.NodePoolLabelValue)
 
 	assert.NotNil(t, snapshot.RawObjects)
+	if assert.Len(t, snapshot.RawObjects.ConfigMaps, 1) {
+		configMap := snapshot.RawObjects.ConfigMaps[0]
+		assert.Equal(t, "test-config", configMap.Name)
+		assert.Equal(t, "default", configMap.Namespace)
+		assert.Nil(t, configMap.Data)
+		assert.Nil(t, configMap.BinaryData)
+	}
 
 	assert.Len(t, snapshot.RawObjects.Pods, 1)
 	assert.Equal(t, testPod.Name, snapshot.RawObjects.Pods[0].Name)
@@ -250,4 +286,26 @@ func TestSnapshotPlugin(t *testing.T) {
 	if len(snapshot.RawObjects.Topologies) > 0 {
 		assert.Equal(t, testTopology.Name, snapshot.RawObjects.Topologies[0].Name)
 	}
+
+	assert.NotNil(t, snapshot.Discovery)
+	assert.Equal(t, "1", snapshot.Discovery.ServerVersion.Major)
+	assert.Equal(t, "32+", snapshot.Discovery.ServerVersion.Minor)
+	assert.Len(t, snapshot.Discovery.Resources, 1)
+	assert.Equal(t, resourcev1beta1.SchemeGroupVersion.String(), snapshot.Discovery.Resources[0].GroupVersion)
+}
+
+func TestSnapshotPluginListerError(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	lister := data_lister.NewMockDataLister(ctrl)
+	lister.EXPECT().ListPods().Return(nil, errors.New("lister failed"))
+	schedulerCache := cache.NewMockCache(ctrl)
+	schedulerCache.EXPECT().GetDataLister().Return(lister)
+
+	plugin := New(nil)
+	plugin.OnSessionOpen(&framework.Session{Cache: schedulerCache})
+	w := httptest.NewRecorder()
+	plugin.(*snapshotPlugin).serveSnapshot(w, httptest.NewRequest("GET", "/get-snapshot", nil))
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Contains(t, w.Body.String(), "listing pods: lister failed")
 }

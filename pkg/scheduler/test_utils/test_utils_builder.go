@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	kaiv1alpha1 "github.com/NVIDIA/KAI-scheduler/pkg/apis/kai/v1alpha1"
-	"github.com/NVIDIA/KAI-scheduler/pkg/common/constants"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
 
 	. "go.uber.org/mock/gomock"
 	"gopkg.in/yaml.v2"
@@ -20,22 +20,25 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 
-	enginev2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v2"
-	_ "github.com/NVIDIA/KAI-scheduler/pkg/scheduler/actions"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/node_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/podgroup_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/queue_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache/cluster_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/conf"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/conf_util"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/framework"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/log"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/plugins"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	_ "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/cluster_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf_util"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/numa"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/dra_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	enginev2 "github.com/kai-scheduler/api/scheduling/v2"
 )
 
 const (
@@ -52,6 +55,7 @@ func CreateFakeSession(schedulerConfig *TestSessionConfig,
 	createCacheMockIfNotExists bool,
 	topologies []*kaiv1alpha1.Topology,
 	clusterPodAffinityInfo *cache.K8sClusterPodAffinityInfo,
+	vectorMap *resource_info.ResourceVectorMap,
 ) *framework.Session {
 	ssn := framework.Session{
 		Config: &conf.SchedulerConfiguration{
@@ -62,26 +66,46 @@ func CreateFakeSession(schedulerConfig *TestSessionConfig,
 			},
 		},
 		ClusterInfo: &api.ClusterInfo{
-			Nodes:            nodesInfoMap,
-			Queues:           queueInfoMap,
-			PodGroupInfos:    jobInfoMap,
-			Topologies:       topologies,
-			MinNodeGPUMemory: node_info.DefaultGpuMemory,
+			Nodes:               nodesInfoMap,
+			Queues:              queueInfoMap,
+			PodGroupInfos:       jobInfoMap,
+			ResourceClaims:      getResourceClaims(testMetadata),
+			ResourceSlices:      getResourceSlices(testMetadata),
+			Topologies:          topologies,
+			MinNodeGPUMemoryMiB: computeMinNodeGPUMemory(nodesInfoMap),
+			MaxNodeGPUMemoryMiB: computeMaxNodeGPUMemory(nodesInfoMap),
+			ResourceVectorMap:   vectorMap,
 		},
 		SchedulerParams: conf.SchedulerParams{
 			QueueLabelKey: constants.DefaultQueueLabel,
 		},
 	}
+	if err := ssn.InitNodeScoringPool(); err != nil {
+		panic(err)
+	}
 	ssn.OverrideMaxNumberConsolidationPreemptees(-1)
 	ssn.OverrideAllowConsolidatingReclaim(true)
 	ssn.OverrideSchedulerName(schedulerName)
+	ssn.OverrideDeferredResizePreemption(testMetadata.DeferredResizePreemption)
 
 	if controller != nil || createCacheMockIfNotExists {
 		ssn.Cache = GetTestCacheMock(controller, testMetadata.Mocks, getDRAObjects(testMetadata), clusterPodAffinityInfo)
 	}
 
 	if schedulerConfig != nil {
+		if schedulerConfig.Config != nil {
+			ssn.Config = schedulerConfig.Config
+		}
+		if schedulerConfig.ScenarioSearchBudgets != nil {
+			ssn.Config.ScenarioSearchBudgets = schedulerConfig.ScenarioSearchBudgets
+		}
 		addSessionPlugins(&ssn, schedulerConfig.Plugins, createCacheMockIfNotExists, schedulerConfig.CachePlugins)
+	}
+
+	// The numa plugin isn't in the default test config; enable it whenever a node carries a
+	// NumaTopology so NUMA scenarios are driven purely by node/job metadata. Inert otherwise.
+	if anyNodeHasNumaTopology(nodesInfoMap) {
+		numa.New(framework.PluginArguments{}).OnSessionOpen(&ssn)
 	}
 
 	// Some plugins are using informers wrappers (such as the DRA manager) which require a moment to sync
@@ -89,6 +113,15 @@ func CreateFakeSession(schedulerConfig *TestSessionConfig,
 	time.Sleep(time.Millisecond)
 
 	return &ssn
+}
+
+func anyNodeHasNumaTopology(nodesInfoMap map[string]*node_info.NodeInfo) bool {
+	for _, node := range nodesInfoMap {
+		if node.NumaTopology != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func BuildQueueInfoMap(testMetadata TestTopologyBasic) map[common_info.QueueID]*queue_info.QueueInfo {
@@ -106,9 +139,11 @@ func BuildQueueInfoMap(testMetadata TestTopologyBasic) map[common_info.QueueID]*
 				CreationTimestamp: metav1.Time{Time: time.Now().Add(time.Minute * time.Duration(queueIndex))},
 			},
 			Spec: enginev2.QueueSpec{
-				DisplayName: queue.Name,
-				ParentQueue: queue.ParentQueue,
-				Priority:    queue.Priority,
+				DisplayName:             queue.Name,
+				ParentQueue:             queue.ParentQueue,
+				Priority:                queue.Priority,
+				ReclaimMinRuntime:       queue.ReclaimMinRuntime,
+				ConsolidationMinRuntime: queue.ConsolidationMinRuntime,
 				Resources: &enginev2.QueueResources{
 					GPU: enginev2.QueueResource{
 						Quota:           queue.DeservedGPUs,
@@ -222,7 +257,7 @@ func BuildDepartmentInfoMap(testMetadata TestTopologyBasic) map[common_info.Queu
 	return departmentInfoMap
 }
 
-func BuildPlugins(testMetadata TestTopologyBasic) []conf.Tier {
+func BuildSchedulerConfig(testMetadata TestTopologyBasic) *conf.SchedulerConfiguration {
 	plugins.InitDefaultPlugins()
 	confFileName := ""
 
@@ -252,23 +287,31 @@ func BuildPlugins(testMetadata TestTopologyBasic) []conf.Tier {
 		panic(err)
 	}
 
-	return config.Tiers
+	return config
+}
+
+func BuildPlugins(testMetadata TestTopologyBasic) []conf.Tier {
+	return BuildSchedulerConfig(testMetadata).Tiers
 }
 
 func BuildSession(testMetadata TestTopologyBasic, controller *Controller) *framework.Session {
-	confPlugins := BuildPlugins(testMetadata)
+	schedulerResolvedConfig := BuildSchedulerConfig(testMetadata)
 	schedulerConfig := TestSessionConfig{
-		Plugins: confPlugins,
+		Config:  schedulerResolvedConfig,
+		Plugins: schedulerResolvedConfig.Tiers,
 		CachePlugins: map[string]bool{
 			"predicates": true,
 		},
+		ScenarioSearchBudgets: schedulerResolvedConfig.ScenarioSearchBudgets,
 	}
 
 	addDefaultDepartmentIfNeeded(&testMetadata)
-	jobsInfoMap, tasksToNodeMap, _ := jobs_fake.BuildJobsAndTasksMaps(testMetadata.Jobs, getDRAObjects(testMetadata)...)
+
+	vectorMap := resource_info.NewResourceVectorMap()
+	jobsInfoMap, tasksToNodeMap, _ := jobs_fake.BuildJobsAndTasksMaps(testMetadata.Jobs, vectorMap, getDRAObjects(testMetadata)...)
 
 	clusterPodAffinityInfo := cache.NewK8sClusterPodAffinityInfo()
-	nodesInfoMap := nodes_fake.BuildNodesInfoMap(testMetadata.Nodes, tasksToNodeMap, clusterPodAffinityInfo, getDRAObjects(testMetadata)...)
+	nodesInfoMap := nodes_fake.BuildNodesInfoMap(testMetadata.Nodes, tasksToNodeMap, clusterPodAffinityInfo, vectorMap, getDRAObjects(testMetadata)...)
 	queueInfoMap := BuildQueueInfoMap(testMetadata)
 
 	departmentInfoMap := BuildDepartmentInfoMap(testMetadata)
@@ -281,7 +324,7 @@ func BuildSession(testMetadata TestTopologyBasic, controller *Controller) *frame
 		testMetadata.Mocks.Cache == nil
 
 	return CreateFakeSession(&schedulerConfig, nodesInfoMap, jobsInfoMap, queueInfoMap, testMetadata,
-		controller, createCacheMockIfNotExists, testMetadata.Topologies, clusterPodAffinityInfo)
+		controller, createCacheMockIfNotExists, testMetadata.Topologies, clusterPodAffinityInfo, vectorMap)
 }
 
 func mergeQueues(queuesMaps ...map[common_info.QueueID]*queue_info.QueueInfo) map[common_info.QueueID]*queue_info.QueueInfo {
@@ -317,59 +360,60 @@ func addSessionPlugins(ssn *framework.Session, tiers []conf.Tier, cacheMockExist
 	}
 }
 
-func getDRAObjects(testMetadata TestTopologyBasic) []runtime.Object {
-	var objects []runtime.Object
-	for _, deviceClass := range testMetadata.DeviceClasses {
-		deviceClassObject := resourceapi.DeviceClass{
-			TypeMeta: metav1.TypeMeta{
-				Kind:       "DeviceClass",
-				APIVersion: "v1",
-			},
-			ObjectMeta: metav1.ObjectMeta{
-				Name:            deviceClass,
-				ResourceVersion: "0",
-			},
-			Spec: resourceapi.DeviceClassSpec{},
-		}
-		objects = append(objects, &deviceClassObject)
-	}
-
-	for _, resourceSlice := range testMetadata.ResourceSlices {
-		resourceSliceObject := resourceapi.ResourceSlice{
-			TypeMeta: metav1.TypeMeta{
-				Kind:       "ResourceSlice",
-				APIVersion: "v1",
-			},
-			ObjectMeta: metav1.ObjectMeta{
-				Name:            resourceSlice.Name,
-				ResourceVersion: "0",
-			},
-			Spec: resourceapi.ResourceSliceSpec{
-				Driver: "nvidia.com/gpu",
-				Pool: resourceapi.ResourcePool{
-					Name:               resourceSlice.NodeName,
-					ResourceSliceCount: int64(len(testMetadata.ResourceSlices)),
-				},
-				NodeSelector: resourceSlice.NodeSelector,
-				NodeName:     ptr.To(resourceSlice.NodeName),
-				AllNodes:     ptr.To(resourceSlice.AllNodes),
-			},
-		}
-
-		devices := make([]resourceapi.Device, resourceSlice.Count)
-		for i := range devices {
-			devices[i].Name = strconv.Itoa(i)
-			devices[i].Capacity = map[resourceapi.QualifiedName]resourceapi.DeviceCapacity{
-				"gpu": {
-					Value: resource.MustParse("1"),
-				},
+func computeMinNodeGPUMemory(nodes map[string]*node_info.NodeInfo) *int64 {
+	var min *int64
+	for _, n := range nodes {
+		gpuMem := n.MemoryOfEveryGpuOnNode
+		if gpuMem > node_info.DefaultGpuMemory {
+			if min == nil || *min > gpuMem {
+				min = ptr.To(gpuMem)
 			}
 		}
-		resourceSliceObject.Spec.Devices = devices
+	}
+	if min == nil {
+		return ptr.To[int64](node_info.DefaultGpuMemory)
+	}
+	return min
+}
 
-		objects = append(objects, &resourceSliceObject)
+func computeMaxNodeGPUMemory(nodes map[string]*node_info.NodeInfo) *int64 {
+	var max *int64
+	for _, n := range nodes {
+		gpuMem := n.MemoryOfEveryGpuOnNode
+		if gpuMem > node_info.DefaultGpuMemory {
+			if max == nil || *max < gpuMem {
+				max = ptr.To(gpuMem)
+			}
+		}
+	}
+	if max == nil {
+		return ptr.To[int64](node_info.DefaultGpuMemory)
+	}
+	return max
+}
+
+func getDRAObjects(testMetadata TestTopologyBasic) []runtime.Object {
+	var objects []runtime.Object
+	deviceClasses := getDeviceClasses(testMetadata)
+	for _, deviceClass := range deviceClasses {
+		objects = append(objects, deviceClass)
 	}
 
+	resourceSlices := getResourceSlices(testMetadata)
+	for _, resourceSlice := range resourceSlices {
+		objects = append(objects, resourceSlice)
+	}
+
+	resourceClaims := getResourceClaims(testMetadata)
+	for _, resourceClaim := range resourceClaims {
+		objects = append(objects, resourceClaim)
+	}
+
+	return objects
+}
+
+func getResourceClaims(testMetadata TestTopologyBasic) []*resourceapi.ResourceClaim {
+	var objects []*resourceapi.ResourceClaim
 	for _, resourceClaim := range testMetadata.ResourceClaims {
 		resourceClaimObject := resourceapi.ResourceClaim{
 			TypeMeta: metav1.TypeMeta{
@@ -400,8 +444,87 @@ func getDRAObjects(testMetadata TestTopologyBasic) []runtime.Object {
 		if resourceClaim.ClaimStatus != nil {
 			resourceClaimObject.Status = *resourceClaim.ClaimStatus
 		}
+		resourceClaimObject.Finalizers = resourceClaim.Finalizers
+		if resourceClaim.OwnerPodName != "" {
+			resourceClaimObject.OwnerReferences = []metav1.OwnerReference{{
+				APIVersion: "v1",
+				Kind:       "Pod",
+				Name:       resourceClaim.OwnerPodName,
+				UID:        types.UID(resourceClaim.OwnerPodName),
+				Controller: ptr.To(true),
+			}}
+		}
 		objects = append(objects, &resourceClaimObject)
 	}
+	return objects
+}
 
+func getResourceSlices(testMetadata TestTopologyBasic) []*resourceapi.ResourceSlice {
+	poolName := func(resourceSlice *dra_fake.TestResourceSlice) string {
+		if resourceSlice.NodeName != "" {
+			return resourceSlice.NodeName
+		}
+		return resourceSlice.Name
+	}
+	poolSliceCounts := map[string]int64{}
+	for _, resourceSlice := range testMetadata.ResourceSlices {
+		poolSliceCounts[poolName(resourceSlice)]++
+	}
+
+	var objects []*resourceapi.ResourceSlice
+	for _, resourceSlice := range testMetadata.ResourceSlices {
+		resourceSliceObject := resourceapi.ResourceSlice{
+			TypeMeta: metav1.TypeMeta{
+				Kind:       "ResourceSlice",
+				APIVersion: "v1",
+			},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:            resourceSlice.Name,
+				ResourceVersion: "0",
+			},
+			Spec: resourceapi.ResourceSliceSpec{
+				Driver: "nvidia.com/gpu",
+				Pool: resourceapi.ResourcePool{
+					Name:               poolName(resourceSlice),
+					ResourceSliceCount: poolSliceCounts[poolName(resourceSlice)],
+				},
+				NodeSelector: resourceSlice.NodeSelector,
+				NodeName:     ptr.To(resourceSlice.NodeName),
+				AllNodes:     ptr.To(resourceSlice.AllNodes),
+			},
+		}
+
+		devices := make([]resourceapi.Device, resourceSlice.Count)
+		for i := range devices {
+			devices[i].Name = strconv.Itoa(i)
+			devices[i].Capacity = map[resourceapi.QualifiedName]resourceapi.DeviceCapacity{
+				"gpu": {
+					Value: resource.MustParse("1"),
+				},
+			}
+		}
+		resourceSliceObject.Spec.Devices = devices
+
+		objects = append(objects, &resourceSliceObject)
+	}
+	return objects
+}
+
+func getDeviceClasses(testMetadata TestTopologyBasic) []*resourceapi.DeviceClass {
+	var objects []*resourceapi.DeviceClass
+	for _, deviceClass := range testMetadata.DeviceClasses {
+		deviceClassObject := resourceapi.DeviceClass{
+			TypeMeta: metav1.TypeMeta{
+				Kind:       "DeviceClass",
+				APIVersion: "v1",
+			},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:            deviceClass,
+				ResourceVersion: "0",
+			},
+			Spec: resourceapi.DeviceClassSpec{},
+		}
+		objects = append(objects, &deviceClassObject)
+	}
 	return objects
 }

@@ -10,9 +10,11 @@ import (
 	"strings"
 
 	"github.com/dustin/go-humanize"
+	v1 "k8s.io/api/core/v1"
 
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/resource_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/k8s_internal"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/k8s_internal"
+	"github.com/kai-scheduler/api/constants"
 )
 
 const (
@@ -59,27 +61,27 @@ func NewFitErrorByReasons(name, namespace, nodeName string, err error, reasons .
 
 func NewFitErrorInsufficientResource(
 	name, namespace, nodeName string,
-	resourceRequested *resource_info.ResourceRequirements, usedResource, capacityResource *resource_info.Resource,
+	gpuRequested *resource_info.GpuResourceRequirement,
+	requestedVector, usedVector, capacityVector resource_info.ResourceVector,
+	vectorMap *resource_info.ResourceVectorMap,
 	capacityGpuMemory int64, gangSchedulingJob bool, messageSuffix string,
 ) *TasksFitError {
-	availableResource := capacityResource.Clone()
-	availableResource.Sub(usedResource)
+	availableVector := capacityVector.Clone()
+	availableVector.Sub(usedVector)
+
 	var shortMessages []string
 	var detailedMessages []string
 
-	if len(resourceRequested.MigResources()) > 0 {
-		for migProfile, quant := range resourceRequested.MigResources() {
-			availableMigProfilesQuant := int64(0)
-			capacityMigProfilesQuant := int64(0)
-			if _, found := availableResource.ScalarResources()[migProfile]; found {
-				availableMigProfilesQuant = availableResource.ScalarResources()[migProfile]
-				capacityMigProfilesQuant = capacityResource.ScalarResources()[migProfile]
-			}
+	if len(gpuRequested.MigResources()) > 0 {
+		for migProfile, quant := range gpuRequested.MigResources() {
+			migIdx := vectorMap.GetIndex(migProfile)
+			availableMigProfilesQuant := int64(availableVector.Get(migIdx))
+			capacityMigProfilesQuant := int64(capacityVector.Get(migIdx))
 			if availableMigProfilesQuant < quant {
 				detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceErrorScalarResources(
 					migProfile,
 					quant,
-					usedResource.ScalarResources()[migProfile],
+					int64(usedVector.Get(migIdx)),
 					capacityMigProfilesQuant,
 					gangSchedulingJob))
 				shortMessages = append(shortMessages, fmt.Sprintf("node(s) didn't have enough of mig profile: %s",
@@ -87,62 +89,66 @@ func NewFitErrorInsufficientResource(
 			}
 		}
 	} else {
-		requestedGPUs := resourceRequested.GPUs()
-		availableGPUs := availableResource.GPUs()
+		requestedGPUs := gpuRequested.GPUs()
+		availableGPUs := availableVector.Get(resource_info.GPUIndex)
 		if requestedGPUs > availableGPUs {
 			detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceError(
 				"GPUs",
-				resourceRequested.GpusAsString(),
-				strconv.FormatFloat(usedResource.GPUs(), 'g', 3, 64),
-				strconv.FormatFloat(capacityResource.GPUs(), 'g', 3, 64),
+				gpuRequested.GpusAsString(),
+				strconv.FormatFloat(usedVector.Get(resource_info.GPUIndex), 'g', 3, 64),
+				strconv.FormatFloat(capacityVector.Get(resource_info.GPUIndex), 'g', 3, 64),
 				gangSchedulingJob))
 			shortMessages = append(shortMessages, "node(s) didn't have enough resources: GPUs")
 		}
 
-		if resourceRequested.GpuMemory() > capacityGpuMemory {
+		if gpuRequested.GpuMemory() > capacityGpuMemory {
 			detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientGpuMemoryCapacity(
-				resourceRequested.GpuMemory(), capacityGpuMemory, gangSchedulingJob))
+				gpuRequested.GpuMemory(), capacityGpuMemory, gangSchedulingJob))
 			shortMessages = append(shortMessages, "node(s) didn't have enough resources: GPU memory")
 		}
 	}
 
-	requestedCPUs := int64(resourceRequested.Cpu())
-	availableCPUs := int64(availableResource.Cpu())
+	requestedCPUs := int64(requestedVector.Get(resource_info.CPUIndex))
+	availableCPUs := int64(availableVector.Get(resource_info.CPUIndex))
 	if requestedCPUs > availableCPUs {
 		detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceError(
 			"CPU cores",
-			humanize.FtoaWithDigits(resourceRequested.Cpu()/resource_info.MilliCPUToCores, 3),
-			humanize.FtoaWithDigits(usedResource.Cpu()/resource_info.MilliCPUToCores, 3),
-			humanize.FtoaWithDigits(capacityResource.Cpu()/resource_info.MilliCPUToCores, 3),
+			humanize.FtoaWithDigits(requestedVector.Get(resource_info.CPUIndex)/resource_info.MilliCPUToCores, 3),
+			humanize.FtoaWithDigits(usedVector.Get(resource_info.CPUIndex)/resource_info.MilliCPUToCores, 3),
+			humanize.FtoaWithDigits(capacityVector.Get(resource_info.CPUIndex)/resource_info.MilliCPUToCores, 3),
 			gangSchedulingJob))
 		shortMessages = append(shortMessages, "node(s) didn't have enough resources: CPU cores")
 	}
 
-	if resourceRequested.Memory() > availableResource.Memory() {
+	if requestedVector.Get(resource_info.MemoryIndex) > availableVector.Get(resource_info.MemoryIndex) {
 		detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceError(
 			"memory",
-			humanize.FtoaWithDigits(resourceRequested.Memory()/resource_info.MemoryToGB, 3),
-			humanize.FtoaWithDigits(usedResource.Memory()/resource_info.MemoryToGB, 3),
-			humanize.FtoaWithDigits(capacityResource.Memory()/resource_info.MemoryToGB, 3),
+			humanize.FtoaWithDigits(requestedVector.Get(resource_info.MemoryIndex)/resource_info.MemoryToGB, 3),
+			humanize.FtoaWithDigits(usedVector.Get(resource_info.MemoryIndex)/resource_info.MemoryToGB, 3),
+			humanize.FtoaWithDigits(capacityVector.Get(resource_info.MemoryIndex)/resource_info.MemoryToGB, 3),
 			gangSchedulingJob))
 		shortMessages = append(shortMessages, "node(s) didn't have enough resources: memory")
 	}
 
-	for requestedResourceName, requestedResourceQuant := range resourceRequested.ScalarResources() {
-		availableResourceQuant := int64(0)
-		capacityResourceQuant := int64(0)
-		if _, found := availableResource.ScalarResources()[requestedResourceName]; found {
-			availableResourceQuant = availableResource.ScalarResources()[requestedResourceName]
-			capacityResourceQuant = capacityResource.ScalarResources()[requestedResourceName]
+	for i := 0; i < vectorMap.Len(); i++ {
+		rName := vectorMap.ResourceAt(i)
+		if rName == v1.ResourceCPU || rName == v1.ResourceMemory || rName == constants.GpuResource {
+			continue
 		}
-		if availableResourceQuant < requestedResourceQuant {
+		if resource_info.IsMigResource(v1.ResourceName(rName)) {
+			continue
+		}
+		requestedQuant := int64(requestedVector.Get(i))
+		availableQuant := int64(availableVector.Get(i))
+		capacityQuant := int64(capacityVector.Get(i))
+		if requestedQuant > 0 && availableQuant < requestedQuant {
 			detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceErrorScalarResources(
-				requestedResourceName,
-				requestedResourceQuant,
-				usedResource.ScalarResources()[requestedResourceName], capacityResourceQuant,
+				v1.ResourceName(rName),
+				requestedQuant,
+				int64(usedVector.Get(i)), capacityQuant,
 				gangSchedulingJob))
 			shortMessages = append(shortMessages, fmt.Sprintf("node(s) didn't have enough resources: %s",
-				requestedResourceName))
+				rName))
 		}
 	}
 
@@ -164,45 +170,73 @@ func (f *TasksFitError) Error() string {
 }
 
 type TasksFitErrors struct {
-	nodes map[string]*TasksFitError
-	err   string
+	reasonCounts map[string]int
+	err          string
 }
 
 func NewFitErrors() *TasksFitErrors {
-	f := new(TasksFitErrors)
-	f.nodes = make(map[string]*TasksFitError)
-	return f
+	return &TasksFitErrors{reasonCounts: make(map[string]int)}
 }
 
 func (f *TasksFitErrors) SetError(err string) {
 	f.err = err
 }
 
-func (f *TasksFitErrors) SetNodeError(nodeName string, err error) {
-	var fe *TasksFitError
-	switch obj := err.(type) {
-	case *TasksFitError:
-		obj.NodeName = nodeName
-		fe = obj
-	default:
-		fe = NewFitError("", "", nodeName, err.Error())
+func (f *TasksFitErrors) AddReasonCounts(errors *TasksFitErrors) {
+	if errors == nil {
+		return
 	}
-
-	f.nodes[nodeName] = fe
-}
-
-func (f *TasksFitErrors) AddNodeErrors(errors *TasksFitErrors) {
-	for nodeName, fitError := range errors.nodes {
-		f.nodes[nodeName] = fitError
+	if f.reasonCounts == nil {
+		f.reasonCounts = make(map[string]int)
+	}
+	for reason, count := range errors.reasonCounts {
+		f.reasonCounts[reason] += count
 	}
 }
 
-func (f *TasksFitErrors) DetailedError() string {
-	if f.err == "" {
-		f.err = ResourcesWereNotFoundMsg
+func (f *TasksFitErrors) AddNodeError(err error) {
+	if err == nil {
+		return
 	}
-	reasonMessages := []string{"\n" + f.err + "."}
-	for _, node := range f.nodes {
+	if f.reasonCounts == nil {
+		f.reasonCounts = make(map[string]int)
+	}
+	var reasons []string
+	if fitError, ok := err.(*TasksFitError); ok {
+		if fitError == nil {
+			return
+		}
+		reasons = fitError.Reasons
+	} else {
+		reasons = []string{err.Error()}
+	}
+	for _, reason := range reasons {
+		f.reasonCounts[reason]++
+	}
+}
+
+func (f *TasksFitErrors) HasNodeErrors() bool {
+	return len(f.reasonCounts) != 0
+}
+
+func (f *TasksFitErrors) ReasonCount(reason string) int {
+	return f.reasonCounts[reason]
+}
+
+func (f *TasksFitErrors) UniqueReasonCount() int {
+	return len(f.reasonCounts)
+}
+
+func (f *TasksFitErrors) DetailedError(nodeErrors []*TasksFitError) string {
+	baseError := f.err
+	if baseError == "" {
+		baseError = ResourcesWereNotFoundMsg
+	}
+	reasonMessages := []string{"\n" + baseError + "."}
+	if len(nodeErrors) == 0 {
+		return strings.Join(reasonMessages, "")
+	}
+	for _, node := range nodeErrors {
 		reasonMessages = append(reasonMessages,
 			fmt.Sprintf("\n<%v>: %v.", node.NodeName, strings.Join(node.DetailedReasons, ", ")))
 	}
@@ -211,32 +245,20 @@ func (f *TasksFitErrors) DetailedError() string {
 }
 
 func (f *TasksFitErrors) Error() string {
-	reasons := make(map[string]int)
-
-	sortReasonsHistogram := func() []string {
-		for _, node := range f.nodes {
-			for _, reason := range node.Reasons {
-				reasons[reason]++
-			}
-		}
-
-		var reasonStrings []string
-		for k, v := range reasons {
-			reasonStrings = append(reasonStrings, fmt.Sprintf("%v %v", v, k))
-		}
-		sort.Strings(reasonStrings)
-		return reasonStrings
+	reasonStrings := make([]string, 0, len(f.reasonCounts))
+	for reason, count := range f.reasonCounts {
+		reasonStrings = append(reasonStrings, fmt.Sprintf("%v %v", count, reason))
 	}
-	if f.err == "" {
-		f.err = ResourcesWereNotFoundMsg
-	}
-	reasonMsg := f.err
+	sort.Strings(reasonStrings)
 
-	nodeReasonsHistogram := sortReasonsHistogram()
-	if len(nodeReasonsHistogram) > 0 {
-		reasonMsg += fmt.Sprintf(": %v.", strings.Join(nodeReasonsHistogram, ". \n"))
+	baseError := f.err
+	if baseError == "" {
+		baseError = ResourcesWereNotFoundMsg
 	}
-	return reasonMsg
+	if len(reasonStrings) > 0 {
+		baseError += fmt.Sprintf(": %v.", strings.Join(reasonStrings, ". \n"))
+	}
+	return baseError
 }
 
 type NotFoundError struct {

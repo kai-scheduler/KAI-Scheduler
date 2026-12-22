@@ -8,8 +8,8 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	kaiv1 "github.com/NVIDIA/KAI-scheduler/pkg/apis/kai/v1"
-	"github.com/NVIDIA/KAI-scheduler/pkg/operator/operands/common"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 )
 
 type PodGrouper struct {
@@ -36,13 +36,21 @@ func (p *PodGrouper) DesiredState(
 	var objects []client.Object
 	for _, resourceFunc := range []resourceForKAIConfig{
 		p.deploymentForKAIConfig,
+		p.podDisruptionBudgetForKAIConfig,
 		p.serviceAccountForKAIConfig,
 	} {
 		obj, err := resourceFunc(ctx, runtimeClient, kaiConfig)
 		if err != nil {
 			return nil, err
 		}
+		if obj == nil {
+			continue
+		}
 		objects = append(objects, obj)
+	}
+
+	if vpa := common.BuildVPAFromObjects(kaiConfig.Spec.PodGrouper.VPA, objects, kaiConfig.Spec.Namespace); vpa != nil {
+		objects = append(objects, vpa)
 	}
 
 	p.lastDesiredState = objects

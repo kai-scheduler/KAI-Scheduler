@@ -5,65 +5,191 @@ package podgroup_info
 
 import (
 	"math"
+	"sort"
 
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/common_info/resources"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/resource_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/log"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/scheduler_util"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info/resources"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/scheduler_util"
 )
 
-func HasTasksToAllocate(podGroupInfo *PodGroupInfo, isRealAllocation bool) bool {
+// TaskAllocationMode identifies why tasks are being selected for allocation.
+type TaskAllocationMode int
+
+type taskAllocationCacheMode int
+
+const (
+	// RealTaskAllocation selects pending tasks for binding in the current scheduling cycle.
+	RealTaskAllocation TaskAllocationMode = iota
+	// SimulatedTaskAllocation selects pending tasks while evaluating a scheduling scenario.
+	SimulatedTaskAllocation
+	// PartialTaskAllocation selects partial task sets for internal search and resource accounting.
+	PartialTaskAllocation
+	// VictimReallocation selects tasks from a preempted job while restoring its remaining allocation.
+	VictimReallocation
+)
+
+const (
+	realTaskAllocationCache taskAllocationCacheMode = iota
+	simulatedAdmissionCache
+	partialTaskAllocationCache
+)
+
+func (mode TaskAllocationMode) isRealAllocation() bool {
+	return mode == RealTaskAllocation
+}
+
+func (mode TaskAllocationMode) enforceGangAdmission() bool {
+	return mode == RealTaskAllocation || mode == SimulatedTaskAllocation
+}
+
+func (mode TaskAllocationMode) cacheMode() taskAllocationCacheMode {
+	switch mode {
+	case RealTaskAllocation:
+		return realTaskAllocationCache
+	case SimulatedTaskAllocation:
+		return simulatedAdmissionCache
+	default:
+		return partialTaskAllocationCache
+	}
+}
+
+func HasTasksToAllocate(podGroupInfo *PodGroupInfo, mode TaskAllocationMode) bool {
 	for _, task := range podGroupInfo.GetAllPodsMap() {
-		if task.ShouldAllocate(isRealAllocation) {
+		if task.ShouldAllocate(mode.isRealAllocation()) {
 			return true
 		}
 	}
 	return false
 }
 
+// GetTasksToAllocate returns the tasks that should be allocated for the given pod group info, sorted by the given order functions.
+// The tasks are collected from all subgroups of the podgroup, respecting the minAvailable and minSubgroup constraints.
+// For satisfied subgroups, collect tasks only from one direct child (a single subgroup for a minSubgroup or a single pod for a minAvailable).
 func GetTasksToAllocate(
 	podGroupInfo *PodGroupInfo, subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn,
-	isRealAllocation bool,
+	mode TaskAllocationMode,
 ) []*pod_info.PodInfo {
-	if podGroupInfo.tasksToAllocate != nil {
-		return podGroupInfo.tasksToAllocate
+	cacheMode := mode.cacheMode()
+	if tasks, ok := podGroupInfo.tasksToAllocateByMode[cacheMode]; ok {
+		return tasks
 	}
 
-	var tasksToAllocate []*pod_info.PodInfo
-	subGroupPriorityQueue := getSubGroupsPriorityQueue(podGroupInfo.GetSubGroups(), subGroupOrderFn)
-	maxNumSubGroups := getMaxNumSubGroupsToAllocate(podGroupInfo)
-	numSubGroupsToAllocate := 0
+	if podGroupInfo.RootSubGroupSet == nil {
+		return nil
+	}
+	tasks := collectTasksFromSubGroupSet(podGroupInfo.RootSubGroupSet, subGroupOrderFn, taskOrderFn, mode)
+	if podGroupInfo.tasksToAllocateByMode == nil {
+		podGroupInfo.tasksToAllocateByMode = make(map[taskAllocationCacheMode][]*pod_info.PodInfo)
+	}
+	podGroupInfo.tasksToAllocateByMode[cacheMode] = tasks
+	return tasks
+}
 
-	for !subGroupPriorityQueue.Empty() && (numSubGroupsToAllocate < maxNumSubGroups) {
-		nextSubGroup := subGroupPriorityQueue.Pop().(*subgroup_info.PodSet)
-		taskPriorityQueue := getTasksPriorityQueue(nextSubGroup, taskOrderFn, isRealAllocation)
-		if taskPriorityQueue.Empty() {
-			continue
+// collectTasksFromSubGroupSet walks the SubGroupSet tree and collects tasks to allocate.
+func collectTasksFromSubGroupSet(
+	sgs *subgroup_info.SubGroupSet, subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn,
+	mode TaskAllocationMode,
+) []*pod_info.PodInfo {
+	if mode.enforceGangAdmission() && !sgs.IsReadyForScheduling() {
+		return nil
+	}
+
+	K := sgs.GetMinMembersToSatisfy()
+	children := sgs.GetMembers()
+	sort.Slice(children, func(i, j int) bool {
+		return subGroupOrderFn(children[i], children[j])
+	})
+
+	if !sgs.IsMinRequirementSatisfied() {
+		membersToCollect := K - sgs.GetNumActiveAllocatedDirectSubGroups()
+		var tasks []*pod_info.PodInfo
+		for i := 0; i < len(children) && membersToCollect > 0; i++ {
+			childTasks := collectFromChildInGangPhase(children[i], subGroupOrderFn, taskOrderFn, mode)
+			if len(childTasks) == 0 {
+				continue
+			}
+			tasks = append(tasks, childTasks...)
+			membersToCollect--
 		}
-		maxNumOfTasksToAllocate := getNumTasksToAllocate(nextSubGroup, isRealAllocation)
-		subGroupTasks := getTasksFromQueue(taskPriorityQueue, maxNumOfTasksToAllocate)
-		tasksToAllocate = append(tasksToAllocate, subGroupTasks...)
-		numSubGroupsToAllocate += 1
+		return tasks
 	}
 
-	podGroupInfo.tasksToAllocate = tasksToAllocate
-	return tasksToAllocate
+	// Elastic phase: get the most prioritized unsatisfied child, and allocate it
+	for i := 0; i < len(children); i++ {
+		childTasks := collectFromChildSubgroup(children[i], subGroupOrderFn, taskOrderFn, mode)
+		if len(childTasks) > 0 {
+			return childTasks
+		}
+	}
+	return nil
+}
+
+// collectFromChildInGangPhase collects tasks from a child in the context of its parent's gang phase.
+// SubGroupSets recurse normally; satisfied PodSets are skipped because their gang requirement
+// is already met and collecting elastic tasks from them would over-count resource needs.
+func collectFromChildInGangPhase(
+	child subgroup_info.SubGroupMember, subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn,
+	mode TaskAllocationMode,
+) []*pod_info.PodInfo {
+	switch c := child.(type) {
+	case *subgroup_info.SubGroupSet:
+		if c.IsMinRequirementSatisfied() {
+			return nil // already satisfied; skip in parent gang phase
+		}
+		return collectTasksFromSubGroupSet(c, subGroupOrderFn, taskOrderFn, mode)
+	case *subgroup_info.PodSet:
+		if c.GetNumActiveAllocatedTasks() >= int(c.GetMinAvailable()) {
+			return nil // already satisfied; skip in parent gang phase
+		}
+		return collectTasksFromPodSet(c, taskOrderFn, mode)
+	}
+	return nil
+}
+
+// collectFromChildSubgroup collects a child's contribution during the parent's elastic phase.
+// A PodSet below its own minAvailable is completed in one batch rather than grown pod by pod: a
+// partial gang does no work, so dribbling into it holds resources for nothing. Above minAvailable
+// the PodSet grows opportunistically, one pod at a time.
+func collectFromChildSubgroup(
+	child subgroup_info.SubGroupMember, subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn,
+	mode TaskAllocationMode,
+) []*pod_info.PodInfo {
+	switch c := child.(type) {
+	case *subgroup_info.SubGroupSet:
+		return collectTasksFromSubGroupSet(c, subGroupOrderFn, taskOrderFn, mode)
+	case *subgroup_info.PodSet:
+		return collectTasksFromPodSet(c, taskOrderFn, mode)
+	}
+	return nil
+}
+
+func collectTasksFromPodSet(ps *subgroup_info.PodSet, taskOrderFn common_info.LessFn, mode TaskAllocationMode) []*pod_info.PodInfo {
+	taskPriorityQueue := getTasksPriorityQueue(ps, taskOrderFn, mode.isRealAllocation())
+	if taskPriorityQueue.Empty() {
+		return nil
+	}
+	numTasksToAllocate := getNumTasksToAllocate(ps, mode.isRealAllocation())
+	if mode.enforceGangAdmission() && ps.GetNumActiveAllocatedTasks() < int(ps.GetMinAvailable()) && taskPriorityQueue.Len() < numTasksToAllocate {
+		return nil
+	}
+	return getTasksFromQueue(taskPriorityQueue, numTasksToAllocate)
 }
 
 func GetTasksToAllocateRequestedGPUs(
 	podGroupInfo *PodGroupInfo, subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn,
-	isRealAllocation bool,
+	mode TaskAllocationMode,
 ) (float64, int64) {
 	tasksTotalRequestedGPUs := float64(0)
 	tasksTotalRequestedGpuMemory := int64(0)
-	for _, task := range GetTasksToAllocate(podGroupInfo, subGroupOrderFn, taskOrderFn, isRealAllocation) {
-		tasksTotalRequestedGPUs += task.ResReq.GPUs()
-		tasksTotalRequestedGpuMemory += task.ResReq.GpuMemory()
+	for _, task := range GetTasksToAllocate(podGroupInfo, subGroupOrderFn, taskOrderFn, mode) {
+		tasksTotalRequestedGPUs += task.GpuRequirement.GPUs()
+		tasksTotalRequestedGpuMemory += task.GpuRequirement.GpuMemory()
 
-		for _, draGpuCount := range task.ResReq.GpuResourceRequirement.DraGpuCounts() {
+		for _, draGpuCount := range task.GpuRequirement.DraGpuCounts() {
 			tasksTotalRequestedGPUs += float64(draGpuCount)
 			// Currently, we do not support DRA gpu memory requests.
 			// DRA gpu requests that have memory constraints (e.g. 2 gpus, each with at least 32GB) are supported by adding the device count (e.g. 2) to the total requested GPUs.
@@ -71,7 +197,7 @@ func GetTasksToAllocateRequestedGPUs(
 			tasksTotalRequestedGpuMemory += 0
 		}
 
-		for migResource, quant := range task.ResReq.MigResources() {
+		for migResource, quant := range task.GpuRequirement.MigResources() {
 			gpuPortion, mem, err := resources.ExtractGpuAndMemoryFromMigResourceName(migResource.String())
 			if err != nil {
 				log.InfraLogger.Errorf("failed to evaluate device portion for resource %v: %v", migResource, err)
@@ -85,31 +211,41 @@ func GetTasksToAllocateRequestedGPUs(
 	return tasksTotalRequestedGPUs, tasksTotalRequestedGpuMemory
 }
 
-func GetTasksToAllocateInitResource(
+// GetTasksToAllocateInitResourceVector returns the aggregated resource vector of the tasks to
+// allocate, converting GPU-memory requests to a GPU fraction using minNodeGPUMemory (the smallest
+// per-GPU memory in the cluster) as a conservative upper-bound divisor; nil minNodeGPUMemory skips
+// the conversion (no node advertises GPU memory, so such requests are unschedulable anyway).
+// The result is cached on the PodGroupInfo and the cache does NOT key on the divisor: this function
+// must only ever be called with the min divisor. Quota/limit accounting that needs a different
+// divisor (e.g. capacity_policy's max) must compute its own conversion, not route through here.
+func GetTasksToAllocateInitResourceVector(
 	podGroupInfo *PodGroupInfo, subGroupOrderFn common_info.LessFn, taskOrderFn common_info.LessFn,
-	isRealAllocation bool, minNodeGPUMemory int64,
-) *resource_info.Resource {
+	mode TaskAllocationMode, minNodeGPUMemory *int64,
+) resource_info.ResourceVector {
 	if podGroupInfo == nil {
-		return resource_info.EmptyResource()
+		return nil
 	}
-	if podGroupInfo.tasksToAllocateInitResource != nil {
-		return podGroupInfo.tasksToAllocateInitResource
+	cacheMode := mode.cacheMode()
+	if result, ok := podGroupInfo.tasksToAllocateInitResourceVectorByMode[cacheMode]; ok {
+		return result
 	}
 
-	tasksTotalRequestedResource := resource_info.EmptyResource()
-	for _, task := range GetTasksToAllocate(podGroupInfo, subGroupOrderFn, taskOrderFn, isRealAllocation) {
-		if task.ShouldAllocate(isRealAllocation) {
-			tasksTotalRequestedResource.AddResourceRequirements(task.ResReq)
-			if task.IsMemoryRequest() && minNodeGPUMemory > 0 {
-				additionalGpuFraction := float64(task.ResReq.GpuResourceRequirement.GetNumOfGpuDevices()) *
-					(float64(task.ResReq.GpuMemory()) / float64(minNodeGPUMemory))
-				tasksTotalRequestedResource.AddGPUs(additionalGpuFraction)
+	result := resource_info.NewResourceVector(podGroupInfo.VectorMap)
+	gpuIdx := resource_info.GPUIndex
+	for _, task := range GetTasksToAllocate(podGroupInfo, subGroupOrderFn, taskOrderFn, mode) {
+		if task.ShouldAllocate(mode.isRealAllocation()) {
+			result.Add(task.ResReqVector)
+			if task.IsGpuMemoryRequest() && minNodeGPUMemory != nil {
+				result.Set(gpuIdx, result.Get(gpuIdx)+task.GpuRequirement.GpuMemoryAsGpuFraction(*minNodeGPUMemory))
 			}
 		}
 	}
 
-	podGroupInfo.tasksToAllocateInitResource = tasksTotalRequestedResource
-	return tasksTotalRequestedResource
+	if podGroupInfo.tasksToAllocateInitResourceVectorByMode == nil {
+		podGroupInfo.tasksToAllocateInitResourceVectorByMode = make(map[taskAllocationCacheMode]resource_info.ResourceVector)
+	}
+	podGroupInfo.tasksToAllocateInitResourceVectorByMode[cacheMode] = result
+	return result
 }
 
 func getTasksPriorityQueue(
@@ -133,15 +269,6 @@ func getTasksFromQueue(priorityQueue *scheduler_util.PriorityQueue, maxNumTasks 
 	return tasksToAllocate
 }
 
-func getSubGroupsPriorityQueue(subGroups map[string]*subgroup_info.PodSet,
-	subGroupOrderFn common_info.LessFn) *scheduler_util.PriorityQueue {
-	priorityQueue := scheduler_util.NewPriorityQueue(subGroupOrderFn, scheduler_util.QueueCapacityInfinite)
-	for _, subGroup := range subGroups {
-		priorityQueue.Push(subGroup)
-	}
-	return priorityQueue
-}
-
 func getNumTasksToAllocate(subGroup *subgroup_info.PodSet, isRealAllocation bool) int {
 	numAllocatedTasks := subGroup.GetNumActiveAllocatedTasks()
 	if numAllocatedTasks >= int(subGroup.GetMinAvailable()) {
@@ -160,18 +287,4 @@ func getNumAllocatableTasks(subGroup *subgroup_info.PodSet, isRealAllocation boo
 		}
 	}
 	return numTasksToAllocate
-}
-
-func getMaxNumSubGroupsToAllocate(podGroupInfo *PodGroupInfo) int {
-	numUnsatisfied := 0
-	for _, subGroup := range podGroupInfo.GetSubGroups() {
-		allocatedTasks := subGroup.GetNumActiveAllocatedTasks()
-		if allocatedTasks < int(subGroup.GetMinAvailable()) {
-			numUnsatisfied += 1
-		}
-	}
-	if numUnsatisfied > 0 {
-		return numUnsatisfied
-	}
-	return 1
 }

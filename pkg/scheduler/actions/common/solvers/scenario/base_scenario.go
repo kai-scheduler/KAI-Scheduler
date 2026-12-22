@@ -6,11 +6,13 @@ package scenario
 import (
 	"strings"
 
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/podgroup_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 )
 
 var _ api.ScenarioInfo = &BaseScenario{}
@@ -27,11 +29,20 @@ type BaseScenario struct {
 
 	// Deprecated: Use preemptor instead
 	victimsJobsTaskGroups map[common_info.PodGroupID][]*podgroup_info.PodGroupInfo
+
+	recordedVictimsRepresentatives []*podgroup_info.PodGroupInfo
 }
 
 func NewBaseScenario(
-	session *framework.Session, originalJob, pendingTasksAsJob *podgroup_info.PodGroupInfo, victimsTasks []*pod_info.PodInfo,
+	session *framework.Session, originalJob *podgroup_info.PodGroupInfo, pendingTasks []*pod_info.PodInfo, victimsTasks []*pod_info.PodInfo,
 	recordedVictimsJobs []*podgroup_info.PodGroupInfo,
+) *BaseScenario {
+	return newBaseScenario(session, originalJob, pendingTasks, victimsTasks, recordedVictimsJobs, nil)
+}
+
+func newBaseScenario(
+	session *framework.Session, originalJob *podgroup_info.PodGroupInfo, pendingTasks []*pod_info.PodInfo, victimsTasks []*pod_info.PodInfo,
+	recordedVictimsJobs []*podgroup_info.PodGroupInfo, recordedVictimsRepresentatives []*podgroup_info.PodGroupInfo,
 ) *BaseScenario {
 	s := &BaseScenario{
 		session:               session,
@@ -44,7 +55,7 @@ func NewBaseScenario(
 		victimsJobsTaskGroups: make(map[common_info.PodGroupID][]*podgroup_info.PodGroupInfo),
 	}
 
-	for _, task := range pendingTasksAsJob.GetAllPodsMap() {
+	for _, task := range pendingTasks {
 		s.pendingTasks = append(s.pendingTasks, task)
 	}
 	for _, task := range victimsTasks {
@@ -56,7 +67,12 @@ func NewBaseScenario(
 		for _, podInfo := range recordedVictimJob.GetAllPodsMap() {
 			tasks = append(tasks, podInfo)
 		}
-		s.appendTasksAsVictimJob(tasks)
+		var representative *podgroup_info.PodGroupInfo
+		if index < len(recordedVictimsRepresentatives) {
+			representative = recordedVictimsRepresentatives[index]
+		}
+		victimJob := s.appendTasksAsVictimJob(tasks, representative)
+		s.recordedVictimsRepresentatives = append(s.recordedVictimsRepresentatives, victimJob)
 	}
 	s.recordedVictimsTasks = s.RecordedVictimsTasks()
 
@@ -104,25 +120,53 @@ func (s *BaseScenario) AddPotentialVictimsTasks(tasks []*pod_info.PodInfo) {
 	}
 
 	s.potentialVictimsTasks = append(s.potentialVictimsTasks, tasks...)
-	s.appendTasksAsVictimJob(tasks)
+	s.appendTasksAsVictimJob(tasks, nil)
 }
 
-func (s *BaseScenario) appendTasksAsVictimJob(tasks []*pod_info.PodInfo) {
+// AddPotentialVictimsTasksWithRepresentative reuses a representative another scenario built from the same tasks.
+func (s *BaseScenario) AddPotentialVictimsTasksWithRepresentative(
+	tasks []*pod_info.PodInfo, representative *podgroup_info.PodGroupInfo,
+) {
+	if len(tasks) == 0 {
+		return
+	}
+
+	s.potentialVictimsTasks = append(s.potentialVictimsTasks, tasks...)
+	s.appendTasksAsVictimJob(tasks, representative)
+}
+
+// appendTasksAsVictimJob clones the representative from tasks unless a matching one is given.
+func (s *BaseScenario) appendTasksAsVictimJob(
+	tasks []*pod_info.PodInfo, representative *podgroup_info.PodGroupInfo,
+) *podgroup_info.PodGroupInfo {
 	originalJob := s.getJobForTask(tasks[0])
-	job := originalJob.CloneWithTasks(tasks)
+	job := representative
+	if job == nil || len(job.GetAllPodsMap()) != len(tasks) {
+		job = originalJob.CloneWithTasks(tasks)
+	}
 
 	s.victimsJobsTaskGroups[job.UID] = append(s.victimsJobsTaskGroups[job.UID], job)
 
-	victimTasks := make([]*pod_info.PodInfo, 0)
 	victim, found := s.victims[job.UID]
-	if found {
-		victimTasks = victim.Tasks
+	if !found {
+		victim = &api.VictimInfo{Job: originalJob}
+		s.victims[job.UID] = victim
 	}
-	victimTasks = append(victimTasks, tasks...)
+	victim.Tasks = append(victim.Tasks, tasks...)
+	recordPipelinedVictimCharges(victim, tasks, originalJob.PodStatusIndex[pod_status.Pipelined])
+	return job
+}
 
-	s.victims[job.UID] = &api.VictimInfo{
-		Job:   originalJob,
-		Tasks: victimTasks,
+func recordPipelinedVictimCharges(victim *api.VictimInfo, tasks []*pod_info.PodInfo, pipelined pod_info.PodsMap) {
+	for _, task := range tasks {
+		original, found := pipelined[task.UID]
+		if !found {
+			continue
+		}
+		if victim.PipelinedBeforeSimulation == nil {
+			victim.PipelinedBeforeSimulation = make(map[common_info.PodID]resource_info.ResourceVector)
+		}
+		victim.PipelinedBeforeSimulation[task.UID] = original.AcceptedResourceVector.Clone()
 	}
 }
 

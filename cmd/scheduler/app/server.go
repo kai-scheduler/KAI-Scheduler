@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"syscall"
 	"time"
 
@@ -44,16 +45,17 @@ import (
 	"k8s.io/client-go/tools/record"
 	clientconfig "sigs.k8s.io/controller-runtime/pkg/client/config"
 
-	"github.com/NVIDIA/KAI-scheduler/cmd/scheduler/app/options"
-	"github.com/NVIDIA/KAI-scheduler/cmd/scheduler/profiling"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/actions"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/conf"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/conf_util"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/log"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/metrics"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/plugins"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/version"
+	"github.com/kai-scheduler/KAI-scheduler/cmd/scheduler/app/options"
+	"github.com/kai-scheduler/KAI-scheduler/cmd/scheduler/profiling"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/version"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf_util"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/metrics"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins"
+	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
 )
 
 const (
@@ -63,6 +65,23 @@ const (
 )
 
 var logFlushFreq = pflag.Duration("log-flush-frequency", 5*time.Second, "Maximum number of seconds between log flushes")
+
+type unauthorizedRoundTripper struct {
+	rt http.RoundTripper
+}
+
+func (t *unauthorizedRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.rt.RoundTrip(req)
+	if err == nil && resp.StatusCode == http.StatusUnauthorized {
+		log.InfraLogger.Errorf("API server returned 401 Unauthorized, exiting to trigger pod restart")
+		os.Exit(1)
+	}
+	return resp, err
+}
+
+func wrapExitOnUnauthorized(rt http.RoundTripper) http.RoundTripper {
+	return &unauthorizedRoundTripper{rt: rt}
+}
 
 func flushLogs() {
 	if err := log.InfraLogger.Sync(); err != nil &&
@@ -78,22 +97,29 @@ func BuildSchedulerParams(opt *options.ServerOption) *conf.SchedulerParams {
 		NodePoolLabelValue: opt.NodePoolLabelValue,
 	}
 
-	return &conf.SchedulerParams{
+	params := &conf.SchedulerParams{
 		SchedulerName:                     opt.SchedulerName,
 		RestrictSchedulingNodes:           opt.RestrictSchedulingNodes,
 		PartitionParams:                   schedulingPartitionParams,
 		MaxNumberConsolidationPreemptees:  opt.MaxNumberConsolidationPreemptees,
 		ScheduleCSIStorage:                opt.ScheduleCSIStorage,
 		UseSchedulingSignatures:           opt.UseSchedulingSignatures,
+		DeferredResizePreemption:          opt.DeferredResizePreemption,
 		FullHierarchyFairness:             opt.FullHierarchyFairness,
 		AllowConsolidatingReclaim:         opt.AllowConsolidatingReclaim,
 		NumOfStatusRecordingWorkers:       opt.NumOfStatusRecordingWorkers,
 		GlobalDefaultStalenessGracePeriod: opt.GlobalDefaultStalenessGracePeriod,
 		SchedulePeriod:                    opt.SchedulePeriod,
+		StuckInReleasingThreshold:         opt.StuckInReleasingThreshold,
 		DetailedFitErrors:                 opt.DetailedFitErrors,
 		UpdatePodEvictionCondition:        opt.UpdatePodEvictionCondition,
 		QueueLabelKey:                     opt.QueueLabelKey,
 	}
+	if opt.GpuSharingMode != "" {
+		gpuSharingMode := kaiv1common.GpuSharingMode(opt.GpuSharingMode)
+		params.GpuSharingMode = &gpuSharingMode
+	}
+	return params
 }
 
 func RunApp() error {
@@ -106,7 +132,7 @@ func RunApp() error {
 
 	mux := http.NewServeMux()
 	go func() {
-		_ = http.ListenAndServe(fmt.Sprintf(":%d", so.PluginServerPort), mux)
+		glog.Errorf("Plugin Http Server failed %s", http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", so.PluginServerPort), mux))
 	}()
 
 	setupProfiling(so)
@@ -115,13 +141,21 @@ func RunApp() error {
 	} else {
 		defer flushLogs()
 	}
+	log.InfraLogger.Infof("%s", version.StartupMessage("scheduler"))
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := startMemoryLimitManager(ctx); err != nil {
+		return fmt.Errorf("configure Go memory limit: %w", err)
+	}
 	setConfig(so)
 
 	config := clientconfig.GetConfigOrDie()
 	config.QPS = float32(so.QPS)
 	config.Burst = so.Burst
+	config.Wrap(wrapExitOnUnauthorized)
 
-	return Run(so, config, mux)
+	return Run(ctx, so, config, mux)
 }
 
 func setupProfiling(so *options.ServerOption) {
@@ -138,7 +172,7 @@ func setupProfiling(so *options.ServerOption) {
 }
 
 func setupLogging(so *options.ServerOption) error {
-	if err := log.InitLoggers(so.Verbosity); err != nil {
+	if err := log.InitLoggers(so.Verbosity, so.JSONLog); err != nil {
 		return err
 	}
 
@@ -155,10 +189,9 @@ func setConfig(so *options.ServerOption) {
 	config.MIGWorkerNodeLabelKey = so.MIGWorkerNodeLabelKey
 }
 
-// +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
 
-func Run(opt *options.ServerOption, config *restclient.Config, mux *http.ServeMux) error {
+func Run(ctx context.Context, opt *options.ServerOption, config *restclient.Config, mux *http.ServeMux) error {
 	if opt.PrintVersion {
 		version.PrintVersion()
 	}
@@ -193,7 +226,7 @@ func Run(opt *options.ServerOption, config *restclient.Config, mux *http.ServeMu
 	}
 
 	if !opt.EnableLeaderElection {
-		run(context.TODO())
+		run(ctx)
 		return fmt.Errorf("finished without leader elect")
 	}
 
@@ -231,7 +264,7 @@ func Run(opt *options.ServerOption, config *restclient.Config, mux *http.ServeMu
 		return fmt.Errorf("couldn't create resource lock: %v", err)
 	}
 
-	leaderelection.RunOrDie(context.TODO(), leaderelection.LeaderElectionConfig{
+	leaderelection.RunOrDie(ctx, leaderelection.LeaderElectionConfig{
 		Lock:          rl,
 		LeaseDuration: leaseDuration,
 		RenewDeadline: renewDeadline,

@@ -16,16 +16,17 @@ import (
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/node_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_affinity"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/cache/cluster_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/conf"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/framework"
-	k8splugins "github.com/NVIDIA/KAI-scheduler/pkg/scheduler/k8s_internal/plugins"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/plugins/scores"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_affinity"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/cluster_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	k8splugins "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/k8s_internal/plugins"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/scores"
 )
 
 type testInput struct {
@@ -45,6 +46,21 @@ var _ = Describe("Preferred Pod Affinity", func() {
 		exampleLabels := map[string]string{"my-label": "a"}
 		exampleAffinity := &v1.Affinity{
 			PodAffinity: &v1.PodAffinity{
+				PreferredDuringSchedulingIgnoredDuringExecution: []v1.WeightedPodAffinityTerm{
+					{
+						Weight: 10,
+						PodAffinityTerm: v1.PodAffinityTerm{
+							LabelSelector: &metav1.LabelSelector{
+								MatchLabels: exampleLabels,
+							},
+							TopologyKey: nodeLabelName,
+						},
+					},
+				},
+			},
+		}
+		exampleAntiAffinity := &v1.Affinity{
+			PodAntiAffinity: &v1.PodAntiAffinity{
 				PreferredDuringSchedulingIgnoredDuringExecution: []v1.WeightedPodAffinityTerm{
 					{
 						Weight: 10,
@@ -84,7 +100,7 @@ var _ = Describe("Preferred Pod Affinity", func() {
 						Name:      "test-pod",
 						Namespace: "test",
 					},
-				}),
+				}, resource_info.NewResourceVectorMap()),
 				expectedScore: 0,
 			},
 			"Not fitting Pod Affinity": {
@@ -116,7 +132,7 @@ var _ = Describe("Preferred Pod Affinity", func() {
 						Name:      "test-pod",
 						Namespace: "test",
 					},
-				}),
+				}, resource_info.NewResourceVectorMap()),
 				expectedScore: 0,
 			},
 			"Matching Pod Affinity": {
@@ -152,8 +168,44 @@ var _ = Describe("Preferred Pod Affinity", func() {
 					Spec: v1.PodSpec{
 						Affinity: exampleAffinity.DeepCopy(),
 					},
-				}),
+				}, resource_info.NewResourceVectorMap()),
 				expectedScore: 2 * 10 * scores.K8sPlugins,
+			},
+			"Matching Pod Anti-Affinity": {
+				nodes: []*v1.Node{
+					{
+						ObjectMeta: metav1.ObjectMeta{
+							Name: "node-1",
+							Labels: map[string]string{
+								nodeLabelName: "node-1",
+							},
+						},
+					},
+				},
+				pods: []*v1.Pod{
+					{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "existing-pod-1",
+							Namespace: "test",
+							Labels:    exampleLabels,
+						},
+						Spec: v1.PodSpec{
+							NodeName: "node-1",
+							Affinity: exampleAntiAffinity.DeepCopy(),
+						},
+					},
+				},
+				task: pod_info.NewTaskInfo(&v1.Pod{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-pod",
+						Namespace: "test",
+						Labels:    exampleLabels,
+					},
+					Spec: v1.PodSpec{
+						Affinity: exampleAntiAffinity.DeepCopy(),
+					},
+				}, resource_info.NewResourceVectorMap()),
+				expectedScore: -2 * 10 * scores.K8sPlugins,
 			},
 		} {
 			testName := testName
@@ -173,14 +225,26 @@ func testPodPreferredAffinity(testData testInput, clusterAffinityInfo pod_affini
 	kubernetesObjects := make([]runtime.Object, 0, len(testData.nodes)+len(testData.pods))
 	nodeInfos := map[string]*node_info.NodeInfo{}
 
+	// Build shared vectorMap from all nodes first
+	nodeResources := make([]v1.ResourceList, 0, len(testData.nodes))
+	for _, node := range testData.nodes {
+		nodeResources = append(nodeResources, node.Status.Allocatable)
+	}
+	vectorMap := resource_info.NewResourceVectorMap()
+	for _, nodeResource := range nodeResources {
+		for resourceName := range nodeResource {
+			vectorMap.AddResource(resourceName)
+		}
+	}
+
 	for _, node := range testData.nodes {
 		kubernetesObjects = append(kubernetesObjects, node)
 		nodePodAffinityInfo := cluster_info.NewK8sNodePodAffinityInfo(node, clusterAffinityInfo)
-		nodeInfos[node.Name] = node_info.NewNodeInfo(node, nodePodAffinityInfo)
+		nodeInfos[node.Name] = node_info.NewNodeInfo(node, nodePodAffinityInfo, vectorMap)
 	}
 	for _, pod := range testData.pods {
 		kubernetesObjects = append(kubernetesObjects, pod)
-		err := nodeInfos[pod.Spec.NodeName].AddTask(pod_info.NewTaskInfo(pod))
+		err := nodeInfos[pod.Spec.NodeName].AddTask(pod_info.NewTaskInfo(pod, vectorMap))
 		Expect(err).To(Succeed(), "Expected to add task to node")
 	}
 	kubernetesObjects = append(kubernetesObjects, testData.task.Pod)

@@ -70,18 +70,6 @@ rules:
   - update
   - watch
 - apiGroups:
-  - ""
-  resources:
-  - configmaps
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
   - kai.scheduler
   resources:
   - topologies
@@ -145,6 +133,14 @@ rules:
   - csinodes
   - csistoragecapacities
   - storageclasses
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - topology.node.k8s.io
+  resources:
+  - noderesourcetopologies
   verbs:
   - get
   - list

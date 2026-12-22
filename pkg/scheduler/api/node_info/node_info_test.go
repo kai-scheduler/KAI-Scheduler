@@ -28,19 +28,26 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
 	. "go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
+	resourceapi "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/dynamic-resource-allocation/deviceclass/extendedresourcecache"
+	"k8s.io/klog/v2"
+	"k8s.io/utils/ptr"
 
-	commonconstants "github.com/NVIDIA/KAI-scheduler/pkg/common/constants"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_affinity"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_status"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/resource_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/storagecapacity_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_affinity"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/storagecapacity_info"
+	commonconstants "github.com/kai-scheduler/api/constants"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 const (
@@ -48,10 +55,142 @@ const (
 	migEnabledLabelKey = "node-role.kubernetes.io/mig-enabled"
 )
 
-func nodeInfoEqual(l, r *NodeInfo) bool {
-	l.PodAffinityInfo = nil
-	r.PodAffinityInfo = nil
-	return reflect.DeepEqual(l, r)
+func nodeInfoEqual(t *testing.T, result, expected *NodeInfo) bool {
+	expected.PodAffinityInfo = nil
+	result.PodAffinityInfo = nil
+	expected.MaxTaskNum = 0
+	result.MaxTaskNum = 0
+	expected.GpuMemorySynced = false
+	result.GpuMemorySynced = false
+
+	equal := true
+	if expected.Name != result.Name {
+		t.Logf("Name differs: expected %q, got %q", expected.Name, result.Name)
+		equal = false
+	}
+	if !reflect.DeepEqual(expected.Node, result.Node) {
+		t.Logf("Node differs: expected %v, got %v", expected.Node, result.Node)
+		equal = false
+	}
+	if !reflect.DeepEqual(expected.AllocatableVector, result.AllocatableVector) {
+		t.Logf("AllocatableVector differs: expected %v, got %v", expected.AllocatableVector, result.AllocatableVector)
+		equal = false
+	}
+	if !reflect.DeepEqual(expected.IdleVector, result.IdleVector) {
+		t.Logf("IdleVector differs: expected %v, got %v", expected.IdleVector, result.IdleVector)
+		equal = false
+	}
+	if !reflect.DeepEqual(expected.UsedVector, result.UsedVector) {
+		t.Logf("UsedVector differs: expected %v, got %v", expected.UsedVector, result.UsedVector)
+		equal = false
+	}
+	if !reflect.DeepEqual(expected.ReleasingVector, result.ReleasingVector) {
+		t.Logf("ReleasingVector differs: expected %v, got %v", expected.ReleasingVector, result.ReleasingVector)
+		equal = false
+	}
+	if !reflect.DeepEqual(expected.VectorMap, result.VectorMap) {
+		t.Logf("VectorMap differs: expected %v, got %v", expected.VectorMap, result.VectorMap)
+		equal = false
+	}
+	if !reflect.DeepEqual(expected.PodInfos, result.PodInfos) {
+		t.Logf("PodInfos differs: expected %d pods, got %d pods", len(expected.PodInfos), len(result.PodInfos))
+		for k, v := range expected.PodInfos {
+			if rv, ok := result.PodInfos[k]; !ok {
+				t.Logf("  PodInfos[%s]: missing in got", k)
+			} else if !reflect.DeepEqual(v, rv) {
+				t.Logf("  PodInfos[%s]: differs", k)
+			}
+		}
+		for k := range result.PodInfos {
+			if _, ok := expected.PodInfos[k]; !ok {
+				t.Logf("  PodInfos[%s]: unexpected in got", k)
+			}
+		}
+		equal = false
+	}
+	if !reflect.DeepEqual(expected.LegacyMIGTasks, result.LegacyMIGTasks) {
+		t.Logf("LegacyMIGTasks differs: expected %v, got %v", expected.LegacyMIGTasks, result.LegacyMIGTasks)
+		equal = false
+	}
+	if expected.MemoryOfEveryGpuOnNode != result.MemoryOfEveryGpuOnNode {
+		t.Logf("MemoryOfEveryGpuOnNode differs: expected %v, got %v", expected.MemoryOfEveryGpuOnNode, result.MemoryOfEveryGpuOnNode)
+		equal = false
+	}
+	if !reflect.DeepEqual(expected.GpuSharingNodeInfo, result.GpuSharingNodeInfo) {
+		t.Logf("GpuSharingNodeInfo differs: expected %+v, got %+v", expected.GpuSharingNodeInfo, result.GpuSharingNodeInfo)
+		equal = false
+	}
+	if !reflect.DeepEqual(expected.AccessibleStorageCapacities, result.AccessibleStorageCapacities) {
+		t.Logf("AccessibleStorageCapacities differs: expected %v, got %v", expected.AccessibleStorageCapacities, result.AccessibleStorageCapacities)
+		equal = false
+	}
+	if expected.HasDRAGPUs != result.HasDRAGPUs {
+		t.Logf("HasDRAGPUs differs: expected %v, got %v", expected.HasDRAGPUs, result.HasDRAGPUs)
+		equal = false
+	}
+	return equal
+}
+
+func testVectorMapFromNode(node *v1.Node) *resource_info.ResourceVectorMap {
+	vectorMap := resource_info.NewResourceVectorMap()
+	for resourceName := range node.Status.Allocatable {
+		vectorMap.AddResource(resourceName)
+	}
+	return vectorMap
+}
+
+func nodeInfoEqualExplainable(l, r *NodeInfo) error {
+	var errors []error
+
+	if l.Name != r.Name {
+		errors = append(errors, fmt.Errorf("Name: exp %v, got %v", l.Name, r.Name))
+	}
+	if !reflect.DeepEqual(l.Node, r.Node) {
+		errors = append(errors, fmt.Errorf("Node: exp %v, got %v\ndiff:\n%s", l.Node, r.Node, cmp.Diff(l.Node, r.Node)))
+	}
+	if !reflect.DeepEqual(l.ReleasingVector, r.ReleasingVector) {
+		errors = append(errors, fmt.Errorf("ReleasingVector: exp %v, got %v", l.ReleasingVector, r.ReleasingVector))
+	}
+	if !reflect.DeepEqual(l.IdleVector, r.IdleVector) {
+		errors = append(errors, fmt.Errorf("IdleVector: exp %v, got %v", l.IdleVector, r.IdleVector))
+	}
+	if !reflect.DeepEqual(l.UsedVector, r.UsedVector) {
+		errors = append(errors, fmt.Errorf("UsedVector: exp %v, got %v", l.UsedVector, r.UsedVector))
+	}
+	if !reflect.DeepEqual(l.AllocatableVector, r.AllocatableVector) {
+		errors = append(errors, fmt.Errorf("AllocatableVector: exp %v, got %v", l.AllocatableVector, r.AllocatableVector))
+	}
+	if !reflect.DeepEqual(l.AccessibleStorageCapacities, r.AccessibleStorageCapacities) {
+		errors = append(errors, fmt.Errorf("AccessibleStorageCapacities: exp %v, got %v", l.AccessibleStorageCapacities, r.AccessibleStorageCapacities))
+	}
+	if !reflect.DeepEqual(l.PodInfos, r.PodInfos) {
+		errors = append(errors, fmt.Errorf("PodInfos: exp %v, got %v", l.PodInfos, r.PodInfos))
+	}
+	if l.MaxTaskNum != r.MaxTaskNum {
+		errors = append(errors, fmt.Errorf("MaxTaskNum: exp %v, got %v", l.MaxTaskNum, r.MaxTaskNum))
+	}
+	if l.MemoryOfEveryGpuOnNode != r.MemoryOfEveryGpuOnNode {
+		errors = append(errors, fmt.Errorf("MemoryOfEveryGpuOnNode: exp %v, got %v", l.MemoryOfEveryGpuOnNode, r.MemoryOfEveryGpuOnNode))
+	}
+	if l.GpuMemorySynced != r.GpuMemorySynced {
+		errors = append(errors, fmt.Errorf("GpuMemorySynced: exp %v, got %v", l.GpuMemorySynced, r.GpuMemorySynced))
+	}
+	if !reflect.DeepEqual(l.LegacyMIGTasks, r.LegacyMIGTasks) {
+		errors = append(errors, fmt.Errorf("LegacyMIGTasks: exp %v, got %v", l.LegacyMIGTasks, r.LegacyMIGTasks))
+	}
+	if l.HasDRAGPUs != r.HasDRAGPUs {
+		errors = append(errors, fmt.Errorf("HasDRAGPUs: exp %v, got %v", l.HasDRAGPUs, r.HasDRAGPUs))
+	}
+	if !reflect.DeepEqual(l.GpuSharingNodeInfo, r.GpuSharingNodeInfo) {
+		errors = append(errors, fmt.Errorf("GpuSharingNodeInfo: exp %v, got %v", l.GpuSharingNodeInfo, r.GpuSharingNodeInfo))
+	}
+	if len(errors) > 0 {
+		return fmt.Errorf("node info: \n%v", errors)
+	}
+	if !reflect.DeepEqual(l, r) {
+		errors = append(errors, fmt.Errorf("unknown difference: exp %v, got %v", l, r))
+	}
+	return nil
 }
 
 type AddRemovePodsTest struct {
@@ -60,6 +199,11 @@ type AddRemovePodsTest struct {
 	pods     []*v1.Pod
 	rmPods   []*v1.Pod
 	expected *NodeInfo
+	// Resource values for computing expected vectors (vectorMap isn't available at struct-literal time)
+	expectedIdle        *resource_info.Resource
+	expectedUsed        *resource_info.Resource
+	expectedReleasing   *resource_info.Resource
+	expectedAllocatable *resource_info.Resource
 }
 
 type podCreationOptions struct {
@@ -76,19 +220,44 @@ func RunAddRemovePodsTests(t *testing.T, tests []AddRemovePodsTest) {
 			nodePodAffinityInfo.EXPECT().AddPod(Any()).Times(len(test.pods))
 			nodePodAffinityInfo.EXPECT().RemovePod(Any()).Times(len(test.rmPods))
 
-			ni := NewNodeInfo(test.node, nodePodAffinityInfo)
+			vectorMap := testVectorMapFromNode(test.node)
+			for _, pod := range append(test.pods, test.rmPods...) {
+				for _, container := range append(pod.Spec.InitContainers, pod.Spec.Containers...) {
+					vectorMap.AddResourceList(container.Resources.Requests)
+				}
+			}
+
+			ni := NewNodeInfo(test.node, nodePodAffinityInfo, vectorMap)
 
 			for _, pod := range test.pods {
-				_ = ni.AddTask(pod_info.NewTaskInfo(pod))
+				_ = ni.AddTask(pod_info.NewTaskInfo(pod, vectorMap))
 			}
 
 			for _, pod := range test.rmPods {
-				pi := pod_info.NewTaskInfo(pod)
+				pi := pod_info.NewTaskInfo(pod, vectorMap)
 				_ = ni.RemoveTask(pi)
 			}
 
+			test.expected.VectorMap = vectorMap
+			if test.expectedAllocatable != nil {
+				test.expected.AllocatableVector = test.expectedAllocatable.ToVector(vectorMap)
+			}
+			if test.expectedIdle != nil {
+				test.expected.IdleVector = test.expectedIdle.ToVector(vectorMap)
+			}
+			if test.expectedUsed != nil {
+				test.expected.UsedVector = test.expectedUsed.ToVector(vectorMap)
+			}
+			if test.expectedReleasing != nil {
+				test.expected.ReleasingVector = test.expectedReleasing.ToVector(vectorMap)
+			}
+			for podID, podInfo := range test.expected.PodInfos {
+				podInfo.SetVectorMap(vectorMap)
+				test.expected.PodInfos[podID] = podInfo
+			}
+
 			t.Log(test.expected.PodInfos)
-			if !nodeInfoEqual(ni, test.expected) {
+			if !nodeInfoEqual(t, test.expected, ni) {
 				t.Errorf("node info %d: \n expected %v, \n got %v \n",
 					i, test.expected, ni)
 			}
@@ -110,21 +279,19 @@ func TestNodeInfo_AddPod(t *testing.T) {
 		make(map[string]string), podAnnotations)
 
 	node1ExpectedNodeInfo := &NodeInfo{
-		Name:        "n1",
-		Node:        node1,
-		Idle:        common_info.BuildResource("5000m", "7G"),
-		Used:        common_info.BuildResource("3000m", "3G"),
-		Releasing:   resource_info.EmptyResource(),
-		Allocatable: common_info.BuildResource("8000m", "10G"),
+		Name: "n1",
+		Node: node1,
 		PodInfos: map[common_info.PodID]*pod_info.PodInfo{
-			"c1/p1": pod_info.NewTaskInfo(pod1),
-			"c1/p2": pod_info.NewTaskInfo(pod2),
+			"c1/p1": pod_info.NewTaskInfo(pod1, resource_info.NewResourceVectorMap()),
+			"c1/p2": pod_info.NewTaskInfo(pod2, resource_info.NewResourceVectorMap()),
 		},
 		LegacyMIGTasks:              map[common_info.PodID]string{},
 		MemoryOfEveryGpuOnNode:      DefaultGpuMemory,
 		GpuSharingNodeInfo:          *newGpuSharingNodeInfo(),
 		AccessibleStorageCapacities: map[common_info.StorageClassID][]*storagecapacity_info.StorageCapacityInfo{},
 	}
+
+	node1ExpectedNodeInfo.MaxTaskNum = 110
 	for _, podInfo := range node1ExpectedNodeInfo.PodInfos {
 		node1ExpectedNodeInfo.setAcceptedResources(podInfo)
 	}
@@ -135,6 +302,22 @@ func TestNodeInfo_AddPod(t *testing.T) {
 			node:     node1,
 			pods:     []*v1.Pod{pod1, pod2},
 			expected: node1ExpectedNodeInfo,
+			expectedIdle: func() *resource_info.Resource {
+				r := common_info.BuildResource("5000m", "7G")
+				r.ScalarResources()[resource_info.PodsResourceName] = 108
+				return r
+			}(),
+			expectedUsed: func() *resource_info.Resource {
+				r := common_info.BuildResource("3000m", "3G")
+				r.ScalarResources()[resource_info.PodsResourceName] = 2
+				return r
+			}(),
+			expectedReleasing: resource_info.EmptyResource(),
+			expectedAllocatable: func() *resource_info.Resource {
+				r := common_info.BuildResource("8000m", "10G")
+				r.ScalarResources()[resource_info.PodsResourceName] = 110
+				return r
+			}(),
 		},
 	}
 
@@ -155,16 +338,12 @@ func TestNodeInfo_RemovePod(t *testing.T) {
 		[]metav1.OwnerReference{}, make(map[string]string), podAnnotations)
 	pod3 := common_info.BuildPod("c1", "p3", "n1", v1.PodRunning, common_info.BuildResourceList("3000m", "3G"),
 		[]metav1.OwnerReference{}, make(map[string]string), podAnnotations)
-	pod1PodInfo := pod_info.NewTaskInfo(pod1)
-	pod3PodInfo := pod_info.NewTaskInfo(pod3)
+	pod1PodInfo := pod_info.NewTaskInfo(pod1, resource_info.NewResourceVectorMap())
+	pod3PodInfo := pod_info.NewTaskInfo(pod3, resource_info.NewResourceVectorMap())
 
 	node1ExpectedNodeInfo := &NodeInfo{
-		Name:        "n1",
-		Node:        node1,
-		Idle:        common_info.BuildResource("4000m", "6G"),
-		Used:        common_info.BuildResource("4000m", "4G"),
-		Releasing:   resource_info.EmptyResource(),
-		Allocatable: common_info.BuildResource("8000m", "10G"),
+		Name: "n1",
+		Node: node1,
 		PodInfos: map[common_info.PodID]*pod_info.PodInfo{
 			"c1/p1": pod1PodInfo,
 			"c1/p3": pod3PodInfo,
@@ -174,6 +353,7 @@ func TestNodeInfo_RemovePod(t *testing.T) {
 		GpuSharingNodeInfo:          *newGpuSharingNodeInfo(),
 		AccessibleStorageCapacities: map[common_info.StorageClassID][]*storagecapacity_info.StorageCapacityInfo{},
 	}
+	node1ExpectedNodeInfo.MaxTaskNum = 110
 	node1ExpectedNodeInfo.setAcceptedResources(pod1PodInfo)
 	node1ExpectedNodeInfo.setAcceptedResources(pod3PodInfo)
 
@@ -184,6 +364,22 @@ func TestNodeInfo_RemovePod(t *testing.T) {
 			pods:     []*v1.Pod{pod1, pod2, pod3},
 			rmPods:   []*v1.Pod{pod2},
 			expected: node1ExpectedNodeInfo,
+			expectedIdle: func() *resource_info.Resource {
+				r := common_info.BuildResource("4000m", "6G")
+				r.ScalarResources()[resource_info.PodsResourceName] = 108
+				return r
+			}(),
+			expectedUsed: func() *resource_info.Resource {
+				r := common_info.BuildResource("4000m", "4G")
+				r.ScalarResources()[resource_info.PodsResourceName] = 2
+				return r
+			}(),
+			expectedReleasing: resource_info.EmptyResource(),
+			expectedAllocatable: func() *resource_info.Resource {
+				r := common_info.BuildResource("8000m", "10G")
+				r.ScalarResources()[resource_info.PodsResourceName] = 110
+				return r
+			}(),
 		},
 	}
 
@@ -196,19 +392,27 @@ func TestAddRemovePods(t *testing.T) {
 		status    pod_status.PodStatus
 		gpuGroups []string
 	}
+	type expectedResources struct {
+		idle        *resource_info.Resource
+		used        *resource_info.Resource
+		releasing   *resource_info.Resource
+		allocatable *resource_info.Resource
+	}
 	type addRemovePodsTestData struct {
-		name                string
-		node                *v1.Node
-		podsInfoMetadata    []podInfoMetadata
-		addedPodsNodeInfo   *NodeInfo
-		removedPodsNodeInfo *NodeInfo
+		name                     string
+		node                     *v1.Node
+		podsInfoMetadata         []podInfoMetadata
+		addedPodsNodeInfo        *NodeInfo
+		removedPodsNodeInfo      *NodeInfo
+		addedExpectedResources   expectedResources
+		removedExpectedResources expectedResources
 	}
 
 	tests := []addRemovePodsTestData{
 		{
 			name: "releasing pod",
 			node: common_info.BuildNode("n1",
-				common_info.BuildResourceListWithGPU("8000m", "10G", "1")),
+				common_info.BuildResourceListWithGPUAndPods("8000m", "10G", "1", "110")),
 			podsInfoMetadata: []podInfoMetadata{
 				{
 					pod: common_info.BuildPod("c1", "p1", "n1", v1.PodRunning,
@@ -223,10 +427,6 @@ func TestAddRemovePods(t *testing.T) {
 			},
 			addedPodsNodeInfo: &NodeInfo{
 				Name:                   "n1",
-				Idle:                   common_info.BuildResourceWithGpu("7000m", "9G", "0"),
-				Used:                   common_info.BuildResourceWithGpu("1000m", "1G", "0"),
-				Releasing:              common_info.BuildResourceWithGpu("1000m", "1G", "1"),
-				Allocatable:            common_info.BuildResourceWithGpu("8000m", "10G", "1"),
 				PodInfos:               map[common_info.PodID]*pod_info.PodInfo{},
 				LegacyMIGTasks:         map[common_info.PodID]string{},
 				MemoryOfEveryGpuOnNode: DefaultGpuMemory,
@@ -240,12 +440,14 @@ func TestAddRemovePods(t *testing.T) {
 				}(),
 				AccessibleStorageCapacities: map[common_info.StorageClassID][]*storagecapacity_info.StorageCapacityInfo{},
 			},
+			addedExpectedResources: expectedResources{
+				idle:        common_info.BuildResourceWithGpu("7000m", "9G", "0", "109"),
+				used:        common_info.BuildResourceWithGpu("1000m", "1G", "0", "1"),
+				releasing:   common_info.BuildResourceWithGpu("1000m", "1G", "1", "1"),
+				allocatable: common_info.BuildResourceWithGpu("8000m", "10G", "1", "110"),
+			},
 			removedPodsNodeInfo: &NodeInfo{
 				Name:                   "n1",
-				Idle:                   common_info.BuildResourceWithGpu("8000m", "10G", "1"),
-				Used:                   resource_info.EmptyResource(),
-				Releasing:              resource_info.EmptyResource(),
-				Allocatable:            common_info.BuildResourceWithGpu("8000m", "10G", "1"),
 				PodInfos:               map[common_info.PodID]*pod_info.PodInfo{},
 				LegacyMIGTasks:         map[common_info.PodID]string{},
 				MemoryOfEveryGpuOnNode: DefaultGpuMemory,
@@ -258,11 +460,17 @@ func TestAddRemovePods(t *testing.T) {
 				}(),
 				AccessibleStorageCapacities: map[common_info.StorageClassID][]*storagecapacity_info.StorageCapacityInfo{},
 			},
+			removedExpectedResources: expectedResources{
+				idle:        common_info.BuildResourceWithGpu("8000m", "10G", "1", "110"),
+				used:        resource_info.EmptyResource(),
+				releasing:   resource_info.EmptyResource(),
+				allocatable: common_info.BuildResourceWithGpu("8000m", "10G", "1", "110"),
+			},
 		},
 		{
 			name: "pipelined pod - different gpus",
 			node: common_info.BuildNode("n1",
-				common_info.BuildResourceListWithGPU("8000m", "10G", "1")),
+				common_info.BuildResourceListWithGPUAndPods("8000m", "10G", "1", "110")),
 			podsInfoMetadata: []podInfoMetadata{
 				{
 					pod: common_info.BuildPod("c1", "p1", "n1", v1.PodRunning,
@@ -287,10 +495,6 @@ func TestAddRemovePods(t *testing.T) {
 			},
 			addedPodsNodeInfo: &NodeInfo{
 				Name:                   "n1",
-				Idle:                   common_info.BuildResourceWithGpu("7000m", "9G", "0"),
-				Used:                   common_info.BuildResourceWithGpu("1500m", "2G", "0"),
-				Releasing:              common_info.BuildResourceWithGpu("500m", "0G", "0"),
-				Allocatable:            common_info.BuildResourceWithGpu("8000m", "10G", "1"),
 				PodInfos:               map[common_info.PodID]*pod_info.PodInfo{},
 				LegacyMIGTasks:         map[common_info.PodID]string{},
 				MemoryOfEveryGpuOnNode: DefaultGpuMemory,
@@ -307,12 +511,14 @@ func TestAddRemovePods(t *testing.T) {
 				}(),
 				AccessibleStorageCapacities: map[common_info.StorageClassID][]*storagecapacity_info.StorageCapacityInfo{},
 			},
+			addedExpectedResources: expectedResources{
+				idle:        common_info.BuildResourceWithGpu("7000m", "9G", "0", "109"),
+				used:        common_info.BuildResourceWithGpu("1500m", "2G", "0", "2"),
+				releasing:   common_info.BuildResourceWithGpuNoPods("500m", "0G", "0"),
+				allocatable: common_info.BuildResourceWithGpu("8000m", "10G", "1", "110"),
+			},
 			removedPodsNodeInfo: &NodeInfo{
 				Name:                   "n1",
-				Idle:                   common_info.BuildResourceWithGpu("8000m", "10G", "1"),
-				Used:                   resource_info.EmptyResource(),
-				Releasing:              resource_info.EmptyResource(),
-				Allocatable:            common_info.BuildResourceWithGpu("8000m", "10G", "1"),
 				PodInfos:               map[common_info.PodID]*pod_info.PodInfo{},
 				LegacyMIGTasks:         map[common_info.PodID]string{},
 				MemoryOfEveryGpuOnNode: DefaultGpuMemory,
@@ -327,11 +533,17 @@ func TestAddRemovePods(t *testing.T) {
 				}(),
 				AccessibleStorageCapacities: map[common_info.StorageClassID][]*storagecapacity_info.StorageCapacityInfo{},
 			},
+			removedExpectedResources: expectedResources{
+				idle:        common_info.BuildResourceWithGpu("8000m", "10G", "1", "110"),
+				used:        resource_info.EmptyResource(),
+				releasing:   resource_info.EmptyResource(),
+				allocatable: common_info.BuildResourceWithGpu("8000m", "10G", "1", "110"),
+			},
 		},
 		{
 			name: "pipelined pod - same gpus",
 			node: common_info.BuildNode("n1",
-				common_info.BuildResourceListWithGPU("8000m", "10G", "1")),
+				common_info.BuildResourceListWithGPUAndPods("8000m", "10G", "1", "110")),
 			podsInfoMetadata: []podInfoMetadata{
 				{
 					pod: common_info.BuildPod("c1", "p1", "n1", v1.PodRunning,
@@ -366,10 +578,6 @@ func TestAddRemovePods(t *testing.T) {
 			},
 			addedPodsNodeInfo: &NodeInfo{
 				Name:                   "n1",
-				Idle:                   common_info.BuildResourceWithGpu("6000m", "8G", "0"),
-				Used:                   common_info.BuildResourceWithGpu("2500m", "3G", "0"),
-				Releasing:              common_info.BuildResourceWithGpu("500m", "0G", "0"),
-				Allocatable:            common_info.BuildResourceWithGpu("8000m", "10G", "1"),
 				PodInfos:               map[common_info.PodID]*pod_info.PodInfo{},
 				LegacyMIGTasks:         map[common_info.PodID]string{},
 				MemoryOfEveryGpuOnNode: DefaultGpuMemory,
@@ -382,12 +590,14 @@ func TestAddRemovePods(t *testing.T) {
 				}(),
 				AccessibleStorageCapacities: map[common_info.StorageClassID][]*storagecapacity_info.StorageCapacityInfo{},
 			},
+			addedExpectedResources: expectedResources{
+				idle:        common_info.BuildResourceWithGpu("6000m", "8G", "0", "108"),
+				used:        common_info.BuildResourceWithGpu("2500m", "3G", "0", "3"),
+				releasing:   common_info.BuildResourceWithGpuNoPods("500m", "0G", "0"),
+				allocatable: common_info.BuildResourceWithGpu("8000m", "10G", "1", "110"),
+			},
 			removedPodsNodeInfo: &NodeInfo{
 				Name:                   "n1",
-				Idle:                   common_info.BuildResourceWithGpu("8000m", "10G", "1"),
-				Used:                   resource_info.EmptyResource(),
-				Releasing:              resource_info.EmptyResource(),
-				Allocatable:            common_info.BuildResourceWithGpu("8000m", "10G", "1"),
 				PodInfos:               map[common_info.PodID]*pod_info.PodInfo{},
 				LegacyMIGTasks:         map[common_info.PodID]string{},
 				MemoryOfEveryGpuOnNode: DefaultGpuMemory,
@@ -400,6 +610,12 @@ func TestAddRemovePods(t *testing.T) {
 				}(),
 				AccessibleStorageCapacities: map[common_info.StorageClassID][]*storagecapacity_info.StorageCapacityInfo{},
 			},
+			removedExpectedResources: expectedResources{
+				idle:        common_info.BuildResourceWithGpu("8000m", "10G", "1", "110"),
+				used:        resource_info.EmptyResource(),
+				releasing:   resource_info.EmptyResource(),
+				allocatable: common_info.BuildResourceWithGpu("8000m", "10G", "1", "110"),
+			},
 		},
 	}
 
@@ -410,27 +626,53 @@ func TestAddRemovePods(t *testing.T) {
 			test.addedPodsNodeInfo.Node = test.node
 			test.removedPodsNodeInfo.Node = test.node
 
+			test.addedPodsNodeInfo.MaxTaskNum = 110
+			test.removedPodsNodeInfo.MaxTaskNum = 110
+
 			controller := NewController(t)
 			nodePodAffinityInfoAdded := pod_affinity.NewMockNodePodAffinityInfo(controller)
 			nodePodAffinityInfoAdded.EXPECT().AddPod(Any()).Times(len(test.podsInfoMetadata))
 
-			ni := NewNodeInfo(test.node, nodePodAffinityInfoAdded)
+			vectorMap := testVectorMapFromNode(test.node)
+			for _, podInfoMetaData := range test.podsInfoMetadata {
+				for _, container := range append(podInfoMetaData.pod.Spec.InitContainers, podInfoMetaData.pod.Spec.Containers...) {
+					vectorMap.AddResourceList(container.Resources.Requests)
+				}
+			}
+			setExpectedVectors := func(ni *NodeInfo, res expectedResources) {
+				ni.VectorMap = vectorMap
+				if res.allocatable != nil {
+					ni.AllocatableVector = res.allocatable.ToVector(vectorMap)
+				}
+				if res.idle != nil {
+					ni.IdleVector = res.idle.ToVector(vectorMap)
+				}
+				if res.used != nil {
+					ni.UsedVector = res.used.ToVector(vectorMap)
+				}
+				if res.releasing != nil {
+					ni.ReleasingVector = res.releasing.ToVector(vectorMap)
+				}
+			}
+			setExpectedVectors(test.addedPodsNodeInfo, test.addedExpectedResources)
+			setExpectedVectors(test.removedPodsNodeInfo, test.removedExpectedResources)
+			ni := NewNodeInfo(test.node, nodePodAffinityInfoAdded, vectorMap)
+
 			var podsInfo []*pod_info.PodInfo
 			for _, podInfoMetaData := range test.podsInfoMetadata {
-				pi := pod_info.NewTaskInfo(podInfoMetaData.pod)
+				pi := pod_info.NewTaskInfo(podInfoMetaData.pod, vectorMap)
 				pi.Status = podInfoMetaData.status
-				pi.GPUGroups = podInfoMetaData.gpuGroups
+				pi.SetGPUGroupIDs(podInfoMetaData.gpuGroups)
 				podsInfo = append(podsInfo, pi)
 			}
 
 			for _, podInfo := range podsInfo {
 				_ = ni.AddTask(podInfo)
 				podInfoKey := common_info.PodID(fmt.Sprintf("%s/%s", podInfo.Namespace, podInfo.Name))
-				test.addedPodsNodeInfo.PodInfos[podInfoKey] = podInfo
+				test.addedPodsNodeInfo.PodInfos[podInfoKey] = podInfo.Clone()
 			}
-			if !nodeInfoEqual(ni, test.addedPodsNodeInfo) {
-				t.Errorf("pods added info: \n expected %v, \n got %v \n",
-					test.addedPodsNodeInfo, ni)
+			if err := nodeInfoEqualExplainable(ni, test.addedPodsNodeInfo); err != nil {
+				t.Errorf("Diff in node info after adding pods: \n%v", err)
 			}
 
 			nodePodAffinityInfoRemoved := pod_affinity.NewMockNodePodAffinityInfo(controller)
@@ -444,9 +686,8 @@ func TestAddRemovePods(t *testing.T) {
 			for _, podInfo := range podsInfo {
 				_ = ni.RemoveTask(podInfo)
 			}
-			if !nodeInfoEqual(ni, test.removedPodsNodeInfo) {
-				t.Errorf("pods removed info: \n expected %v, \n got %v \n",
-					test.removedPodsNodeInfo, ni)
+			if err := nodeInfoEqualExplainable(ni, test.removedPodsNodeInfo); err != nil {
+				t.Errorf("Diff in node info after removing pods: \n%v", err)
 			}
 		})
 	}
@@ -520,14 +761,14 @@ func TestIsTaskAllocatable(t *testing.T) {
 			expectedMessageContains: []string{"GPU"},
 		},
 		"already used gpu so missing gpu": {
-			node:                    common_info.BuildNode("n1", common_info.BuildResourceListWithGPU("2000m", "2G", "1")),
+			node:                    common_info.BuildNode("n1", common_info.BuildResourceListWithGPUAndPods("2000m", "2G", "1", "110")),
 			podsResources:           []v1.ResourceList{common_info.BuildResourceListWithGPU("1000m", "1G", "1")},
 			podResourcesToAllocate:  common_info.BuildResourceListWithGPU("1000m", "1G", "1"),
 			expected:                false,
 			expectedMessageContains: []string{"GPU"},
 		},
 		"enough cpu memory and gpu": {
-			node:                    common_info.BuildNode("n1", common_info.BuildResourceListWithGPU("2000m", "2G", "2")),
+			node:                    common_info.BuildNode("n1", common_info.BuildResourceListWithGPUAndPods("2000m", "2G", "2", "110")),
 			podsResources:           []v1.ResourceList{common_info.BuildResourceListWithGPU("1000m", "1G", "1")},
 			podResourcesToAllocate:  common_info.BuildResourceListWithGPU("1000m", "1G", "1"),
 			expected:                true,
@@ -584,10 +825,10 @@ func TestIsTaskAllocatable(t *testing.T) {
 }
 
 func TestIsTaskAllocatableOnReleasingOrIdle(t *testing.T) {
-	singleMigNode := common_info.BuildNode("single-mig", common_info.BuildResourceListWithGPU("2000m", "2G", "8"))
+	singleMigNode := common_info.BuildNode("single-mig", common_info.BuildResourceListWithGPUAndPods("2000m", "2G", "8", "110"))
 	singleMigNode.Labels[migEnabledLabelKey] = "true"
 
-	mixedMigNode := common_info.BuildNode("mixed-mig", common_info.BuildResourceListWithGPU("2000m", "2G", "8"))
+	mixedMigNode := common_info.BuildNode("mixed-mig", common_info.BuildResourceListWithGPUAndPods("2000m", "2G", "8", "110"))
 	mixedMigNode.Labels[migEnabledLabelKey] = "true"
 	mixedMigNode.Labels[commonconstants.GpuCountLabel] = "8"
 	mixedMigNode.Labels[GpuMemoryLabel] = "40"
@@ -627,13 +868,22 @@ func runAllocatableTest(
 	nodePodAffinityInfo := pod_affinity.NewMockNodePodAffinityInfo(controller)
 	nodePodAffinityInfo.EXPECT().AddPod(Any()).Times(len(testData.podsResources))
 
-	ni := NewNodeInfo(testData.node, nodePodAffinityInfo)
+	vectorMap := testVectorMapFromNode(testData.node)
+	for _, podResources := range testData.podsResources {
+		for resourceName := range podResources {
+			vectorMap.AddResource(resourceName)
+		}
+	}
+	for resourceName := range testData.podResourcesToAllocate {
+		vectorMap.AddResource(resourceName)
+	}
+	ni := NewNodeInfo(testData.node, nodePodAffinityInfo, vectorMap)
 	for ind, podResouces := range testData.podsResources {
 		pod := common_info.BuildPod(
 			fmt.Sprintf("p%d", ind), "p1", "n1", v1.PodRunning, podResouces,
 			[]metav1.OwnerReference{}, make(map[string]string), map[string]string{})
 		addJobAnnotation(pod)
-		pi := pod_info.NewTaskInfo(pod)
+		pi := pod_info.NewTaskInfo(pod, vectorMap)
 		if err := ni.AddTask(pi); err != nil {
 			t.Errorf("%s: failed to add pod %v, index: %d", testName, pi, ind)
 		}
@@ -647,7 +897,7 @@ func runAllocatableTest(
 		pod.Spec.Overhead = testData.podOverhead
 	}
 
-	task := pod_info.NewTaskInfo(pod)
+	task := pod_info.NewTaskInfo(pod, vectorMap)
 	allocatable, fitErr := testedFunction(ni, task)
 	if allocatable != testData.expected {
 		t.Errorf("%s: is pod allocatable: expected %v, got %v", testName, testData.expected, allocatable)
@@ -680,7 +930,7 @@ func TestGpuOperatorHasMemoryError_MibInput(t *testing.T) {
 	testNode.Labels[GpuMemoryLabel] = "4096"
 	gpuMemoryInMb, ok := getNodeGpuMemory(testNode)
 	assert.Equal(t, true, ok)
-	assert.Equal(t, int64(4000), gpuMemoryInMb)
+	assert.Equal(t, int64(4096), gpuMemoryInMb)
 }
 
 func TestGpuOperatorHasMemoryError_Bytes(t *testing.T) {
@@ -688,7 +938,7 @@ func TestGpuOperatorHasMemoryError_Bytes(t *testing.T) {
 	testNode.Labels[GpuMemoryLabel] = "4295000001"
 	gpuMemoryInMb, ok := getNodeGpuMemory(testNode)
 	assert.Equal(t, true, ok)
-	assert.Equal(t, int64(4000), gpuMemoryInMb)
+	assert.Equal(t, int64(4096), gpuMemoryInMb)
 }
 
 func addJobAnnotation(pod *v1.Pod) {
@@ -728,10 +978,18 @@ func TestNodeInfo_isTaskAllocatableOnNonAllocatedResources(t *testing.T) {
 			fields{
 				MemoryOfEveryGpuOnNode: 1000,
 				GpuMemorySynced:        true,
-				Idle:                   resource_info.NewResource(0, 0, 2),
-				Used:                   resource_info.EmptyResource(),
-				Releasing:              resource_info.EmptyResource(),
-				Allocatable:            resource_info.NewResource(0, 0, 2),
+				Idle: func() *resource_info.Resource {
+					r := resource_info.NewResource(0, 0, 2)
+					r.ScalarResources()[resource_info.PodsResourceName] = 10
+					return r
+				}(),
+				Used:      resource_info.EmptyResource(),
+				Releasing: resource_info.EmptyResource(),
+				Allocatable: func() *resource_info.Resource {
+					r := resource_info.NewResource(0, 0, 2)
+					r.ScalarResources()[resource_info.PodsResourceName] = 10
+					return r
+				}(),
 			},
 			args{
 				task: pod_info.NewTaskInfo(
@@ -740,8 +998,8 @@ func TestNodeInfo_isTaskAllocatableOnNonAllocatedResources(t *testing.T) {
 							Name:      "p1",
 							Namespace: "n1",
 							Annotations: map[string]string{
-								commonconstants.PodGroupAnnotationForPod: "pg1",
-								pod_info.GpuMemoryAnnotationName:         "1500",
+								commonconstants.PodGroupAnnotationForPod:              "pg1",
+								resources.CalcGpuFractionAnnotationForContainer("c1"): "1500Mi",
 							},
 						},
 						Spec: v1.PodSpec{
@@ -751,9 +1009,13 @@ func TestNodeInfo_isTaskAllocatableOnNonAllocatedResources(t *testing.T) {
 								},
 							},
 						},
-					},
+					}, resource_info.NewResourceVectorMap(),
 				),
-				nodeNonAllocatedResources: resource_info.NewResource(0, 0, 2),
+				nodeNonAllocatedResources: func() *resource_info.Resource {
+					r := resource_info.NewResource(0, 0, 2)
+					r.ScalarResources()[resource_info.PodsResourceName] = 10
+					return r
+				}(),
 			},
 			false,
 		},
@@ -762,10 +1024,18 @@ func TestNodeInfo_isTaskAllocatableOnNonAllocatedResources(t *testing.T) {
 			fields{
 				MemoryOfEveryGpuOnNode: 1000,
 				GpuMemorySynced:        true,
-				Idle:                   resource_info.NewResource(0, 0, 2),
-				Used:                   resource_info.EmptyResource(),
-				Releasing:              resource_info.EmptyResource(),
-				Allocatable:            resource_info.NewResource(0, 0, 2),
+				Idle: func() *resource_info.Resource {
+					r := resource_info.NewResource(0, 0, 2)
+					r.ScalarResources()[resource_info.PodsResourceName] = 10
+					return r
+				}(),
+				Used:      resource_info.EmptyResource(),
+				Releasing: resource_info.EmptyResource(),
+				Allocatable: func() *resource_info.Resource {
+					r := resource_info.NewResource(0, 0, 2)
+					r.ScalarResources()[resource_info.PodsResourceName] = 10
+					return r
+				}(),
 			},
 			args{
 				task: pod_info.NewTaskInfo(
@@ -774,8 +1044,8 @@ func TestNodeInfo_isTaskAllocatableOnNonAllocatedResources(t *testing.T) {
 							Name:      "p1",
 							Namespace: "n1",
 							Annotations: map[string]string{
-								commonconstants.PodGroupAnnotationForPod: "pg1",
-								pod_info.GpuMemoryAnnotationName:         "1000",
+								commonconstants.PodGroupAnnotationForPod:              "pg1",
+								resources.CalcGpuFractionAnnotationForContainer("c1"): "1000Mi",
 							},
 						},
 						Spec: v1.PodSpec{
@@ -785,22 +1055,24 @@ func TestNodeInfo_isTaskAllocatableOnNonAllocatedResources(t *testing.T) {
 								},
 							},
 						},
-					},
+					}, resource_info.NewResourceVectorMap(),
 				),
-				nodeNonAllocatedResources: resource_info.NewResource(0, 0, 2),
+				nodeNonAllocatedResources: func() *resource_info.Resource {
+					r := resource_info.NewResource(0, 0, 2)
+					r.ScalarResources()[resource_info.PodsResourceName] = 10
+					return r
+				}(),
 			},
 			true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
 			ni := &NodeInfo{
 				Name:                   tt.fields.Name,
 				Node:                   tt.fields.Node,
-				Releasing:              tt.fields.Releasing,
-				Idle:                   tt.fields.Idle,
-				Used:                   tt.fields.Used,
-				Allocatable:            tt.fields.Allocatable,
+				VectorMap:              vectorMap,
 				PodInfos:               tt.fields.PodInfos,
 				MaxTaskNum:             tt.fields.MaxTaskNum,
 				MemoryOfEveryGpuOnNode: tt.fields.MemoryOfEveryGpuOnNode,
@@ -808,11 +1080,98 @@ func TestNodeInfo_isTaskAllocatableOnNonAllocatedResources(t *testing.T) {
 				PodAffinityInfo:        tt.fields.PodAffinityInfo,
 				GpuSharingNodeInfo:     tt.fields.GpuSharingNodeInfo,
 			}
+			if tt.fields.Allocatable != nil {
+				ni.AllocatableVector = tt.fields.Allocatable.ToVector(vectorMap)
+			}
+			if tt.fields.Idle != nil {
+				ni.IdleVector = tt.fields.Idle.ToVector(vectorMap)
+			}
+			if tt.fields.Used != nil {
+				ni.UsedVector = tt.fields.Used.ToVector(vectorMap)
+			}
+			if tt.fields.Releasing != nil {
+				ni.ReleasingVector = tt.fields.Releasing.ToVector(vectorMap)
+			}
+			nodeNonAllocatedVector := tt.args.nodeNonAllocatedResources.ToVector(vectorMap)
 			assert.Equalf(t, tt.want,
-				ni.isTaskAllocatableOnNonAllocatedResources(tt.args.task, tt.args.nodeNonAllocatedResources),
+				ni.isTaskAllocatableOnNonAllocatedResources(tt.args.task, nodeNonAllocatedVector),
 				"isTaskAllocatableOnNonAllocatedResources(%v, %v)", tt.args.task, tt.args.nodeNonAllocatedResources)
 		})
 	}
+}
+
+func TestNodeInfo_PortionFractionFitsRuntimeMemoryExactHalf(t *testing.T) {
+	const (
+		gpuMemoryMiB = int64(23028)
+		gpuGroup     = "gpu-group-0"
+	)
+	vectorMap := resource_info.NewResourceVectorMap()
+	controller := NewController(t)
+	nodePodAffinityInfo := pod_affinity.NewMockNodePodAffinityInfo(controller)
+	nodeResources := resource_info.NewResource(0, 0, 1)
+	nodeResources.ScalarResources()[resource_info.PodsResourceName] = 10
+	node := &NodeInfo{
+		Name:                   "node1",
+		Node:                   common_info.BuildNode("node1", common_info.BuildResourceListWithGPU("8000m", "10G", "1")),
+		VectorMap:              vectorMap,
+		PodInfos:               map[common_info.PodID]*pod_info.PodInfo{},
+		MemoryOfEveryGpuOnNode: gpuMemoryMiB,
+		GpuMemorySynced:        true,
+		GpuSharingNodeInfo:     *newGpuSharingNodeInfo(),
+		AllocatableVector:      nodeResources.ToVector(vectorMap),
+		IdleVector:             nodeResources.ToVector(vectorMap),
+		UsedVector:             resource_info.NewResourceVector(vectorMap),
+		ReleasingVector:        resource_info.NewResourceVector(vectorMap),
+		PodAffinityInfo:        nodePodAffinityInfo,
+	}
+
+	runningPod := pod_info.NewTaskInfo(&v1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "running-half",
+			Namespace: "default",
+			UID:       "running-half",
+			Labels: map[string]string{
+				commonconstants.GPUGroup: gpuGroup,
+			},
+			Annotations: map[string]string{
+				commonconstants.PodGroupAnnotationForPod:              "pg1",
+				commonconstants.GpuFraction:                           "0.5",
+				pod_info.ReceivedResourceTypeAnnotationName:           string(pod_info.ReceivedTypeFraction),
+				resources.CalcGpuFractionAnnotationForContainer("c1"): "11514Mi",
+			},
+		},
+		Spec: v1.PodSpec{
+			NodeName: "node1",
+			Containers: []v1.Container{
+				{Name: "c1"},
+			},
+		},
+		Status: v1.PodStatus{Phase: v1.PodRunning},
+	}, vectorMap)
+	nodePodAffinityInfo.EXPECT().AddPod(runningPod.Pod).Times(1)
+	assert.NoError(t, node.AddTask(runningPod))
+	assert.Equal(t, gpuMemoryMiB/2, node.UsedSharedGPUsMemory[gpuGroup])
+
+	pendingPod := pod_info.NewTaskInfo(&v1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "pending-half",
+			Namespace: "default",
+			UID:       "pending-half",
+			Annotations: map[string]string{
+				commonconstants.PodGroupAnnotationForPod: "pg2",
+				commonconstants.GpuFraction:              "0.5",
+			},
+		},
+		Spec: v1.PodSpec{
+			Containers: []v1.Container{
+				{Name: "c1"},
+			},
+		},
+		Status: v1.PodStatus{Phase: v1.PodPending},
+	}, vectorMap)
+
+	assert.True(t, node.IsTaskAllocatable(pendingPod))
+	assert.True(t, node.IsTaskFitOnGpuGroup(pendingPod, gpuGroup))
 }
 
 func TestNodeInfo_GetSumOfIdleGPUs(t *testing.T) {
@@ -895,7 +1254,7 @@ func TestNodeInfo_GetSumOfIdleGPUs(t *testing.T) {
 			nodePodAffinity := pod_affinity.NewMockNodePodAffinityInfo(controller)
 			nodePodAffinity.EXPECT().AddPod(Any()).Times(len(tt.tasks))
 
-			ni := NewNodeInfo(node, nodePodAffinity)
+			ni := NewNodeInfo(node, nodePodAffinity, testVectorMapFromNode(node))
 			for _, task := range tt.tasks {
 				assert.Nil(t, ni.AddTask(task))
 			}
@@ -992,7 +1351,7 @@ func TestNodeInfo_GetSumOfReleasingGPUs(t *testing.T) {
 			nodePodAffinity := pod_affinity.NewMockNodePodAffinityInfo(controller)
 			nodePodAffinity.EXPECT().AddPod(Any()).Times(len(tt.tasks))
 
-			ni := NewNodeInfo(node, nodePodAffinity)
+			ni := NewNodeInfo(node, nodePodAffinity, testVectorMapFromNode(node))
 			for _, task := range tt.tasks {
 				assert.Nil(t, ni.AddTask(task))
 			}
@@ -1003,6 +1362,126 @@ func TestNodeInfo_GetSumOfReleasingGPUs(t *testing.T) {
 				"test: %s, expected GPU memory %d, got %d", tt.name, tt.expectedMemory, idleMemory)
 		})
 	}
+}
+
+func TestIsGpuGroupComputeSharingModeCompatible_CurrentTaskNewGroup(t *testing.T) {
+	gpuGroup := "new-sm-sharing-group"
+	node := &NodeInfo{
+		PodInfos: map[common_info.PodID]*pod_info.PodInfo{},
+		GpuSharingNodeInfo: GpuSharingNodeInfo{
+			UsedSharedGPUsMemory: map[string]int64{
+				gpuGroup: 0,
+			},
+		},
+	}
+	task := &pod_info.PodInfo{
+		Pod: &v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Annotations: map[string]string{
+					resources.CalcGpuComputeSharingModeAnnotationForContainer("main"): string(schedulingv1alpha2.GPUComputeSharingModeSMSharing),
+				},
+			},
+		},
+		FractionalGpuGroups: []schedulingv1alpha2.FractionalGpuGroup{
+			{
+				ID:                 gpuGroup,
+				ComputeSharingMode: schedulingv1alpha2.GPUComputeSharingModeSMSharing,
+			},
+		},
+	}
+	task.SetGPUGroupIDs([]string{gpuGroup})
+
+	assert.True(t, node.IsGpuGroupComputeSharingModeCompatible(gpuGroup, task))
+}
+
+func TestIsGpuGroupComputeSharingModeCompatible_ReservationPodIsSourceOfTruth(t *testing.T) {
+	gpuGroup := "reserved-group"
+	node := &NodeInfo{
+		PodInfos: map[common_info.PodID]*pod_info.PodInfo{
+			"reservation": {
+				Pod: &v1.Pod{
+					ObjectMeta: metav1.ObjectMeta{
+						Name: commonconstants.GPUReservationPodPrefix + "-node-a-abcde",
+						Labels: map[string]string{
+							commonconstants.GPUGroup: gpuGroup,
+						},
+						Annotations: map[string]string{
+							resources.CalcGpuComputeSharingModeAnnotationForContainer("main"): string(schedulingv1alpha2.GPUComputeSharingModeTimeSlicing),
+						},
+					},
+				},
+			},
+			"workload": {
+				Pod: &v1.Pod{
+					ObjectMeta: metav1.ObjectMeta{
+						Annotations: map[string]string{
+							resources.CalcGpuComputeSharingModeAnnotationForContainer("main"): string(schedulingv1alpha2.GPUComputeSharingModeSMSharing),
+						},
+					},
+				},
+				FractionalGpuGroups: []schedulingv1alpha2.FractionalGpuGroup{
+					{
+						ID:                 gpuGroup,
+						ComputeSharingMode: schedulingv1alpha2.GPUComputeSharingModeSMSharing,
+					},
+				},
+			},
+		},
+	}
+	task := &pod_info.PodInfo{
+		Pod: &v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Annotations: map[string]string{
+					resources.CalcGpuComputeSharingModeAnnotationForContainer("main"): string(schedulingv1alpha2.GPUComputeSharingModeSMSharing),
+				},
+			},
+		},
+		FractionalGpuGroups: []schedulingv1alpha2.FractionalGpuGroup{
+			{
+				ID:                 gpuGroup,
+				ComputeSharingMode: schedulingv1alpha2.GPUComputeSharingModeSMSharing,
+			},
+		},
+	}
+
+	assert.False(t, node.IsGpuGroupComputeSharingModeCompatible(gpuGroup, task))
+}
+
+func TestIsTaskFitOnGpuGroupRequiresCompatibleComputeSharingMode(t *testing.T) {
+	gpuGroup := "sm-sharing-group"
+	node := &NodeInfo{
+		MemoryOfEveryGpuOnNode: 100,
+		PodInfos: map[common_info.PodID]*pod_info.PodInfo{
+			"sm-sharing-workload": {
+				FractionalGpuGroups: []schedulingv1alpha2.FractionalGpuGroup{
+					{
+						ID:                 gpuGroup,
+						ComputeSharingMode: schedulingv1alpha2.GPUComputeSharingModeSMSharing,
+					},
+				},
+			},
+		},
+		GpuSharingNodeInfo: GpuSharingNodeInfo{
+			UsedSharedGPUsMemory: map[string]int64{
+				gpuGroup: 50,
+			},
+			AllocatedSharedGPUsMemory: map[string]int64{
+				gpuGroup: 50,
+			},
+			ReleasingSharedGPUsMemory: map[string]int64{},
+		},
+	}
+	task := &pod_info.PodInfo{
+		Pod:            &v1.Pod{},
+		GpuRequirement: *resource_info.NewGpuResourceRequirementWithGpus(0.5, 0),
+	}
+
+	assert.False(t, node.IsTaskFitOnGpuGroup(task, gpuGroup))
+
+	task.Pod.Annotations = map[string]string{
+		resources.CalcGpuComputeSharingModeAnnotationForContainer("main"): string(schedulingv1alpha2.GPUComputeSharingModeSMSharing),
+	}
+	assert.True(t, node.IsTaskFitOnGpuGroup(task, gpuGroup))
 }
 
 func createPod(namespace, name string, options podCreationOptions) *pod_info.PodInfo {
@@ -1042,8 +1521,8 @@ func createPod(namespace, name string, options podCreationOptions) *pod_info.Pod
 		pod.Annotations[commonconstants.GpuFraction] = numGPUsStr
 	}
 
-	task := pod_info.NewTaskInfo(pod)
-	task.GPUGroups = []string{options.gpuGroup}
+	task := pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap())
+	task.SetGPUGroupIDs([]string{options.gpuGroup})
 	return task
 }
 
@@ -1066,7 +1545,7 @@ func Test_isMigResource(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := isMigResource(tt.rName); got != tt.want {
+			if got := isMigResource(v1.ResourceName(tt.rName)); got != tt.want {
 				t.Errorf("isMigResource() = %v, want %v", got, tt.want)
 			}
 		})
@@ -1076,45 +1555,53 @@ func Test_isMigResource(t *testing.T) {
 func TestPredicateByNodeResourcesType_DRA(t *testing.T) {
 	tests := map[string]struct {
 		nodeInfo    *NodeInfo
+		allocatable *resource_info.Resource
 		task        *pod_info.PodInfo
 		expectError bool
 		errorMsg    string
 	}{
-		"Device-plugin GPU request on DRA-only node": {
+		"Extended resource request on DRA-only node is allowed by PredicateByNodeResourcesType": {
 			nodeInfo: &NodeInfo{
-				Name:        "dra-node",
-				HasDRAGPUs:  true,
-				Allocatable: common_info.BuildResourceWithGpu("1000m", "1G", "4"),
+				Name:       "dra-node",
+				HasDRAGPUs: true,
+				DeviceClassByResource: func() *extendedresourcecache.ExtendedResourceCache {
+					cache := extendedresourcecache.NewExtendedResourceCache(klog.Background())
+					cache.OnAdd(&resourceapi.DeviceClass{
+						ObjectMeta: metav1.ObjectMeta{Name: "gpu"},
+						Spec:       resourceapi.DeviceClassSpec{ExtendedResourceName: ptr.To("nvidia.com/gpu")},
+					}, false)
+					return cache
+				}(),
 				Node: &v1.Node{
 					ObjectMeta: metav1.ObjectMeta{Name: "dra-node", Labels: map[string]string{}},
 				},
 			},
+			allocatable: common_info.BuildResourceWithGpu("1000m", "1G", "4", "110"),
 			task:        createPod("default", "gpu-pod", podCreationOptions{GPUs: 1}),
-			expectError: true,
-			errorMsg:    "device-plugin GPU requests cannot be scheduled on DRA-only nodes",
+			expectError: false,
 		},
 		"CPU-only request on DRA-only node": {
 			nodeInfo: &NodeInfo{
-				Name:        "dra-node",
-				HasDRAGPUs:  true,
-				Allocatable: common_info.BuildResourceWithGpu("1000m", "1G", "4"),
+				Name:       "dra-node",
+				HasDRAGPUs: true,
 				Node: &v1.Node{
 					ObjectMeta: metav1.ObjectMeta{Name: "dra-node", Labels: map[string]string{}},
 				},
 			},
+			allocatable: common_info.BuildResourceWithGpu("1000m", "1G", "4", "110"),
 			task:        createPod("default", "cpu-pod", podCreationOptions{GPUs: 0}),
 			expectError: false,
 			errorMsg:    "",
 		},
 		"Device-plugin GPU request on device-plugin node": {
 			nodeInfo: &NodeInfo{
-				Name:        "device-plugin-node",
-				HasDRAGPUs:  false,
-				Allocatable: common_info.BuildResourceWithGpu("1000m", "1G", "4"),
+				Name:       "device-plugin-node",
+				HasDRAGPUs: false,
 				Node: &v1.Node{
 					ObjectMeta: metav1.ObjectMeta{Name: "device-plugin-node", Labels: map[string]string{}},
 				},
 			},
+			allocatable: common_info.BuildResourceWithGpu("1000m", "1G", "4", "110"),
 			task:        createPod("default", "gpu-pod", podCreationOptions{GPUs: 1}),
 			expectError: false,
 			errorMsg:    "",
@@ -1123,6 +1610,11 @@ func TestPredicateByNodeResourcesType_DRA(t *testing.T) {
 
 	for testName, testData := range tests {
 		t.Run(testName, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			testData.nodeInfo.VectorMap = vectorMap
+			if testData.allocatable != nil {
+				testData.nodeInfo.AllocatableVector = testData.allocatable.ToVector(vectorMap)
+			}
 			err := testData.nodeInfo.PredicateByNodeResourcesType(testData.task)
 			if testData.expectError {
 				assert.Error(t, err, "Should reject request")
@@ -1135,19 +1627,437 @@ func TestPredicateByNodeResourcesType_DRA(t *testing.T) {
 }
 
 func TestIsCPUOnlyNode_DRA(t *testing.T) {
+	vectorMap := resource_info.NewResourceVectorMap()
 	nodeWithDRA := &NodeInfo{
-		Name:        "dra-node",
-		HasDRAGPUs:  true,
-		Allocatable: common_info.BuildResourceWithGpu("1000m", "1G", "4"),
-		Node:        &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "dra-node", Labels: map[string]string{}}},
+		Name:              "dra-node",
+		HasDRAGPUs:        true,
+		AllocatableVector: common_info.BuildResourceWithGpu("1000m", "1G", "4", "110").ToVector(vectorMap),
+		VectorMap:         vectorMap,
+		Node:              &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "dra-node", Labels: map[string]string{}}},
 	}
 	assert.False(t, nodeWithDRA.IsCPUOnlyNode(), "node with HasDRAGPUs should not be CPU-only")
 
 	cpuOnlyNode := &NodeInfo{
-		Name:        "cpu-node",
-		HasDRAGPUs:  false,
-		Allocatable: common_info.BuildResource("1000m", "1G"),
-		Node:        &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "cpu-node", Labels: map[string]string{}}},
+		Name:              "cpu-node",
+		HasDRAGPUs:        false,
+		AllocatableVector: common_info.BuildResource("1000m", "1G").ToVector(vectorMap),
+		VectorMap:         vectorMap,
+		Node:              &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "cpu-node", Labels: map[string]string{}}},
 	}
 	assert.True(t, cpuOnlyNode.IsCPUOnlyNode(), "node without GPUs and without HasDRAGPUs should be CPU-only")
+}
+
+func TestResourceReservationPodConsumesMaxPods(t *testing.T) {
+	tests := []struct {
+		name              string
+		node              *v1.Node
+		pods              []*v1.Pod
+		expectedIdle      *resource_info.Resource
+		expectedUsed      *resource_info.Resource
+		expectedReleasing *resource_info.Resource
+	}{
+		{
+			name: "resource reservation pod consumes pod slot, CPU, memory but not GPU",
+			node: common_info.BuildNode("n1", common_info.BuildResourceListWithGPUAndPods("8000m", "10G", "2", "110")),
+			pods: []*v1.Pod{
+				func() *v1.Pod {
+					pod := common_info.BuildPod("c1", "reservation-pod", "n1", v1.PodRunning,
+						common_info.BuildResourceListWithGPU("1000m", "1G", "1"),
+						[]metav1.OwnerReference{}, map[string]string{
+							commonconstants.AppLabelName: "kai-resource-reservation",
+						}, map[string]string{
+							commonconstants.PodGroupAnnotationForPod: common_info.FakePogGroupId,
+						})
+					return pod
+				}(),
+			},
+			expectedIdle: func() *resource_info.Resource {
+				// Idle should have: original - (cpu, memory, pods) but GPU unchanged
+				r := common_info.BuildResourceWithGpu("7000m", "9G", "2", "109")
+				return r
+			}(),
+			expectedUsed: func() *resource_info.Resource {
+				// Used should have: cpu, memory, pods but NOT GPU
+				r := common_info.BuildResource("1000m", "1G")
+				r.ScalarResources()[resource_info.PodsResourceName] = 1
+				return r
+			}(),
+			expectedReleasing: resource_info.EmptyResource(),
+		},
+		{
+			name: "mixed reservation and regular pods",
+			node: common_info.BuildNode("n1", common_info.BuildResourceListWithGPUAndPods("8000m", "10G", "2", "110")),
+			pods: []*v1.Pod{
+				func() *v1.Pod {
+					pod := common_info.BuildPod("c1", "reservation-pod", "n1", v1.PodRunning,
+						common_info.BuildResourceListWithGPU("1000m", "1G", "1"),
+						[]metav1.OwnerReference{}, map[string]string{
+							commonconstants.AppLabelName: "kai-resource-reservation",
+						}, map[string]string{
+							commonconstants.PodGroupAnnotationForPod: common_info.FakePogGroupId,
+						})
+					return pod
+				}(),
+				common_info.BuildPod("c1", "regular-pod", "n1", v1.PodRunning,
+					common_info.BuildResourceListWithGPU("2000m", "2G", "1"),
+					[]metav1.OwnerReference{}, make(map[string]string), map[string]string{
+						pod_info.ReceivedResourceTypeAnnotationName: string(pod_info.ReceivedTypeRegular),
+						commonconstants.PodGroupAnnotationForPod:    common_info.FakePogGroupId,
+					}),
+			},
+			expectedIdle: func() *resource_info.Resource {
+				// Reservation pod: 1000m CPU, 1G memory, 0 GPU, 1 pod
+				// Regular pod: 2000m CPU, 2G memory, 1 GPU, 1 pod
+				// Idle = 8000m - 3000m CPU, 10G - 3G memory, 2 - 1 GPU, 110 - 2 pods
+				r := common_info.BuildResourceWithGpu("5000m", "7G", "1", "108")
+				return r
+			}(),
+			expectedUsed: func() *resource_info.Resource {
+				// Reservation pod: 1000m CPU, 1G memory, 0 GPU, 1 pod
+				// Regular pod: 2000m CPU, 2G memory, 1 GPU, 1 pod
+				// Total: 3000m CPU, 3G memory, 1 GPU, 2 pods
+				r := common_info.BuildResourceWithGpu("3000m", "3G", "1", "2")
+				return r
+			}(),
+			expectedReleasing: resource_info.EmptyResource(),
+		},
+		{
+			name: "releasing resource reservation pod",
+			node: common_info.BuildNode("n1", common_info.BuildResourceListWithGPUAndPods("8000m", "10G", "2", "110")),
+			pods: []*v1.Pod{
+				func() *v1.Pod {
+					pod := common_info.BuildPod("c1", "reservation-pod", "n1", v1.PodRunning,
+						common_info.BuildResourceListWithGPU("1000m", "1G", "1"),
+						[]metav1.OwnerReference{}, map[string]string{
+							commonconstants.AppLabelName: "kai-resource-reservation",
+						}, map[string]string{
+							commonconstants.PodGroupAnnotationForPod: common_info.FakePogGroupId,
+						})
+					pod.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+					return pod
+				}(),
+			},
+			expectedIdle: func() *resource_info.Resource {
+				// Idle should have: original - (cpu, memory, pods) but GPU unchanged
+				r := common_info.BuildResourceWithGpu("7000m", "9G", "2", "109")
+				return r
+			}(),
+			expectedUsed: func() *resource_info.Resource {
+				// Used should have: cpu, memory, pods but NOT GPU
+				r := common_info.BuildResource("1000m", "1G")
+				r.ScalarResources()[resource_info.PodsResourceName] = 1
+				return r
+			}(),
+			expectedReleasing: func() *resource_info.Resource {
+				// Releasing should have: cpu, memory, pods but NOT GPU
+				r := common_info.BuildResource("1000m", "1G")
+				r.ScalarResources()[resource_info.PodsResourceName] = 1
+				return r
+			}(),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			controller := NewController(t)
+			nodePodAffinityInfo := pod_affinity.NewMockNodePodAffinityInfo(controller)
+			nodePodAffinityInfo.EXPECT().AddPod(Any()).Times(len(tt.pods))
+
+			vectorMap := resource_info.NewResourceVectorMap()
+			vectorMap.AddResourceList(tt.node.Status.Allocatable)
+			ni := NewNodeInfo(tt.node, nodePodAffinityInfo, vectorMap)
+
+			for _, pod := range tt.pods {
+				pi := pod_info.NewTaskInfo(pod, vectorMap)
+				err := ni.AddTask(pi)
+				assert.NoError(t, err, "failed to add pod")
+			}
+
+			expectedIdleVector := tt.expectedIdle.ToVector(vectorMap)
+			expectedUsedVector := tt.expectedUsed.ToVector(vectorMap)
+			expectedReleasingVector := tt.expectedReleasing.ToVector(vectorMap)
+
+			// Verify idle resources
+			if !reflect.DeepEqual(ni.IdleVector, expectedIdleVector) {
+				t.Errorf("IdleVector mismatch:\nexpected: %v\ngot: %v",
+					expectedIdleVector, ni.IdleVector)
+			}
+
+			// Verify used resources
+			if !reflect.DeepEqual(ni.UsedVector, expectedUsedVector) {
+				t.Errorf("UsedVector mismatch:\nexpected: %v\ngot: %v",
+					expectedUsedVector, ni.UsedVector)
+			}
+
+			// Verify releasing resources
+			if !reflect.DeepEqual(ni.ReleasingVector, expectedReleasingVector) {
+				t.Errorf("ReleasingVector mismatch:\nexpected: %v\ngot: %v",
+					expectedReleasingVector, ni.ReleasingVector)
+			}
+		})
+	}
+}
+
+// TestPredicateByNodeResourcesType_SharedGPU_DRANode verifies that fractional / GPU-memory
+// pods are rejected on DRA-only nodes and accepted on device-plugin nodes.
+func TestPredicateByNodeResourcesType_SharedGPU_DRANode(t *testing.T) {
+	// DRA-only node: no nvidia.com/gpu in Status.Allocatable; GPUs come from ResourceSlices.
+	draNode := common_info.BuildNode("dra-node", common_info.BuildResourceList("16000m", "32G"))
+
+	// Device-plugin node: nvidia.com/gpu is present in Status.Allocatable.
+	dpNode := common_info.BuildNode("dp-node", common_info.BuildResourceListWithGPUAndPods("16000m", "32G", "4", "110"))
+
+	tests := []struct {
+		name          string
+		node          *v1.Node
+		draGPUs       float64
+		podResources  v1.ResourceList
+		podAnnotation map[string]string
+		wantErr       bool
+	}{
+		{
+			name:         "fraction pod rejected on DRA-only node",
+			node:         draNode,
+			draGPUs:      4,
+			podResources: common_info.BuildResourceListWithGPU("1000m", "1G", "500m"),
+			wantErr:      true,
+		},
+		{
+			name:    "gpu-memory pod rejected on DRA-only node",
+			node:    draNode,
+			draGPUs: 4,
+			// gpu-memory pods use an annotation; set it directly with CPU-only resources.
+			podResources:  common_info.BuildResourceList("1000m", "1G"),
+			podAnnotation: map[string]string{commonconstants.GpuMemory: "2000"},
+			wantErr:       true,
+		},
+		{
+			name:         "cpu-only pod accepted on DRA-only node",
+			node:         draNode,
+			draGPUs:      4,
+			podResources: common_info.BuildResourceList("1000m", "1G"),
+			wantErr:      false,
+		},
+		{
+			name:         "fraction pod accepted on device-plugin node",
+			node:         dpNode,
+			draGPUs:      0,
+			podResources: common_info.BuildResourceListWithGPU("1000m", "1G", "500m"),
+			wantErr:      false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := NewController(t)
+			nodePodAffinity := pod_affinity.NewMockNodePodAffinityInfo(ctrl)
+			nodePodAffinity.EXPECT().AddPod(Any()).AnyTimes()
+
+			vectorMap := testVectorMapFromNode(tt.node)
+			for resourceName := range tt.podResources {
+				vectorMap.AddResource(resourceName)
+			}
+
+			ni := NewNodeInfo(tt.node, nodePodAffinity, vectorMap)
+			if tt.draGPUs > 0 {
+				ni.AddDRAGPUs(tt.draGPUs)
+				ni.HasDRAGPUs = true
+			}
+
+			annotations := map[string]string{}
+			for k, v := range tt.podAnnotation {
+				annotations[k] = v
+			}
+			pod := common_info.BuildPod(
+				"test-pod", "ns", tt.node.Name, v1.PodRunning,
+				tt.podResources, []metav1.OwnerReference{}, map[string]string{}, annotations)
+			addJobAnnotation(pod)
+			task := pod_info.NewTaskInfo(pod, vectorMap)
+
+			err := ni.PredicateByNodeResourcesType(task)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("PredicateByNodeResourcesType error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestIsInPlaceResizeAllocatable(t *testing.T) {
+	tests := []struct {
+		name                  string
+		taskNode              string
+		idleCPU, releasingCPU float64
+		idleMemory            float64
+		want                  bool
+	}{
+		{name: "over-committed", taskNode: "node0", idleCPU: -1000, want: false},
+		{name: "releasing covers the shortfall", taskNode: "node0", idleCPU: -1000, releasingCPU: 1000, want: true},
+		{name: "memory over-committed", taskNode: "node0", idleMemory: -1, want: false},
+		{name: "another node", taskNode: "node1", want: false},
+		{name: "fits", taskNode: "node0", want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			ni := &NodeInfo{
+				Name:            "node0",
+				VectorMap:       vectorMap,
+				IdleVector:      resource_info.NewResourceVector(vectorMap),
+				ReleasingVector: resource_info.NewResourceVector(vectorMap),
+			}
+			ni.IdleVector.Set(vectorMap.GetIndex(v1.ResourceCPU), tt.idleCPU)
+			ni.IdleVector.Set(vectorMap.GetIndex(v1.ResourceMemory), tt.idleMemory)
+			ni.ReleasingVector.Set(vectorMap.GetIndex(v1.ResourceCPU), tt.releasingCPU)
+
+			assert.Equal(t, tt.want, ni.IsInPlaceResizeAllocatable(&pod_info.PodInfo{NodeName: tt.taskNode}))
+		})
+	}
+}
+
+func TestPredicateByNodeResourcesType_GpuWithoutDeviceSource(t *testing.T) {
+	podRequesting := func(main v1.ResourceList, init ...v1.ResourceList) *pod_info.PodInfo {
+		pod := &v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "gpu-pod", Namespace: "default"},
+			Spec:       v1.PodSpec{Containers: []v1.Container{{Resources: v1.ResourceRequirements{Requests: main}}}},
+		}
+		for _, requests := range init {
+			pod.Spec.InitContainers = append(pod.Spec.InitContainers, v1.Container{Resources: v1.ResourceRequirements{Requests: requests}})
+		}
+		return &pod_info.PodInfo{Name: pod.Name, Namespace: pod.Namespace, Pod: pod}
+	}
+	list := func(resources map[string]string) v1.ResourceList {
+		result := v1.ResourceList{}
+		for name, quantity := range resources {
+			result[v1.ResourceName(name)] = resource.MustParse(quantity)
+		}
+		return result
+	}
+	mappedToDRA := func(names ...string) *extendedresourcecache.ExtendedResourceCache {
+		cache := extendedresourcecache.NewExtendedResourceCache(klog.Background())
+		for _, name := range names {
+			cache.OnAdd(&resourceapi.DeviceClass{
+				ObjectMeta: metav1.ObjectMeta{Name: "class-" + name},
+				Spec:       resourceapi.DeviceClassSpec{ExtendedResourceName: ptr.To(name)},
+			}, false)
+		}
+		return cache
+	}
+	const nvidia, amd = "nvidia.com/gpu", "amd.com/gpu"
+
+	for name, test := range map[string]struct {
+		hasDRAGPUs  bool
+		allocatable map[string]string
+		mapped      []string
+		task        *pod_info.PodInfo
+		cpuOnly     bool
+		wantMissing string
+	}{
+		"nvidia, DRA-only node, no mapping": {
+			hasDRAGPUs: true, task: podRequesting(list(map[string]string{nvidia: "1"})), wantMissing: nvidia,
+		},
+		"amd, DRA-only node, no mapping": {
+			hasDRAGPUs: true, task: podRequesting(list(map[string]string{amd: "1"})), wantMissing: amd,
+		},
+		"GPU requested only by an init container": {
+			hasDRAGPUs: true, task: podRequesting(list(map[string]string{"cpu": "1"}), list(map[string]string{nvidia: "1"})), wantMissing: nvidia,
+		},
+		"nvidia mapped to DRA": {
+			hasDRAGPUs: true, mapped: []string{nvidia}, task: podRequesting(list(map[string]string{nvidia: "1"})),
+		},
+		"amd requested, only nvidia is mapped": {
+			hasDRAGPUs: true, mapped: []string{nvidia}, task: podRequesting(list(map[string]string{amd: "1"})), wantMissing: amd,
+		},
+		"node also advertises device plugin GPUs": {
+			hasDRAGPUs: true, allocatable: map[string]string{nvidia: "4"}, task: podRequesting(list(map[string]string{nvidia: "1"})),
+		},
+		"node advertises zero device plugin GPUs": {
+			hasDRAGPUs: true, allocatable: map[string]string{nvidia: "0"}, task: podRequesting(list(map[string]string{nvidia: "1"})), wantMissing: nvidia,
+		},
+		"mixed vendors, only nvidia is advertised": {
+			hasDRAGPUs: true, allocatable: map[string]string{nvidia: "4"}, task: podRequesting(list(map[string]string{nvidia: "1", amd: "1"})), wantMissing: amd,
+		},
+		"node without DRA GPUs is not guarded": {
+			hasDRAGPUs: false, task: podRequesting(list(map[string]string{nvidia: "1"})),
+		},
+		"CPU-only pod on a DRA-only node": {
+			hasDRAGPUs: true, cpuOnly: true, task: podRequesting(list(map[string]string{"cpu": "1"})),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			nodeInfo := &NodeInfo{
+				Name:                  "node0",
+				HasDRAGPUs:            test.hasDRAGPUs,
+				VectorMap:             vectorMap,
+				AllocatableVector:     common_info.BuildResourceWithGpu("1000m", "1G", "4", "110").ToVector(vectorMap),
+				DeviceClassByResource: mappedToDRA(test.mapped...),
+				Node:                  &v1.Node{Status: v1.NodeStatus{Allocatable: list(test.allocatable)}},
+			}
+			test.task.ResReqVector = resource_info.NewResourceVectorWithValues(1000, 0, 1, vectorMap)
+			test.task.GpuRequirement = *resource_info.NewGpuResourceRequirementWithGpus(1, 0)
+			if test.cpuOnly {
+				test.task.GpuRequirement = *resource_info.NewGpuResourceRequirement()
+			}
+
+			err := nodeInfo.PredicateByNodeResourcesType(test.task)
+			if test.wantMissing == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.Error(t, err)
+			assert.Contains(t, err.Error(), "node reports no "+test.wantMissing)
+		})
+	}
+}
+
+func TestNodeInfo_GetRequiredInitQuotaFractionIsNotRoundedUp(t *testing.T) {
+	for _, gpuMemoryMiB := range []int64{16380, 40960, 81920, 81559} {
+		t.Run(strconv.FormatInt(gpuMemoryMiB, 10), func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			node := &NodeInfo{
+				Name:                   "node1",
+				VectorMap:              vectorMap,
+				MemoryOfEveryGpuOnNode: gpuMemoryMiB,
+				GpuMemorySynced:        true,
+			}
+			pod := pod_info.NewTaskInfo(&v1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "pending",
+					Namespace: "default",
+					UID:       "pending",
+					Annotations: map[string]string{
+						commonconstants.PodGroupAnnotationForPod: "pg",
+						commonconstants.GpuFraction:              "0.55",
+					},
+				},
+				Spec:   v1.PodSpec{Containers: []v1.Container{{Name: "c1"}}},
+				Status: v1.PodStatus{Phase: v1.PodPending},
+			}, vectorMap)
+
+			quota := node.GetRequiredInitQuota(pod)
+			assert.Equal(t, 0.55, quota.Get(resource_info.GPUIndex))
+		})
+	}
+}
+
+func TestNodeInfo_GetGpuMemoryFractionalOnNode(t *testing.T) {
+	tests := []struct {
+		name     string
+		total    int64
+		memory   int64
+		expected float64
+	}{
+		{"exact 55% of 80GiB", 81920, 45056, 0.55},
+		{"exact 55% of 40GiB", 40960, 22528, 0.55},
+		{"exact 55% of 16380MiB", 16380, 9009, 0.55},
+		{"non-exact value rounds up", 100000, 55100, 0.56},
+		{"full GPU", 81920, 81920, 1},
+		{"unknown GPU memory", 0, 1024, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			node := &NodeInfo{MemoryOfEveryGpuOnNode: tt.total}
+			assert.Equal(t, tt.expected, node.getGpuMemoryFractionalOnNode(tt.memory))
+		})
+	}
 }

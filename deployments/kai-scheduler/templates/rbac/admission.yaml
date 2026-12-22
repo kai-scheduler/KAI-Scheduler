@@ -11,6 +11,14 @@ metadata:
   name: kai-admission
 rules:
 - apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+  - update
+- apiGroups:
   - coordination.k8s.io
   resources:
   - leases
@@ -23,22 +31,19 @@ rules:
   - update
   - watch
 - apiGroups:
-  - ""
+  - scheduling.k8s.io
   resources:
-  - configmaps
+  - priorityclasses
   verbs:
-  - create
-  - delete
   - get
   - list
-  - patch
-  - update
   - watch
 - apiGroups:
-  - ""
+  - scheduling.run.ai
   resources:
-  - events
+  - podgroups
+  - queues
   verbs:
-  - create
-  - patch
-  - update
+  - get
+  - list
+  - watch

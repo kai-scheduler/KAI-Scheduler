@@ -12,16 +12,91 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	schedulingv2alpha2 "github.com/NVIDIA/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	"github.com/NVIDIA/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/defaultgrouper"
+	rayv1 "github.com/ray-project/kuberay/ray-operator/apis/ray/v1"
+
+	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/defaultgrouper"
+	schedulingv2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 const (
 	queueLabelKey    = "kai.scheduler/queue"
 	nodePoolLabelKey = "kai.scheduler/node-pool"
 )
+
+func TestRayAutoscalingWorkerMinimum(t *testing.T) {
+	tests := []struct {
+		name        string
+		autoscaling interface{}
+		minimum     interface{}
+		replicas    int64
+		hosts       int64
+		wantWorkers int32
+	}{
+		{"zero minimum", true, int64(0), 5, 1, 0},
+		{"omitted minimum", true, nil, 3, 1, 0},
+		{"zero minimum with multiple hosts", true, int64(0), 4, 2, 0},
+		{"positive minimum with multiple hosts", true, int64(2), 6, 2, 4},
+		{"minimum equals desired replicas", true, int64(2), 2, 1, 2},
+		{"disabled autoscaling", false, int64(0), 5, 1, 5},
+		{"omitted autoscaling", nil, int64(0), 3, 2, 6},
+		{"minimum without autoscaling", nil, int64(2), 4, 1, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			elastic := map[string]interface{}{"groupName": "elastic", "replicas": tt.replicas, "numOfHosts": tt.hosts}
+			if tt.minimum != nil {
+				elastic["minReplicas"] = tt.minimum
+			}
+			spec := map[string]interface{}{"workerGroupSpecs": []interface{}{
+				elastic,
+				map[string]interface{}{"groupName": "fixed", "replicas": int64(3), "minReplicas": int64(2)},
+				map[string]interface{}{"groupName": "suspended", "replicas": int64(3), "suspend": true},
+			}}
+			if tt.autoscaling != nil {
+				spec["enableInTreeAutoscaling"] = tt.autoscaling
+			}
+			minimum, groups, err := calcJobNumOfPodsAndSubGroups(&unstructured.Unstructured{Object: map[string]interface{}{"spec": spec}})
+			if !assert.NoError(t, err) || !assert.Len(t, groups, 3) {
+				return
+			}
+			assert.Equal(t, tt.wantWorkers+3, minimum)
+			assert.Equal(t, "elastic", groups[1].Name)
+			assert.Equal(t, tt.wantWorkers, groups[1].MinAvailable)
+			assert.Equal(t, int32(2), groups[2].MinAvailable)
+		})
+	}
+}
+
+// The worker group fields are read from the unstructured object, so check them
+// against the JSON that the KubeRay types produce.
+func TestRaySuspendedWorkerGroupFromKubeRayTypes(t *testing.T) {
+	cluster := &rayv1.RayCluster{
+		Spec: rayv1.RayClusterSpec{
+			WorkerGroupSpecs: []rayv1.WorkerGroupSpec{
+				{GroupName: "active", Replicas: ptr.To(int32(2)), MinReplicas: ptr.To(int32(2)), NumOfHosts: 1},
+				{GroupName: "suspended", Replicas: ptr.To(int32(3)), MinReplicas: ptr.To(int32(3)), NumOfHosts: 1, Suspend: ptr.To(true)},
+			},
+		},
+	}
+	obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(cluster)
+	if !assert.NoError(t, err) {
+		return
+	}
+
+	minimum, groups, err := calcJobNumOfPodsAndSubGroups(&unstructured.Unstructured{Object: obj})
+	if !assert.NoError(t, err) {
+		return
+	}
+	// 1 (head) + 2 (active); the suspended group has no Pods.
+	assert.Equal(t, int32(3), minimum)
+	if assert.Len(t, groups, 2) {
+		assert.Equal(t, "active", groups[1].Name)
+		assert.Equal(t, int32(2), groups[1].MinAvailable)
+	}
+}
 
 var (
 	autoScalingRayCluster = &unstructured.Unstructured{
@@ -111,7 +186,7 @@ var (
 						"minReplicas": int64(2),
 					},
 					map[string]interface{}{
-						"suspended":   true,
+						"suspend":     true,
 						"replicas":    int64(3),
 						"minReplicas": int64(1),
 					},
@@ -180,6 +255,72 @@ var (
 						"groupName":   "cpu-workers",
 						"replicas":    int64(3),
 						"minReplicas": int64(1),
+					},
+				},
+			},
+		},
+	}
+
+	rayClusterWithTopologyAnnotations = &unstructured.Unstructured{
+		Object: map[string]interface{}{
+			"kind":       "RayCluster",
+			"apiVersion": "ray.io/v1",
+			"metadata": map[string]interface{}{
+				"name":      "topology_ray_cluster",
+				"namespace": "test_namespace",
+				"uid":       "2",
+			},
+			"spec": map[string]interface{}{
+				"headGroupSpec": map[string]interface{}{
+					"template": map[string]interface{}{
+						"metadata": map[string]interface{}{
+							"annotations": map[string]interface{}{
+								"kai.scheduler/topology":                     "test-topology",
+								"kai.scheduler/topology-required-placement":  "rack",
+								"kai.scheduler/topology-preferred-placement": "node",
+							},
+						},
+					},
+				},
+				"workerGroupSpecs": []interface{}{
+					map[string]interface{}{
+						"groupName":   "gpu-workers",
+						"replicas":    int64(3),
+						"minReplicas": int64(2),
+						"template": map[string]interface{}{
+							"metadata": map[string]interface{}{
+								"annotations": map[string]interface{}{
+									"kai.scheduler/topology":                     "test-topology",
+									"kai.scheduler/topology-required-placement":  "zone",
+									"kai.scheduler/topology-preferred-placement": "rack",
+								},
+							},
+						},
+					},
+					map[string]interface{}{
+						"groupName":   "cpu-workers",
+						"replicas":    int64(1),
+						"minReplicas": int64(1),
+						"template": map[string]interface{}{
+							"metadata": map[string]interface{}{
+								"annotations": map[string]interface{}{
+									"kai.scheduler/topology":                     "test-topology",
+									"kai.scheduler/topology-preferred-placement": "host",
+								},
+							},
+						},
+					},
+					map[string]interface{}{
+						"groupName":   "best-effort-workers",
+						"replicas":    int64(1),
+						"minReplicas": int64(1),
+						"template": map[string]interface{}{
+							"metadata": map[string]interface{}{
+								"annotations": map[string]interface{}{
+									"kai.scheduler/topology": "test-topology",
+								},
+							},
+						},
 					},
 				},
 			},
@@ -494,6 +635,44 @@ func TestGetPodGroupMetadata_RayCluster_SuspendedWorkers_SubGroups(t *testing.T)
 	assert.Equal(t, int32(2), podGroupMetadata.SubGroups[1].MinAvailable)
 }
 
+func TestGetPodGroupMetadata_RayCluster_SubGroups_WithTopologyConstraints(t *testing.T) {
+	pod := &v1.Pod{}
+
+	client := fake.NewClientBuilder().WithScheme(scheme.Scheme).WithRuntimeObjects(rayClusterWithTopologyAnnotations).Build()
+	rayGrouper := NewRayGrouper(client, defaultgrouper.NewDefaultGrouper(queueLabelKey, nodePoolLabelKey, client))
+	grouper := NewRayClusterGrouper(rayGrouper)
+
+	podGroupMetadata, err := grouper.GetPodGroupMetadata(rayClusterWithTopologyAnnotations, pod)
+
+	assert.Nil(t, err)
+	assert.Equal(t, 4, len(podGroupMetadata.SubGroups))
+
+	headGroup := podGroupMetadata.SubGroups[0]
+	assert.Equal(t, "headgroup", headGroup.Name)
+	assert.NotNil(t, headGroup.TopologyConstraints)
+	assert.Equal(t, "test-topology", headGroup.TopologyConstraints.Topology)
+	assert.Equal(t, "rack", headGroup.TopologyConstraints.RequiredTopologyLevel)
+	assert.Equal(t, "node", headGroup.TopologyConstraints.PreferredTopologyLevel)
+
+	workerGroup0 := podGroupMetadata.SubGroups[1]
+	assert.Equal(t, "gpu-workers", workerGroup0.Name)
+	assert.NotNil(t, workerGroup0.TopologyConstraints)
+	assert.Equal(t, "test-topology", workerGroup0.TopologyConstraints.Topology)
+	assert.Equal(t, "zone", workerGroup0.TopologyConstraints.RequiredTopologyLevel)
+	assert.Equal(t, "rack", workerGroup0.TopologyConstraints.PreferredTopologyLevel)
+
+	workerGroup1 := podGroupMetadata.SubGroups[2]
+	assert.Equal(t, "cpu-workers", workerGroup1.Name)
+	assert.NotNil(t, workerGroup1.TopologyConstraints)
+	assert.Equal(t, "test-topology", workerGroup1.TopologyConstraints.Topology)
+	assert.Equal(t, "", workerGroup1.TopologyConstraints.RequiredTopologyLevel)
+	assert.Equal(t, "host", workerGroup1.TopologyConstraints.PreferredTopologyLevel)
+
+	workerGroup2 := podGroupMetadata.SubGroups[3]
+	assert.Equal(t, "best-effort-workers", workerGroup2.Name)
+	assert.Nil(t, workerGroup2.TopologyConstraints)
+}
+
 // Tests for backwards compatibility with existing PodGroups
 
 func buildSchemeWithPodGroup() *runtime.Scheme {
@@ -539,7 +718,7 @@ func TestGetPodGroupMetadata_BackwardsCompatibility_ExistingPodGroupWithoutSubGr
 			Namespace: autoScalingRayCluster.GetNamespace(),
 		},
 		Spec: schedulingv2alpha2.PodGroupSpec{
-			MinMember: 4,
+			MinMember: ptr.To(int32(4)),
 			// No SubGroups - legacy format
 		},
 	}
@@ -579,11 +758,11 @@ func TestGetPodGroupMetadata_BackwardsCompatibility_ExistingPodGroupWithSubGroup
 			Namespace: autoScalingRayCluster.GetNamespace(),
 		},
 		Spec: schedulingv2alpha2.PodGroupSpec{
-			MinMember: 4,
+			MinMember: ptr.To(int32(4)),
 			SubGroups: []schedulingv2alpha2.SubGroup{
-				{Name: "headgroup", MinMember: 1},
-				{Name: "worker-group-0", MinMember: 2},
-				{Name: "worker-group-1", MinMember: 1},
+				{Name: "headgroup", MinMember: ptr.To(int32(1))},
+				{Name: "worker-group-0", MinMember: ptr.To(int32(2))},
+				{Name: "worker-group-1", MinMember: ptr.To(int32(1))},
 			},
 		},
 	}
@@ -618,7 +797,7 @@ func TestShouldUseSubGroups_PodGroupExistsWithoutSubGroups(t *testing.T) {
 			Namespace: "test-ns",
 		},
 		Spec: schedulingv2alpha2.PodGroupSpec{
-			MinMember: 2,
+			MinMember: ptr.To(int32(2)),
 		},
 	}
 	client := fake.NewClientBuilder().WithScheme(s).WithRuntimeObjects(existingPodGroup).Build()
@@ -637,9 +816,9 @@ func TestShouldUseSubGroups_PodGroupExistsWithSubGroups(t *testing.T) {
 			Namespace: "test-ns",
 		},
 		Spec: schedulingv2alpha2.PodGroupSpec{
-			MinMember: 2,
+			MinMember: ptr.To(int32(2)),
 			SubGroups: []schedulingv2alpha2.SubGroup{
-				{Name: "headgroup", MinMember: 1},
+				{Name: "headgroup", MinMember: ptr.To(int32(1))},
 			},
 		},
 	}

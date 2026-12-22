@@ -5,14 +5,15 @@ package node_info
 
 import (
 	"fmt"
-	"math"
+	"strings"
 
-	"golang.org/x/exp/maps"
-
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_status"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/resource_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/log"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	commonconstants "github.com/kai-scheduler/api/constants"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 type GpuSharingNodeInfo struct {
@@ -23,6 +24,13 @@ type GpuSharingNodeInfo struct {
 	UsedSharedGPUsMemory      map[string]int64
 	ReleasingSharedGPUsMemory map[string]int64
 	AllocatedSharedGPUsMemory map[string]int64
+
+	// DRASharedDeviceRefCount counts, by pod status, the pods on the node that
+	// reference each physical DRA GPU device (keyed by driver/pool/device). A
+	// device shared by several pods through one ResourceClaim
+	// (status.reservedFor with more than one entry) contributes to the node's
+	// GPU vectors only once, and is releasing only while all of its pods are.
+	DRASharedDeviceRefCount map[string]DRADeviceRefs
 }
 
 func newGpuSharingNodeInfo() *GpuSharingNodeInfo {
@@ -32,6 +40,8 @@ func newGpuSharingNodeInfo() *GpuSharingNodeInfo {
 		UsedSharedGPUsMemory:      make(map[string]int64),
 		ReleasingSharedGPUsMemory: make(map[string]int64),
 		AllocatedSharedGPUsMemory: make(map[string]int64),
+
+		DRASharedDeviceRefCount: make(map[string]DRADeviceRefs),
 	}
 }
 
@@ -50,96 +60,148 @@ func (g *GpuSharingNodeInfo) Clone() *GpuSharingNodeInfo {
 	for k, v := range g.AllocatedSharedGPUsMemory {
 		gpuSharingNodeInfo.AllocatedSharedGPUsMemory[k] = v
 	}
+	for k, v := range g.DRASharedDeviceRefCount {
+		gpuSharingNodeInfo.DRASharedDeviceRefCount[k] = v
+	}
 
 	return gpuSharingNodeInfo
 }
 
-/************* All - Shared Tasks *************/
-
-func getAcceptedTaskResourceWithoutSharedGPU(task *pod_info.PodInfo) *resource_info.Resource {
-	requestedResourceWithoutSharedGPU := resource_info.EmptyResource()
-	requestedResourceWithoutSharedGPU.BaseResource = *task.AcceptedResource.BaseResource.Clone()
-	requestedResourceWithoutSharedGPU.SetGPUs(task.AcceptedResource.GPUs())
-	requestedResourceWithoutSharedGPU.AddGPUs(float64(task.AcceptedResource.GetDraGpusCount()))
-	maps.Copy(requestedResourceWithoutSharedGPU.ScalarResources(), task.AcceptedResource.MigResources())
-	maps.Copy(requestedResourceWithoutSharedGPU.ScalarResources(), task.AcceptedResource.ScalarResources())
-	if task.IsSharedGPUAllocation() {
-		requestedResourceWithoutSharedGPU.SetGPUs(0)
+func (ni *NodeInfo) IsGpuGroupComputeSharingModeCompatible(gpuGroup string, task *pod_info.PodInfo) bool {
+	requestedMode := task.RequestedGPUComputeSharingMode()
+	if mode, found := ni.getReservationPodGpuGroupComputeSharingMode(gpuGroup); found {
+		return mode == requestedMode
 	}
-
-	return requestedResourceWithoutSharedGPU
+	if mode, found := ni.getGpuGroupComputeSharingMode(gpuGroup); found {
+		return mode == requestedMode
+	}
+	for _, fractionalGpuGroup := range task.FractionalGpuGroupsOrDefault() {
+		fractionalGpuGroup = fractionalGpuGroup.WithDefaults()
+		if fractionalGpuGroup.ID == gpuGroup {
+			return fractionalGpuGroup.ComputeSharingMode == requestedMode
+		}
+	}
+	return requestedMode == schedulingv1alpha2.GPUComputeSharingModeTimeSlicing
 }
 
-func (ni *NodeInfo) addSharedTaskResources(task *pod_info.PodInfo) {
+func (ni *NodeInfo) getReservationPodGpuGroupComputeSharingMode(
+	gpuGroup string,
+) (schedulingv1alpha2.GPUComputeSharingMode, bool) {
+	for _, task := range ni.PodInfos {
+		if task.Pod == nil ||
+			!strings.HasPrefix(task.Pod.Name, commonconstants.GPUReservationPodPrefix) ||
+			task.Pod.Labels[commonconstants.GPUGroup] != gpuGroup {
+			continue
+		}
+		if task.Pod.Annotations == nil {
+			return schedulingv1alpha2.GPUComputeSharingModeTimeSlicing, true
+		}
+		_, rawMode, _ := resources.ExtractGpuComputeSharingModeAnnotation(task.Pod)
+		return schedulingv1alpha2.DefaultGPUComputeSharingMode(schedulingv1alpha2.GPUComputeSharingMode(rawMode)), true
+	}
+	return "", false
+}
+
+func (ni *NodeInfo) getGpuGroupComputeSharingMode(gpuGroup string) (schedulingv1alpha2.GPUComputeSharingMode, bool) {
+	for _, task := range ni.PodInfos {
+		for _, fractionalGpuGroup := range task.FractionalGpuGroupsOrDefault() {
+			if fractionalGpuGroup.ID == gpuGroup {
+				return fractionalGpuGroup.WithDefaults().ComputeSharingMode, true
+			}
+		}
+	}
+	return "", false
+}
+
+/************* All - Shared Tasks *************/
+
+func getAcceptedTaskResourceVectorWithoutSharedGPU(task *pod_info.PodInfo, vectorMap *resource_info.ResourceVectorMap) resource_info.ResourceVector {
+	vec := task.AcceptedResourceVector.Clone()
+	if task.IsSharedGPUAllocation() {
+		vec.Set(resource_info.GPUIndex, 0)
+	}
+	return vec
+}
+
+func (ni *NodeInfo) addSharedGPUTaskResources(task *pod_info.PodInfo) {
 	if !task.IsSharedGPUAllocation() {
 		return
 	}
 
-	log.InfraLogger.V(7).Infof("About to add shared podsInfo: <%v/%v>, status: <%v>, node: <%+v>",
-		task.Namespace, task.Name, task.Status, ni)
+	log.InfraLogger.V(7).Do(func() {
+		log.InfraLogger.Infof("About to add shared podsInfo: <%v/%v>, status: <%v>, node: <%+v>",
+			task.Namespace, task.Name, task.Status, ni)
+	})
 
-	for _, gpuGroup := range task.GPUGroups {
-		ni.addSharedTaskResourcesPerPodGroup(task, gpuGroup)
+	for _, gpuGroup := range task.GPUGroupIDs() {
+		ni.addSharedGPUTaskResourcesPerPodGroup(task, gpuGroup)
 	}
 
-	log.InfraLogger.V(8).Infof("Added shared podsInfo: <%v/%v>, status: <%v>, node: <%+v>",
-		task.Namespace, task.Name, task.Status, ni)
+	log.InfraLogger.V(8).Do(func() {
+		log.InfraLogger.Infof("Added shared podsInfo: <%v/%v>, status: <%v>, node: <%+v>",
+			task.Namespace, task.Name, task.Status, ni)
+	})
 }
 
-func (ni *NodeInfo) addSharedTaskResourcesPerPodGroup(task *pod_info.PodInfo, gpuGroup string) {
-	log.InfraLogger.V(7).Infof(
-		"About to add shared podsInfo: <%v/%v>, gpuGroup: <%v> "+
-			"releasingSharedGPU: <%v> AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
-		task.Namespace, task.Name, task.GPUGroups,
-		ni.ReleasingSharedGPUsMemory[gpuGroup], ni.AllocatedSharedGPUsMemory[gpuGroup],
-		ni.UsedSharedGPUsMemory[gpuGroup])
+func (ni *NodeInfo) addSharedGPUTaskResourcesPerPodGroup(task *pod_info.PodInfo, gpuGroup string) {
+	log.InfraLogger.V(7).Do(func() {
+		log.InfraLogger.Infof(
+			"About to add shared podsInfo: <%v/%v>, gpuGroup: <%v> "+
+				"releasingSharedGPU: <%v> AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
+			task.Namespace, task.Name, task.GPUGroupIDs(),
+			ni.ReleasingSharedGPUsMemory[gpuGroup], ni.AllocatedSharedGPUsMemory[gpuGroup],
+			ni.UsedSharedGPUsMemory[gpuGroup])
+	})
 
-	ni.UsedSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(task.ResReq)
+	ni.UsedSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(&task.GpuRequirement)
+	singleGpu := resource_info.NewSingleGpuVector(ni.VectorMap)
 
 	switch task.Status {
 	case pod_status.Releasing:
-		ni.ReleasingSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(task.ResReq)
-		ni.AllocatedSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(task.ResReq)
+		ni.ReleasingSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(&task.GpuRequirement)
+		ni.AllocatedSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(&task.GpuRequirement)
 
 		if ni.UsedSharedGPUsMemory[gpuGroup] == ni.ReleasingSharedGPUsMemory[gpuGroup] {
 			// is this the last releasing task for this gpu
 			if !ni.isSharedGpuMarkedAsReleasing(gpuGroup) {
-				ni.Releasing.AddGPUs(1)
+				ni.ReleasingVector.Add(singleGpu)
 				ni.markSharedGpuAsReleasing(gpuGroup)
 			}
-			if int(ni.GetNumberOfGPUsInNode()) < int(ni.Idle.GPUs())+ni.getNumberOfUsedGPUs() {
-				ni.Idle.SubGPUs(1)
+			if int(ni.GetNumberOfGPUsInNode()) < int(ni.IdleVector.Get(resource_info.GPUIndex))+ni.getNumberOfUsedGPUs() {
+				ni.IdleVector.Sub(singleGpu)
 			}
 		}
 	case pod_status.Pipelined:
-		ni.ReleasingSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(task.ResReq)
+		ni.ReleasingSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(&task.GpuRequirement)
 
-		if ni.UsedSharedGPUsMemory[gpuGroup]-ni.GetResourceGpuMemory(task.ResReq) ==
-			ni.ReleasingSharedGPUsMemory[gpuGroup]+ni.GetResourceGpuMemory(task.ResReq) {
-			ni.Releasing.SubGPUs(1)
+		if ni.UsedSharedGPUsMemory[gpuGroup]-ni.GetResourceGpuMemory(&task.GpuRequirement) ==
+			ni.ReleasingSharedGPUsMemory[gpuGroup]+ni.GetResourceGpuMemory(&task.GpuRequirement) {
+			ni.ReleasingVector.Sub(singleGpu)
 		}
 	default:
-		ni.AllocatedSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(task.ResReq)
+		ni.AllocatedSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(&task.GpuRequirement)
 
-		if ni.UsedSharedGPUsMemory[gpuGroup] <= ni.GetResourceGpuMemory(task.ResReq) {
+		if ni.UsedSharedGPUsMemory[gpuGroup] <= ni.GetResourceGpuMemory(&task.GpuRequirement) {
 			// no other fractional was allocated here yet
-			if int(ni.GetNumberOfGPUsInNode()) < int(ni.Idle.GPUs())+ni.getNumberOfUsedGPUs() {
-				ni.Idle.SubGPUs(1)
+			if int(ni.GetNumberOfGPUsInNode()) < int(ni.IdleVector.Get(resource_info.GPUIndex))+ni.getNumberOfUsedGPUs() {
+				ni.IdleVector.Sub(singleGpu)
 			}
 		}
 
 		if ni.isSharedGpuMarkedAsReleasing(gpuGroup) {
-			ni.Releasing.SubGPUs(1)
+			ni.ReleasingVector.Sub(singleGpu)
 			ni.unmarkSharedGpuAsReleasing(gpuGroup)
 		}
 	}
 
-	log.InfraLogger.V(8).Infof(
-		"Added shared podsInfo: <%v/%v>, gpuGroup: <%v> "+
-			"releasingSharedGPU: <%v> AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
-		task.Namespace, task.Name, task.GPUGroups,
-		ni.ReleasingSharedGPUsMemory[gpuGroup], ni.AllocatedSharedGPUsMemory[gpuGroup],
-		ni.UsedSharedGPUsMemory[gpuGroup])
+	log.InfraLogger.V(8).Do(func() {
+		log.InfraLogger.Infof(
+			"Added shared podsInfo: <%v/%v>, gpuGroup: <%v> "+
+				"releasingSharedGPU: <%v> AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
+			task.Namespace, task.Name, task.GPUGroupIDs(),
+			ni.ReleasingSharedGPUsMemory[gpuGroup], ni.AllocatedSharedGPUsMemory[gpuGroup],
+			ni.UsedSharedGPUsMemory[gpuGroup])
+	})
 }
 
 func (ni *NodeInfo) removeSharedTaskResources(task *pod_info.PodInfo) {
@@ -147,93 +209,108 @@ func (ni *NodeInfo) removeSharedTaskResources(task *pod_info.PodInfo) {
 		return
 	}
 
-	log.InfraLogger.V(7).Infof(
-		"About to remove shared podsInfo: <%v/%v>, status: <%v>, node: <%+v>",
-		task.Namespace, task.Name, task.GPUGroups, ni)
+	log.InfraLogger.V(7).Do(func() {
+		log.InfraLogger.Infof(
+			"About to remove shared podsInfo: <%v/%v>, status: <%v>, node: <%+v>",
+			task.Namespace, task.Name, task.GPUGroupIDs(), ni)
+	})
 
-	for _, gpuGroup := range task.GPUGroups {
+	for _, gpuGroup := range task.GPUGroupIDs() {
 		ni.removeSharedTaskResourcesPerPodGroup(task, gpuGroup)
 	}
 
-	log.InfraLogger.V(8).Infof(
-		"Removed shared podsInfo: <%v/%v>, status: <%v>, node: <%+v>",
-		task.Namespace, task.Name, task.Status, ni)
+	log.InfraLogger.V(8).Do(func() {
+		log.InfraLogger.Infof(
+			"Removed shared podsInfo: <%v/%v>, status: <%v>, node: <%+v>",
+			task.Namespace, task.Name, task.Status, ni)
+	})
 }
 
 func (ni *NodeInfo) removeSharedTaskResourcesPerPodGroup(task *pod_info.PodInfo, gpuGroup string) {
-	log.InfraLogger.V(7).Infof(
-		"About to remove shared podsInfo: <%v/%v>, gpuGroup: <%v> "+
-			"releasingSharedGPU: <%v> AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
-		task.Namespace, task.Name, task.GPUGroups,
-		ni.ReleasingSharedGPUsMemory[gpuGroup], ni.AllocatedSharedGPUsMemory[gpuGroup],
-		ni.UsedSharedGPUsMemory[gpuGroup])
+	log.InfraLogger.V(7).Do(func() {
+		log.InfraLogger.Infof(
+			"About to remove shared podsInfo: <%v/%v>, gpuGroup: <%v> "+
+				"releasingSharedGPU: <%v> AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
+			task.Namespace, task.Name, task.GPUGroupIDs(),
+			ni.ReleasingSharedGPUsMemory[gpuGroup], ni.AllocatedSharedGPUsMemory[gpuGroup],
+			ni.UsedSharedGPUsMemory[gpuGroup])
+	})
 
-	ni.UsedSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(task.ResReq)
+	ni.UsedSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(&task.GpuRequirement)
+	singleGpu := resource_info.NewSingleGpuVector(ni.VectorMap)
 
 	switch task.Status {
 	case pod_status.Releasing:
-		ni.ReleasingSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(task.ResReq)
-		ni.AllocatedSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(task.ResReq)
-		log.InfraLogger.V(6).Infof(
-			"Releasing gpuGroup: <%v> releasingSharedGPU: <%v> "+
-				"AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
-			gpuGroup, ni.ReleasingSharedGPUsMemory[gpuGroup],
-			ni.AllocatedSharedGPUsMemory[gpuGroup], ni.UsedSharedGPUsMemory[gpuGroup])
+		ni.ReleasingSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(&task.GpuRequirement)
+		ni.AllocatedSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(&task.GpuRequirement)
+		log.InfraLogger.V(6).Do(func() {
+			log.InfraLogger.Infof(
+				"Releasing gpuGroup: <%v> releasingSharedGPU: <%v> "+
+					"AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
+				gpuGroup, ni.ReleasingSharedGPUsMemory[gpuGroup],
+				ni.AllocatedSharedGPUsMemory[gpuGroup], ni.UsedSharedGPUsMemory[gpuGroup])
+		})
 
 		if ni.UsedSharedGPUsMemory[gpuGroup] <= 0 {
 			// is this the last releasing task for this gpu
-			if int(ni.GetNumberOfGPUsInNode()) >= int(ni.Idle.GPUs())+ni.getNumberOfUsedGPUs() {
-				ni.Idle.AddGPUs(1)
+			if int(ni.GetNumberOfGPUsInNode()) >= int(ni.IdleVector.Get(resource_info.GPUIndex))+ni.getNumberOfUsedGPUs() {
+				ni.IdleVector.Add(singleGpu)
 			}
 			if ni.isSharedGpuMarkedAsReleasing(gpuGroup) {
-				ni.Releasing.SubGPUs(1)
+				ni.ReleasingVector.Sub(singleGpu)
 				ni.unmarkSharedGpuAsReleasing(gpuGroup)
 			}
 		}
 	case pod_status.Pipelined:
-		ni.ReleasingSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(task.ResReq)
-		log.InfraLogger.V(6).Infof(
-			"Pipelined gpuGroup: <%v> releasingSharedGPU: <%v> "+
-				"AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
-			gpuGroup, ni.ReleasingSharedGPUsMemory[gpuGroup],
-			ni.AllocatedSharedGPUsMemory[gpuGroup], ni.UsedSharedGPUsMemory[gpuGroup])
+		ni.ReleasingSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(&task.GpuRequirement)
+		log.InfraLogger.V(6).Do(func() {
+			log.InfraLogger.Infof(
+				"Pipelined gpuGroup: <%v> releasingSharedGPU: <%v> "+
+					"AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
+				gpuGroup, ni.ReleasingSharedGPUsMemory[gpuGroup],
+				ni.AllocatedSharedGPUsMemory[gpuGroup], ni.UsedSharedGPUsMemory[gpuGroup])
+		})
 
 		if ni.isPipelinedToReleasingGpu(task, gpuGroup) {
 			// no other fractional was pipelined here yet
-			ni.Releasing.AddGPUs(1)
+			ni.ReleasingVector.Add(singleGpu)
 		}
 	default:
-		log.InfraLogger.V(6).Infof(
-			"other gpuGroup: <%v> releasingSharedGPU: <%v> "+
-				"AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
-			gpuGroup, ni.ReleasingSharedGPUsMemory[gpuGroup],
-			ni.AllocatedSharedGPUsMemory[gpuGroup], ni.UsedSharedGPUsMemory[gpuGroup])
-		ni.AllocatedSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(task.ResReq)
+		log.InfraLogger.V(6).Do(func() {
+			log.InfraLogger.Infof(
+				"other gpuGroup: <%v> releasingSharedGPU: <%v> "+
+					"AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
+				gpuGroup, ni.ReleasingSharedGPUsMemory[gpuGroup],
+				ni.AllocatedSharedGPUsMemory[gpuGroup], ni.UsedSharedGPUsMemory[gpuGroup])
+		})
+		ni.AllocatedSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(&task.GpuRequirement)
 
 		if ni.UsedSharedGPUsMemory[gpuGroup] <= 0 {
 			// no other fractional was allocated here yet
-			if int(ni.GetNumberOfGPUsInNode()) >= int(ni.Idle.GPUs())+ni.getNumberOfUsedGPUs() {
-				ni.Idle.AddGPUs(1)
+			if int(ni.GetNumberOfGPUsInNode()) >= int(ni.IdleVector.Get(resource_info.GPUIndex))+ni.getNumberOfUsedGPUs() {
+				ni.IdleVector.Add(singleGpu)
 			}
 		}
 
 		if ni.isGpuReleasingFromSharedTasks(gpuGroup) && !ni.isSharedGpuMarkedAsReleasing(gpuGroup) {
-			ni.Releasing.AddGPUs(1)
+			ni.ReleasingVector.Add(singleGpu)
 			ni.markSharedGpuAsReleasing(gpuGroup)
 		}
 	}
 
-	log.InfraLogger.V(8).Infof(
-		"Removed shared podsInfo: <%v/%v>, gpuGroup: <%v> "+
-			"releasingSharedGPU: <%v> AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
-		task.Namespace, task.Name, task.GPUGroups,
-		ni.ReleasingSharedGPUsMemory[gpuGroup], ni.AllocatedSharedGPUsMemory[gpuGroup],
-		ni.UsedSharedGPUsMemory[gpuGroup])
+	log.InfraLogger.V(8).Do(func() {
+		log.InfraLogger.Infof(
+			"Removed shared podsInfo: <%v/%v>, gpuGroup: <%v> "+
+				"releasingSharedGPU: <%v> AllocatedSharedGPUsMemory <%v>, UsedSharedGPUsMemory: <%v>",
+			task.Namespace, task.Name, task.GPUGroupIDs(),
+			ni.ReleasingSharedGPUsMemory[gpuGroup], ni.AllocatedSharedGPUsMemory[gpuGroup],
+			ni.UsedSharedGPUsMemory[gpuGroup])
+	})
 }
 
 func (ni *NodeInfo) isPipelinedToReleasingGpu(task *pod_info.PodInfo, gpuGroup string) bool {
-	usedMemoryBeforeRemoval := ni.UsedSharedGPUsMemory[gpuGroup] + ni.GetResourceGpuMemory(task.ResReq)
-	releasingMemoryBeforeRemoval := ni.ReleasingSharedGPUsMemory[gpuGroup] - ni.GetResourceGpuMemory(task.ResReq)
+	usedMemoryBeforeRemoval := ni.UsedSharedGPUsMemory[gpuGroup] + ni.GetResourceGpuMemory(&task.GpuRequirement)
+	releasingMemoryBeforeRemoval := ni.ReleasingSharedGPUsMemory[gpuGroup] - ni.GetResourceGpuMemory(&task.GpuRequirement)
 	usedOriginally0 := ni.UsedSharedGPUsMemory[gpuGroup] == 0
 	releasingOriginally0 := ni.ReleasingSharedGPUsMemory[gpuGroup] == 0
 
@@ -272,7 +349,7 @@ func (ni *NodeInfo) getNumberOfUsedSharedGPUs() int {
 }
 
 func (ni *NodeInfo) getNumberOfUsedGPUs() int {
-	return int(ni.Used.GPUs()) + ni.getNumberOfUsedSharedGPUs()
+	return int(ni.UsedVector.Get(resource_info.GPUIndex)) + ni.getNumberOfUsedSharedGPUs()
 }
 
 func (ni *NodeInfo) GetNumberOfAllocatedSharedGPUs() int {
@@ -289,6 +366,28 @@ func (ni *NodeInfo) GetNumberOfAllocatedSharedGPUs() int {
 func (ni *NodeInfo) isSharedGpuMarkedAsReleasing(gpuGroup string) bool {
 	isReleasing, found := ni.ReleasingSharedGPUs[gpuGroup]
 	return found && isReleasing
+}
+
+// AvailableSharedGPUFractions returns the total available GPU capacity from partially-used
+// shared GPU devices, expressed as a fraction of whole GPUs. Each device's remaining memory
+// is converted to a fraction of the device's total memory.
+func (ni *NodeInfo) AvailableSharedGPUFractions() float64 {
+	if ni.MemoryOfEveryGpuOnNode <= 0 {
+		return 0
+	}
+	total := 0.0
+	for gpuGroup, usedMemory := range ni.UsedSharedGPUsMemory {
+		if usedMemory <= 0 {
+			continue
+		}
+		allocated := ni.AllocatedSharedGPUsMemory[gpuGroup]
+		releasing := ni.ReleasingSharedGPUsMemory[gpuGroup]
+		availableMemory := ni.MemoryOfEveryGpuOnNode - allocated + releasing
+		if availableMemory > 0 {
+			total += float64(availableMemory) / float64(ni.MemoryOfEveryGpuOnNode)
+		}
+	}
+	return total
 }
 
 func (ni *NodeInfo) markSharedGpuAsReleasing(gpuGroup string) {
@@ -326,16 +425,22 @@ func (ni *NodeInfo) getSumOfReleasingSharedGPUs() (float64, int64) {
 }
 
 func (ni *NodeInfo) getGpuMemoryFractionalOnNode(memory int64) float64 {
-	exactFraction := float64(memory) / float64(ni.MemoryOfEveryGpuOnNode)
-	return math.Ceil(exactFraction*100) / 100
+	total := ni.MemoryOfEveryGpuOnNode
+	if total <= 0 {
+		// GPU memory is unknown, so no fraction can be derived.
+		return 0
+	}
+	// Integer ceiling (memory in MiB) avoids float error such as
+	// 0.55*100 == 55.00000000000001; memory*100 cannot overflow for MiB values.
+	return float64((memory*100+total-1)/total) / 100
 }
 
 func (ni *NodeInfo) fractionTaskGpusAllocatableDeviceCount(pod *pod_info.PodInfo) int64 {
 	matchingGpuGroupsCount := int64(0)
 	for gpuGroup := range ni.UsedSharedGPUsMemory {
-		if ni.IsTaskFitOnGpuGroup(pod.ResReq, gpuGroup) {
+		if ni.IsTaskFitOnGpuGroup(pod, gpuGroup) {
 			matchingGpuGroupsCount += 1
-			if matchingGpuGroupsCount >= pod.ResReq.GetNumOfGpuDevices() {
+			if matchingGpuGroupsCount >= pod.GpuRequirement.GetNumOfGpuDevices() {
 				return matchingGpuGroupsCount
 			}
 		}
@@ -344,13 +449,14 @@ func (ni *NodeInfo) fractionTaskGpusAllocatableDeviceCount(pod *pod_info.PodInfo
 	return matchingGpuGroupsCount
 }
 
-func (ni *NodeInfo) IsTaskFitOnGpuGroup(resourceRequest *resource_info.ResourceRequirements, gpuGroup string) bool {
+func (ni *NodeInfo) IsTaskFitOnGpuGroup(task *pod_info.PodInfo, gpuGroup string) bool {
 	return ni.UsedSharedGPUsMemory[gpuGroup] != 0 &&
-		ni.enoughResourcesOnGpu(resourceRequest, gpuGroup) &&
-		!ni.isAllGpuReleased(gpuGroup)
+		ni.enoughResourcesOnGpu(&task.GpuRequirement, gpuGroup) &&
+		!ni.isAllGpuReleased(gpuGroup) &&
+		ni.IsGpuGroupComputeSharingModeCompatible(gpuGroup, task)
 }
 
-func (ni *NodeInfo) EnoughIdleResourcesOnGpu(resources *resource_info.ResourceRequirements, gpuGroup string) bool {
+func (ni *NodeInfo) EnoughIdleResourcesOnGpu(resources *resource_info.GpuResourceRequirement, gpuGroup string) bool {
 	if _, foundOnAllocated := ni.AllocatedSharedGPUsMemory[gpuGroup]; !foundOnAllocated {
 		// If a gpu group is not found in allocated, it's an indication that this group is pipelined
 		return false
@@ -358,7 +464,7 @@ func (ni *NodeInfo) EnoughIdleResourcesOnGpu(resources *resource_info.ResourceRe
 	return ni.MemoryOfEveryGpuOnNode-ni.AllocatedSharedGPUsMemory[gpuGroup]-ni.GetResourceGpuMemory(resources) >= 0
 }
 
-func (ni *NodeInfo) enoughResourcesOnGpu(resources *resource_info.ResourceRequirements, gpuGroup string) bool {
+func (ni *NodeInfo) enoughResourcesOnGpu(resources *resource_info.GpuResourceRequirement, gpuGroup string) bool {
 	return (ni.MemoryOfEveryGpuOnNode -
 		ni.AllocatedSharedGPUsMemory[gpuGroup] +
 		ni.ReleasingSharedGPUsMemory[gpuGroup] -

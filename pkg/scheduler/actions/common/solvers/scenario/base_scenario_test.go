@@ -10,18 +10,19 @@ import (
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	commonconstants "github.com/NVIDIA/KAI-scheduler/pkg/common/constants"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/pod_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/api/podgroup_info"
-	"github.com/NVIDIA/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
 func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 	type fields struct {
 		session               *framework.Session
-		pendingTasksAsJob     *podgroup_info.PodGroupInfo
+		pendingJob            *podgroup_info.PodGroupInfo
 		potentialVictimsTasks []*pod_info.PodInfo
 		recordedVictimsJobs   []*podgroup_info.PodGroupInfo
 	}
@@ -43,10 +44,10 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 			fields: fields{
 				session: &framework.Session{
 					ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-						"pg1": podgroup_info.NewPodGroupInfo("pg1"),
+						"n1/pg1": podgroup_info.NewPodGroupInfo("n1/pg1"),
 					}},
 				},
-				pendingTasksAsJob: podgroup_info.NewPodGroupInfo("123"),
+				pendingJob: podgroup_info.NewPodGroupInfo("123"),
 				potentialVictimsTasks: []*pod_info.PodInfo{
 					pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
@@ -57,7 +58,7 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 				recordedVictimsJobs: []*podgroup_info.PodGroupInfo{},
 			},
@@ -75,11 +76,11 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 				victimsJobsTaskGroups: map[common_info.PodGroupID][]*podgroup_info.PodGroupInfo{
-					"pg1": {
-						podgroup_info.NewPodGroupInfo("pg1"),
+					"n1/pg1": {
+						podgroup_info.NewPodGroupInfo("n1/pg1"),
 					},
 				},
 			},
@@ -89,11 +90,11 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 			fields: fields{
 				session: &framework.Session{
 					ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-						"pg1": podgroup_info.NewPodGroupInfo("pg1"),
-						"pg2": podgroup_info.NewPodGroupInfo("pg2"),
+						"n1/pg1": podgroup_info.NewPodGroupInfo("n1/pg1"),
+						"n1/pg2": podgroup_info.NewPodGroupInfo("n1/pg2"),
 					}},
 				},
-				pendingTasksAsJob: podgroup_info.NewPodGroupInfo("123"),
+				pendingJob: podgroup_info.NewPodGroupInfo("123"),
 				potentialVictimsTasks: []*pod_info.PodInfo{
 					pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
@@ -104,7 +105,7 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 				recordedVictimsJobs: []*podgroup_info.PodGroupInfo{},
 			},
@@ -119,7 +120,7 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 			},
 			expected: expected{
@@ -133,7 +134,7 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 					pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
 							Name:      "name2",
@@ -143,14 +144,14 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 				victimsJobsTaskGroups: map[common_info.PodGroupID][]*podgroup_info.PodGroupInfo{
-					"pg1": {
-						podgroup_info.NewPodGroupInfo("pg1"),
+					"n1/pg1": {
+						podgroup_info.NewPodGroupInfo("n1/pg1"),
 					},
-					"pg2": {
-						podgroup_info.NewPodGroupInfo("pg2"),
+					"n1/pg2": {
+						podgroup_info.NewPodGroupInfo("n1/pg2"),
 					},
 				},
 			},
@@ -160,11 +161,11 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 			fields: fields{
 				session: &framework.Session{
 					ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-						"pg1": podgroup_info.NewPodGroupInfo("pg1"),
-						"pg2": podgroup_info.NewPodGroupInfo("pg2"),
+						"n1/pg1": podgroup_info.NewPodGroupInfo("n1/pg1"),
+						"n1/pg2": podgroup_info.NewPodGroupInfo("n1/pg2"),
 					}},
 				},
-				pendingTasksAsJob: podgroup_info.NewPodGroupInfo("123"),
+				pendingJob: podgroup_info.NewPodGroupInfo("123"),
 				potentialVictimsTasks: []*pod_info.PodInfo{
 					pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
@@ -175,10 +176,10 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 				recordedVictimsJobs: []*podgroup_info.PodGroupInfo{
-					podgroup_info.NewPodGroupInfo("pg2", pod_info.NewTaskInfo(&v1.Pod{
+					podgroup_info.NewPodGroupInfo("n1/pg2", pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
 							Name:      "name2",
 							Namespace: "n1",
@@ -187,7 +188,7 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					})),
+					}, resource_info.NewResourceVectorMap())),
 				},
 			},
 			args: args{
@@ -204,14 +205,14 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 				victimsJobsTaskGroups: map[common_info.PodGroupID][]*podgroup_info.PodGroupInfo{
-					"pg1": {
-						podgroup_info.NewPodGroupInfo("pg1"),
+					"n1/pg1": {
+						podgroup_info.NewPodGroupInfo("n1/pg1"),
 					},
-					"pg2": {
-						podgroup_info.NewPodGroupInfo("pg2"),
+					"n1/pg2": {
+						podgroup_info.NewPodGroupInfo("n1/pg2"),
 					},
 				},
 			},
@@ -219,8 +220,12 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			pendingTasks := []*pod_info.PodInfo{}
+			for _, task := range tt.fields.pendingJob.GetAllPodsMap() {
+				pendingTasks = append(pendingTasks, task)
+			}
 			s := NewBaseScenario(
-				tt.fields.session, tt.fields.pendingTasksAsJob, tt.fields.pendingTasksAsJob, tt.fields.potentialVictimsTasks,
+				tt.fields.session, tt.fields.pendingJob, pendingTasks, tt.fields.potentialVictimsTasks,
 				tt.fields.recordedVictimsJobs)
 			s.AddPotentialVictimsTasks(tt.args.tasks)
 			if !reflect.DeepEqual(s.potentialVictimsTasks, tt.expected.potentialVictimsTasks) {
@@ -243,7 +248,7 @@ func TestPodSimpleScenario_AddPotentialVictimsTasks(t *testing.T) {
 func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 	type fields struct {
 		session               *framework.Session
-		pendingTasksAsJob     *podgroup_info.PodGroupInfo
+		pendingJob            *podgroup_info.PodGroupInfo
 		potentialVictimsTasks []*pod_info.PodInfo
 		recordedVictimsJobs   []*podgroup_info.PodGroupInfo
 	}
@@ -262,7 +267,7 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 			fields: fields{
 				session: &framework.Session{
 					ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-						"pg1": podgroup_info.NewPodGroupInfo("pg1", pod_info.NewTaskInfo(&v1.Pod{
+						"n1/pg1": podgroup_info.NewPodGroupInfo("n1/pg1", pod_info.NewTaskInfo(&v1.Pod{
 							ObjectMeta: metav1.ObjectMeta{
 								Name:      "name1",
 								Namespace: "n1",
@@ -271,8 +276,8 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 								},
 							},
 							Spec: v1.PodSpec{},
-						})),
-						"pg2": podgroup_info.NewPodGroupInfo("pg2", pod_info.NewTaskInfo(&v1.Pod{
+						}, resource_info.NewResourceVectorMap())),
+						"n1/pg2": podgroup_info.NewPodGroupInfo("n1/pg2", pod_info.NewTaskInfo(&v1.Pod{
 							ObjectMeta: metav1.ObjectMeta{
 								Name:      "name2",
 								Namespace: "n1",
@@ -281,10 +286,10 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 								},
 							},
 							Spec: v1.PodSpec{},
-						})),
+						}, resource_info.NewResourceVectorMap())),
 					}},
 				},
-				pendingTasksAsJob: podgroup_info.NewPodGroupInfo("123"),
+				pendingJob: podgroup_info.NewPodGroupInfo("123"),
 				potentialVictimsTasks: []*pod_info.PodInfo{
 					pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
@@ -295,10 +300,10 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 				recordedVictimsJobs: []*podgroup_info.PodGroupInfo{
-					podgroup_info.NewPodGroupInfo("pg2", pod_info.NewTaskInfo(&v1.Pod{
+					podgroup_info.NewPodGroupInfo("n1/pg2", pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
 							Name:      "name2",
 							Namespace: "n1",
@@ -307,7 +312,7 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					})),
+					}, resource_info.NewResourceVectorMap())),
 				},
 			},
 			args: args{
@@ -320,10 +325,10 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 						},
 					},
 					Spec: v1.PodSpec{},
-				}),
+				}, resource_info.NewResourceVectorMap()),
 				tasks: make([]*pod_info.PodInfo, 0),
 			},
-			want: podgroup_info.NewPodGroupInfo("pg1", pod_info.NewTaskInfo(&v1.Pod{
+			want: podgroup_info.NewPodGroupInfo("n1/pg1", pod_info.NewTaskInfo(&v1.Pod{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "name1",
 					Namespace: "n1",
@@ -332,14 +337,14 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 					},
 				},
 				Spec: v1.PodSpec{},
-			})),
+			}, resource_info.NewResourceVectorMap())),
 		},
 		{
 			name: "Task not given to the scenario",
 			fields: fields{
 				session: &framework.Session{
 					ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-						"pg1": podgroup_info.NewPodGroupInfo("pg1", pod_info.NewTaskInfo(&v1.Pod{
+						"n1/pg1": podgroup_info.NewPodGroupInfo("n1/pg1", pod_info.NewTaskInfo(&v1.Pod{
 							ObjectMeta: metav1.ObjectMeta{
 								Name:      "name1",
 								Namespace: "n1",
@@ -348,8 +353,8 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 								},
 							},
 							Spec: v1.PodSpec{},
-						})),
-						"pg2": podgroup_info.NewPodGroupInfo("pg2", pod_info.NewTaskInfo(&v1.Pod{
+						}, resource_info.NewResourceVectorMap())),
+						"n1/pg2": podgroup_info.NewPodGroupInfo("n1/pg2", pod_info.NewTaskInfo(&v1.Pod{
 							ObjectMeta: metav1.ObjectMeta{
 								Name:      "name2",
 								Namespace: "n1",
@@ -358,10 +363,10 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 								},
 							},
 							Spec: v1.PodSpec{},
-						})),
+						}, resource_info.NewResourceVectorMap())),
 					}},
 				},
-				pendingTasksAsJob: podgroup_info.NewPodGroupInfo("123"),
+				pendingJob: podgroup_info.NewPodGroupInfo("123"),
 				potentialVictimsTasks: []*pod_info.PodInfo{
 					pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
@@ -372,10 +377,10 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 				recordedVictimsJobs: []*podgroup_info.PodGroupInfo{
-					podgroup_info.NewPodGroupInfo("pg2", pod_info.NewTaskInfo(&v1.Pod{
+					podgroup_info.NewPodGroupInfo("n1/pg2", pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
 							Name:      "name2",
 							Namespace: "n1",
@@ -384,7 +389,7 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					})),
+					}, resource_info.NewResourceVectorMap())),
 				},
 			},
 			args: args{
@@ -397,7 +402,7 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 						},
 					},
 					Spec: v1.PodSpec{},
-				}),
+				}, resource_info.NewResourceVectorMap()),
 				tasks: make([]*pod_info.PodInfo, 0),
 			},
 			want: nil,
@@ -407,7 +412,7 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 			fields: fields{
 				session: &framework.Session{
 					ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-						"pg1": podgroup_info.NewPodGroupInfo("pg1", pod_info.NewTaskInfo(&v1.Pod{
+						"n1/pg1": podgroup_info.NewPodGroupInfo("n1/pg1", pod_info.NewTaskInfo(&v1.Pod{
 							ObjectMeta: metav1.ObjectMeta{
 								Name:      "name1",
 								Namespace: "n1",
@@ -416,8 +421,8 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 								},
 							},
 							Spec: v1.PodSpec{},
-						})),
-						"pg2": podgroup_info.NewPodGroupInfo("pg2", pod_info.NewTaskInfo(&v1.Pod{
+						}, resource_info.NewResourceVectorMap())),
+						"n1/pg2": podgroup_info.NewPodGroupInfo("n1/pg2", pod_info.NewTaskInfo(&v1.Pod{
 							ObjectMeta: metav1.ObjectMeta{
 								Name:      "name2",
 								Namespace: "n1",
@@ -426,10 +431,10 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 								},
 							},
 							Spec: v1.PodSpec{},
-						})),
+						}, resource_info.NewResourceVectorMap())),
 					}},
 				},
-				pendingTasksAsJob: podgroup_info.NewPodGroupInfo("123"),
+				pendingJob: podgroup_info.NewPodGroupInfo("123"),
 				potentialVictimsTasks: []*pod_info.PodInfo{
 					pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
@@ -440,10 +445,10 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 				recordedVictimsJobs: []*podgroup_info.PodGroupInfo{
-					podgroup_info.NewPodGroupInfo("pg2", pod_info.NewTaskInfo(&v1.Pod{
+					podgroup_info.NewPodGroupInfo("n1/pg2", pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
 							Name:      "name2",
 							Namespace: "n1",
@@ -452,7 +457,7 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					})),
+					}, resource_info.NewResourceVectorMap())),
 				},
 			},
 			args: args{
@@ -465,7 +470,7 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 						},
 					},
 					Spec: v1.PodSpec{},
-				}),
+				}, resource_info.NewResourceVectorMap()),
 				tasks: []*pod_info.PodInfo{
 					pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
@@ -476,10 +481,10 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 			},
-			want: podgroup_info.NewPodGroupInfo("pg1", pod_info.NewTaskInfo(&v1.Pod{
+			want: podgroup_info.NewPodGroupInfo("n1/pg1", pod_info.NewTaskInfo(&v1.Pod{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "name1",
 					Namespace: "n1",
@@ -488,16 +493,27 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 					},
 				},
 				Spec: v1.PodSpec{},
-			})),
+			}, resource_info.NewResourceVectorMap())),
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			pendingTasks := []*pod_info.PodInfo{}
+			for _, task := range tt.fields.pendingJob.GetAllPodsMap() {
+				pendingTasks = append(pendingTasks, task)
+			}
 			s := NewBaseScenario(
-				tt.fields.session, tt.fields.pendingTasksAsJob, tt.fields.pendingTasksAsJob, tt.fields.potentialVictimsTasks,
+				tt.fields.session, tt.fields.pendingJob, pendingTasks, tt.fields.potentialVictimsTasks,
 				tt.fields.recordedVictimsJobs)
 			s.AddPotentialVictimsTasks(tt.args.tasks)
-			if got := s.GetVictimJobRepresentativeById(tt.args.victimPodInfo); !reflect.DeepEqual(got, tt.want) {
+			got := s.GetVictimJobRepresentativeById(tt.args.victimPodInfo)
+			if got != nil {
+				_ = got.GetAllPodsMap()
+			}
+			if tt.want != nil {
+				tt.want.GetAllPodsMap()
+			}
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("GetVictimJobRepresentativeById() = %v, want %v", got, tt.want)
 			}
 		})
@@ -507,7 +523,7 @@ func TestPodSimpleScenario_GetVictimJobRepresentativeById(t *testing.T) {
 func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 	type fields struct {
 		session               *framework.Session
-		pendingTasksAsJob     *podgroup_info.PodGroupInfo
+		pendingJob            *podgroup_info.PodGroupInfo
 		potentialVictimsTasks []*pod_info.PodInfo
 	}
 	type args struct {
@@ -524,7 +540,7 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 			fields: fields{
 				session: &framework.Session{
 					ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-						"pg1": podgroup_info.NewPodGroupInfo("pg1", pod_info.NewTaskInfo(&v1.Pod{
+						"n1/pg1": podgroup_info.NewPodGroupInfo("n1/pg1", pod_info.NewTaskInfo(&v1.Pod{
 							ObjectMeta: metav1.ObjectMeta{
 								Name:      "name1",
 								Namespace: "n1",
@@ -533,8 +549,8 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 								},
 							},
 							Spec: v1.PodSpec{},
-						})),
-						"pg2": podgroup_info.NewPodGroupInfo("pg2", pod_info.NewTaskInfo(&v1.Pod{
+						}, resource_info.NewResourceVectorMap())),
+						"n1/pg2": podgroup_info.NewPodGroupInfo("n1/pg2", pod_info.NewTaskInfo(&v1.Pod{
 							ObjectMeta: metav1.ObjectMeta{
 								Name:      "name2",
 								Namespace: "n1",
@@ -543,10 +559,10 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 								},
 							},
 							Spec: v1.PodSpec{},
-						})),
+						}, resource_info.NewResourceVectorMap())),
 					}},
 				},
-				pendingTasksAsJob: podgroup_info.NewPodGroupInfo("123"),
+				pendingJob: podgroup_info.NewPodGroupInfo("123"),
 				potentialVictimsTasks: []*pod_info.PodInfo{
 					pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
@@ -557,11 +573,11 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 			},
 			args: args{},
-			want: podgroup_info.NewPodGroupInfo("pg1", pod_info.NewTaskInfo(&v1.Pod{
+			want: podgroup_info.NewPodGroupInfo("n1/pg1", pod_info.NewTaskInfo(&v1.Pod{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "name1",
 					Namespace: "n1",
@@ -570,14 +586,14 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 					},
 				},
 				Spec: v1.PodSpec{},
-			})),
+			}, resource_info.NewResourceVectorMap())),
 		},
 		{
 			name: "return latest task from AddPotentialVictimsTasks",
 			fields: fields{
 				session: &framework.Session{
 					ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-						"pg1": podgroup_info.NewPodGroupInfo("pg1", pod_info.NewTaskInfo(&v1.Pod{
+						"n1/pg1": podgroup_info.NewPodGroupInfo("n1/pg1", pod_info.NewTaskInfo(&v1.Pod{
 							ObjectMeta: metav1.ObjectMeta{
 								Name:      "name1",
 								Namespace: "n1",
@@ -586,7 +602,7 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 								},
 							},
 							Spec: v1.PodSpec{},
-						}), pod_info.NewTaskInfo(&v1.Pod{
+						}, resource_info.NewResourceVectorMap()), pod_info.NewTaskInfo(&v1.Pod{
 							ObjectMeta: metav1.ObjectMeta{
 								Name:      "name2",
 								Namespace: "n1",
@@ -595,8 +611,8 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 								},
 							},
 							Spec: v1.PodSpec{},
-						})),
-						"pg2": podgroup_info.NewPodGroupInfo("pg2", pod_info.NewTaskInfo(&v1.Pod{
+						}, resource_info.NewResourceVectorMap())),
+						"n1/pg2": podgroup_info.NewPodGroupInfo("n1/pg2", pod_info.NewTaskInfo(&v1.Pod{
 							ObjectMeta: metav1.ObjectMeta{
 								Name:      "name2",
 								Namespace: "n1",
@@ -605,10 +621,10 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 								},
 							},
 							Spec: v1.PodSpec{},
-						})),
+						}, resource_info.NewResourceVectorMap())),
 					}},
 				},
-				pendingTasksAsJob: podgroup_info.NewPodGroupInfo("123"),
+				pendingJob: podgroup_info.NewPodGroupInfo("123"),
 				potentialVictimsTasks: []*pod_info.PodInfo{
 					pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
@@ -619,7 +635,7 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 			},
 			args: args{
@@ -633,10 +649,10 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 							},
 						},
 						Spec: v1.PodSpec{},
-					}),
+					}, resource_info.NewResourceVectorMap()),
 				},
 			},
-			want: podgroup_info.NewPodGroupInfo("pg1", pod_info.NewTaskInfo(&v1.Pod{
+			want: podgroup_info.NewPodGroupInfo("n1/pg1", pod_info.NewTaskInfo(&v1.Pod{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "name1",
 					Namespace: "n1",
@@ -645,7 +661,7 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 					},
 				},
 				Spec: v1.PodSpec{},
-			}), pod_info.NewTaskInfo(&v1.Pod{
+			}, resource_info.NewResourceVectorMap()), pod_info.NewTaskInfo(&v1.Pod{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "name2",
 					Namespace: "n1",
@@ -654,13 +670,17 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 					},
 				},
 				Spec: v1.PodSpec{},
-			})),
+			}, resource_info.NewResourceVectorMap())),
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			pendingTasks := []*pod_info.PodInfo{}
+			for _, task := range tt.fields.pendingJob.GetAllPodsMap() {
+				pendingTasks = append(pendingTasks, task)
+			}
 			s := NewBaseScenario(
-				tt.fields.session, tt.fields.pendingTasksAsJob, tt.fields.pendingTasksAsJob, tt.fields.potentialVictimsTasks,
+				tt.fields.session, tt.fields.pendingJob, pendingTasks, tt.fields.potentialVictimsTasks,
 				[]*podgroup_info.PodGroupInfo{})
 			if tt.args.tasks != nil {
 				s.AddPotentialVictimsTasks(tt.args.tasks)
