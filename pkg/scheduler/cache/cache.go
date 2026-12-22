@@ -176,6 +176,8 @@ type SchedulerCacheParams struct {
 	StuckInReleasingThreshold   time.Duration
 	DiscoveryClient             discovery.DiscoveryInterface
 	EvictionActionNames         []string
+
+	NoActions bool
 }
 
 type SchedulerCache struct {
@@ -201,6 +203,8 @@ type SchedulerCache struct {
 	fullHierarchyFairness     bool
 	stuckInReleasingThreshold time.Duration
 
+	noActions bool
+
 	internalPlugins *k8splugins.K8sPlugins
 
 	K8sClusterPodAffinityInfo
@@ -217,6 +221,7 @@ func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) (*SchedulerCa
 		kubeClient:                draversionawareclient.NewDRAAwareClient(schedulerCacheParams.KubeClient),
 		kubeAiSchedulerClient:     schedulerCacheParams.KAISchedulerClient,
 	}
+	sc.noActions = schedulerCacheParams.NoActions
 
 	schedulerName := schedulerCacheParams.SchedulerName
 
@@ -225,7 +230,9 @@ func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) (*SchedulerCa
 	// The new broadcaster objects uses watch.NewLongQueueBroadcaster(maxQueuedEvents, watch.DropIfChannelFull) under the hood.
 	// This means that we need to be careful when writing events using the recorder.
 	// If the broadcaster will have more then maxQueuedEvents waiting to be published, he will drop all incoming recording requests.
-	broadcaster.StartRecordingToSink(&corev1.EventSinkImpl{Interface: sc.kubeClient.CoreV1().Events("")})
+	if !schedulerCacheParams.NoActions {
+		broadcaster.StartRecordingToSink(&corev1.EventSinkImpl{Interface: sc.kubeClient.CoreV1().Events("")})
+	}
 	recorder := broadcaster.NewRecorder(kubeaischedulerschema.Scheme, v1.EventSource{Component: schedulerName})
 
 	sc.Evictor = evictor.New(sc.kubeClient, schedulerCacheParams.UpdatePodEvictionCondition)
@@ -234,11 +241,17 @@ func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) (*SchedulerCa
 		sc.kubeClient, sc.kubeAiSchedulerClient, recorder, schedulerCacheParams.NumOfStatusRecordingWorkers,
 		sc.detailedFitErrors, sc.schedulingNodePoolParams.NodePoolLabelKey,
 	)
+	if schedulerCacheParams.NoActions {
+		sc.StatusUpdater = status_updater.NewNoop()
+	}
 
 	sc.informerFactory = informers.NewSharedInformerFactory(sc.kubeClient, 0)
 	registerSchedulerPodInformer(sc.informerFactory)
 	if err := setSchedulerPodTransform(sc.informerFactory.Core().V1().Pods().Informer()); err != nil {
 		return nil, fmt.Errorf("failed to set scheduler pod transform: %w", err)
+	}
+	if err := setSchedulerConfigMapTransform(sc.informerFactory.Core().V1().ConfigMaps().Informer()); err != nil {
+		return nil, fmt.Errorf("failed to set scheduler configmap transform: %w", err)
 	}
 	sc.kubeAiSchedulerInformerFactory = kubeaischedulerinfo.NewSharedInformerFactory(sc.kubeAiSchedulerClient, 0)
 	partitionSelector, err := sc.schedulingNodePoolParams.GetLabelSelector()
@@ -295,9 +308,12 @@ func (sc *SchedulerCache) Snapshot() (*api.ClusterInfo, error) {
 		return nil, err
 	}
 
-	if cleanErr := sc.cleanStaleBindRequest(snapshot.BindRequests, snapshot.FailedBindRequestsForShard); cleanErr != nil {
-		log.InfraLogger.V(2).Warnf("Failed to clean stale bind requests: %v", cleanErr)
-		err = multierr.Append(err, cleanErr)
+	// Deleting stale BindRequests is a cluster write, which a NoActions scheduler must not do.
+	if !sc.noActions {
+		if cleanErr := sc.cleanStaleBindRequest(snapshot.BindRequests, snapshot.FailedBindRequestsForShard); cleanErr != nil {
+			log.InfraLogger.V(2).Warnf("Failed to clean stale bind requests: %v", cleanErr)
+			err = multierr.Append(err, cleanErr)
+		}
 	}
 
 	return snapshot, err
@@ -389,7 +405,11 @@ func (sc *SchedulerCache) WaitForWorkers(stopCh <-chan struct{}) {
 }
 
 // Bind binds task to the target host.
-func (sc *SchedulerCache) Bind(taskInfo *pod_info.PodInfo, hostname string, bindRequestAnnotations map[string]string, predictedNUMAZones []schedulingv1alpha2.NUMAZonePlacement) error {
+func (sc *SchedulerCache) Bind(taskInfo *pod_info.PodInfo,
+	hostname string,
+	bindRequestAnnotations map[string]string,
+	numa NUMAPrediction,
+) error {
 	startTime := time.Now()
 	defer metrics.UpdateTaskBindDuration(startTime)
 	sc.StatusUpdater.PreBind(taskInfo.Pod)
@@ -397,7 +417,7 @@ func (sc *SchedulerCache) Bind(taskInfo *pod_info.PodInfo, hostname string, bind
 	log.InfraLogger.V(3).Infof(
 		"Creating bind request for task <%v/%v> to node <%v> gpuGroup: <%v>, requires: <%v> GPUs",
 		taskInfo.Namespace, taskInfo.Name, hostname, taskInfo.GPUGroupIDs(), taskInfo.ResReqVector)
-	if bindRequestError := sc.createBindRequest(taskInfo, hostname, bindRequestAnnotations, predictedNUMAZones); bindRequestError != nil {
+	if bindRequestError := sc.createBindRequest(taskInfo, hostname, bindRequestAnnotations, numa); bindRequestError != nil {
 		return sc.StatusUpdater.Bound(taskInfo.Pod, hostname, bindRequestError, sc.getNodPoolName())
 	}
 
@@ -412,7 +432,7 @@ func (sc *SchedulerCache) Bind(taskInfo *pod_info.PodInfo, hostname string, bind
 // +kubebuilder:rbac:groups="scheduling.run.ai",resources=bindrequests,verbs=create;update;patch
 // +kubebuilder:rbac:groups="",resources=pods/finalizers,verbs=create;delete;update;patch;get;list
 
-func (sc *SchedulerCache) createBindRequest(podInfo *pod_info.PodInfo, nodeName string, bindRequestAnnotations map[string]string, predictedNUMAZones []schedulingv1alpha2.NUMAZonePlacement) error {
+func (sc *SchedulerCache) createBindRequest(podInfo *pod_info.PodInfo, nodeName string, bindRequestAnnotations map[string]string, numa NUMAPrediction) error {
 	labels := map[string]string{
 		"selected-node": nodeName,
 	}
@@ -447,7 +467,8 @@ func (sc *SchedulerCache) createBindRequest(podInfo *pod_info.PodInfo, nodeName 
 			},
 			ResourceClaimAllocations:        podInfo.ResourceClaimInfo.ToSlice(),
 			ExtendedResourceClaimAllocation: podInfo.ExtendedResourceClaimAllocation(),
-			PredictedNUMAZones:              predictedNUMAZones,
+			PredictedNUMAZones:              numa.Zones,
+			PredictedNUMAMemoryGroups:       numa.MemoryGroups,
 		},
 	}
 

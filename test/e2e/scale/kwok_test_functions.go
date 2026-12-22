@@ -71,26 +71,33 @@ func basicScaleTest(
 ) {
 	GinkgoLogr.Info("Base test.", "testName", testName)
 
-	startTime, endTime, totalNumberOfJobs := fillClusterWithJobs(ctx, testCtx, testQueue, disableSchedulerForPodCreation, numberOfNodes, SingleGPURequirement)
+	startTime, endTime, totalNumberOfJobs, schedulerReadyAt := fillClusterWithJobs(ctx, testCtx, testQueue, disableSchedulerForPodCreation, numberOfNodes, SingleGPURequirement)
 
 	GinkgoLogr.Info(
 		"Scheduled pods", "Total time", endTime.Sub(startTime),
 		"nodes", numberOfNodes, "jobs", totalNumberOfJobs,
 	)
 
-	Expect(writeTestResults(testName, true,
-		map[string]interface{}{
-			"nodes": numberOfNodes,
-			"jobs":  totalNumberOfJobs,
-			"time":  endTime.Sub(startTime).String(),
-		})).To(Succeed())
+	reference := referenceCreation
+	details := map[string]interface{}{
+		"nodes": numberOfNodes,
+		"jobs":  totalNumberOfJobs,
+		"time":  endTime.Sub(startTime).String(),
+	}
+	if disableSchedulerForPodCreation {
+		reference = referenceFixed(startTime)
+		details["scheduler_startup_seconds"] = schedulerReadyAt.Sub(startTime).Seconds()
+	}
+	mergeDetails(details, measurePodGroupLatency(ctx, testCtx, testQueue, totalNumberOfJobs, reference))
+	Expect(writeTestResults(testName, true, details)).To(Succeed())
 }
 
+// fillClusterWithJobs returns schedulerReadyAt only when the scheduler was disabled during creation.
 func fillClusterWithJobs(
 	ctx context.Context, testCtx *testcontext.TestContext,
 	testQueue *v2.Queue, disableSchedulerForPodCreation bool, numberOfNodes int,
 	resourceRequirements v1.ResourceRequirements,
-) (startTime time.Time, endTime time.Time, totalNumberOfJobs int) {
+) (startTime time.Time, endTime time.Time, totalNumberOfJobs int, schedulerReadyAt time.Time) {
 	if disableSchedulerForPodCreation {
 		schedulerconfig.DisableScheduler(ctx, testCtx)
 		defer schedulerconfig.EnableScheduler(ctx, testCtx)
@@ -131,10 +138,11 @@ func fillClusterWithJobs(
 	if disableSchedulerForPodCreation {
 		startTime = time.Now()
 		schedulerconfig.EnableScheduler(ctx, testCtx)
+		schedulerReadyAt = time.Now()
 	}
 
 	GinkgoLogr.Info("Waiting for pods scheduling")
-	return startTime, waitForAllJobsToSchedule(ctx, testCtx, testQueue, totalNumberOfJobs), totalNumberOfJobs
+	return startTime, waitForAllJobsToSchedule(ctx, testCtx, testQueue, totalNumberOfJobs), totalNumberOfJobs, schedulerReadyAt
 }
 
 func distributedJobsScaleTest(
@@ -193,6 +201,7 @@ func distributedJobsScaleTestInternal(
 
 	startTime := time.Now()
 	schedulerconfig.EnableScheduler(ctx, testCtx)
+	schedulerReadyAt := time.Now()
 
 	endTime := waitForAllJobsToSchedule(ctx, testCtx, testQueue, expectedNumberOfPods)
 
@@ -201,13 +210,21 @@ func distributedJobsScaleTestInternal(
 		"nodes", numberOfNodes, "jobs", numberOfDistributedJobs,
 	)
 
-	Expect(writeTestResults(testName, true,
-		map[string]interface{}{
-			"nodes":            numberOfNodes,
-			"pods":             numberOfDistributedJobs * podsPerDistributedJob,
-			"distributed jobs": numberOfDistributedJobs,
-			"time":             endTime.Sub(startTime).String(),
-		})).To(Succeed())
+	details := map[string]interface{}{
+		"nodes":            numberOfNodes,
+		"pods":             numberOfDistributedJobs * podsPerDistributedJob,
+		"distributed jobs": numberOfDistributedJobs,
+		"time":             endTime.Sub(startTime).String(),
+	}
+	// A single PodGroup has no distribution to summarize.
+	if numberOfDistributedJobs > 1 {
+		details["scheduler_startup_seconds"] = schedulerReadyAt.Sub(startTime).Seconds()
+		mergeDetails(details, measurePodGroupLatency(
+			ctx, testCtx, testQueue, numberOfDistributedJobs, referenceFixed(startTime),
+			runtimeClient.MatchingLabels(batchLabels),
+		))
+	}
+	Expect(writeTestResults(testName, true, details)).To(Succeed())
 }
 
 func waitForDistributedJobsForKwok(
@@ -277,6 +294,7 @@ func measureReclaimSingleGPUJob(
 	ctx context.Context, testCtx *testcontext.TestContext, testQueue *v2.Queue, numberOfNodes int,
 ) {
 	totalTime := time.Duration(0)
+	var samples []time.Duration
 	for i := 0; i < statusMeasuringSamples; i++ {
 		startTime := time.Now()
 		_, err := createJobObjectForKwok(
@@ -286,20 +304,21 @@ func measureReclaimSingleGPUJob(
 		Expect(err).NotTo(HaveOccurred())
 		scheduledTime := waitForAllJobsToSchedule(ctx, testCtx, testQueue, i+1)
 		totalTime += scheduledTime.Sub(startTime)
+		samples = append(samples, scheduledTime.Sub(startTime))
 	}
 	Expect(writeTestResults(
 		"Measuring reclaim time for single GPU", true,
-		map[string]interface{}{
+		mergeDetails(map[string]interface{}{
 			"running jobs": numberOfNodes * gpusPerNode,
 			"average time to reclaim single GPU (seconds)": totalTime.Seconds() / float64(statusMeasuringSamples),
-		},
+		}, sampleLatencyDetails(samples)),
 	)).To(Succeed())
 }
 
 func measureUnschedulableDelayInSeconds(
 	ctx context.Context, testCtx *testcontext.TestContext, testQueue *v2.Queue,
 	createJob func(context.Context, *testcontext.TestContext, *v2.Queue) (*rd.JobResult, error),
-) float64 {
+) (average float64, samples []time.Duration) {
 	totalTime := time.Duration(0)
 	for i := 0; i < statusMeasuringSamples; i++ {
 		result, err := createJob(ctx, testCtx, testQueue)
@@ -312,7 +331,9 @@ func measureUnschedulableDelayInSeconds(
 
 			for _, condition := range updatedPodGroup.Status.SchedulingConditions {
 				if condition.Type == v2alpha2.UnschedulableOnNodePool {
-					totalTime += condition.LastTransitionTime.Time.Sub(pg.CreationTimestamp.Time)
+					sample := condition.LastTransitionTime.Time.Sub(pg.CreationTimestamp.Time)
+					totalTime += sample
+					samples = append(samples, sample)
 					return true
 				}
 			}
@@ -322,7 +343,7 @@ func measureUnschedulableDelayInSeconds(
 		Expect(deleteObjectWithRetries(ctx, testCtx.ControllerClient, result.Job)).To(Succeed())
 	}
 
-	return totalTime.Seconds() / float64(statusMeasuringSamples)
+	return totalTime.Seconds() / float64(statusMeasuringSamples), samples
 }
 
 // reclaimForOneLargeJob creates a distributed job with the specified number of pods, each requesting gpusPerNode GPUs

@@ -18,7 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/utils/ptr"
 
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
+	commonconstants "github.com/kai-scheduler/api/constants"
 	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
@@ -326,6 +326,21 @@ func TestScenarioSearchMetricWrappersUseExpectedLabels(t *testing.T) {
 		t, "scenario_search_action_budget_exhausted_total", actionExhaustedLabels,
 	))
 	require.Equal(t, scenariosBefore+1, counterValue(t, "scenario_search_scenarios_total", scenariosLabels))
+}
+
+func TestPodGroupTimeToFirstAllocationObservesSecondsPerQueue(t *testing.T) {
+	labels := map[string]string{
+		"queue_name":          "Research Team A",
+		"queue_metadata_name": "research-team-a",
+		"queue_display_name":  "Research Team A",
+	}
+	countBefore, sumBefore := histogramSnapshot(t, "pod_group_time_to_first_allocation_seconds", labels)
+
+	ObservePodGroupTimeToFirstAllocation("Research Team A", "research-team-a", "Research Team A", 90*time.Second)
+
+	countAfter, sumAfter := histogramSnapshot(t, "pod_group_time_to_first_allocation_seconds", labels)
+	require.Equal(t, countBefore+1, countAfter)
+	require.InEpsilon(t, sumBefore+90, sumAfter, 0.000001)
 }
 
 func TestScenarioSearchDurationMetricObservesSeconds(t *testing.T) {
