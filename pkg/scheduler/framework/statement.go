@@ -125,6 +125,7 @@ func (s *Statement) Evict(reclaimeeTask *pod_info.PodInfo, message string,
 			},
 		},
 	)
+	s.validOps = append(s.validOps, true)
 	log.InfraLogger.V(6).Do(func() {
 		log.InfraLogger.Infof("Statement evicted task: <%v/%v> from node: <%v>",
 			reclaimeeTask.Namespace, reclaimeeTask.Name, node.Name)
