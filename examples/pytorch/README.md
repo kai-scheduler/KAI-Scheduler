@@ -6,7 +6,7 @@ This example demonstrates how to run distributed PyTorch training jobs using the
 
 ### Kubeflow Training Operator Versions
 
-Kubeflow provides two versions of the Training Operator with different CRDs and APIs, both are supported by KAI. v1 (legacy) uses`PyTorchJob`, `TFJob`, `MPIJob` and `XGBoostJob`, with v2 using `TrainJob`.
+Kubeflow provides two versions of the Training Operator with different CRDs and APIs, both are supported by KAI. v1 (legacy) uses `PyTorchJob`, `TFJob`, `MPIJob` and `XGBoostJob`, with v2 using `TrainJob`.
 
 For migration guidance, see the [Kubeflow Trainer v2 Migration Guide](https://www.kubeflow.org/docs/components/trainer/operator-guides/migration/).
 
@@ -113,7 +113,7 @@ When you submit a PyTorchJob with KAI Scheduler:
 Submit the example PyTorchJob:
 
 ```bash
-kubectl apply -f pytorch-simple.yaml
+kubectl apply -f v1/pytorch-simple.yaml
 ```
 
 Check the job status:
@@ -127,7 +127,7 @@ kubectl get pods -l training.kubeflow.org/job-name=pytorch-simple
 
 | Directory | Description |
 |-----------|-------------|
-| [V1/](V1/) | PyTorchJob examples using Training Operator v1 |
+| [v1/](v1/) | PyTorchJob examples using Training Operator v1 |
 | [v2/](v2/) | TrainJob examples using Kubeflow Trainer v2 |
 
 ## Using TrainJob (v2) with KAI Scheduler
