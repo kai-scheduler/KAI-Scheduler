@@ -561,3 +561,60 @@ func getMemoryGPUTestsMetadata() []integration_tests_utils.TestTopologyMetadata 
 		},
 	}
 }
+
+func TestGpuMemoryPerDeviceCapacity(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	tests := []struct {
+		name      string
+		devices   uint64
+		memoryMiB uint64
+		expected  test_utils.TestExpectedResultBasic
+		binds     int
+	}{
+		{
+			name: "one device requesting 80 GiB", devices: 1, memoryMiB: 80 * 1024,
+			expected: test_utils.TestExpectedResultBasic{Status: pod_status.Pending},
+		},
+		{
+			name: "two devices requesting 80 GiB each", devices: 2, memoryMiB: 80 * 1024,
+			expected: test_utils.TestExpectedResultBasic{Status: pod_status.Pending},
+		},
+		{
+			name: "two devices requesting 40 GiB each", devices: 2, memoryMiB: 40 * 1024,
+			expected: test_utils.TestExpectedResultBasic{
+				NodeName: "node0", Status: pod_status.Binding, GPUsAccepted: 2, DontValidateGPUGroup: true,
+			},
+			binds: 1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			controller := NewController(t)
+			defer controller.Finish()
+			defer gock.Off()
+
+			topology := test_utils.TestTopologyBasic{
+				Name: t.Name(),
+				Jobs: []*jobs_fake.TestJobBasic{{
+					Name:                                "pending_job",
+					RequiredGpuMemory:                   tc.memoryMiB,
+					RequiredMultiFractionDevicesPerTask: ptr.To(tc.devices),
+					Priority:                            constants.PriorityBuildNumber,
+					QueueName:                           "queue0",
+					Tasks:                               []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}},
+				}},
+				Nodes: map[string]nodes_fake.TestNodeBasic{
+					"node0": {GPUs: 4, GPUMemory: 40 * 1024},
+				},
+				Queues:             []test_utils.TestQueueBasic{{Name: "queue0", DeservedGPUs: 8}},
+				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{"pending_job": tc.expected},
+				Mocks: &test_utils.TestMock{
+					CacheRequirements: &test_utils.CacheMocking{NumberOfCacheBinds: tc.binds},
+				},
+			}
+			ssn := test_utils.BuildSession(topology, controller)
+			allocate.New().Execute(ssn)
+			test_utils.MatchExpectedAndRealTasks(t, 0, topology, ssn)
+		})
+	}
+}
