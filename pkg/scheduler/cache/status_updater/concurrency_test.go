@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -422,6 +423,7 @@ var _ = Describe("Status Updater Concurrency - large scale: increase queue size"
 		statusUpdater.updatePod(context.Background(), key, updateData)
 
 		Expect(patchCalls).To(Equal(1), "Patch should be called once")
+		Expect(updateData.retries).To(Equal(1))
 		_, exists := statusUpdater.inFlightPods.Load(key)
 		Expect(exists).To(BeTrue(), "In-flight update should remain after transient error")
 
@@ -432,6 +434,95 @@ var _ = Describe("Status Updater Concurrency - large scale: increase queue size"
 		case <-time.After(100 * time.Millisecond):
 			Fail("Expected retry payload in the update queue after transient error")
 		}
+	})
+
+	It("updatePod - Stops retrying after maxUpdateRetries", func() {
+		var patchCalls atomic.Int32
+		kubeClient.CoreV1().(*fakecorev1.FakeCoreV1).PrependReactor(
+			"patch", "pods", func(action faketesting.Action) (handled bool, ret runtime.Object, err error) {
+				patchCalls.Add(1)
+				return true, nil, errors.New("transient API server error")
+			},
+		)
+		stopCh := make(chan struct{})
+		statusUpdater.Run(stopCh)
+		defer close(stopCh)
+
+		pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{
+			Name:      "test-pod",
+			Namespace: "test-ns",
+			UID:       "test-uid",
+		}}
+		key := statusUpdater.keyForPodLabelsPayload(pod.Name, pod.Namespace, pod.UID)
+		statusUpdater.pushToUpdateQueue(
+			&updatePayload{key: key, objectType: podType},
+			&inflightUpdate{object: pod, patchData: []byte(`{"metadata":{"labels":{"foo":"bar"}}}`)},
+		)
+
+		Eventually(func() bool {
+			_, exists := statusUpdater.inFlightPods.Load(key)
+			return exists
+		}, time.Second, 5*time.Millisecond).Should(BeFalse(), "In-flight update should be dropped after the retry limit")
+		Consistently(patchCalls.Load, 100*time.Millisecond, 10*time.Millisecond).
+			Should(BeEquivalentTo(maxUpdateRetries+1), "Patch should be attempted once plus maxUpdateRetries retries")
+	})
+
+	It("updatePodGroup - Drops update at the retry limit", func() {
+		updateStatusCalls := 0
+		kubeAiSchedClient.SchedulingV2alpha2().(*fakeschedulingv2alpha2.FakeSchedulingV2alpha2).PrependReactor(
+			"update", "podgroups", func(action faketesting.Action) (handled bool, ret runtime.Object, err error) {
+				updateStatusCalls++
+				return true, nil, errors.New("transient API server error")
+			},
+		)
+
+		job := &enginev2alpha2.PodGroup{ObjectMeta: metav1.ObjectMeta{
+			Name:      "test-pg",
+			Namespace: "test-ns",
+			UID:       "test-uid",
+		}}
+		key := statusUpdater.keyForPodGroupPayload(job.Name, job.Namespace, job.UID)
+		updateData := &inflightUpdate{object: job, updateStatus: true, retries: maxUpdateRetries}
+		statusUpdater.inFlightPodGroups.Store(key, updateData)
+		statusUpdater.Run(make(chan struct{}))
+
+		statusUpdater.updatePodGroup(context.Background(), key, updateData)
+
+		Expect(updateStatusCalls).To(Equal(1), "UpdateStatus should be called once")
+		_, inFlightExists := statusUpdater.inFlightPodGroups.Load(key)
+		Expect(inFlightExists).To(BeFalse(), "In-flight update should be dropped at the retry limit")
+		_, appliedExists := statusUpdater.appliedPodGroupUpdates.Load(key)
+		Expect(appliedExists).To(BeFalse(), "Update should not be in applied cache after a failed update")
+
+		select {
+		case <-statusUpdater.updateQueueOut:
+			Fail("Update queue should be empty - no retry should be queued at the retry limit")
+		case <-time.After(100 * time.Millisecond):
+		}
+	})
+
+	It("updatePod - Retry limit does not drop a newer in-flight update", func() {
+		kubeClient.CoreV1().(*fakecorev1.FakeCoreV1).PrependReactor(
+			"patch", "pods", func(action faketesting.Action) (handled bool, ret runtime.Object, err error) {
+				return true, nil, errors.New("transient API server error")
+			},
+		)
+
+		pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{
+			Name:      "test-pod",
+			Namespace: "test-ns",
+			UID:       "test-uid",
+		}}
+		key := statusUpdater.keyForPodLabelsPayload(pod.Name, pod.Namespace, pod.UID)
+		exhausted := &inflightUpdate{object: pod, retries: maxUpdateRetries}
+		newer := &inflightUpdate{object: pod}
+		statusUpdater.inFlightPods.Store(key, newer)
+
+		statusUpdater.updatePod(context.Background(), key, exhausted)
+
+		stored, exists := statusUpdater.inFlightPods.Load(key)
+		Expect(exists).To(BeTrue(), "Newer in-flight update should be kept")
+		Expect(stored).To(BeIdenticalTo(newer))
 	})
 
 	Context("updatePodGroup - status patch", func() {

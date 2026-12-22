@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -897,11 +898,11 @@ func TestDefaultStatusUpdater_RetryAfterError(t *testing.T) {
 	recorder := record.NewFakeRecorder(100)
 	statusUpdater := New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey)
 
-	updateCalls := 0
+	var updateCalls atomic.Int32
 	// Return a transient error so the update is retried.
 	kubeAiSchedClient.SchedulingV2alpha2().(*fakeschedulingv2alpha2.FakeSchedulingV2alpha2).PrependReactor(
 		"update", "podgroups", func(action faketesting.Action) (handled bool, ret runtime.Object, err error) {
-			updateCalls += 1
+			updateCalls.Add(1)
 			return true, nil, errors.New("test")
 		},
 	)
@@ -945,11 +946,12 @@ func TestDefaultStatusUpdater_RetryAfterError(t *testing.T) {
 		})
 	}()
 
-	// Wait for an initial update call
-	assert.NoError(t, waitForIncrease(&updateCalls), "failed to wait for initial update call")
-
-	// Wait for a retry after error
-	assert.NoError(t, waitForIncrease(&updateCalls), "update was not retried after error")
+	assert.Eventually(t, func() bool {
+		_, exists := statusUpdater.inFlightPodGroups.Load(updatePayloadKey("test"))
+		return updateCalls.Load() > 0 && !exists
+	}, 5*time.Second, 10*time.Millisecond, "update was not dropped after the retry limit")
+	assert.Equal(t, int32(maxUpdateRetries+1), updateCalls.Load(),
+		"update should be attempted once and retried maxUpdateRetries times")
 }
 
 func TestTaskFitErrorMessageDoesNotResolveCompactMessage(t *testing.T) {
@@ -1057,24 +1059,6 @@ func taskFitErrorMessageFixture() (
 	fitErrors := common_info.NewFitErrors()
 	fitErrors.AddNodeError(common_info.NewFitError(task.Name, task.Namespace, "node-a", "MissingGPU"))
 	return job, task, fitErrors
-}
-
-func waitForIncrease(callCount *int) error {
-	originalValue := *callCount
-	startTime := time.Now()
-	timeout := time.Second * 5
-
-	for time.Since(startTime) < timeout {
-		if *callCount > originalValue {
-			break
-		}
-		time.Sleep(time.Millisecond * 50)
-	}
-
-	if *callCount > originalValue {
-		return nil
-	}
-	return errors.New("update calls did not increase")
 }
 
 type annotatedEvent struct {
