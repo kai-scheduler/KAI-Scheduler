@@ -3,6 +3,17 @@
 
 package state
 
+import "github.com/kai-scheduler/api/utilities/resources"
+
 type BindingState struct {
+	FractionalBindingData *FractionalBindingData
+	BindingPodAnnotations map[string]string // Annotations applied before binding the pod.
+}
+
+// FractionalBindingData is populated by PreBind plugins before the binder persists it.
+type FractionalBindingData struct {
 	ReservedGPUIds []string
+	ContainerRef   *resources.PodContainerRef
+	EnvVars        map[string]string
+	DirectEnvVars  map[string]string
 }

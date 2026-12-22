@@ -9,8 +9,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	kaiv1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 )
 
 const (
@@ -58,12 +58,17 @@ func (s *SchedulerForShard) DesiredState(
 	objects := []client.Object{}
 	for _, resourceFunc := range []resourceForShard{
 		s.deploymentForShard,
+		s.podDisruptionBudgetForShard,
 		s.configMapForShard,
 		s.serviceForShard,
+		s.endpointSliceForShard,
 	} {
 		object, err := resourceFunc(ctx, readerClient, kaiConfig, s.schedulingShard)
 		if err != nil {
 			return nil, err
+		}
+		if object == nil {
+			continue
 		}
 		objects = append(objects, object)
 	}

@@ -1811,6 +1811,11 @@ type failingBindCache struct {
 	cache.Cache
 }
 
-func (f *failingBindCache) Bind(podInfo *pod_info.PodInfo, hostname string, bindRequestAnnotations map[string]string) error {
+func (f *failingBindCache) Bind(
+	podInfo *pod_info.PodInfo,
+	hostname string,
+	bindRequestAnnotations map[string]string,
+	numa cache.NUMAPrediction,
+) error {
 	return fmt.Errorf("create pod error")
 }

@@ -15,8 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"github.com/kai-scheduler/KAI-scheduler/cmd/binder/app"
-
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
@@ -26,14 +24,12 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
-	schedulingv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding/resourcereservation"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/controllers"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins"
-	k8s_plugins "github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins/k8s-plugins"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -51,6 +47,7 @@ var testContext context.Context
 var cancelTestContext context.CancelFunc
 var cfg *rest.Config
 var k8sClient client.Client
+var reservationClient client.WithWatch
 var testEnv *envtest.Environment
 var k8sManager ctrl.Manager
 var rrs resourcereservation.Interface
@@ -101,26 +98,27 @@ var _ = BeforeSuite(func() {
 		RateLimiterBaseDelaySeconds: 1,
 		RateLimiterMaxDelaySeconds:  1,
 	}
-	options := app.Options{
-		MaxConcurrentReconciles:     params.MaxConcurrentReconciles,
-		RateLimiterBaseDelaySeconds: params.RateLimiterBaseDelaySeconds,
-		RateLimiterMaxDelaySeconds:  params.RateLimiterMaxDelaySeconds,
-	}
-
 	kubeClient := kubernetes.NewForConfigOrDie(cfg)
 	informerFactory := informers.NewSharedInformerFactory(kubeClient, 0)
 
-	binderPlugins := plugins.New()
-	k8sPlugins, err := k8s_plugins.New(kubeClient, informerFactory, int64(options.VolumeBindingTimeoutSeconds))
+	plugins.InitDefaultPlugins()
+	binderPlugins, err := plugins.BuildConfiguredPlugins(plugins.PluginBuildContext{
+		KubeClient:      k8sManager.GetClient(),
+		K8sInterface:    kubeClient,
+		InformerFactory: informerFactory,
+	}, plugins.DefaultConfig(plugins.DefaultBindTimeoutSeconds, plugins.DefaultCDIEnabled))
 	Expect(err).NotTo(HaveOccurred())
-	binderPlugins.RegisterPlugin(k8sPlugins)
-	clientWithWatch, err := client.NewWithWatch(cfg, client.Options{})
+	Expect(resourcereservation.RegisterIndexes(testContext, k8sManager.GetFieldIndexer())).To(Succeed())
+	reservationClient, err = client.NewWithWatch(cfg, client.Options{
+		Scheme: scheme.Scheme,
+		Cache:  &client.CacheOptions{Reader: k8sManager.GetCache()},
+	})
 	Expect(err).NotTo(HaveOccurred())
 
-	rrs = resourcereservation.NewService(false, clientWithWatch, "", 40*time.Second,
-		resourceReservationNameSpace, resourceReservationServiceAccount, resourceReservationAppLabelValue, scalingPodsNamespace, constants.DefaultRuntimeClassName,
-		nil) // nil podResources to use defaults
-	podBinder := binding.NewBinder(k8sManager.GetClient(), rrs, binderPlugins)
+	rrs = resourcereservation.NewService(false, reservationClient, "", 40*time.Second,
+		resourceReservationNameSpace, resourceReservationServiceAccount, resourceReservationAppLabelValue, scalingPodsNamespace, "",
+		nil, nil, nil, false)
+	podBinder := binding.NewBinder(k8sManager.GetClient(), k8sManager.GetAPIReader(), rrs, binderPlugins)
 
 	err = controllers.NewBindRequestReconciler(
 		k8sManager.GetClient(), k8sManager.GetScheme(), k8sManager.GetEventRecorderFor("binder"), params,

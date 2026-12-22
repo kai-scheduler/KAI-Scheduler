@@ -13,6 +13,7 @@ import (
 	reflect "reflect"
 
 	api "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+	common_info "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	eviction_info "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
 	pod_info "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	podgroup_info "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
@@ -22,7 +23,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	informers "k8s.io/client-go/informers"
 	kubernetes "k8s.io/client-go/kubernetes"
-	framework "k8s.io/kubernetes/pkg/scheduler/framework"
+	framework "k8s.io/kube-scheduler/framework"
 )
 
 // MockCache is a mock of Cache interface.
@@ -50,17 +51,17 @@ func (m *MockCache) EXPECT() *MockCacheMockRecorder {
 }
 
 // Bind mocks base method.
-func (m *MockCache) Bind(podInfo *pod_info.PodInfo, hostname string, bindRequestAnnotations map[string]string) error {
+func (m *MockCache) Bind(podInfo *pod_info.PodInfo, hostname string, bindRequestAnnotations map[string]string, numa NUMAPrediction) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Bind", podInfo, hostname, bindRequestAnnotations)
+	ret := m.ctrl.Call(m, "Bind", podInfo, hostname, bindRequestAnnotations, numa)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Bind indicates an expected call of Bind.
-func (mr *MockCacheMockRecorder) Bind(podInfo, hostname, bindRequestAnnotations any) *gomock.Call {
+func (mr *MockCacheMockRecorder) Bind(podInfo, hostname, bindRequestAnnotations, numa any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Bind", reflect.TypeOf((*MockCache)(nil).Bind), podInfo, hostname, bindRequestAnnotations)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Bind", reflect.TypeOf((*MockCache)(nil).Bind), podInfo, hostname, bindRequestAnnotations, numa)
 }
 
 // Evict mocks base method.
@@ -134,17 +135,29 @@ func (mr *MockCacheMockRecorder) KubeInformerFactory() *gomock.Call {
 }
 
 // RecordJobStatusEvent mocks base method.
-func (m *MockCache) RecordJobStatusEvent(job *podgroup_info.PodGroupInfo) error {
+func (m *MockCache) RecordJobStatusEvent(job *podgroup_info.PodGroupInfo, resolveDetailedFitErrors func(*podgroup_info.PodGroupInfo, *pod_info.PodInfo) ([]*common_info.TasksFitError, error)) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RecordJobStatusEvent", job)
+	ret := m.ctrl.Call(m, "RecordJobStatusEvent", job, resolveDetailedFitErrors)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // RecordJobStatusEvent indicates an expected call of RecordJobStatusEvent.
-func (mr *MockCacheMockRecorder) RecordJobStatusEvent(job any) *gomock.Call {
+func (mr *MockCacheMockRecorder) RecordJobStatusEvent(job, resolveDetailedFitErrors any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordJobStatusEvent", reflect.TypeOf((*MockCache)(nil).RecordJobStatusEvent), job)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordJobStatusEvent", reflect.TypeOf((*MockCache)(nil).RecordJobStatusEvent), job, resolveDetailedFitErrors)
+}
+
+// RecordPodGroupEvictionEvent mocks base method.
+func (m *MockCache) RecordPodGroupEvictionEvent(job *podgroup_info.PodGroupInfo, action string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "RecordPodGroupEvictionEvent", job, action)
+}
+
+// RecordPodGroupEvictionEvent indicates an expected call of RecordPodGroupEvictionEvent.
+func (mr *MockCacheMockRecorder) RecordPodGroupEvictionEvent(job, action any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordPodGroupEvictionEvent", reflect.TypeOf((*MockCache)(nil).RecordPodGroupEvictionEvent), job, action)
 }
 
 // Run mocks base method.

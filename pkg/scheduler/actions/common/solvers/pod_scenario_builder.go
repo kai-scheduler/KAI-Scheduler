@@ -6,6 +6,7 @@ package solvers
 import (
 	"golang.org/x/exp/slices"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters"
 	idle_gpus_filter "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/node_affinities"
@@ -28,6 +29,17 @@ type PodAccumulatedScenarioBuilder struct {
 	victimsJobsQueue *utils.JobsOrderByQueues
 
 	recordedVictimsTasks map[common_info.PodID]*pod_info.PodInfo
+
+	// feasibleNodes is the set of nodes the JobSolver gave us as feasible for the
+	// preemptor (post FeasibleNodesForJob filter + recorded-victim nodes). The sub-
+	// scenario emitter uses it to compute "baseline capacity" already available to
+	// the simulation regardless of which potential victims it chooses.
+	feasibleNodes map[string]*node_info.NodeInfo
+
+	// subEmitter, when non-nil, owns the active sub-scenario emission for the current
+	// outer state. Each Get*Scenario call drains one sub-scenario from it; when it
+	// returns nil, outer accumulation resumes.
+	subEmitter *subScenarioEmitter
 }
 
 func NewPodAccumulatedScenarioBuilder(
@@ -37,9 +49,10 @@ func NewPodAccumulatedScenarioBuilder(
 
 	var scenario *solverscenario.ByNodeScenario = nil
 	recordedVictimsTasks := make(map[common_info.PodID]*pod_info.PodInfo)
-	tasksToAllocate := podgroup_info.GetTasksToAllocate(pendingJob, session.PodSetOrderFn, session.TaskOrderFn, false)
+	tasksToAllocate := podgroup_info.GetTasksToAllocate(pendingJob, session.SubGroupOrderFn, session.TaskOrderFn,
+		podgroup_info.PartialTaskAllocation)
 	if len(tasksToAllocate) != 0 {
-		scenario = solverscenario.NewByNodeScenario(session, pendingJob, pendingJob, nil, recordedVictimsJobs)
+		scenario = solverscenario.NewByNodeScenario(session, pendingJob, tasksToAllocate, nil, recordedVictimsJobs)
 		for _, job := range recordedVictimsJobs {
 			for podId, podInfo := range job.GetAllPodsMap() {
 				recordedVictimsTasks[podId] = podInfo
@@ -48,23 +61,28 @@ func NewPodAccumulatedScenarioBuilder(
 	}
 
 	var scenarioFilters []accumulated_scenario_filters.Interface
+	// A resize stand-in is only checked for room on its own node, in AllocateJob.
+	if !pendingJob.IsResizeStandIn() {
+		// Filter scenario if it has any pods with node affinities that cannot be satisfied by the available nodes for allocation
+		nodeSelectorFilter := node_affinities.NewNodeAffinitiesFilter(scenario, feasibleNodes, session)
+		if nodeSelectorFilter != nil {
+			scenarioFilters = append(scenarioFilters, nodeSelectorFilter)
+		}
 
-	// Filter scenario if it has any pods with node affinities that cannot be satisfied by the available nodes for allocation
-	nodeSelectorFilter := node_affinities.NewNodeAffinitiesFilter(scenario, feasibleNodes, session)
-	if nodeSelectorFilter != nil {
-		scenarioFilters = append(scenarioFilters, nodeSelectorFilter)
-	}
+		// The idle GPU filters count only nodes the job can use.
+		usableNodes := common.UsableNodesForJob(session.ClusterInfo.Nodes, pendingJob)
 
-	// Basic topology-aware gpu capacity filter
-	topologyAwareFilter := idle_gpus_filter.NewTopologyAwareIdleGpusFilter(scenario, session.ClusterInfo.Nodes)
-	if topologyAwareFilter != nil {
-		scenarioFilters = append(scenarioFilters, topologyAwareFilter)
-	}
+		// Basic topology-aware gpu capacity filter
+		topologyAwareFilter := idle_gpus_filter.NewTopologyAwareIdleGpusFilter(scenario, usableNodes)
+		if topologyAwareFilter != nil {
+			scenarioFilters = append(scenarioFilters, topologyAwareFilter)
+		}
 
-	// Full cluster-level idle GPUs filter
-	idleGpusScenarioFilter := idle_gpus_filter.NewIdleGpusFilter(scenario, session.ClusterInfo.Nodes)
-	if idleGpusScenarioFilter != nil {
-		scenarioFilters = append(scenarioFilters, idleGpusScenarioFilter)
+		// Full cluster-level idle GPUs filter
+		idleGpusScenarioFilter := idle_gpus_filter.NewIdleGpusFilter(scenario, usableNodes)
+		if idleGpusScenarioFilter != nil {
+			scenarioFilters = append(scenarioFilters, idleGpusScenarioFilter)
+		}
 	}
 
 	return &PodAccumulatedScenarioBuilder{
@@ -73,27 +91,132 @@ func NewPodAccumulatedScenarioBuilder(
 		recordedVictimsTasks: recordedVictimsTasks,
 		lastScenario:         scenario,
 		scenarioFilters:      scenarioFilters,
+		feasibleNodes:        feasibleNodes,
 	}
 }
 
+// GetValidScenario returns the next scenario to solve, evaluating the current outer
+// state without advancing the victim queue. Used to obtain the first scenario in a
+// pass.
+func (asb *PodAccumulatedScenarioBuilder) GetValidScenario() *solverscenario.ByNodeScenario {
+	return asb.iterate(false)
+}
+
+// GetNextScenario advances the victim queue by one before evaluating, returning the
+// next scenario or nil when the queue is exhausted. Used in the body of the
+// caller's iteration loop after consuming each scenario.
 func (asb *PodAccumulatedScenarioBuilder) GetNextScenario() *solverscenario.ByNodeScenario {
-	if asb.victimsJobsQueue.IsEmpty() {
+	return asb.iterate(true)
+}
+
+// GetValidAccumulatedScenario returns the current filter-valid accumulated outer
+// scenario without expanding it into sub-scenarios.
+func (asb *PodAccumulatedScenarioBuilder) GetValidAccumulatedScenario() *solverscenario.ByNodeScenario {
+	return asb.iterateAccumulated(false)
+}
+
+// GetNextAccumulatedScenario advances the victim queue and returns the next
+// filter-valid accumulated outer scenario without expanding it into sub-scenarios.
+func (asb *PodAccumulatedScenarioBuilder) GetNextAccumulatedScenario() *solverscenario.ByNodeScenario {
+	return asb.iterateAccumulated(true)
+}
+
+// iterate is the unified driver behind GetValidScenario / GetNextScenario.
+//
+// The pipeline runs as a single loop with three exit points:
+//  1. An active sub-emitter yields a sub-scenario — return it.
+//  2. The outer scenario is valid and has no potential victims — return it
+//     unmodified (the recorded-victims-only case).
+//  3. The victim queue is exhausted — return nil.
+//
+// Otherwise the loop either pops the next victim, runs the accumulating filters
+// (skipping rejected states), or constructs a fresh sub-emitter for a newly-valid
+// outer state. advanceFirst controls whether the first pass starts by popping a
+// victim or by evaluating the current state as-is.
+func (asb *PodAccumulatedScenarioBuilder) iterate(advanceFirst bool) *solverscenario.ByNodeScenario {
+	if asb.lastScenario == nil {
 		return nil
 	}
+	needAdvance := advanceFirst
+	for {
+		if sub := asb.nextFromSubEmitter(); sub != nil {
+			return sub
+		}
+		if needAdvance {
+			if asb.victimsJobsQueue.IsEmpty() {
+				return nil
+			}
+			if !asb.addNextPotentialVictims() {
+				continue
+			}
+		}
+		needAdvance = true
 
-	addedPotentialVictims := asb.addNextPotentialVictims()
-	if !addedPotentialVictims {
-		return asb.GetNextScenario()
+		if !asb.outerScenarioValid() {
+			continue
+		}
+		if len(asb.lastScenario.PotentialVictimsTasks()) == 0 {
+			return asb.lastScenario
+		}
+		asb.subEmitter = newSubScenarioEmitter(asb.session, asb.lastScenario, asb.feasibleNodes)
 	}
+}
 
-	return asb.GetValidScenario()
+func (asb *PodAccumulatedScenarioBuilder) iterateAccumulated(advanceFirst bool) *solverscenario.ByNodeScenario {
+	if asb.lastScenario == nil {
+		return nil
+	}
+	needAdvance := advanceFirst
+	for {
+		if needAdvance {
+			if asb.victimsJobsQueue.IsEmpty() {
+				return nil
+			}
+			if !asb.addNextPotentialVictims() {
+				continue
+			}
+		}
+		needAdvance = true
+
+		if !asb.outerScenarioValid() {
+			continue
+		}
+		return asb.lastScenario
+	}
+}
+
+// nextFromSubEmitter drains the active sub-scenario emitter (if any) by one. Returns
+// nil and clears the emitter when it is exhausted, so callers fall through to outer
+// accumulation.
+func (asb *PodAccumulatedScenarioBuilder) nextFromSubEmitter() *solverscenario.ByNodeScenario {
+	if asb.subEmitter == nil {
+		return nil
+	}
+	if sub := asb.subEmitter.next(); sub != nil {
+		return sub
+	}
+	asb.subEmitter = nil
+	return nil
+}
+
+// outerScenarioValid runs the accumulating filters against the current outer
+// scenario, logging and counting the rejection on failure for observability.
+func (asb *PodAccumulatedScenarioBuilder) outerScenarioValid() bool {
+	isValid, failedFilterName := asb.isScenarioValid()
+	if !isValid {
+		log.InfraLogger.V(5).Do(func() {
+			log.InfraLogger.Infof("Filtered by %s for scenario: %s", failedFilterName, asb.lastScenario)
+		})
+		metrics.IncScenarioFilteredByAction()
+	}
+	return isValid
 }
 
 func (asb *PodAccumulatedScenarioBuilder) addNextPotentialVictims() bool {
 	nextVictimJob := asb.victimsJobsQueue.PopNextJob()
 
 	potentialVictimTasks, jobHasMoreTasks := podgroup_info.GetTasksToEvict(
-		nextVictimJob, asb.session.PodSetOrderFn, asb.session.TaskOrderFn,
+		nextVictimJob, asb.session.SubGroupOrderFn, asb.session.TaskOrderFn,
 	)
 
 	// Jump over recorded victims in potential victims generation
@@ -116,7 +239,9 @@ func (asb *PodAccumulatedScenarioBuilder) addNextPotentialVictims() bool {
 		}
 	}
 
-	if jobHasMoreTasks {
+	// A job that yielded no victims will yield none again, so re-pushing it would leave the queue
+	// unable to drain. Semi-preemptible jobs sitting at their core are the case that hits this.
+	if jobHasMoreTasks && len(potentialVictimTasks) > 0 {
 		var remainingTasks []*pod_info.PodInfo
 		for _, task := range nextVictimJob.GetAllPodsMap() {
 			if !slices.Contains(potentialVictimTasks, task) {
@@ -132,16 +257,6 @@ func (asb *PodAccumulatedScenarioBuilder) addNextPotentialVictims() bool {
 		asb.lastScenario.AddPotentialVictimsTasks(potentialVictimTasks)
 	}
 	return true
-}
-
-func (asb *PodAccumulatedScenarioBuilder) GetValidScenario() *solverscenario.ByNodeScenario {
-	if isValid, failedFilterName := asb.isScenarioValid(); !isValid {
-		log.InfraLogger.V(5).Infof("Filtered by %s for scenario: %s", failedFilterName, asb.lastScenario)
-		metrics.IncScenarioFilteredByAction()
-
-		return asb.GetNextScenario()
-	}
-	return asb.lastScenario
 }
 
 func (asb *PodAccumulatedScenarioBuilder) isScenarioValid() (bool, string) {

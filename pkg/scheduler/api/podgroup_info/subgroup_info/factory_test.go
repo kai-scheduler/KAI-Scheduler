@@ -10,8 +10,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/topology_info"
+	"github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 type wantGroup struct {
@@ -359,8 +359,13 @@ func TestFromPodGroup_FullTree(t *testing.T) {
 					},
 				},
 			},
-			want:    nil,
-			wantErr: "minMember is required",
+			want: &wantGroup{
+				Name:   RootSubGroupSetName,
+				Groups: nil,
+				PodSets: []*wantPodSet{
+					{Name: "only-leaf", MinMember: 0},
+				},
+			},
 		},
 	}
 

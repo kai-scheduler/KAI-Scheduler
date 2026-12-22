@@ -10,6 +10,7 @@ import (
 
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
@@ -20,11 +21,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/metrics"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper"
 	pluginshub "github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/hub"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
+	"github.com/kai-scheduler/api/constants"
 )
 
 const (
@@ -49,6 +51,8 @@ type Configs struct {
 	MaxConcurrentReconciles  int
 	SearchForLegacyPodGroups bool
 	KnativeGangSchedule      bool
+	DeploymentGangSchedule   bool
+	GenericKartaFallback     bool
 	SchedulerName            string
 	SchedulingQueueLabelKey  string
 
@@ -82,7 +86,7 @@ func (r *PodReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 		logger.V(1).Error(err, "Failed to get pod", req.Namespace, req.Name)
 		return ctrl.Result{
 			Requeue:      true,
-			RequeueAfter: 1,
+			RequeueAfter: time.Second,
 		}, err
 	}
 
@@ -95,6 +99,10 @@ func (r *PodReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 			r.eventRecorder.Event(&pod, v1.EventTypeWarning, constants.PodGrouperWarning, err.Error())
 		}
 	}()
+
+	if shouldSkipPodGrouper(&pod) {
+		return ctrl.Result{}, nil
+	}
 
 	if isOrphanPodWithPodGroup(&pod) {
 		return ctrl.Result{}, nil
@@ -110,25 +118,42 @@ func (r *PodReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 		return ctrl.Result{}, err
 	}
 
+	if shouldSkipAnyOwner(allOwners) {
+		return ctrl.Result{}, nil
+	}
+
 	metadata, err := r.podGrouper.GetPGMetadata(ctx, &pod, topOwner, allOwners)
 	if err != nil {
 		logger.V(1).Error(err, "Failed to create pod group metadata for pod", req.Namespace, req.Name)
 		return ctrl.Result{}, err
+	}
+	if metadata == nil {
+		return ctrl.Result{}, nil
 	}
 
 	if len(r.configs.NodePoolLabelKey) > 0 {
 		addNodePoolLabel(metadata, &pod, r.configs.NodePoolLabelKey)
 	}
 
-	err = r.PodGroupHandler.ApplyToCluster(ctx, *metadata)
+	created, err := r.PodGroupHandler.ApplyToCluster(ctx, *metadata)
 	if err != nil {
+		if errors.IsConflict(err) {
+			logger.V(1).Info("PodGroup update conflict, will retry", "namespace", metadata.Namespace, "name", metadata.Name)
+			err = nil
+			return ctrl.Result{Requeue: true}, nil
+		}
 		logger.V(1).Error(err, "Failed to apply metadata for pod group", metadata.Namespace, metadata.Name)
 		return ctrl.Result{}, err
 	}
 
+	if created {
+		metrics.IncPodGroupsCreated(metadata.PluginName, topOwner.GetAPIVersion()+"/"+topOwner.GetKind())
+	}
+
 	err = r.assignPodToGroupAndSubGroup(ctx, &pod, metadata)
 	if err != nil {
-		logger.V(1).Error(err, "Failed to assign pod to group and subgroup", "pod", pod)
+		logger.V(1).Error(err, "Failed to assign pod to group and subgroup",
+			"pod", fmt.Sprintf("%s/%s", pod.Namespace, pod.Name), "podGroup", metadata.Name)
 		return ctrl.Result{}, err
 	}
 
@@ -214,7 +239,24 @@ func addNodePoolLabel(metadata *podgroup.Metadata, pod *v1.Pod, nodePoolKey stri
 
 func isOrphanPodWithPodGroup(pod *v1.Pod) bool {
 	_, foundPGAnnotation := pod.Annotations[constants.PodGroupAnnotationForPod]
-	return foundPGAnnotation && pod.OwnerReferences == nil
+	return foundPGAnnotation && len(pod.OwnerReferences) == 0
+}
+
+func shouldSkipAnyOwner(owners []*metav1.PartialObjectMetadata) bool {
+	for _, owner := range owners {
+		if shouldSkipPodGrouper(owner) {
+			return true
+		}
+	}
+	return false
+}
+
+func shouldSkipPodGrouper(obj metav1.Object) bool {
+	if obj == nil {
+		return false
+	}
+
+	return obj.GetAnnotations()[constants.SkipPodGrouperAnnotation] == "true"
 }
 
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch

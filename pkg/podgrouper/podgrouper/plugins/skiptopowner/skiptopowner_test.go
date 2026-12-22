@@ -5,12 +5,14 @@ package skiptopowner
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
+	schedulingv1 "k8s.io/api/scheduling/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -18,8 +20,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/defaultgrouper"
 	grouperplugin "github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/grouper"
+	"github.com/kai-scheduler/api/podgrouper/constants"
 )
 
 func TestSkipTopOwnerGrouper(t *testing.T) {
@@ -63,7 +67,7 @@ var _ = Describe("SkipTopOwnerGrouper", func() {
 			supportedTypes = map[metav1.GroupVersionKind]grouperplugin.Grouper{
 				{Group: "", Version: "v1", Kind: "Pod"}: defaultGrouper,
 			}
-			plugin = NewSkipTopOwnerGrouper(client, defaultGrouper, supportedTypes)
+			plugin = NewSkipTopOwnerGrouper(client, defaultGrouper, resolverFromMap(supportedTypes))
 		})
 
 		Context("when last owner is a pod", func() {
@@ -365,6 +369,142 @@ var _ = Describe("SkipTopOwnerGrouper", func() {
 			})
 		})
 
+		Context("defaults propagation from skipped owner", func() {
+			It("injects skipped owner defaults as labels on last owner (priorityClassName)", func() {
+				const (
+					defaultsCMName      = "defaults"
+					defaultsCMNamespace = "default"
+					priorityClassName   = "very-high"
+				)
+
+				// ConfigMap defines a default priority for the skipped owner kind/group.
+				defaultsCM := &v1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      defaultsCMName,
+						Namespace: defaultsCMNamespace,
+					},
+					Data: map[string]string{
+						constants.DefaultPrioritiesConfigMapTypesKey: `[{"typeName":"DynamoGraphDeployment","group":"nvidia.com","priorityName":"very-high","preemptibility":"non-preemptible"}]`,
+					},
+				}
+				pc := &schedulingv1.PriorityClass{
+					ObjectMeta: metav1.ObjectMeta{Name: priorityClassName},
+					Value:      1000,
+				}
+				Expect(client.Create(context.TODO(), defaultsCM)).To(Succeed())
+				Expect(client.Create(context.TODO(), pc)).To(Succeed())
+
+				defaultGrouper.SetDefaultConfigPerTypeConfigMapParams(defaultsCMName, defaultsCMNamespace)
+
+				// lastOwner is a Pod (no labels), skippedOwner is DynamoGraphDeployment
+				pod := examplePod.DeepCopy()
+				Expect(client.Create(context.TODO(), pod)).To(Succeed())
+				pod.TypeMeta = metav1.TypeMeta{Kind: examplePod.Kind, APIVersion: examplePod.APIVersion}
+
+				skippedOwner := &unstructured.Unstructured{}
+				skippedOwner.SetAPIVersion("nvidia.com/v1alpha1")
+				skippedOwner.SetKind("DynamoGraphDeployment")
+				skippedOwner.SetNamespace("default")
+				skippedOwner.SetName("dgd")
+
+				// We need at least 2 owners so skipTopOwner doesn't treat the pod as last owner.
+				otherOwners := []*metav1.PartialObjectMetadata{
+					{
+						TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Pod"},
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      pod.Name,
+							Namespace: pod.Namespace,
+						},
+					},
+					{
+						TypeMeta: metav1.TypeMeta{APIVersion: "nvidia.com/v1alpha1", Kind: "DynamoGraphDeployment"},
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      skippedOwner.GetName(),
+							Namespace: skippedOwner.GetNamespace(),
+						},
+					},
+				}
+
+				metadata, err := plugin.GetPodGroupMetadata(skippedOwner, pod, otherOwners...)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(metadata).NotTo(BeNil())
+				Expect(metadata.PriorityClassName).To(Equal(priorityClassName))
+			})
+		})
+
+		Context("chained skip-top-owner delegation", func() {
+			var (
+				groveGrouper   *recordingGrouper
+				workloadRunner *unstructured.Unstructured
+				pod            *v1.Pod
+				otherOwners    []*metav1.PartialObjectMetadata
+			)
+
+			BeforeEach(func() {
+				groveGrouper = &recordingGrouper{name: "Grove Grouper"}
+				supportedTypes[metav1.GroupVersionKind{
+					Group: "grove.io", Version: "v1alpha1", Kind: "PodCliqueSet",
+				}] = groveGrouper
+				supportedTypes[metav1.GroupVersionKind{
+					Group: "nvidia.com", Version: "*", Kind: "DynamoGraphDeployment",
+				}] = plugin
+
+				// Dynamo 1.2.0+ serves the DGD as v1beta1, matched via the wildcard version.
+				dgd := newUnstructured("nvidia.com/v1beta1", "DynamoGraphDeployment", "dgd")
+				podCliqueSet := newUnstructured("grove.io/v1alpha1", "PodCliqueSet", "dgd-pcs")
+				podCliqueSet.SetLabels(map[string]string{queueLabelKey: queueName})
+				podClique := newUnstructured("grove.io/v1alpha1", "PodClique", "dgd-pcs-worker")
+				workloadRunner = newUnstructured("run.ai/v1alpha1", "WorkloadRunner", "runner")
+
+				pod = examplePod.DeepCopy()
+				pod.OwnerReferences = []metav1.OwnerReference{
+					{Kind: "PodClique", APIVersion: "grove.io/v1alpha1", Name: podClique.GetName()},
+				}
+
+				Expect(client.Create(context.TODO(), dgd)).To(Succeed())
+				Expect(client.Create(context.TODO(), podCliqueSet)).To(Succeed())
+				Expect(client.Create(context.TODO(), podClique)).To(Succeed())
+				Expect(client.Create(context.TODO(), pod)).To(Succeed())
+				pod.TypeMeta = metav1.TypeMeta{Kind: examplePod.Kind, APIVersion: examplePod.APIVersion}
+
+				otherOwners = []*metav1.PartialObjectMetadata{
+					objectToPartial(podClique),
+					objectToPartial(podCliqueSet),
+					objectToPartial(dgd),
+					objectToPartial(workloadRunner),
+				}
+			})
+
+			It("skips both WorkloadRunner and DGD and lands on the Grove grouper", func() {
+				metadata, err := plugin.GetPodGroupMetadata(workloadRunner, pod, otherOwners...)
+
+				Expect(err).NotTo(HaveOccurred())
+				Expect(metadata).NotTo(BeNil())
+				Expect(metadata.Name).To(Equal("Grove Grouper"))
+				Expect(metadata.PluginName).To(Equal("Grove Grouper"))
+				Expect(groveGrouper.calledWith).NotTo(BeNil())
+				Expect(groveGrouper.calledWith.GetKind()).To(Equal("PodCliqueSet"))
+			})
+
+			It("attributes a Grove grouper error to the Grove grouper", func() {
+				groveGrouper.err = fmt.Errorf("failed to group")
+
+				_, err := plugin.GetPodGroupMetadata(workloadRunner, pod, otherOwners...)
+
+				Expect(err).To(MatchError("failed to group"))
+				Expect(grouperplugin.FailedPluginName(err)).To(Equal("Grove Grouper"))
+			})
+
+			It("propagates the skipped wrappers' labels down to the Grove owner", func() {
+				workloadRunner.SetLabels(map[string]string{"runner-label": "runner-value"})
+
+				_, err := plugin.GetPodGroupMetadata(workloadRunner, pod, otherOwners...)
+
+				Expect(err).NotTo(HaveOccurred())
+				Expect(groveGrouper.calledWith.GetLabels()).To(HaveKeyWithValue("runner-label", "runner-value"))
+			})
+		})
+
 		Context("default plugin usage", func() {
 			It("uses default plugin when GVK does not have custom plugin", func() {
 				// Use StatefulSet which is not in supportedTypes
@@ -421,11 +561,52 @@ var _ = Describe("SkipTopOwnerGrouper", func() {
 				Expect(metadata.Owner.Kind).To(Equal("StatefulSet"))
 				Expect(metadata.Owner.APIVersion).To(Equal("apps/v1"))
 				Expect(metadata.Owner.Name).To(Equal("test-statefulset"))
+				Expect(metadata.PluginName).To(Equal("Default Grouper"))
 			})
 		})
 	})
 
 })
+
+type recordingGrouper struct {
+	name       string
+	err        error
+	calledWith *unstructured.Unstructured
+}
+
+func (r *recordingGrouper) Name() string { return r.name }
+
+func (r *recordingGrouper) GetPodGroupMetadata(
+	topOwner *unstructured.Unstructured, _ *v1.Pod, _ ...*metav1.PartialObjectMetadata,
+) (*podgroup.Metadata, error) {
+	r.calledWith = topOwner
+	if r.err != nil {
+		return nil, r.err
+	}
+	return &podgroup.Metadata{Name: r.name}, nil
+}
+
+func newUnstructured(apiVersion, kind, name string) *unstructured.Unstructured {
+	obj := &unstructured.Unstructured{}
+	obj.SetAPIVersion(apiVersion)
+	obj.SetKind(kind)
+	obj.SetName(name)
+	obj.SetNamespace("default")
+	return obj
+}
+
+func resolverFromMap(table map[metav1.GroupVersionKind]grouperplugin.Grouper) GrouperResolver {
+	return func(gvk metav1.GroupVersionKind) grouperplugin.Grouper {
+		if g, found := table[gvk]; found {
+			return g
+		}
+		gvk.Version = "*"
+		if g, found := table[gvk]; found {
+			return g
+		}
+		return nil
+	}
+}
 
 func objectToPartial(obj client.Object) *metav1.PartialObjectMetadata {
 	objectMeta := metav1.ObjectMeta{

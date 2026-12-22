@@ -12,11 +12,12 @@ package data_lister
 import (
 	reflect "reflect"
 
-	v1alpha1 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/kai/v1alpha1"
-	v1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	v2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
-	v2alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
+	v1alpha2 "github.com/k8stopologyawareschedwg/noderesourcetopology-api/pkg/apis/topology/v1alpha2"
 	queue_info "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
+	v1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
+	v1alpha20 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
+	v2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 	gomock "go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
 	v10 "k8s.io/api/resource/v1"
@@ -64,10 +65,10 @@ func (mr *MockDataListerMockRecorder) GetPriorityClassByName(name any) *gomock.C
 }
 
 // ListBindRequests mocks base method.
-func (m *MockDataLister) ListBindRequests() ([]*v1alpha2.BindRequest, error) {
+func (m *MockDataLister) ListBindRequests() ([]*v1alpha20.BindRequest, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ListBindRequests")
-	ret0, _ := ret[0].([]*v1alpha2.BindRequest)
+	ret0, _ := ret[0].([]*v1alpha20.BindRequest)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -138,6 +139,21 @@ func (mr *MockDataListerMockRecorder) ListDeviceClasses() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListDeviceClasses", reflect.TypeOf((*MockDataLister)(nil).ListDeviceClasses))
 }
 
+// ListNodeResourceTopologies mocks base method.
+func (m *MockDataLister) ListNodeResourceTopologies() ([]*v1alpha2.NodeResourceTopology, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListNodeResourceTopologies")
+	ret0, _ := ret[0].([]*v1alpha2.NodeResourceTopology)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListNodeResourceTopologies indicates an expected call of ListNodeResourceTopologies.
+func (mr *MockDataListerMockRecorder) ListNodeResourceTopologies() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListNodeResourceTopologies", reflect.TypeOf((*MockDataLister)(nil).ListNodeResourceTopologies))
+}
+
 // ListNodes mocks base method.
 func (m *MockDataLister) ListNodes() ([]*v1.Node, error) {
 	m.ctrl.T.Helper()
@@ -166,6 +182,21 @@ func (m *MockDataLister) ListPersistentVolumeClaims() ([]*v1.PersistentVolumeCla
 func (mr *MockDataListerMockRecorder) ListPersistentVolumeClaims() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListPersistentVolumeClaims", reflect.TypeOf((*MockDataLister)(nil).ListPersistentVolumeClaims))
+}
+
+// ListPersistentVolumes mocks base method.
+func (m *MockDataLister) ListPersistentVolumes() ([]*v1.PersistentVolume, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListPersistentVolumes")
+	ret0, _ := ret[0].([]*v1.PersistentVolume)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListPersistentVolumes indicates an expected call of ListPersistentVolumes.
+func (mr *MockDataListerMockRecorder) ListPersistentVolumes() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListPersistentVolumes", reflect.TypeOf((*MockDataLister)(nil).ListPersistentVolumes))
 }
 
 // ListPodByIndex mocks base method.

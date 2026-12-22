@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/topology_info"
+	"github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 const (
 	RootSubGroupSetName         = ""
-	MinimumSubGroupMinAvailable = 1
+	MinimumSubGroupMinAvailable = 0
 )
 
 func FromPodGroup(podGroup *v2alpha2.PodGroup) (*SubGroupSet, error) {
@@ -31,6 +31,7 @@ func FromPodGroup(podGroup *v2alpha2.PodGroup) (*SubGroupSet, error) {
 		}
 	}
 	root := NewSubGroupSet(RootSubGroupSetName, topologyConstraint)
+	root.SetMinSubGroup(podGroup.Spec.MinSubGroup)
 	subGroupSets := map[string]*SubGroupSet{
 		RootSubGroupSetName: root,
 	}
@@ -75,14 +76,16 @@ func createSubGroupInfos(allSubGroups map[string]*v2alpha2.SubGroup, children ma
 				PreferredLevel: subGroup.TopologyConstraint.PreferredTopologyLevel,
 			}
 		}
-		_, hasChildren := children[name]
-		if hasChildren {
+		_, hasSubGroupMember := children[name]
+		if hasSubGroupMember {
 			subGroupSets[name] = NewSubGroupSet(name, topologyConstrainInfo)
+			subGroupSets[name].SetMinSubGroup(subGroup.MinSubGroup)
 		} else {
-			if subGroup.MinMember == nil {
-				return fmt.Errorf("subgroup <%s> minMember is required", name)
+			minMember := int32(0)
+			if subGroup.MinMember != nil {
+				minMember = *subGroup.MinMember
 			}
-			podSets[name] = NewPodSet(name, max(*subGroup.MinMember, MinimumSubGroupMinAvailable), topologyConstrainInfo)
+			podSets[name] = NewPodSet(name, max(minMember, MinimumSubGroupMinAvailable), topologyConstrainInfo)
 		}
 	}
 	return nil

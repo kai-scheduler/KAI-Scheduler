@@ -25,12 +25,12 @@ import (
 	"net/http"
 	"time"
 
+	nrtclientset "github.com/k8stopologyawareschedwg/noderesourcetopology-api/pkg/generated/clientset/versioned"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	kubeaischedulerver "github.com/kai-scheduler/KAI-scheduler/pkg/apis/client/clientset/versioned"
 	schedcache "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb"
 	api "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
@@ -40,6 +40,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/metrics"
+	kubeaischedulerver "github.com/kai-scheduler/api/client/clientset/versioned"
 )
 
 type Scheduler struct {
@@ -56,7 +57,18 @@ func NewScheduler(
 	schedulerParams *conf.SchedulerParams,
 	mux *http.ServeMux,
 ) (*Scheduler, error) {
+	configuredActions, err := conf_util.GetActionsFromConfig(schedulerConf)
+	if err != nil {
+		return nil, err
+	}
+	evictionActionNames := getEvictionActionNames(configuredActions)
+
 	kubeClient, kubeAiSchedulerClient := newClients(config)
+
+	nrtClient, err := nrtclientset.NewForConfig(config)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to create NodeResourceTopology client: %v", err)
+	}
 
 	discoveryClient, err := discovery.NewDiscoveryClientForConfig(config)
 	if err != nil {
@@ -76,6 +88,7 @@ func NewScheduler(
 	schedulerCacheParams := &schedcache.SchedulerCacheParams{
 		KubeClient:                  kubeClient,
 		KAISchedulerClient:          kubeAiSchedulerClient,
+		NRTClient:                   nrtClient,
 		UsageDBParams:               usageDBParams,
 		UsageDBClient:               usageDBClient,
 		SchedulerName:               schedulerParams.SchedulerName,
@@ -86,18 +99,36 @@ func NewScheduler(
 		FullHierarchyFairness:       schedulerParams.FullHierarchyFairness,
 		NumOfStatusRecordingWorkers: schedulerParams.NumOfStatusRecordingWorkers,
 		UpdatePodEvictionCondition:  schedulerParams.UpdatePodEvictionCondition,
+		StuckInReleasingThreshold:   schedulerParams.StuckInReleasingThreshold,
 		DiscoveryClient:             discoveryClient,
+		EvictionActionNames:         evictionActionNames,
+		NoActions:                   schedulerConf.NoActions(),
+	}
+
+	schedulerCache, err := schedcache.New(schedulerCacheParams)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to create scheduler cache: %v", err)
 	}
 
 	scheduler := &Scheduler{
 		config:          schedulerConf,
 		schedulerParams: schedulerParams,
-		cache:           schedcache.New(schedulerCacheParams),
+		cache:           schedulerCache,
 		schedulePeriod:  schedulerParams.SchedulePeriod,
 		mux:             mux,
 	}
 
 	return scheduler, nil
+}
+
+func getEvictionActionNames(actions []framework.Action) []string {
+	actionNames := make([]string, 0, len(actions))
+	for _, action := range actions {
+		if framework.IsEvictionAction(action.Name()) {
+			actionNames = append(actionNames, string(action.Name()))
+		}
+	}
+	return actionNames
 }
 
 func (s *Scheduler) Run(stopCh <-chan struct{}) {

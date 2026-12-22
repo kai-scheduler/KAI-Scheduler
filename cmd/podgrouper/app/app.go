@@ -6,6 +6,7 @@ package app
 import (
 	"flag"
 
+	kartav1alpha1 "github.com/run-ai/karta/pkg/api/runai/v1alpha1"
 	"go.uber.org/zap/zapcore"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/fields"
@@ -24,29 +25,30 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
-	v2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
-	kubeAiSchedulerV2alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/version"
 	controllers "github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper"
 	pluginshub "github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/hub"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
+	kubeAiSchedulerV2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 	// +kubebuilder:scaffold:imports
 )
 
 const (
 	port               = 9443
 	schedulerNameField = "spec.schedulerName"
+	podPhaseField      = "status.phase"
 )
 
 var (
-	scheme   = runtime.NewScheme()
 	setupLog = ctrl.Log.WithName("setup")
 )
 
-func init() {
+func newScheme() *runtime.Scheme {
+	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(v2.AddToScheme(scheme))
 	utilruntime.Must(kubeAiSchedulerV2alpha2.AddToScheme(scheme))
-
-	// +kubebuilder:scaffold:scheme
+	return scheme
 }
 
 type App struct {
@@ -67,7 +69,7 @@ func Run() error {
 }
 
 func New() (*App, error) {
-	return NewWithScheme(scheme)
+	return NewWithScheme(nil)
 }
 
 func NewWithScheme(mgrScheme *runtime.Scheme) (*App, error) {
@@ -75,12 +77,17 @@ func NewWithScheme(mgrScheme *runtime.Scheme) (*App, error) {
 	opts.AddFlags(flag.CommandLine)
 
 	initLogger()
+	ctrl.Log.Info(version.StartupMessage("podgrouper"))
 
 	if mgrScheme == nil {
-		mgrScheme = scheme
+		mgrScheme = newScheme()
 	}
 
 	configs := opts.Configs()
+	if configs.GenericKartaFallback {
+		utilruntime.Must(kartav1alpha1.AddToScheme(mgrScheme))
+	}
+
 	mgr, err := ctrl.NewManager(getClientConfigOrDie(opts), ctrl.Options{
 		Scheme: mgrScheme,
 		Client: client.Options{
@@ -115,14 +122,13 @@ func NewWithScheme(mgrScheme *runtime.Scheme) (*App, error) {
 	}
 
 	defaultPluginsHub := pluginshub.NewDefaultPluginsHub(mgr.GetClient(), configs.SearchForLegacyPodGroups,
-		configs.KnativeGangSchedule, configs.SchedulingQueueLabelKey, configs.NodePoolLabelKey,
+		configs.KnativeGangSchedule, configs.DeploymentGangSchedule, configs.GenericKartaFallback, configs.SchedulingQueueLabelKey, configs.NodePoolLabelKey,
 		configs.DefaultConfigPerTypeConfigMapName, configs.DefaultConfigPerTypeConfigMapNamespace)
 
 	app := &App{
 		Mgr:               mgr,
 		DefaultPluginsHub: defaultPluginsHub,
 		configs:           configs,
-		pluginsHub:        nil,
 	}
 	return app, nil
 }
@@ -131,7 +137,6 @@ func (app *App) RegisterPlugins(pluginsHub pluginshub.PluginsHub) {
 	app.pluginsHub = pluginsHub
 }
 
-// +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
 
 func (app *App) Run() error {
@@ -179,13 +184,18 @@ func getClientConfigOrDie(opts Options) *rest.Config {
 
 func getCacheOptions(configs controllers.Configs) cache.Options {
 	podByObject := cache.ByObject{
-		Field: fields.Set{schedulerNameField: configs.SchedulerName}.AsSelector(),
+		Field: fields.AndSelectors(
+			fields.OneTermEqualSelector(schedulerNameField, configs.SchedulerName),
+			fields.OneTermNotEqualSelector(podPhaseField, string(corev1.PodFailed)),
+		),
 	}
 	if len(configs.PodLabelSelector) > 0 {
 		podByObject.Label = labels.Set(configs.PodLabelSelector).AsSelector()
 	}
 
-	cacheOptions := cache.Options{}
+	cacheOptions := cache.Options{
+		DefaultTransform: cache.TransformStripManagedFields(),
+	}
 	cacheOptions.ByObject = map[client.Object]cache.ByObject{
 		&corev1.Pod{}: podByObject,
 	}

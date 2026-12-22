@@ -9,11 +9,13 @@ import (
 
 	v1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
+	resourcehelpers "k8s.io/component-helpers/resource"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	commonresources "github.com/kai-scheduler/KAI-scheduler/pkg/common/resources"
+	commonpod "github.com/kai-scheduler/KAI-scheduler/pkg/common/pod"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgroupcontroller/controllers/resources"
+	commonresources "github.com/kai-scheduler/api/utilities/resources"
 )
 
 type PodMetadata struct {
@@ -25,6 +27,15 @@ func GetPodMetadata(
 	ctx context.Context, pod *v1.Pod, kubeClient client.Client, draAPIVersion string,
 ) (*PodMetadata, error) {
 	var err error
+
+	if isTerminalPod(pod) {
+		// DRA ResourceClaims of terminal pods are deleted by the DRA driver, and
+		// the pod no longer requests or holds any resources, so skip the lookup.
+		return &PodMetadata{
+			RequestedResources: v1.ResourceList{},
+			AllocatedResources: v1.ResourceList{},
+		}, nil
+	}
 
 	draClaims, err := commonresources.FetchPodResourceClaims(ctx, pod, kubeClient, draAPIVersion)
 	if err != nil {
@@ -40,7 +51,7 @@ func GetPodMetadata(
 	}
 
 	allocatedResources := v1.ResourceList{}
-	if isAllocatedPod(pod) {
+	if commonpod.IsAllocated(pod) {
 		allocatedResources, err = calculatedAllocatedResources(ctx, pod, kubeClient, draClaims)
 		if err != nil {
 			return nil, err
@@ -57,29 +68,20 @@ func isActivePod(pod *v1.Pod) bool {
 	return pod.Status.Phase == v1.PodPending || pod.Status.Phase == v1.PodRunning
 }
 
-func isAllocatedPod(pod *v1.Pod) bool {
-	if pod.Status.Phase == v1.PodPending {
-		return isPodScheduled(pod)
-	}
-	return pod.Status.Phase == v1.PodRunning
-}
-
-func isPodScheduled(pod *v1.Pod) bool {
-	for _, condition := range pod.Status.Conditions {
-		if condition.Type == v1.PodScheduled {
-			return condition.Status == v1.ConditionTrue
-		}
-	}
-	return false
+func isTerminalPod(pod *v1.Pod) bool {
+	return pod.Status.Phase == v1.PodSucceeded || pod.Status.Phase == v1.PodFailed
 }
 
 func calculatedAllocatedResources(
 	ctx context.Context, pod *v1.Pod, kubeClient client.Client, draClaims []*resourceapi.ResourceClaim,
 ) (v1.ResourceList, error) {
-	allocatedResources := v1.ResourceList{}
-	for _, container := range pod.Spec.Containers {
-		allocatedResources = resources.SumResources(allocatedResources, container.Resources.Requests)
-	}
+	// Same aggregation the scheduler charges internally (KEP-753 sidecar formula,
+	// KEP-1287 effective requests, KEP-2837 pod-level resources), keeping queue
+	// status consistent with the resize webhook's delta baseline.
+	allocatedResources := resourcehelpers.PodRequests(pod, resourcehelpers.PodResourcesOptions{
+		UseStatusResources: true,
+		ExcludeOverhead:    true,
+	})
 
 	gpuSharingReceivedResources, err := resources.ExtractGPUSharingReceivedResources(ctx, pod, kubeClient)
 	if err != nil {
@@ -99,10 +101,9 @@ func calculatedAllocatedResources(
 func calculateRequestedResources(
 	ctx context.Context, pod *v1.Pod, kubeClient client.Client, draClaims []*resourceapi.ResourceClaim,
 ) (v1.ResourceList, error) {
-	requestedResources := v1.ResourceList{}
-	for _, container := range pod.Spec.Containers {
-		requestedResources = resources.SumResources(requestedResources, container.Resources.Requests)
-	}
+	requestedResources := resourcehelpers.PodRequests(pod, resourcehelpers.PodResourcesOptions{
+		ExcludeOverhead: true,
+	})
 	gpuSharingRequestedResources, err := resources.ExtractGPUSharingRequestedResources(pod)
 	if err != nil {
 		return nil, err

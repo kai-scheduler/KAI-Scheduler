@@ -54,8 +54,19 @@ spec:
                 description: |-
                   MinMember defines the minimal number of members to run the PodGroup;
                   if there are not enough resources to start all required members, the scheduler will not start anyone.
+                  A value of 0 means no gang requirement: all pods are scheduled elastically (e.g. scale-to-zero workloads).
+                  Mutually exclusive with MinSubGroup.
                 format: int32
-                minimum: 1
+                minimum: 0
+                type: integer
+              minSubGroup:
+                description: |-
+                  MinSubGroup defines the minimal number of direct child SubGroups required for this PodGroup to be schedulable.
+                  A value of 0 means no gang requirement: all SubGroups are scheduled elastically.
+                  Only applicable when SubGroups are defined.
+                  Mutually exclusive with MinMember.
+                format: int32
+                minimum: 0
                 type: integer
               preemptibility:
                 description: |-
@@ -64,6 +75,14 @@ spec:
                 enum:
                 - preemptible
                 - non-preemptible
+                - semi-preemptible
+                type: string
+              preemptionDelay:
+                description: |-
+                  PreemptionDelay is the minimal time the PodGroup must be pending, counted from
+                  max(creation time, last eviction time), before it may trigger eviction of other
+                  workloads (preempt, reclaim and consolidation actions). It does not affect plain
+                  allocation into free capacity, nor the PodGroup's own evictability.
                 type: string
               priorityClassName:
                 description: |-
@@ -85,6 +104,12 @@ spec:
                   -1 and 1
                 format: int32
                 type: integer
+              stalenessGracePeriod:
+                description: |-
+                  StalenessGracePeriod is the minimum duration a stale PodGroup it allowed to remain in stale
+                  status before stale workloads may be evicted to make room. Negative values disable stale gang
+                  eviction for this PodGroup. Defaults to the scheduler's global staleness grace period.
+                type: string
               subGroups:
                 description: SubGroups defines finer-grained subsets of pods within
                   the PodGroup with individual scheduling constraints
@@ -94,6 +119,15 @@ spec:
                       description: |-
                         MinMember defines the minimal number of members to run this SubGroup;
                         if there are not enough resources to start all required members, the scheduler will not start anyone.
+                        Mutually exclusive with MinSubGroup.
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    minSubGroup:
+                      description: |-
+                        MinSubGroup defines the minimal number of direct child SubGroups required for this SubGroup to be schedulable.
+                        Only applicable when this SubGroup has child SubGroups.
+                        Mutually exclusive with MinMember.
                       format: int32
                       minimum: 0
                       type: integer
@@ -194,17 +228,6 @@ spec:
                       type: string
                   type: object
                 type: array
-              failed:
-                description: The number of pods which reached phase Failed.
-                format: int32
-                type: integer
-              pending:
-                description: The number of pods which reached phase Pending.
-                format: int32
-                type: integer
-              phase:
-                description: Current phase of PodGroup.
-                type: string
               resourcesStatus:
                 description: Status of resources related to pods connected to this
                   pod group.
@@ -243,10 +266,6 @@ spec:
                       by all running and pending jobs in queue and child queues
                     type: object
                 type: object
-              running:
-                description: The number of actively running pods.
-                format: int32
-                type: integer
               schedulingConditions:
                 description: The scheduling conditions of PodGroup.
                 items:
@@ -392,10 +411,20 @@ spec:
                       type: string
                   type: object
                 type: array
-              succeeded:
-                description: The number of pods which reached phase Succeeded.
-                format: int32
-                type: integer
+              schedulingState:
+                description: |-
+                  SchedulingState is the scheduler's authoritative view of this pod group. Read-only for
+                  non-scheduler components.
+                properties:
+                  corePods:
+                    description: |-
+                      CorePods names the allocated pods the scheduler protects from preemption and reclaim (the
+                      "core", i.e. the job's minimal satisfying set). Written only for semi-preemptible pod groups,
+                      where the pods outside this set are elastic surplus.
+                    items:
+                      type: string
+                    type: array
+                type: object
             type: object
         type: object
     served: true

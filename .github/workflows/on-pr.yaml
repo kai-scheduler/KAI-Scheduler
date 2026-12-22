@@ -18,35 +18,77 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      scale_tests: ${{ steps.filter.outputs.scale_tests }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Check changed files
         uses: dorny/paths-filter@v3
         id: filter
         with:
+          base: ${{ github.event.merge_group.base_sha }}
+          ref: ${{ github.event.merge_group.head_sha }}
           predicate-quantifier: "every"
           filters: |
             docs:
               - '**/*.md'
               - 'docs/**'
+              - '.changes/**'
             code:
               - '**'
               - '!**/*.md'
               - '!docs/**'
+              - '!.changes/**'
+            scale_tests:
+              - 'docs/scale-tests/**'
+
+  scale-tests-dashboard:
+    needs: [ check-build-and-test-required ]
+    if: needs.check-build-and-test-required.outputs.scale_tests == 'true'
+    name: Test Scale Tests Dashboard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Test dashboard
+        run: node --test docs/scale-tests/*.test.js
+
+  # Runs on every pull request, without a path filter: it takes about a minute and
+  # also catches plugin breakage from dependency bumps.
+  headlamp-plugin:
+    name: Headlamp Plugin Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Lint, type-check, test and build the plugin
+        run: make headlamp-plugin-build
 
   validate-and-test:
     needs: [ check-build-and-test-required ]
     if: needs.check-build-and-test-required.outputs.code == 'true'
     name: Validate & Test
-    runs-on: ubuntu-latest
+    runs-on: cncf-ubuntu-8-32-x86
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
-      - name: Cache Go build cache (Docker-mounted)
-        uses: actions/cache@v5
+      # Restore-only: main (push-artifacts) saves this cache. PR and merge-queue saves are unreachable
+      # from other refs and evict main's entries from the repo cache quota.
+      - name: Restore Go build cache (Docker-mounted)
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build-docker-gocache
@@ -56,9 +98,9 @@ jobs:
             go-docker-${{ runner.os }}-
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.26.1'
+          go-version: '1.26.10'
           cache: true
 
       - name: Run validation
@@ -68,10 +110,26 @@ jobs:
         run: make test
 
       - name: Archive code coverage results
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v6
         with:
           name: code-coverage
           path: coverage/coverage.out
+
+      - name: Calculate total coverage
+        run: |
+          if [ ! -s coverage/coverage.out ]; then
+            exit 0
+          fi
+
+          COVERAGE=$(go tool cover -func=coverage/coverage.out | grep total | grep -Eo '[0-9]+\.[0-9]+')
+          echo "$COVERAGE" > coverage/total-coverage.txt
+
+      - name: Archive total coverage
+        if: hashFiles('coverage/total-coverage.txt') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: total-coverage
+          path: coverage/total-coverage.txt
 
   code-coverage-report:
     name: Code Coverage Report
@@ -79,7 +137,7 @@ jobs:
     needs: [ validate-and-test, check-build-and-test-required ]
     if: github.event_name != 'merge_group' && needs.check-build-and-test-required.outputs.code == 'true' && github.base_ref == 'main'
     steps:
-      - uses: fgrosse/go-coverage-report@cbeb2ab2e32591d690337146ba02a911cc566f3f
+      - uses: fgrosse/go-coverage-report@c4bf7e78d1379325814b4dd42d80e526082e788b
         id: coverage_reporter
         with:
           coverage-artifact-name: "code-coverage"
@@ -87,19 +145,50 @@ jobs:
           root-package: "github.com/kai-scheduler/KAI-scheduler"
           github-baseline-workflow-ref: update-coverage-badge.yaml
           skip-comment: true
+      - name: Download total coverage artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: total-coverage
+          path: coverage-summary
+      - name: Download coverage badge branch
+        uses: actions/checkout@v7
+        with:
+          ref: coverage-badge
+          path: coverage-badge
+      - name: Calculate coverage totals
+        id: coverage_totals
+        run: |
+          PR_COVERAGE=$(cat coverage-summary/total-coverage.txt)
+          echo "pr=$PR_COVERAGE" >> $GITHUB_OUTPUT
+
+          BASELINE_COVERAGE=$(grep -oE '[0-9]+\.[0-9]+%' coverage-badge/badges/coverage.svg | head -1 | tr -d '%')
+          echo "baseline=$BASELINE_COVERAGE" >> $GITHUB_OUTPUT
+
+          DELTA=$(awk -v pr="$PR_COVERAGE" -v baseline="$BASELINE_COVERAGE" 'BEGIN { printf "%.2f", pr - baseline }')
+          echo "delta=$DELTA" >> $GITHUB_OUTPUT
       - name: Save coverage report to file
         env:
           REPORT_BODY: ${{ steps.coverage_reporter.outputs.coverage_report }}
-        run: echo "$REPORT_BODY" > coverage-report.txt
+          BASELINE_COVERAGE: ${{ steps.coverage_totals.outputs.baseline }}
+          PR_COVERAGE: ${{ steps.coverage_totals.outputs.pr }}
+          COVERAGE_DELTA: ${{ steps.coverage_totals.outputs.delta }}
+        run: |
+          {
+            echo "**Total coverage:** ${BASELINE_COVERAGE}% -> ${PR_COVERAGE}% (delta ${COVERAGE_DELTA}%)"
+            if [ -n "$REPORT_BODY" ]; then
+              echo ""
+              echo "$REPORT_BODY"
+            fi
+          } > coverage-report.txt
       - name: Upload coverage report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v6
         with:
           name: coverage-report-for-comment
           path: coverage-report.txt
       - name: Save PR number
         run: echo "${{ github.event.number }}" > pr_number.txt
       - name: Upload PR number
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v6
         with:
           name: pr-number-for-comment
           path: pr_number.txt
@@ -108,12 +197,12 @@ jobs:
     needs: [ check-build-and-test-required ]
     if: needs.check-build-and-test-required.outputs.code == 'true'
     name: Build
-    runs-on: ubuntu-latest
+    runs-on: cncf-ubuntu-8-32-x86
     outputs:
       package_version: ${{ steps.package_version.outputs.PACKAGE_VERSION }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Extract package version
         id: package_version
@@ -124,8 +213,8 @@ jobs:
           echo "PACKAGE_VERSION=$PACKAGE_VERSION" >> $GITHUB_OUTPUT
           echo $PACKAGE_VERSION
 
-      - name: Cache Go build cache (Docker-mounted)
-        uses: actions/cache@v5
+      - name: Restore Go build cache (Docker-mounted)
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build-docker-gocache
@@ -135,10 +224,10 @@ jobs:
             go-docker-${{ runner.os }}-
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.26.1'
-          cache: true
+          go-version: '1.26.10'
+          cache: false
 
       - name: Move Docker Data to /mnt
         run: |
@@ -157,18 +246,19 @@ jobs:
           sudo chown -R $USER:$USER /mnt/images
 
       - name: Cache for docker images and helm chart
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: /mnt/images
           key:  images-${{ github.sha }}
 
       - name: Build docker images
         run: |
-          make build DOCKER_BUILDX_ADDITIONAL_ARGS="--load --cache-from type=gha --cache-to type=gha,mode=max" VERSION=$PACKAGE_VERSION
-          docker save $(docker images --format '{{.Repository}}:{{.Tag}}' | grep $PACKAGE_VERSION) | gzip > /mnt/images/docker_images.tgz
+          make -j$(nproc) --output-sync=target build DOCKER_BUILDX_ADDITIONAL_ARGS=--load VERSION=$PACKAGE_VERSION
+          docker save $(docker images --format '{{.Repository}}:{{.Tag}}' | grep $PACKAGE_VERSION) -o /mnt/images/docker_images.tar
 
       - name: Build helm chart
         run: |
+          helm dependency build ./deployments/kai-scheduler
           helm package ./deployments/kai-scheduler -d ./charts --app-version $PACKAGE_VERSION --version $PACKAGE_VERSION
           cp charts/kai-scheduler-$PACKAGE_VERSION.tgz /mnt/images/
 
@@ -182,62 +272,145 @@ jobs:
         run: |
           echo "Skipping build and test since only documentation files (.md or docs/) were changed."
 
-  e2e-tests:
-    name: Run E2E Tests
-    needs: [ build, check-build-and-test-required ]
+  prepare-e2e-buckets:
+    name: Prepare E2E Buckets
+    needs: [ check-build-and-test-required ]
     if: needs.check-build-and-test-required.outputs.code == 'true'
     runs-on: ubuntu-latest
     permissions:
-      actions: write
+      actions: read
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      packages: ${{ steps.plan.outputs.packages }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # Timing history only balances the buckets, so a failure here must not fail the run.
+      - name: Download E2E timing history
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HISTORY_RUNS: ${{ vars.E2E_HISTORY_RUNS || 3 }}
+        run: |
+          found=0
+          # Merge-queue runs are the prod baseline. The any-run fallback is temporary, until merge_group runs
+          # with reports exist; remove it afterwards so PR runs do not skew the timings.
+          # --status success returns stale runs, so filter on conclusion instead.
+          merge_runs=$(gh run list --workflow on-pr.yaml --event merge_group --limit 30 --json databaseId,conclusion --jq '.[] | select(.conclusion=="success") | .databaseId')
+          any_runs=$(gh run list --workflow on-pr.yaml --limit 30 --json databaseId,conclusion --jq '.[] | select(.conclusion=="success") | .databaseId')
+          for run_id in $(printf '%s\n' $merge_runs $any_runs | awk '!seen[$0]++'); do
+            if gh run download "$run_id" --pattern 'e2e-report-*' --dir "$RUNNER_TEMP/e2e-history/$run_id"; then
+              echo "Using E2E timing history from run $run_id"
+              found=$(( found + 1 ))
+              (( found >= HISTORY_RUNS )) && break
+            fi
+          done
+          echo "Found $found prior E2E runs with timing reports"
+
+      - name: Plan E2E buckets
+        id: plan
+        env:
+          E2E_BUCKETS: ${{ vars.E2E_BUCKET_COUNT || 3 }}
+        run: go run ./hack/e2ebuckets plan --buckets "$E2E_BUCKETS" --history-dir "$RUNNER_TEMP/e2e-history"
+
+  e2e-tests:
+    name: Run E2E Tests (${{ matrix.bucket }})
+    needs: [ build, check-build-and-test-required, prepare-e2e-buckets ]
+    if: needs.check-build-and-test-required.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare-e2e-buckets.outputs.matrix) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
 
       - name: Setup e2e cluster
         uses: ./.github/actions/setup-e2e-cluster
         with:
+          feature_config: mokka
           package_version: ${{ needs.build.outputs.package_version }}
-
-      - name: Delete restored cache
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh cache delete "images-${{ github.sha }}" --repo ${{ github.repository }}
 
       - name: Install KAI-scheduler
         env:
           PACKAGE_VERSION: ${{ needs.build.outputs.package_version }}
         run: |
           helm upgrade -i kai-scheduler /mnt/images/kai-scheduler-$PACKAGE_VERSION.tgz -n kai-scheduler --create-namespace \
-            --set "global.gpuSharing=true" --set "global.registry=localhost:30100" --debug --wait
-          kubectl create clusterrole pods-patcher --verb=patch --resource=pods
-          kubectl create rolebinding fake-status-updater --clusterrole=pods-patcher --serviceaccount=gpu-operator:status-updater -n kai-resource-reservation
+            --set binder.runtimeClassName=nvidia \
+            --set "global.gpuSharing=true" --set "global.registry=localhost:30100" --set "prometheus.enabled=true" --debug --wait
 
       - name: Run e2e tests
+        env:
+          E2E_PACKAGES: ${{ matrix.packages }}
+          E2E_REPORT: e2e-report-${{ matrix.bucket }}.json
+          E2E_SEED: ${{ matrix.seed }}
         run: |
-          ginkgo -r --keep-going --randomize-all --randomize-suites --trace -vv --label-filter '!autoscale && !scale && !upgrade' --output-dir=. --json-report=e2e-report.json ./test/e2e/suites
-          echo ""
+          read -r -a packages <<< "$E2E_PACKAGES"
+          go tool ginkgo -r --keep-going --randomize-all --randomize-suites --seed="$E2E_SEED" --trace -vv --label-filter '!autoscale && !scale && !upgrade && !gitops && !nightly' --output-dir=. --json-report="$E2E_REPORT" "${packages[@]}"
+
+      - name: Report skipped tests
+        if: always()
+        env:
+          E2E_REPORT: e2e-report-${{ matrix.bucket }}.json
+        run: |
           echo "=== Skipped Tests ==="
-          jq -r '.[].SpecReports[] | select(.State == "skipped") | ([.ContainerHierarchyTexts[], .LeafNodeText] | join(" > "))' e2e-report.json 2>/dev/null || echo "No skipped tests found"
+          if [[ ! -f "$E2E_REPORT" ]]; then
+            echo "No E2E report was produced"
+            exit 0
+          fi
+          jq -r '.[].SpecReports[] | select(.State == "skipped") | ([.ContainerHierarchyTexts[], .LeafNodeText] | join(" > "))' "$E2E_REPORT"
+
+      - name: Upload E2E report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-report-${{ matrix.bucket }}
+          path: e2e-report-${{ matrix.bucket }}.json
+          if-no-files-found: warn
 
       - name: Uninstall KAI-scheduler
+        if: always()
         run: |
+          if ! kubectl cluster-info >/dev/null 2>&1; then
+            echo "The cluster is unavailable; the Kind post-step will remove any remaining resources."
+            exit 0
+          fi
+          if ! helm status kai-scheduler -n kai-scheduler >/dev/null 2>&1; then
+            echo "KAI-scheduler is not installed; the Kind post-step will remove the cluster."
+            exit 0
+          fi
+
           helm uninstall kai-scheduler -n kai-scheduler
           echo "Waiting up to 60 seconds for pods to terminate..."
-          EXCLUDED_PODS="prometheus"
+          if ! kubectl get namespace kai-scheduler >/dev/null 2>&1; then
+            exit 0
+          fi
           for i in {1..12}; do
-            EXCLUDE_PATTERN=$(echo "$EXCLUDED_PODS" | tr ' ' '|')
-            NON_TERM=$(kubectl get pods -n kai-scheduler --no-headers 2>/dev/null | grep -v Terminating | grep -vE "$EXCLUDE_PATTERN" | wc -l)
+            NON_TERM=$(kubectl get pods -n kai-scheduler --no-headers | awk '!/Terminating/ && !/prometheus/ { count++ } END { print count + 0 }')
             if [ "$NON_TERM" -eq 0 ]; then
-              echo "Only Terminating pods remain or no pods left (excluding: $EXCLUDED_PODS). Safe to proceed."
+              echo "Only Terminating pods remain or no pods are left. Safe to proceed."
               exit 0
             fi
-            echo "Found $NON_TERM non-terminating pods (excluding: $EXCLUDED_PODS)... waiting (attempt $i/12)"
+            echo "Found $NON_TERM non-terminating pods... waiting (attempt $i/12)"
             sleep 5
           done
           echo "Pods did not terminate within 60 seconds. Uninstall incomplete."
           exit 1
+
+  e2e-mokka:
+    name: E2E on Mokka
+    needs: build
+    uses: ./.github/workflows/e2e-mokka.yaml
+    with:
+      package_version: ${{ needs.build.outputs.package_version }}
 
   e2e-upgrade-tests:
     name: Run E2E Upgrade Tests
@@ -248,7 +421,7 @@ jobs:
       actions: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Resolve upgrade-from version
         id: resolve_version
@@ -257,7 +430,7 @@ jobs:
         run: |
           TARGET_BRANCH="${{ github.base_ref }}"
           if [[ "$TARGET_BRANCH" =~ v([0-9]+)\.([0-9]+) ]]; then
-            # Version branch: upgrade from the latest release of the previous minor
+            # Version branch: upgrade from the latest published release of the previous minor
             MAJOR="${BASH_REMATCH[1]}"
             MINOR="${BASH_REMATCH[2]}"
             if [ "$MINOR" -eq 0 ]; then
@@ -266,20 +439,36 @@ jobs:
               exit 0
             fi
             PREV_MINOR="${MAJOR}.$((MINOR - 1))"
-            UPGRADE_FROM=$(gh release list --limit 200 --json tagName -q '.[].tagName' | grep -E "^v${PREV_MINOR}\.[0-9]+$" | sort -V | tail -1)
-            if [ -z "$UPGRADE_FROM" ]; then
+            CANDIDATES=$(gh release list --limit 200 --json tagName -q '.[].tagName' | grep -E "^v${PREV_MINOR}\.[0-9]+$" | sort -rV)
+            if [ -z "$CANDIDATES" ]; then
               echo "No release found for v${PREV_MINOR}.x. Skipping upgrade tests."
               echo "skip=true" >> $GITHUB_OUTPUT
               exit 0
             fi
           else
-            # Main branch: upgrade from the latest release
-            UPGRADE_FROM=$(gh release list --limit 200 --json tagName -q '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
-            if [ -z "$UPGRADE_FROM" ]; then
+            # Main branch: upgrade from the latest published release
+            CANDIDATES=$(gh release list --limit 200 --json tagName -q '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -rV)
+            if [ -z "$CANDIDATES" ]; then
               echo "No releases found. Skipping upgrade tests."
               echo "skip=true" >> $GITHUB_OUTPUT
               exit 0
             fi
+          fi
+
+          UPGRADE_FROM=""
+          while IFS= read -r CANDIDATE; do
+            echo "Checking whether chart $CANDIDATE is published to ghcr..."
+            if helm show chart "oci://ghcr.io/kai-scheduler/kai-scheduler/kai-scheduler" --version "$CANDIDATE" >/dev/null 2>&1; then
+              UPGRADE_FROM="$CANDIDATE"
+              break
+            fi
+            echo "Chart for $CANDIDATE not yet available in ghcr, trying the next candidate..."
+          done <<< "$CANDIDATES"
+
+          if [ -z "$UPGRADE_FROM" ]; then
+            echo "No candidate release has a published chart yet (release workflow may still be running). Skipping upgrade tests."
+            echo "skip=true" >> $GITHUB_OUTPUT
+            exit 0
           fi
 
           echo "Upgrading from $UPGRADE_FROM"
@@ -290,6 +479,7 @@ jobs:
         if: steps.resolve_version.outputs.skip != 'true'
         uses: ./.github/actions/setup-e2e-cluster
         with:
+          feature_config: mokka
           package_version: ${{ needs.build.outputs.package_version }}
 
       - name: Install previous version of KAI-scheduler
@@ -300,15 +490,139 @@ jobs:
           echo "Installing kai-scheduler $UPGRADE_FROM_VERSION from OCI registry..."
           helm upgrade -i kai-scheduler oci://ghcr.io/kai-scheduler/kai-scheduler/kai-scheduler -n kai-scheduler --create-namespace \
             --set "global.gpuSharing=true" --wait --version "$UPGRADE_FROM_VERSION"
-          kubectl create clusterrole pods-patcher --verb=patch --resource=pods
-          kubectl create rolebinding fake-status-updater --clusterrole=pods-patcher --serviceaccount=gpu-operator:status-updater -n kai-resource-reservation
 
       - name: Run upgrade e2e tests
         if: steps.resolve_version.outputs.skip != 'true'
         env:
           UPGRADE_CHART_PATH: /mnt/images/kai-scheduler-${{ needs.build.outputs.package_version }}.tgz
         run: |
-          ginkgo -r --keep-going --trace -vv --label-filter 'upgrade' --output-dir=. --json-report=e2e-upgrade-report.json ./test/e2e/suites/upgrade
+          go tool ginkgo -r --keep-going --trace -vv --label-filter 'upgrade' --output-dir=. --json-report=e2e-upgrade-report.json ./test/e2e/suites/upgrade
+
+  e2e-gitops-tests:
+    name: Run E2E GitOps Tests
+    needs: [ build, check-build-and-test-required ]
+    if: needs.check-build-and-test-required.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup e2e cluster
+        uses: ./.github/actions/setup-e2e-cluster
+        with:
+          feature_config: mokka
+          package_version: ${{ needs.build.outputs.package_version }}
+
+      - name: Install ArgoCD and in-cluster chart repo
+        env:
+          PACKAGE_VERSION: ${{ needs.build.outputs.package_version }}
+        run: |
+          ./hack/setup-gitops-e2e.sh --chart-tgz /mnt/images/kai-scheduler-$PACKAGE_VERSION.tgz
+
+      - name: Run gitops e2e tests
+        env:
+          GITOPS_CHART_VERSION: ${{ needs.build.outputs.package_version }}
+          # CI images are pushed to the in-cluster registry by setup-e2e-cluster
+          GITOPS_KAI_REGISTRY: localhost:30100
+        run: |
+          go tool ginkgo -r --keep-going --trace -vv --label-filter 'gitops' --output-dir=. --json-report=e2e-gitops-report.json ./test/e2e/suites/gitops
+
+  e2e-gate:
+    name: Run E2E Tests
+    needs:
+      - check-build-and-test-required
+      - build
+      - prepare-e2e-buckets
+      - e2e-tests
+      - e2e-mokka
+      - e2e-upgrade-tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Check E2E results
+        env:
+          CHECK_RESULT: ${{ needs.check-build-and-test-required.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          CODE_REQUIRED: ${{ needs.check-build-and-test-required.outputs.code }}
+          PREPARE_RESULT: ${{ needs.prepare-e2e-buckets.result }}
+          MOKKA_RESULT: ${{ needs.e2e-mokka.result }}
+          MAIN_RESULT: ${{ needs.e2e-tests.result }}
+          UPGRADE_RESULT: ${{ needs.e2e-upgrade-tests.result }}
+        run: |
+          if [[ "$CHECK_RESULT" != "success" ]]; then
+            echo "The change-detection job did not succeed."
+            exit 1
+          fi
+          if [[ "$CODE_REQUIRED" == "false" ]]; then
+            echo "E2E tests are not required for this documentation-only change."
+            exit 0
+          fi
+          if [[ "$CODE_REQUIRED" != "true" ]]; then
+            echo "The change-detection job returned an unexpected code result: $CODE_REQUIRED"
+            exit 1
+          fi
+
+          failures=0
+          results=(
+            "Build:$BUILD_RESULT"
+            "Prepare E2E Buckets:$PREPARE_RESULT"
+            "E2E on Mokka:$MOKKA_RESULT"
+            "Main E2E Buckets:$MAIN_RESULT"
+            "Upgrade E2E:$UPGRADE_RESULT"
+          )
+          for result_entry in "${results[@]}"; do
+            job_name=${result_entry%%:*}
+            job_result=${result_entry#*:}
+            if [[ "$job_result" != "success" ]]; then
+              echo "$job_name did not succeed: $job_result"
+              failures=$((failures + 1))
+            fi
+          done
+
+          if [[ "$failures" -ne 0 ]]; then
+            exit 1
+          fi
+          echo "All E2E jobs passed."
+
+      - name: Set up Go
+        if: needs.e2e-tests.result == 'success'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Download bucket reports
+        if: needs.e2e-tests.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: e2e-report-bucket-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/e2e-reports
+
+      - name: Verify every planned E2E package ran and passed
+        if: needs.e2e-tests.result == 'success'
+        env:
+          PLANNED_PACKAGES: ${{ needs.prepare-e2e-buckets.outputs.packages }}
+        run: go run ./hack/e2ebuckets verify --packages "$PLANNED_PACKAGES" --reports-dir "$RUNNER_TEMP/e2e-reports"
+
+  cleanup-images-cache:
+    name: Cleanup Images Cache
+    needs: [ e2e-tests, e2e-mokka, e2e-upgrade-tests, e2e-gitops-tests, check-build-and-test-required ]
+    # No always(): a failed e2e job must keep the cache so "Re-run failed
+    # jobs" can restore images; stale entries fall to GitHub cache eviction.
+    if: success() && needs.check-build-and-test-required.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Delete images cache
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache delete "images-${{ github.sha }}" --repo ${{ github.repository }}
 
   fossa-validate:
     needs: [ build, check-build-and-test-required ]
@@ -321,10 +635,10 @@ jobs:
       FOSSA_API_KEY: 577e3d21c48454822ae8ea496209a505 # This is a push-only token that is safe to be exposed.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Run FOSSA analysis and validate status
-        uses: fossa-contrib/fossa-action@v3.0.1
+        uses: fossa-contrib/fossa-action@v4.0.0
         with:
           fossa-api-key: ${{ env.FOSSA_API_KEY }}
           skip-test: false

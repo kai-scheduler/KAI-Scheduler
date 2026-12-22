@@ -18,9 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 
-	schedulingv2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
-	schedulingv2alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2alpha2"
-	commonconstants "github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
@@ -32,6 +29,9 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	commonconstants "github.com/kai-scheduler/api/constants"
+	schedulingv2 "github.com/kai-scheduler/api/scheduling/v2"
+	schedulingv2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 var _ = Describe("PodAccumulatedScenarioBuilder", func() {
@@ -107,7 +107,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 
 		It("returns scenario with all tasks in single groups when minAvailable is amount of pods", func() {
 			for _, podGroupInfo := range ssn.ClusterInfo.PodGroupInfos {
-				podGroupInfo.GetSubGroups()[podgroup_info.DefaultSubGroup].SetMinAvailable(int32(len(podGroupInfo.GetAllPodsMap())))
+				podGroupInfo.GetAllPodSets()[podgroup_info.DefaultSubGroup].SetMinAvailable(int32(len(podGroupInfo.GetAllPodsMap())))
 				podGroupInfo.PodGroup.Spec.MinMember = ptr.To(int32(len(podGroupInfo.GetAllPodsMap())))
 			}
 			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, []*podgroup_info.PodGroupInfo{},
@@ -133,7 +133,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 		It("returns scenarios that have the same recorded victims", func() {
 			ssn, _ = initializeSession(3, 2)
 			for _, podGroupInfo := range ssn.ClusterInfo.PodGroupInfos {
-				podGroupInfo.GetSubGroups()[podgroup_info.DefaultSubGroup].SetMinAvailable(int32(len(podGroupInfo.GetAllPodsMap())))
+				podGroupInfo.GetAllPodSets()[podgroup_info.DefaultSubGroup].SetMinAvailable(int32(len(podGroupInfo.GetAllPodsMap())))
 				podGroupInfo.PodGroup.Spec.MinMember = ptr.To(int32(len(podGroupInfo.GetAllPodsMap())))
 			}
 			submitQueue := createQueue("team-a")
@@ -167,7 +167,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 		It("returns scenarios that have correct number of potential victims", func() {
 			ssn, _ = initializeSession(3, 2)
 			for _, podGroupInfo := range ssn.ClusterInfo.PodGroupInfos {
-				podGroupInfo.GetSubGroups()[podgroup_info.DefaultSubGroup].SetMinAvailable(int32(len(podGroupInfo.GetAllPodsMap())))
+				podGroupInfo.GetAllPodSets()[podgroup_info.DefaultSubGroup].SetMinAvailable(int32(len(podGroupInfo.GetAllPodsMap())))
 				podGroupInfo.PodGroup.Spec.MinMember = ptr.To(int32(len(podGroupInfo.GetAllPodsMap())))
 			}
 			submitQueue := createQueue("team-a")
@@ -206,7 +206,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 			ssn, _ = initializeSession(1, 3)
 			minAvailable := 1
 			for _, podGroupInfo := range ssn.ClusterInfo.PodGroupInfos {
-				podGroupInfo.GetSubGroups()[podgroup_info.DefaultSubGroup].SetMinAvailable(int32(minAvailable))
+				podGroupInfo.GetAllPodSets()[podgroup_info.DefaultSubGroup].SetMinAvailable(int32(minAvailable))
 				podGroupInfo.PodGroup.Spec.MinMember = ptr.To(int32(minAvailable))
 			}
 			submitQueue := createQueue("team-a")
@@ -247,7 +247,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 			ssn, _ = initializeSession(1, 4)
 			minAvailable := 2
 			for _, podGroupInfo := range ssn.ClusterInfo.PodGroupInfos {
-				podGroupInfo.GetSubGroups()[podgroup_info.DefaultSubGroup].SetMinAvailable(int32(minAvailable))
+				podGroupInfo.GetAllPodSets()[podgroup_info.DefaultSubGroup].SetMinAvailable(int32(minAvailable))
 				podGroupInfo.PodGroup.Spec.MinMember = ptr.To(int32(minAvailable))
 			}
 			submitQueue := createQueue("team-a")
@@ -284,6 +284,24 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 			Expect(numberOfGeneratedScenarios).To(Equal(len(potentialVictimsPerScenario)))
 		})
 	})
+
+	Context("preemptor with no tasks to allocate - nil scenario", func() {
+		BeforeEach(func() {
+			ssn, _ = initializeSession(0, 0)
+			submitQueue := createQueue("team-a")
+			ssn.ClusterInfo.Queues[submitQueue.UID] = submitQueue
+			// Running tasks are not allocatable, so the job has no tasks to allocate.
+			reclaimerJob, _ = createJobWithTasks(1, 1, "team-a", v1.PodRunning, []v1.ResourceRequirements{})
+			recordedVictimsJobs := []*podgroup_info.PodGroupInfo{}
+			victimsQueue := utils.GetVictimsQueue(ssn, nil)
+
+			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes)
+		})
+		It("does not panic and yields no scenario", func() {
+			Expect(scenarioBuilder.GetValidScenario()).To(BeNil())
+			Expect(scenarioBuilder.GetNextScenario()).To(BeNil())
+		})
+	})
 })
 
 func initializeSession(jobsCount, tasksPerJob int) (*framework.Session, []*pod_info.PodInfo) {
@@ -310,7 +328,7 @@ func initializeSession(jobsCount, tasksPerJob int) (*framework.Session, []*pod_i
 		queueName := fmt.Sprintf("team-%d", jobID)
 		newJob, jobTasks := createJobWithTasks(tasksPerJob, jobID, queueName, v1.PodRunning, []v1.ResourceRequirements{requireOneGPU()})
 		jobs = append(jobs, newJob)
-		allocatedVector := newJob.Allocated.ToVector(vectorMap)
+		allocatedVector := newJob.AllocatedVector.Clone()
 		node.AllocatableVector.Add(allocatedVector)
 		node.IdleVector.Add(allocatedVector)
 		_ = node.AddTasksToNode(jobTasks, map[common_info.PodID]*pod_info.PodInfo{})
@@ -362,7 +380,8 @@ func createJobWithTasks(
 	jobTasks := []*pod_info.PodInfo{}
 
 	namespace := "kai-" + queueName
-	jobUID := strconv.Itoa(jobID)
+	jobName := fmt.Sprintf("job%d", jobID)
+	jobUID := common_info.NewPodGroupID(namespace, jobName)
 
 	for taskID := 0; taskID < tasksPerJob; taskID++ {
 		taskNum := jobID*tasksPerJob + taskID
@@ -370,15 +389,15 @@ func createJobWithTasks(
 			buildPod(
 				strconv.Itoa(taskNum),
 				fmt.Sprintf("pod-%d", taskNum),
-				namespace, jobUID, tasksStatus,
+				namespace, jobName, tasksStatus,
 				podResources,
-			), nil, resource_info.NewResourceVectorMap()))
+			), resource_info.NewResourceVectorMap()))
 	}
 
-	newJob := podgroup_info.NewPodGroupInfo(common_info.PodGroupID(strconv.Itoa(jobID)), jobTasks...)
+	newJob := podgroup_info.NewPodGroupInfo(jobUID, jobTasks...)
 	newJob.SetPodGroup(&schedulingv2alpha2.PodGroup{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      fmt.Sprintf("job%d", jobID),
+			Name:      jobName,
 			Namespace: namespace,
 			UID:       types.UID(jobUID),
 		},

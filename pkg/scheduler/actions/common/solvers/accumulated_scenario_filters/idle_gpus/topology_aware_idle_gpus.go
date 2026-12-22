@@ -81,7 +81,7 @@ func (taf *TopologyAwareIdleGpus) updateDomainCapacityWithVictims(scenario *scen
 
 func (taf *TopologyAwareIdleGpus) applyVictimTasks(victimTasks []*pod_info.PodInfo) {
 	iterateNewVictims(victimTasks, taf.processedVictims, func(victimTask *pod_info.PodInfo) {
-		freedGpus := victimTask.AcceptedResource.GPUs() + float64(victimTask.AcceptedResource.GetDraGpusCount())
+		freedGpus := victimTask.AcceptedGpuRequirement.GetGpusQuota()
 		if domains, ok := taf.nodeToTopologyDomains[victimTask.NodeName]; ok {
 			for _, domainKey := range domains {
 				taf.domainCapacity[domainKey] += freedGpus
@@ -191,7 +191,7 @@ func getSubgroupsWithRequiredConstraints(
 	if jobSubGroup.GetTopologyConstraint() != nil && len(jobSubGroup.GetTopologyConstraint().RequiredLevel) > 0 {
 		out = append(out, jobSubGroup)
 	}
-	for _, childGroup := range jobSubGroup.GetChildGroups() {
+	for _, childGroup := range jobSubGroup.GetDirectSubgroupsSets() {
 		out = getSubgroupsWithRequiredConstraints(childGroup, out)
 	}
 	return out
@@ -204,6 +204,10 @@ func buildDomainCapacity(
 	domainCapacity := make(map[TopologyDomainKey]float64)
 	nodeToTopologyDomains := make(map[string][]TopologyDomainKey)
 
+	// Constraint level strings are already resolved to canonical node label keys at snapshot time
+	// (see PodGroupInfo.ResolveTopologyAliases), so RequiredLevel can be used directly as a node
+	// label key below without any alias handling here.
+	//
 	// Deduplicate constraint keys across subgroups so each node's GPUs are counted once per domain.
 	constraintKeys := make(map[constraintGroupKey]bool)
 	for _, subgroup := range subgroupsWithRequired {
@@ -248,13 +252,11 @@ func buildDomainCapacity(
 }
 
 func sumGpuRequirements(subgroup *subgroup_info.SubGroupSet) float64 {
-	podSets := subgroup.GetAllPodSets()
+	podSets := subgroup.GetDescendantPodSets()
 	totalGpusNeeded := 0.0
 	for _, podSet := range podSets {
 		for _, task := range podSet.GetPodInfos() {
-			if task.ResReq != nil {
-				totalGpusNeeded += task.ResReq.GPUs() + float64(task.ResReq.GetDraGpusCount())
-			}
+			totalGpusNeeded += task.GpuRequirement.GetGpusQuota()
 		}
 	}
 	return totalGpusNeeded

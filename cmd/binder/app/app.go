@@ -5,8 +5,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
@@ -14,7 +12,6 @@ import (
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 	"k8s.io/client-go/rest"
 
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/informers"
@@ -25,14 +22,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	schedulingv1alpha2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v1alpha2"
-	draversionawareclient "github.com/kai-scheduler/KAI-scheduler/pkg/common/resources/dra_version_aware_client"
+	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	draversionawareclient "github.com/kai-scheduler/api/utilities/resources/dra_version_aware_client"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding/resourcereservation"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/controllers"
+	bindermetrics "github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/common/constants"
 )
 
 var (
@@ -62,6 +60,8 @@ func New(options *Options, config *rest.Config) (*App, error) {
 	config.QPS = float32(options.QPS)
 	config.Burst = options.Burst
 
+	bindermetrics.InitMetrics(options.MetricsNamespace)
+
 	mgr, err := ctrl.NewManager(config, ctrl.Options{
 		Scheme: scheme,
 		Metrics: server.Options{
@@ -87,7 +87,7 @@ func New(options *Options, config *rest.Config) (*App, error) {
 		return nil, err
 	}
 
-	if err := createIndexesForResourceReservation(mgr); err != nil {
+	if err := resourcereservation.RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return nil, err
 	}
 
@@ -105,21 +105,19 @@ func New(options *Options, config *rest.Config) (*App, error) {
 	kubeClient := draversionawareclient.NewDRAAwareClient(kubernetes.NewForConfigOrDie(config))
 	informerFactory := informers.NewSharedInformerFactory(kubeClient, 0)
 
-	// Deserialize pod resources if provided
-	var podResources *corev1.ResourceRequirements
-	if options.ResourceReservationPodResourcesJSON != "" {
-		podResources = &corev1.ResourceRequirements{}
-		if err := json.Unmarshal([]byte(options.ResourceReservationPodResourcesJSON), podResources); err != nil {
-			setupLog.Error(err, "failed to unmarshal resource reservation pod resources")
-			return nil, fmt.Errorf("failed to unmarshal resource reservation pod resources: %w", err)
-		}
+	if err := featuregates.SetDRAFeatureGate(kubeClient.Discovery()); err != nil {
+		setupLog.Error(err, "unable to determine dynamic resource allocation availability")
+		return nil, err
 	}
 
 	rrs := resourcereservation.NewService(options.FakeGPUNodes, clientWithWatch, options.ResourceReservationPodImage,
 		time.Duration(options.ResourceReservationAllocationTimeout)*time.Second,
 		options.ResourceReservationNamespace, options.ResourceReservationServiceAccount,
 		options.ResourceReservationAppLabel, options.ScalingPodNamespace, options.RuntimeClassName,
-		podResources)
+		options.ResourceReservationPodResources.Value,
+		options.ResourceReservationPodSecurityContext.Value,
+		options.ResourceReservationContainerSecurityContext.Value,
+		options.FIPSOnly)
 
 	reconcilerParams := &controllers.ReconcilerParams{
 		MaxConcurrentReconciles:     options.MaxConcurrentReconciles,
@@ -149,10 +147,11 @@ func (app *App) RegisterPlugins(plugins *plugins.BinderPlugins) {
 func (app *App) Run(ctx context.Context) error {
 	var err error
 	go func() {
-		app.manager.GetCache().WaitForCacheSync(context.Background())
+		if !app.manager.GetCache().WaitForCacheSync(ctx) {
+			return
+		}
 		setupLog.Info("syncing resource reservation")
-		err := app.rrs.Sync(context.Background())
-		if err != nil {
+		if err := app.rrs.Sync(ctx); err != nil && ctx.Err() == nil {
 			setupLog.Error(err, "unable to sync resource reservation")
 			panic(err)
 		}
@@ -168,7 +167,7 @@ func (app *App) Run(ctx context.Context) error {
 		return err
 	}
 
-	binder := binding.NewBinder(app.Client, app.rrs, app.plugins)
+	binder := binding.NewBinder(app.Client, app.manager.GetAPIReader(), app.rrs, app.plugins)
 
 	app.InformerFactory.Start(ctx.Done())
 	app.InformerFactory.WaitForCacheSync(ctx.Done())
@@ -187,41 +186,5 @@ func (app *App) Run(ctx context.Context) error {
 		setupLog.Error(err, "problem running manager")
 		return err
 	}
-	return nil
-}
-
-func createIndexesForResourceReservation(mgr manager.Manager) error {
-	if err := mgr.GetFieldIndexer().IndexField(
-		context.Background(), &corev1.Pod{}, "spec.nodeName",
-		func(obj client.Object) []string {
-			nodeName := obj.(*corev1.Pod).Spec.NodeName
-			if nodeName == "" {
-				return nil
-			}
-			return []string{nodeName}
-		},
-	); err != nil {
-		setupLog.Error(err, "failed to create index for spec.nodeName")
-		return err
-	}
-
-	if err := mgr.GetFieldIndexer().IndexField(
-		context.Background(), &corev1.Pod{}, fmt.Sprintf("metadata.labels.%s", constants.GPUGroup),
-		func(obj client.Object) []string {
-			labels := obj.(*corev1.Pod).Labels
-			if labels == nil {
-				return nil
-			}
-			gpuGroup, found := labels[constants.GPUGroup]
-			if !found {
-				return nil
-			}
-			return []string{gpuGroup}
-		},
-	); err != nil {
-		setupLog.Error(err, "failed to create index for spec.nodeName")
-		return err
-	}
-
 	return nil
 }

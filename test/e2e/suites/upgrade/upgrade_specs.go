@@ -8,19 +8,20 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	v2 "github.com/kai-scheduler/KAI-scheduler/pkg/apis/scheduling/v2"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/constant/labels"
 	testcontext "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/context"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/resources/rd/queue"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/utils"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/wait"
+	v2 "github.com/kai-scheduler/api/scheduling/v2"
 )
 
 func DescribeUpgradeSpecs() bool {
@@ -59,14 +60,28 @@ func DescribeUpgradeSpecs() bool {
 		})
 
 		It("should upgrade KAI scheduler via helm", func(ctx context.Context) {
+			By("Recording the pre-upgrade kai-config generation")
+			preUpgradeGeneration := wait.GetKAIConfigGeneration(ctx, testCtx.ControllerClient)
+
 			By("Running helm upgrade to the new version")
 			upgradeKAIScheduler(upgradeChartPath)
 
+			// The post-upgrade hook Job applies the new kai-config and completes
+			// within the helm invocation (Helm waits for hook Jobs). The operator
+			// then reconciles the new spec, rolling each operand in place, which
+			// can exceed the default 2-minute status timeout. The generation guard
+			// below ensures the OK status checked afterwards reflects the new spec
+			// rather than a leftover from the previous installation.
+			const upgradeStatusTimeout = 5 * time.Minute
+
+			By("Waiting for the post-upgrade hook to apply the new kai-config")
+			wait.ForKAIConfigGenerationAfter(ctx, testCtx.ControllerClient, preUpgradeGeneration, upgradeStatusTimeout)
+
 			By("Waiting for KAI config to report healthy status")
-			wait.ForKAIConfigStatusOK(ctx, testCtx.ControllerClient)
+			wait.ForKAIConfigStatusOKWithTimeout(ctx, testCtx.ControllerClient, upgradeStatusTimeout)
 
 			By("Waiting for default scheduling shard to report healthy status")
-			wait.ForSchedulingShardStatusOK(ctx, testCtx.ControllerClient, "default")
+			wait.ForSchedulingShardStatusOKWithTimeout(ctx, testCtx.ControllerClient, "default", upgradeStatusTimeout)
 		})
 
 		It("should keep pre-upgrade workload running after upgrade", func(ctx context.Context) {

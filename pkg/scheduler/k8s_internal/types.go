@@ -20,7 +20,7 @@ type NodeFilter interface {
 
 type NodePreFilter interface {
 	PreFilter(ctx context.Context,
-		cycleState ksf.CycleState, pod *v1.Pod, nodes []ksf.NodeInfo) (*k8sframework.PreFilterResult, *ksf.Status)
+		cycleState ksf.CycleState, pod *v1.Pod, nodes []ksf.NodeInfo) (*ksf.PreFilterResult, *ksf.Status)
 }
 
 type NodeScorer interface {
@@ -51,8 +51,12 @@ type PredicateName string
 type SessionPredicates map[PredicateName]SessionPredicate
 
 type SessionScoreFns struct {
-	PrePodAffinity PreScoreFn
-	PodAffinity    ScorePredicate
+	PrePodAffinity     PreScoreFn
+	PodAffinity        ScorePredicate
+	PreNodeAffinity    PreScoreFn
+	NodeAffinity       ScorePredicate
+	PreTaintToleration PreScoreFn
+	TaintToleration    ScorePredicate
 }
 
 type SessionStateProvider interface {

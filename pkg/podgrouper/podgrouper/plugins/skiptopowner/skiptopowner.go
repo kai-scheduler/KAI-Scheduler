@@ -16,20 +16,24 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/defaultgrouper"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/grouper"
+	"github.com/kai-scheduler/api/podgrouper/constants"
 )
 
+// GrouperResolver resolves the grouper handling a GVK, or nil when none matches.
+type GrouperResolver func(gvk metav1.GroupVersionKind) grouper.Grouper
+
 type skipTopOwnerGrouper struct {
-	client        client.Client
-	defaultPlugin *defaultgrouper.DefaultGrouper
-	customPlugins map[metav1.GroupVersionKind]grouper.Grouper
+	client         client.Client
+	defaultPlugin  *defaultgrouper.DefaultGrouper
+	resolveGrouper GrouperResolver
 }
 
 func NewSkipTopOwnerGrouper(client client.Client, defaultGrouper *defaultgrouper.DefaultGrouper,
-	customPlugins map[metav1.GroupVersionKind]grouper.Grouper) *skipTopOwnerGrouper {
+	resolveGrouper GrouperResolver) *skipTopOwnerGrouper {
 	return &skipTopOwnerGrouper{
-		client:        client,
-		defaultPlugin: defaultGrouper,
-		customPlugins: customPlugins,
+		client:         client,
+		defaultPlugin:  defaultGrouper,
+		resolveGrouper: resolveGrouper,
 	}
 }
 
@@ -55,10 +59,49 @@ func (sk *skipTopOwnerGrouper) GetPodGroupMetadata(
 		return nil, fmt.Errorf("failed to get last owner: %w", err)
 	}
 
+	sk.applyDefaultsFromSkippedOwner(lastOwnerPartial, lastOwner, skippedOwner)
+
 	// propagate labels down chain
 	sk.propagateMetadataDownChain(lastOwner, skippedOwner)
 
 	return sk.getSupportedTypePGMetadata(lastOwner, pod, otherOwners[:len(otherOwners)-1]...)
+}
+
+func (sk *skipTopOwnerGrouper) applyDefaultsFromSkippedOwner(lastOwnerPartial *metav1.PartialObjectMetadata, lastOwner, skippedOwner *unstructured.Unstructured) {
+	if sk == nil || sk.defaultPlugin == nil || lastOwner == nil || skippedOwner == nil {
+		return
+	}
+
+	skippedGK := skippedOwner.GroupVersionKind().GroupKind()
+	priorityClassName, preemptibility, err := sk.defaultPlugin.ResolveDefaultsForKind(skippedGK)
+	if err != nil {
+		return
+	}
+
+	lastOwnerLabels := lastOwner.GetLabels()
+	if lastOwnerLabels == nil {
+		lastOwnerLabels = map[string]string{}
+	}
+	if _, exists := lastOwnerLabels[constants.PriorityLabelKey]; !exists && priorityClassName != "" {
+		lastOwnerLabels[constants.PriorityLabelKey] = priorityClassName
+	}
+	if _, exists := lastOwnerLabels[constants.PreemptibilityLabelKey]; !exists && preemptibility != "" {
+		lastOwnerLabels[constants.PreemptibilityLabelKey] = preemptibility
+	}
+	lastOwner.SetLabels(lastOwnerLabels)
+
+	if lastOwnerPartial == nil {
+		return
+	}
+	if lastOwnerPartial.Labels == nil {
+		lastOwnerPartial.Labels = map[string]string{}
+	}
+	if _, exists := lastOwnerPartial.Labels[constants.PriorityLabelKey]; !exists && priorityClassName != "" {
+		lastOwnerPartial.Labels[constants.PriorityLabelKey] = priorityClassName
+	}
+	if _, exists := lastOwnerPartial.Labels[constants.PreemptibilityLabelKey]; !exists && preemptibility != "" {
+		lastOwnerPartial.Labels[constants.PreemptibilityLabelKey] = preemptibility
+	}
 }
 
 func (*skipTopOwnerGrouper) propagateMetadataDownChain(lastOwner *unstructured.Unstructured, skippedOwner *unstructured.Unstructured) {
@@ -99,10 +142,14 @@ func (sk *skipTopOwnerGrouper) getSupportedTypePGMetadata(
 	lastOwner *unstructured.Unstructured, pod *v1.Pod, otherOwners ...*metav1.PartialObjectMetadata,
 ) (*podgroup.Metadata, error) {
 	ownerKind := metav1.GroupVersionKind(lastOwner.GroupVersionKind())
-	if grouper, found := sk.customPlugins[ownerKind]; found {
-		return grouper.GetPodGroupMetadata(lastOwner, pod, otherOwners...)
+	var plugin grouper.Grouper = sk.defaultPlugin
+	if sk.resolveGrouper != nil {
+		if resolved := sk.resolveGrouper(ownerKind); resolved != nil {
+			plugin = resolved
+		}
 	}
-	return sk.defaultPlugin.GetPodGroupMetadata(lastOwner, pod, otherOwners...)
+	// Attribute the result to the plugin of the last owner, not to the skip grouper.
+	return grouper.GetPodGroupMetadata(plugin, lastOwner, pod, otherOwners...)
 }
 
 func (sk *skipTopOwnerGrouper) getObjectInstance(objectRef *metav1.PartialObjectMetadata) (*unstructured.Unstructured, error) {
