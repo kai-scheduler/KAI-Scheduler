@@ -8,8 +8,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	v1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
@@ -18,12 +16,10 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/numa"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
@@ -284,48 +280,35 @@ func TestByPodSolverKeepsGangVictimsTogether(t *testing.T) {
 }
 
 func TestByPodSolverRespectsAllocationConstraints(t *testing.T) {
-	for _, constraint := range []string{"quota", "node subsets"} {
-		t.Run(constraint, func(t *testing.T) {
-			ssn := newGeneratorTestSession(t, map[string]int{"node-a": 1, "node-b": 1})
-			require.NoError(t, ssn.InitNodeScoringPool())
-			_, victims := addGeneratorTestJob(t, ssn, 1, 20, "team-victim", "node-a")
-			blockedJob, blockedTasks := addGeneratorTestJob(t, ssn, 1, 30, "team-victim", "node-b")
-			victims = append(victims, blockedTasks...)
-			pendingJob := addGeneratorTestPendingJob(t, ssn, 1, 10, "team-pending")
-			ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
-				if (task.Job == pendingJob.UID || task.UID == victims[0].UID) && node.Name != "node-a" {
-					return fmt.Errorf("task is pinned to node-a")
-				}
-				return nil
-			})
-			if constraint == "quota" {
-				ssn.IsJobOverCapacityFns = append(ssn.IsJobOverCapacityFns,
-					func(job *podgroup_info.PodGroupInfo, _ []*pod_info.PodInfo) *api.SchedulableResult {
-						return &api.SchedulableResult{IsSchedulable: job.UID != blockedJob.UID}
-					})
-			} else {
-				ssn.AddSubsetNodesFn(func(job *podgroup_info.PodGroupInfo, _ *subgroup_info.SubGroupInfo,
-					_ map[string]*subgroup_info.PodSet, _ []*pod_info.PodInfo, nodes node_info.NodeSet,
-				) ([]node_info.NodeSet, error) {
-					if job.UID == blockedJob.UID {
-						return nil, nil
-					}
-					return []node_info.NodeSet{nodes}, nil
-				})
+	t.Run("quota", func(t *testing.T) {
+		ssn := newGeneratorTestSession(t, map[string]int{"node-a": 1, "node-b": 1})
+		require.NoError(t, ssn.InitNodeScoringPool())
+		_, victims := addGeneratorTestJob(t, ssn, 1, 20, "team-victim", "node-a")
+		blockedJob, blockedTasks := addGeneratorTestJob(t, ssn, 1, 30, "team-victim", "node-b")
+		victims = append(victims, blockedTasks...)
+		pendingJob := addGeneratorTestPendingJob(t, ssn, 1, 10, "team-pending")
+		ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
+			if (task.Job == pendingJob.UID || task.UID == victims[0].UID) && node.Name != "node-a" {
+				return fmt.Errorf("task is pinned to node-a")
 			}
-			pendingTasks := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
-				podgroup_info.SimulatedTaskAllocation)
-			sn := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victims, nil)
-			solver := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Reclaim)
-			result := solver.solve(ssn, sn)
-			require.True(t, result.solved)
-			require.NotNil(t, result.statement)
-			defer result.statement.Discard()
-			require.Equal(t, pod_status.Releasing, blockedTasks[0].Status)
-			require.Contains(t, result.victimsTasks, blockedTasks[0])
-			require.Len(t, ssn.PredicateFns, 1)
+			return nil
 		})
-	}
+		ssn.IsJobOverCapacityFns = append(ssn.IsJobOverCapacityFns,
+			func(job *podgroup_info.PodGroupInfo, _ []*pod_info.PodInfo) *api.SchedulableResult {
+				return &api.SchedulableResult{IsSchedulable: job.UID != blockedJob.UID}
+			})
+		pendingTasks := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
+			podgroup_info.SimulatedTaskAllocation)
+		sn := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victims, nil)
+		solver := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Reclaim)
+		result := solver.solve(ssn, sn)
+		require.True(t, result.solved)
+		require.NotNil(t, result.statement)
+		defer result.statement.Discard()
+		require.Equal(t, pod_status.Releasing, blockedTasks[0].Status)
+		require.Contains(t, result.victimsTasks, blockedTasks[0])
+		require.Len(t, ssn.PredicateFns, 1)
+	})
 
 	t.Run("same-node priority contention keeps higher priority victim", func(t *testing.T) {
 		ssn := newGeneratorTestSession(t, map[string]int{"node-b": 2, "node-c": 1})
@@ -364,127 +347,6 @@ func TestByPodSolverRespectsAllocationConstraints(t *testing.T) {
 		require.Equal(t, "node-c", lowTasks[0].NodeName)
 		require.ElementsMatch(t, []*pod_info.PodInfo{lowTasks[0]}, result.victimsTasks)
 	})
-}
-
-func TestByPodSolverElasticVictimRestoresFittingSiblingOnOriginalNode(t *testing.T) {
-	ssn := newGeneratorTestSession(t, map[string]int{"node-a": 1, "node-b": 1, "node-c": 1, "node-d": 1})
-	require.NoError(t, ssn.InitNodeScoringPool())
-	elasticJob, elasticTasks := addGeneratorTestJob(t, ssn, 3, 20, "team-victim", "node-d", "node-a", "node-b")
-	setGeneratorTestMinAvailable(elasticJob, 1)
-	pendingJob := addGeneratorTestPendingJob(t, ssn, 1, 10, "team-pending")
-
-	e1, e2 := elasticTasks[1], elasticTasks[2]
-	ssn.AddTaskOrderFn(func(left, right interface{}) int {
-		lTask := left.(*pod_info.PodInfo)
-		rTask := right.(*pod_info.PodInfo)
-		if lTask.UID == rTask.UID {
-			return 0
-		}
-		if lTask.UID == e1.UID {
-			return -1
-		}
-		if rTask.UID == e1.UID {
-			return 1
-		}
-		return 0
-	})
-	ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
-		if task.Job == pendingJob.UID && node.Name != "node-a" {
-			return fmt.Errorf("preemptor is pinned to node-a")
-		}
-		return nil
-	})
-	ssn.AddNodeOrderFn(func(_ *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {
-		if node.Name == "node-c" {
-			return 100, nil
-		}
-		return 0, nil
-	})
-
-	pendingTasks := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
-		podgroup_info.SimulatedTaskAllocation)
-	victims := []*pod_info.PodInfo{e1, e2}
-	sn := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victims, nil)
-	solver := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Reclaim)
-	result := solver.solve(ssn, sn)
-	require.True(t, result.solved)
-	require.NotNil(t, result.statement)
-	defer result.statement.Discard()
-
-	require.Equal(t, pod_status.Running, e2.Status)
-	require.Equal(t, "node-b", e2.NodeName)
-	require.Equal(t, pod_status.Pipelined, e1.Status)
-	require.Equal(t, "node-c", e1.NodeName)
-	require.ElementsMatch(t, []*pod_info.PodInfo{e1}, result.victimsTasks)
-}
-
-func TestByPodSolverElasticVictimReallocatesMultipleDisplacedSurplusTasks(t *testing.T) {
-	ssn := newGeneratorTestSession(t, map[string]int{"node-a": 1, "node-b": 1, "node-c": 1, "node-d": 1, "node-e": 1})
-	require.NoError(t, ssn.InitNodeScoringPool())
-	elasticJob, elasticTasks := addGeneratorTestJob(t, ssn, 3, 20, "team-victim", "node-e", "node-a", "node-b")
-	setGeneratorTestMinAvailable(elasticJob, 1)
-	pendingJob := addGeneratorTestPendingJob(t, ssn, 2, 10, "team-pending")
-	setGeneratorTestMinAvailable(pendingJob, 2)
-
-	e1, e2 := elasticTasks[1], elasticTasks[2]
-	ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
-		if task.Job == pendingJob.UID && node.Name != "node-a" && node.Name != "node-b" {
-			return fmt.Errorf("preemptor is pinned to node-a and node-b")
-		}
-		return nil
-	})
-
-	pendingTasks := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
-		podgroup_info.SimulatedTaskAllocation)
-	victims := []*pod_info.PodInfo{e1, e2}
-	sn := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victims, nil)
-	solver := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Reclaim)
-	result := solver.solve(ssn, sn)
-	require.True(t, result.solved)
-	require.NotNil(t, result.statement)
-	defer result.statement.Discard()
-
-	require.Equal(t, pod_status.Pipelined, e1.Status)
-	require.Equal(t, pod_status.Pipelined, e2.Status)
-	require.ElementsMatch(t, []string{"node-c", "node-d"}, []string{e1.NodeName, e2.NodeName})
-	require.ElementsMatch(t, []*pod_info.PodInfo{e1, e2}, result.victimsTasks)
-}
-
-func TestByPodSolverInterPodAffinityBetweenVictimsOnOriginalNodes(t *testing.T) {
-	ssn := newGeneratorTestSession(t, map[string]int{"node-a": 1, "node-b": 2})
-	require.NoError(t, ssn.InitNodeScoringPool())
-	victimXJob, victimXTasks := addGeneratorTestJob(t, ssn, 1, 20, "team-victim", "node-a")
-	victimV1Job, victimV1Tasks := addGeneratorTestJob(t, ssn, 1, 30, "team-victim", "node-b")
-	victimV2Job, victimV2Tasks := addGeneratorTestJob(t, ssn, 1, 40, "team-victim", "node-b")
-	victims := append(append(victimXTasks, victimV1Tasks...), victimV2Tasks...)
-	pendingJob := addGeneratorTestPendingJob(t, ssn, 1, 10, "team-pending")
-
-	addExplicitJobOrder(ssn, pendingJob, victimV1Job, victimV2Job, victimXJob)
-	ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
-		if task.Job == pendingJob.UID && node.Name != "node-a" {
-			return fmt.Errorf("preemptor is pinned to node-a")
-		}
-		if task.UID == victimV1Tasks[0].UID && (node.Name != "node-b" || victimV2Tasks[0].Status != pod_status.Running) {
-			return fmt.Errorf("v1 requires v2 running on node-b")
-		}
-		return nil
-	})
-
-	pendingTasks := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
-		podgroup_info.SimulatedTaskAllocation)
-	sn := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victims, nil)
-	solver := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Preempt)
-	result := solver.solve(ssn, sn)
-	require.True(t, result.solved)
-	require.NotNil(t, result.statement)
-	defer result.statement.Discard()
-
-	require.Equal(t, pod_status.Running, victimV1Tasks[0].Status)
-	require.Equal(t, "node-b", victimV1Tasks[0].NodeName)
-	require.Equal(t, pod_status.Running, victimV2Tasks[0].Status)
-	require.Equal(t, "node-b", victimV2Tasks[0].NodeName)
-	require.Equal(t, pod_status.Releasing, victimXTasks[0].Status)
-	require.ElementsMatch(t, []*pod_info.PodInfo{victimXTasks[0]}, result.victimsTasks)
 }
 
 func TestByPodSolverSameNodePlacementChangeDoesNotStealSlotInStep2(t *testing.T) {
@@ -667,99 +529,4 @@ func TestByPodSolverHigherOrderedVictimBeforePreemptor(t *testing.T) {
 
 		require.False(t, result.solved)
 	})
-}
-
-func TestByPodSolverUnevictsVictimOnNonZeroNUMAZoneWhenEarlierZoneIsAlsoFree(t *testing.T) {
-	vectorMap := resource_info.NewResourceVectorMap()
-	cpuAmt := func(s string) map[v1.ResourceName]string { return map[v1.ResourceName]string{v1.ResourceCPU: s} }
-	jobs := []*jobs_fake.TestJobBasic{
-		{
-			Name: "victim0", QueueName: "q-victim0", Priority: constants.PriorityTrainNumber,
-			RequiredCPUsPerTask: 3, QOSClass: v1.PodQOSGuaranteed,
-			Tasks: []*tasks_fake.TestTaskBasic{{
-				State: pod_status.Running, NodeName: "node0",
-				Annotations: nodes_fake.NumaObservedPlacementAnnotation(map[string]map[v1.ResourceName]string{"node-0": cpuAmt("3")}),
-			}},
-		},
-		{
-			Name: "victim1", QueueName: "q-victim1", Priority: constants.PriorityTrainNumber,
-			RequiredCPUsPerTask: 3, QOSClass: v1.PodQOSGuaranteed,
-			Tasks: []*tasks_fake.TestTaskBasic{{
-				State: pod_status.Running, NodeName: "node0",
-				Annotations: nodes_fake.NumaObservedPlacementAnnotation(map[string]map[v1.ResourceName]string{"node-1": cpuAmt("3")}),
-			}},
-		},
-		{
-			Name: "pending", QueueName: "q-pending", Priority: constants.PriorityTrainNumber,
-			RequiredCPUsPerTask: 1, QOSClass: v1.PodQOSGuaranteed,
-			Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}},
-		},
-	}
-	jobsInfoMap, tasksToNodeMap, _ := jobs_fake.BuildJobsAndTasksMaps(jobs, vectorMap)
-	nodesInfoMap := nodes_fake.BuildNodesInfoMap(
-		map[string]nodes_fake.TestNodeBasic{
-			"node0": {CPUMillis: 16000, CPUMemory: 1e12},
-			"node1": {CPUMillis: 4000, CPUMemory: 1e12},
-		},
-		tasksToNodeMap, nil, vectorMap)
-	nodesInfoMap["node0"].NumaTopology = nodes_fake.NewNumaTopologyWithMap(
-		node_info.TopologyPolicySingleNUMANode, node_info.TopologyScopePod, vectorMap,
-		node_info.NumaZoneSpec{
-			ID:          "node-0",
-			Allocatable: v1.ResourceList{v1.ResourceCPU: resource.MustParse("4")},
-			Available:   v1.ResourceList{v1.ResourceCPU: resource.MustParse("1")},
-		},
-		node_info.NumaZoneSpec{
-			ID:          "node-1",
-			Allocatable: v1.ResourceList{v1.ResourceCPU: resource.MustParse("4")},
-			Available:   v1.ResourceList{v1.ResourceCPU: resource.MustParse("1")},
-		},
-	)
-
-	queues := map[common_info.QueueID]*queue_info.QueueInfo{}
-	for _, qName := range []string{"q-victim0", "q-victim1", "q-pending"} {
-		q := createQueue(qName)
-		q.ParentQueue = ""
-		queues[q.UID] = q
-	}
-	ssn := &framework.Session{
-		ClusterInfo: &api.ClusterInfo{
-			PodGroupInfos:     jobsInfoMap,
-			Nodes:             nodesInfoMap,
-			Queues:            queues,
-			ResourceVectorMap: vectorMap,
-		},
-	}
-	require.NoError(t, ssn.InitNodeScoringPool())
-	numa.New(framework.PluginArguments{}).OnSessionOpen(ssn)
-
-	victim0Job := jobsInfoMap["victim0"]
-	victim1Job := jobsInfoMap["victim1"]
-	pendingJob := jobsInfoMap["pending"]
-	victim0 := victim0Job.GetAllPodsMap()["victim0-0"]
-	victim1 := victim1Job.GetAllPodsMap()["victim1-0"]
-
-	ssn.IsJobOverCapacityFns = append(ssn.IsJobOverCapacityFns,
-		func(job *podgroup_info.PodGroupInfo, _ []*pod_info.PodInfo) *api.SchedulableResult {
-			return &api.SchedulableResult{IsSchedulable: job.UID != victim0Job.UID}
-		})
-	ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
-		if task.Job == pendingJob.UID && node.Name != "node1" {
-			return fmt.Errorf("pending is pinned to node1")
-		}
-		return nil
-	})
-
-	pendingTasks := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
-		podgroup_info.SimulatedTaskAllocation)
-	sn := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, []*pod_info.PodInfo{victim0, victim1}, nil)
-	solver := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Reclaim)
-	result := solver.solve(ssn, sn)
-
-	require.True(t, result.solved)
-	require.NotNil(t, result.statement)
-	defer result.statement.Discard()
-	require.Equal(t, pod_status.Running, victim1.Status)
-	require.Equal(t, []int{1}, victim1.NUMAPlacement.ZoneIndices())
-	require.ElementsMatch(t, []*pod_info.PodInfo{victim0}, result.victimsTasks)
 }

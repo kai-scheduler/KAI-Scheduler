@@ -567,7 +567,7 @@ func (s *Statement) ConvertAllAllocatedToPipelined(jobID common_info.PodGroupID)
 }
 
 func (s *Statement) clearOperations() {
-	s.operations = s.operations[:0]
+	s.operations = []Operation{}
 }
 
 func (s *Statement) Discard() {
