@@ -1,6 +1,6 @@
 kind: Added
 body: |-
-  Added an opt-in Pod Disruption Budget for podgroup-controller (`podgroupcontroller.podDisruptionBudget`, off by default). When enabled and podgroup-controller runs more than one replica (`operator.replicaCount`), the operator creates the PDB; remove any PDB you already manage on podgroup-controller first, since two PDBs on the same pods block evictions. `maxUnavailable` must be at least 1.
+  Add an optional PodDisruptionBudget for the podgroup-controller (`podgroupcontroller.podDisruptionBudget`, off by default).
 custom:
   Author: "sandeepvijayarao09"
   Issue: "3011"
