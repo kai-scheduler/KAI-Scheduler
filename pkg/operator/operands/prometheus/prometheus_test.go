@@ -549,7 +549,7 @@ var _ = Describe("prometheusForKAIConfig", func() {
 
 var _ = Describe("getStorageSpecForPrometheus", func() {
 	Context("when configuring persistent storage", func() {
-			It("should return nil when persistent storage is explicitly disabled", func(ctx context.Context) {
+		It("should return nil when persistent storage is explicitly disabled", func(ctx context.Context) {
 			config := &kaiprometheus.Prometheus{
 				EnablePersistentStorage: ptr.To(false),
 			}
