@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  Use non-pipelined queue usage when deciding whether quota or fair-share reclaim can evict already allocated pods.
+custom:
+  Author: "enoodle"
+  Issue: "2835"
