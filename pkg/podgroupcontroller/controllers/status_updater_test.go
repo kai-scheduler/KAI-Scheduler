@@ -753,7 +753,7 @@ func Test_handlePodGroupStatus(t *testing.T) {
 				&originalPodGroup,
 			)
 			if err != nil {
-				t.Errorf("handlePodGroupStatus() failed to retrive original pod-group with error = %v", err)
+				t.Errorf("handlePodGroupStatus() failed to retrieve original pod-group with error = %v", err)
 				return
 			}
 			_, err = podReconciler.handlePodGroupStatus(context.TODO(), &originalPodGroup)
@@ -769,7 +769,7 @@ func Test_handlePodGroupStatus(t *testing.T) {
 				&updatedPodGroup,
 			)
 			if err != nil {
-				t.Errorf("handlePodGroupStatus() failed to retrive updated pod-group with error = %v", err)
+				t.Errorf("handlePodGroupStatus() failed to retrieve updated pod-group with error = %v", err)
 				return
 			}
 

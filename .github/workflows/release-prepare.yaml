@@ -48,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ secrets.KAIBOT_TOKEN }}
         run: |
           set -euo pipefail
-          previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' || true)"
+          previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' || true)"
           if [ -n "$previous" ]; then
             bumped="$(hack/subchart-versions.sh changes "$previous")"
             if [ -n "$bumped" ]; then
