@@ -17,10 +17,7 @@ import (
 )
 
 func (p *NvFractions) Mutate(pod *v1.Pod) error {
-	// Checked before the key is set: validation runs after mutation and would see admission's own value.
-	if err := rejectUserShareable(pod); err != nil {
-		return err
-	}
+	clearShareable(pod)
 	if len(pod.Spec.Containers) == 0 || !resources.RequestsGPUFraction(pod) {
 		return nil
 	}
@@ -46,21 +43,16 @@ func (p *NvFractions) Mutate(pod *v1.Pod) error {
 	return nil
 }
 
-// rejectUserShareable rejects a pod that sets .gpu-compute.shareable, which admission owns. The mutating webhook has
-// reinvocationPolicy IfNeeded, so the value admission itself wrote on an earlier pass is let through.
-func rejectUserShareable(pod *v1.Pod) error {
-	for key, value := range pod.Annotations {
-		containerName, found := strings.CutSuffix(strings.TrimPrefix(key, constants.NvFractionsAnnotationPrefix),
-			constants.GpuComputeShareableSuffix)
-		if !strings.HasPrefix(key, constants.NvFractionsAnnotationPrefix) || !found {
-			continue
+// clearShareable drops any .gpu-compute.shareable on the incoming pod, which admission owns: it is set again below
+// from the request and limit, so whatever arrives (a user value, or admission's own on a webhook reinvocation) is
+// recomputed.
+func clearShareable(pod *v1.Pod) {
+	for key := range pod.Annotations {
+		if strings.HasPrefix(key, constants.NvFractionsAnnotationPrefix) &&
+			strings.HasSuffix(key, constants.GpuComputeShareableSuffix) {
+			delete(pod.Annotations, key)
 		}
-		if derived, ok := deriveShareable(pod, containerName); ok && derived == value {
-			continue
-		}
-		return fmt.Errorf("%s is set by admission and cannot be set by the user", key)
 	}
-	return nil
 }
 
 func setComputeShareable(pod *v1.Pod, containerName string) {

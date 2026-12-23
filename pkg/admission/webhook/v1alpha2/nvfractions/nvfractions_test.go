@@ -784,37 +784,54 @@ func TestMutateSetsComputeShareable(t *testing.T) {
 	}
 }
 
-func TestMutateRejectsUserShareable(t *testing.T) {
+// An incoming .gpu-compute.shareable is never trusted: admission recomputes it, or drops it when it does not apply.
+func TestMutateOverridesIncomingShareable(t *testing.T) {
 	mode := computeKey(constants.GpuComputeSharingModeSuffix)
 	request, limit, shareable := computeKey(constants.GpuComputeRequestSuffix),
 		computeKey(constants.GpuComputeLimitSuffix), computeKey(constants.GpuComputeShareableSuffix)
+	otherContainer := constants.NvFractionsAnnotationPrefix + "container-1" + constants.GpuComputeShareableSuffix
 
 	tests := []struct {
-		name string
-		pod  *v1.Pod
+		name          string
+		annotations   map[string]string
+		wantShareable string
 	}{
-		{name: "sm-sharing, value admission would not set",
-			pod: fractionPod(map[string]string{mode: "sm-sharing", request: "2", limit: "2", shareable: "true"})},
-		{name: "sm-sharing burstable, value admission would not set",
-			pod: fractionPod(map[string]string{mode: "sm-sharing", request: "2", limit: "4", shareable: "false"})},
+		{name: "sm-sharing no burst, wrong value",
+			annotations: map[string]string{mode: "sm-sharing", request: "2", limit: "2", shareable: "true"}, wantShareable: "false"},
+		{name: "sm-sharing burstable, wrong value",
+			annotations: map[string]string{mode: "sm-sharing", request: "2", limit: "4", shareable: "false"}, wantShareable: "true"},
 		{name: "sm-sharing, not a boolean",
-			pod: fractionPod(map[string]string{mode: "sm-sharing", request: "2", shareable: "maybe"})},
-		{name: "time-slicing", pod: fractionPod(map[string]string{request: "0.5", shareable: "true"})},
-		{name: "memory only", pod: fractionPod(map[string]string{shareable: "false"})},
-		{name: "sm-sharing without compute", pod: fractionPod(map[string]string{mode: "sm-sharing", shareable: "true"})},
-		{name: "on another container", pod: fractionPod(map[string]string{
-			mode: "sm-sharing", request: "2",
-			constants.NvFractionsAnnotationPrefix + "container-1" + constants.GpuComputeShareableSuffix: "true"})},
-		{name: "pod without a fraction request", pod: &v1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{shareable: "true"}},
-			Spec:       v1.PodSpec{Containers: []v1.Container{{Name: "container-0"}}},
-		}},
+			annotations: map[string]string{mode: "sm-sharing", request: "2", shareable: "maybe"}, wantShareable: "true"},
+		{name: "time-slicing", annotations: map[string]string{request: "0.5", shareable: "true"}},
+		{name: "memory only", annotations: map[string]string{shareable: "false"}},
+		{name: "sm-sharing without compute", annotations: map[string]string{mode: "sm-sharing", shareable: "true"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.ErrorContains(t, admit(tt.pod), "is set by admission and cannot be set by the user")
+			pod := fractionPod(tt.annotations)
+			assert.NoError(t, New("").Mutate(pod))
+			got, found := pod.Annotations[shareable]
+			if tt.wantShareable == "" {
+				assert.False(t, found, "shareable must be dropped, got %q", got)
+			} else {
+				assert.Equal(t, tt.wantShareable, got)
+			}
 		})
 	}
+
+	t.Run("on another container", func(t *testing.T) {
+		pod := fractionPod(map[string]string{mode: "sm-sharing", request: "2", otherContainer: "true"})
+		assert.NoError(t, New("").Mutate(pod))
+		assert.NotContains(t, pod.Annotations, otherContainer)
+	})
+	t.Run("pod without a fraction request", func(t *testing.T) {
+		pod := &v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{shareable: "true"}},
+			Spec:       v1.PodSpec{Containers: []v1.Container{{Name: "container-0"}}},
+		}
+		assert.NoError(t, New("").Mutate(pod))
+		assert.NotContains(t, pod.Annotations, shareable)
+	})
 }
 
 // Memory-only fractions are not affected by compute fractions: no mutation, no new rejection.
