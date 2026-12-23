@@ -105,6 +105,32 @@ Zero-valued series for `pod_group_evicted_pods_total` and `pod_group_eviction_ev
 
 ---
 
+## Binder Metrics
+
+Metrics related to BindRequest processing and GPU-sharing reservation pods. They are served on the binder's metrics endpoint (`--metrics-bind-address`) under the namespace set by `--metrics-namespace`, which the operator takes from `QueueController.MetricsNamespace` like the scheduler and queue controller. The binder has no ServiceMonitor yet, so these metrics are not scraped by default.
+
+| Metric Name | Type | Labels | Description |
+|---|---|---|---|
+| `binder_bind_attempts_total` | Counter | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `result`, `reason` | Cumulative count of BindRequest reconcile attempts by outcome. `result` is `succeeded` or `failed`. `reason` is `bound` or `already_bound` for successes, and `pod_lookup_failed`, `node_lookup_failed`, `bind_failed`, `invalid_crd` or `panic` for failures. |
+| `binder_bind_retries_total` | Counter | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Cumulative count of failed BindRequest attempts that were requeued for another attempt because the BindRequest's backoff limit was not reached yet. |
+| `binder_bind_request_bound_duration_seconds` | Histogram | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Duration in seconds from BindRequest creation until the binder bound its pod, including any retries. Buckets: [1s, 2s, 4s, ..., 256s] (exponential; BindRequest creation timestamps have one second precision). |
+| `binder_reservation_pod_allocation_duration_seconds` | Histogram | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `result` | Duration in seconds the binder waits for a GPU-sharing reservation pod to report its GPU index. `result` is `allocated`, `timeout` or `error`. Buckets: [50ms, 100ms, 200ms, ..., 409.6s] (exponential). |
+
+---
+
+## Pod Grouper Metrics
+
+Metrics exposed by the pod-grouper, which creates a PodGroup for each workload. Like the other metrics, they carry the metrics namespace prefix (`kai_` by default).
+
+The pod-grouper serves these metrics on its metrics endpoint (`--metrics-bind-address`, `:8080` by default), but KAI does not deploy a Service or ServiceMonitor for it yet. They are not scraped out of the box and do not carry the Prometheus scrape labels listed under [Common Label Definitions](#common-label-definitions).
+
+| Metric Name | Type | Labels | Description |
+|---|---|---|---|
+| `podgrouper_podgroups_created_total` | Counter | `plugin`, `owner_gvk` | Total number of PodGroups created by the pod-grouper, by the grouper plugin that computed the PodGroup and the top owner's kind. When the top owner is a wrapper that the pod-grouper skips (for example a TrainJob), `plugin` is the plugin of the wrapped workload. PodGroup updates are not counted. |
+| `podgrouper_errors_total` | Counter | `plugin` | Total number of errors returned by a grouper plugin while computing PodGroup metadata, by the plugin that failed. A pod whose workload keeps failing is retried, so a persistent failure keeps incrementing the counter. |
+
+---
+
 ## Common Label Definitions
 
 All metrics include these standard Prometheus scrape labels:
@@ -121,10 +147,12 @@ Business/Resource Labels:
 - **`queue_display_name`**: The Queue's `spec.displayName`. Empty string when unset.
 - **`action`**: Scheduling action name
 - **`generator`**: Scenario generator name
-- **`result`**: Scenario search result (`solved`, `deadline_exhausted`, `generators_exhausted`, `no_generator`, `not_attempted`, `unsolved`, or `validator_rejected`, depending on the metric)
+- **`result`**: Scenario search result (`solved`, `deadline_exhausted`, `generators_exhausted`, `no_generator`, `not_attempted`, `unsolved`, or `validator_rejected`, depending on the metric); for binder metrics, the BindRequest or reservation pod outcome
+- **`reason`**: Why a BindRequest attempt ended as it did (binder metrics only)
 - **`reduced_budget`**: Whether the scenario search ran after the action budget was reduced (`true` or `false`)
 - **`state`**: Scenario lifecycle state (`emitted`, `simulated`, or `validator_rejected`)
 - **`plugin`**: Plugin name
+- **`owner_gvk`**: API version and kind of the top-level workload object, formatted as `<apiVersion>/<kind>` (e.g., `apps/v1/Deployment`)
 - **`OnSession`**: Session lifecycle phase (`OnSessionOpen` or `OnSessionClose`)
 - **`podgroup`**: PodGroup resource identifier
 - **`nodepool`**: Node pool identifier for resource allocation

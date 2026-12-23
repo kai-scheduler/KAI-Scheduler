@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Keep pending DRA claim reservations consistent across speculative eviction and rollback.
+custom:
+  Author: "davidLif"
+  Issue: "2663"

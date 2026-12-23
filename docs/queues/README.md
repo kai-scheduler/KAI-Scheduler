@@ -74,7 +74,7 @@ Each resource (`cpu`, `memory`, `gpu`) is checked on its own. If a queue omits a
 - **GPU**: Queue quota and limit use aggregate GPU units:
   - Each requested whole GPU (`nvidia.com/gpu`) counts as 1 unit.
   - A fractional GPU request counts by its requested fraction per device. For example, two pods each requesting `gpu-fraction: "0.5"` consume 1 unit together. Memory-based fractional requests are converted to GPU units using the requested memory and GPU memory capacity. See [GPU Sharing](../gpu-sharing/README.md#choose-an-annotation-style).
-  - Each requested [MIG](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/latest/introduction.html) device (`nvidia.com/mig-Xg.Ygb`) counts as X units, where X is the number before `g` in the profile name. See [supported MIG profiles](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/latest/supported-mig-profiles.html).
+  - Each requested [MIG](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/latest/introduction.html) device (`nvidia.com/mig-Xg.Ygb`) counts as X units, where X is the number before `g` in the profile name. Profiles with attributes count the same as the plain profile: the device plugin advertises `1g.24gb+me` as `nvidia.com/mig-1g.24gb.me`, and also uses `.me.all`, `.gfx` and `-me` suffixes. See [supported MIG profiles](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/latest/supported-mig-profiles.html).
 
   Whole GPUs, fractional requests, and MIG devices share the same queue quota and limit. These fields do not reserve a particular MIG profile or guarantee that a matching device is available. GPU units are not physical GPU equivalents: a whole GPU counts as 1, while a `mig-7g.*` device counts as 7.
 

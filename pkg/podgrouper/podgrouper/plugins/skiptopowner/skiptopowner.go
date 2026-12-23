@@ -142,12 +142,14 @@ func (sk *skipTopOwnerGrouper) getSupportedTypePGMetadata(
 	lastOwner *unstructured.Unstructured, pod *v1.Pod, otherOwners ...*metav1.PartialObjectMetadata,
 ) (*podgroup.Metadata, error) {
 	ownerKind := metav1.GroupVersionKind(lastOwner.GroupVersionKind())
+	var plugin grouper.Grouper = sk.defaultPlugin
 	if sk.resolveGrouper != nil {
 		if resolved := sk.resolveGrouper(ownerKind); resolved != nil {
-			return resolved.GetPodGroupMetadata(lastOwner, pod, otherOwners...)
+			plugin = resolved
 		}
 	}
-	return sk.defaultPlugin.GetPodGroupMetadata(lastOwner, pod, otherOwners...)
+	// Attribute the result to the plugin of the last owner, not to the skip grouper.
+	return grouper.GetPodGroupMetadata(plugin, lastOwner, pod, otherOwners...)
 }
 
 func (sk *skipTopOwnerGrouper) getObjectInstance(objectRef *metav1.PartialObjectMetadata) (*unstructured.Unstructured, error) {
