@@ -31,6 +31,7 @@ type minruntimePlugin struct {
 	defaultConsolidationMinRuntime *metav1.Duration
 	reclaimResolveMethod           string
 	queues                         map[common_info.QueueID]*queue_info.QueueInfo
+	snapshotTime                   time.Time
 
 	resolver *resolver
 }
@@ -81,6 +82,7 @@ func (mr *minruntimePlugin) OnSessionOpen(ssn *framework.Session) {
 	ssn.AddReclaimScenarioValidatorFn(mr.reclaimScenarioValidatorFn)
 	ssn.AddPreemptScenarioValidatorFn(mr.preemptScenarioValidatorFn)
 	mr.queues = ssn.ClusterInfo.Queues
+	mr.snapshotTime = ssn.ClusterInfo.SnapshotTime
 	mr.resolver = NewResolver(mr.queues, mr.defaultPreemptMinRuntime, mr.defaultReclaimMinRuntime, mr.defaultConsolidationMinRuntime)
 }
 
@@ -113,7 +115,7 @@ func (mr *minruntimePlugin) consolidationFilterFn(pendingJob *podgroup_info.PodG
 	if err != nil {
 		log.InfraLogger.Errorf("Failed to get consolidation min runtime for victim %v: %v", victim.NamespacedName, err)
 	}
-	return !time.Now().Before(victim.LastStartTimestamp.Add(minRuntime.Duration))
+	return !mr.isWithinMinRuntime(*victim.LastStartTimestamp, minRuntime.Duration)
 }
 
 func (mr *minruntimePlugin) reclaimScenarioValidatorFn(scenario api.ScenarioInfo) bool {
@@ -162,11 +164,10 @@ func (mr *minruntimePlugin) isReclaimMinRuntimeProtected(pendingJob *podgroup_in
 		minRuntime = mr.defaultReclaimMinRuntime
 	}
 
-	// If the victim's last start time plus minimum runtime is greater than current time,
+	// If the victim's last start time plus minimum runtime is greater than the snapshot time,
 	// the victim is protected from reclaim
 	if victim.LastStartTimestamp != nil && !victim.LastStartTimestamp.IsZero() {
-		protectedUntil := victim.LastStartTimestamp.Add(minRuntime.Duration)
-		return time.Now().Before(protectedUntil)
+		return mr.isWithinMinRuntime(*victim.LastStartTimestamp, minRuntime.Duration)
 	}
 	return false
 }
@@ -180,14 +181,19 @@ func (mr *minruntimePlugin) isPreemptMinRuntimeProtected(_ *podgroup_info.PodGro
 		minRuntime = mr.defaultPreemptMinRuntime
 	}
 
-	// If the victim's last start time plus minimum runtime is greater than current time,
+	// If the victim's last start time plus minimum runtime is greater than the snapshot time,
 	// the victim is protected from preemption
 	if victim.LastStartTimestamp != nil && !victim.LastStartTimestamp.IsZero() {
-		protectedUntil := victim.LastStartTimestamp.Add(minRuntime.Duration)
-		return time.Now().Before(protectedUntil)
+		return mr.isWithinMinRuntime(*victim.LastStartTimestamp, minRuntime.Duration)
 	}
 
 	return false
+}
+
+// isWithinMinRuntime reports whether a job that started at startTime has run for less than minRuntime. A job allocated
+// in a live session starts after the snapshot time. Its runtime is zero, so that a zero minRuntime does not protect it.
+func (mr *minruntimePlugin) isWithinMinRuntime(startTime time.Time, minRuntime time.Duration) bool {
+	return max(mr.snapshotTime.Sub(startTime), 0) < minRuntime
 }
 
 func validVictimForMinAvailable(victimInfo *api.VictimInfo) bool {

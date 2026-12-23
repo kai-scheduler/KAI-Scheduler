@@ -75,25 +75,7 @@ func main() {
 	actions.InitDefaultActions()
 	plugins.InitDefaultPlugins()
 
-	kubeClient, kaiClient, nrtClient := loadClientsWithSnapshot(snapshot.RawObjects, snapshot.Discovery)
-
-	schedulerCacheParams := &cache.SchedulerCacheParams{
-		KubeClient:                  kubeClient,
-		KAISchedulerClient:          kaiClient,
-		NRTClient:                   nrtClient,
-		SchedulerName:               snapshot.SchedulerParams.SchedulerName,
-		NodePoolParams:              snapshot.SchedulerParams.PartitionParams,
-		RestrictNodeScheduling:      snapshot.SchedulerParams.RestrictSchedulingNodes,
-		DetailedFitErrors:           snapshot.SchedulerParams.DetailedFitErrors,
-		ScheduleCSIStorage:          snapshot.SchedulerParams.ScheduleCSIStorage,
-		FullHierarchyFairness:       snapshot.SchedulerParams.FullHierarchyFairness,
-		AllowConsolidatingReclaim:   snapshot.SchedulerParams.AllowConsolidatingReclaim,
-		NumOfStatusRecordingWorkers: snapshot.SchedulerParams.NumOfStatusRecordingWorkers,
-		StuckInReleasingThreshold:   snapshot.SchedulerParams.StuckInReleasingThreshold,
-		DiscoveryClient:             kubeClient.Discovery(),
-	}
-
-	schedulerCache, err := cache.New(schedulerCacheParams)
+	schedulerCache, err := newSchedulerCache(snapshot)
 	if err != nil {
 		log.InfraLogger.Fatalf("Failed to create scheduler cache: %v", err)
 	}
@@ -220,6 +202,29 @@ func loadSnapshot(filename string) (*snapshot.Snapshot, error) {
 	}
 
 	return nil, os.ErrNotExist
+}
+
+func newSchedulerCache(snapshot *snapshot.Snapshot) (cache.Cache, error) {
+	kubeClient, kaiClient, nrtClient := loadClientsWithSnapshot(snapshot.RawObjects, snapshot.Discovery)
+
+	schedulerCacheParams := &cache.SchedulerCacheParams{
+		KubeClient:                  kubeClient,
+		KAISchedulerClient:          kaiClient,
+		NRTClient:                   nrtClient,
+		SchedulerName:               snapshot.SchedulerParams.SchedulerName,
+		NodePoolParams:              snapshot.SchedulerParams.PartitionParams,
+		RestrictNodeScheduling:      snapshot.SchedulerParams.RestrictSchedulingNodes,
+		DetailedFitErrors:           snapshot.SchedulerParams.DetailedFitErrors,
+		ScheduleCSIStorage:          snapshot.SchedulerParams.ScheduleCSIStorage,
+		FullHierarchyFairness:       snapshot.SchedulerParams.FullHierarchyFairness,
+		AllowConsolidatingReclaim:   snapshot.SchedulerParams.AllowConsolidatingReclaim,
+		NumOfStatusRecordingWorkers: snapshot.SchedulerParams.NumOfStatusRecordingWorkers,
+		StuckInReleasingThreshold:   snapshot.SchedulerParams.StuckInReleasingThreshold,
+		SnapshotTime:                snapshot.CaptureTime,
+		DiscoveryClient:             kubeClient.Discovery(),
+	}
+
+	return cache.New(schedulerCacheParams)
 }
 
 func loadClientsWithSnapshot(rawObjects *snapshot.RawKubernetesObjects, discoverySnapshot *snapshot.DiscoverySnapshot) (kubernetes.Interface, *kaischedulerfake.Clientset, *nrtfake.Clientset) {

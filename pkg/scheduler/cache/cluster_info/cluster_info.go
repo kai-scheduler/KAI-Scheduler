@@ -67,6 +67,7 @@ type ClusterInfo struct {
 	fairnessLevelType         FairnessLevelType
 	collectUsageData          bool
 	stuckInReleasingThreshold time.Duration
+	snapshotTime              time.Time
 }
 
 type FairnessLevelType string
@@ -90,6 +91,7 @@ func New(
 	fullHierarchyFairness bool,
 	podGroupSync status_updater.PodGroupsSync,
 	stuckInReleasingThreshold time.Duration,
+	snapshotTime time.Time,
 ) (*ClusterInfo, error) {
 	indexers := cache.Indexers{
 		podByPodGroupIndexerName: podByPodGroupIndexer,
@@ -118,11 +120,17 @@ func New(
 		podGroupSync:              podGroupSync,
 		collectUsageData:          usageLister != nil,
 		stuckInReleasingThreshold: stuckInReleasingThreshold,
+		snapshotTime:              snapshotTime,
 	}, nil
 }
 
 func (c *ClusterInfo) Snapshot() (*api.ClusterInfo, error) {
 	snapshot := api.NewClusterInfo()
+	snapshot.SnapshotTime = c.snapshotTime
+	snapshot.FixedTime = !c.snapshotTime.IsZero()
+	if !snapshot.FixedTime {
+		snapshot.SnapshotTime = time.Now()
+	}
 
 	// KnownPods is a map of pods in the cluster. Whenever we handle a pod (e.g, when snapshotting nodes/podgroups), we
 	// use this map to make sure that they refer to the same objects. See RUN-5317
@@ -171,7 +179,8 @@ func (c *ClusterInfo) Snapshot() (*api.ClusterInfo, error) {
 		return nil, err
 	}
 
-	snapshot.Pods, err = c.addTasksToNodes(allPods, existingPods, snapshot.Nodes, snapshot.BindRequests, snapshot.ResourceClaims, snapshot.ResourceVectorMap)
+	snapshot.Pods, err = c.addTasksToNodes(allPods, existingPods, snapshot.Nodes, snapshot.BindRequests, snapshot.ResourceClaims,
+		snapshot.ResourceVectorMap, snapshot.SnapshotTime)
 	if err != nil {
 		err = errors.WithStack(fmt.Errorf("error adding tasks to nodes: %w", err))
 		return nil, err
@@ -194,7 +203,7 @@ func (c *ClusterInfo) Snapshot() (*api.ClusterInfo, error) {
 	}
 	snapshot.QueueResourceUsage = *usage
 
-	snapshot.PodGroupInfos, err = c.snapshotPodGroups(snapshot.Queues, existingPods, snapshot.ResourceVectorMap)
+	snapshot.PodGroupInfos, err = c.snapshotPodGroups(snapshot.Queues, existingPods, snapshot.ResourceVectorMap, snapshot.SnapshotTime)
 	if err != nil {
 		return nil, err
 	}
@@ -367,10 +376,10 @@ func (c *ClusterInfo) populateDRAGPUs(nodes map[string]*node_info.NodeInfo) {
 
 func (c *ClusterInfo) addTasksToNodes(allPods []*v1.Pod, existingPodsMap map[common_info.PodID]*pod_info.PodInfo,
 	nodes map[string]*node_info.NodeInfo, bindRequests bindrequest_info.BindRequestMap,
-	draResourceClaims []*resourceapi.ResourceClaim, vectorMap *resource_info.ResourceVectorMap) (
+	draResourceClaims []*resourceapi.ResourceClaim, vectorMap *resource_info.ResourceVectorMap, now time.Time) (
 	[]*v1.Pod, error) {
 
-	nodePodInfosMap, nodeReservationPodInfosMap, err := c.getNodeToPodInfosMap(allPods, bindRequests, draResourceClaims, vectorMap)
+	nodePodInfosMap, nodeReservationPodInfosMap, err := c.getNodeToPodInfosMap(allPods, bindRequests, draResourceClaims, vectorMap, now)
 	if err != nil {
 		return nil, err
 	}
@@ -426,6 +435,7 @@ func (c *ClusterInfo) snapshotPodGroups(
 	existingQueues map[common_info.QueueID]*queue_info.QueueInfo,
 	existingPods map[common_info.PodID]*pod_info.PodInfo,
 	vectorMap *resource_info.ResourceVectorMap,
+	now time.Time,
 ) (map[common_info.PodGroupID]*podgroup_info.PodGroupInfo, error) {
 	defaultPriority, err := getDefaultPriority(c.dataLister)
 	if err != nil {
@@ -474,7 +484,7 @@ func (c *ClusterInfo) snapshotPodGroups(
 			if !ok {
 				log.InfraLogger.Errorf("Snapshot podGroups: Error getting pod from rawPod: %v", rawPod)
 			}
-			podInfo := c.getPodInfo(pod, existingPods, vectorMap)
+			podInfo := c.getPodInfo(pod, existingPods, vectorMap, now)
 			podInfo.Job = podGroupID
 			podGroupInfo.AddTaskInfo(podInfo)
 		}
@@ -513,7 +523,7 @@ func (c *ClusterInfo) setPodGroupPriorityAndPreemptibility(
 
 func (c *ClusterInfo) getPodInfo(
 	pod *v1.Pod, existingPods map[common_info.PodID]*pod_info.PodInfo,
-	vectorMap *resource_info.ResourceVectorMap,
+	vectorMap *resource_info.ResourceVectorMap, now time.Time,
 ) *pod_info.PodInfo {
 	var podInfo *pod_info.PodInfo
 	log.InfraLogger.V(6).Do(func() {
@@ -529,6 +539,7 @@ func (c *ClusterInfo) getPodInfo(
 		})
 		podInfo = pod_info.NewTaskInfo(pod, vectorMap, pod_info.TaskInfoOptions{
 			StuckInReleasingThreshold: c.stuckInReleasingThreshold,
+			Now:                       now,
 		})
 		existingPods[common_info.PodID(pod.UID)] = podInfo
 	}
@@ -540,7 +551,7 @@ func (c *ClusterInfo) setPodGroupWithIndex(podGroup *enginev2alpha2.PodGroup, po
 }
 
 func (c *ClusterInfo) getNodeToPodInfosMap(allPods []*v1.Pod, bindRequests bindrequest_info.BindRequestMap,
-	draResourceClaims []*resourceapi.ResourceClaim, vectorMap *resource_info.ResourceVectorMap) (
+	draResourceClaims []*resourceapi.ResourceClaim, vectorMap *resource_info.ResourceVectorMap, now time.Time) (
 	map[string][]*pod_info.PodInfo, map[string][]*pod_info.PodInfo, error) {
 	nodePodInfosMap := map[string][]*pod_info.PodInfo{}
 	nodeReservationPodInfosMap := map[string][]*pod_info.PodInfo{}
@@ -561,6 +572,7 @@ func (c *ClusterInfo) getNodeToPodInfosMap(allPods []*v1.Pod, bindRequests bindr
 			BindRequest:               podBindRequest,
 			DraPodClaims:              draPodClaims,
 			StuckInReleasingThreshold: c.stuckInReleasingThreshold,
+			Now:                       now,
 		})
 
 		if pod_info.IsResourceReservationTask(podInfo.Pod) {

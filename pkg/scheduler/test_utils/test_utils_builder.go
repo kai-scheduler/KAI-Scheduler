@@ -66,6 +66,7 @@ func CreateFakeSession(schedulerConfig *TestSessionConfig,
 			},
 		},
 		ClusterInfo: &api.ClusterInfo{
+			SnapshotTime:        time.Now(),
 			Nodes:               nodesInfoMap,
 			Queues:              queueInfoMap,
 			PodGroupInfos:       jobInfoMap,

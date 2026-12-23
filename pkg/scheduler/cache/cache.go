@@ -174,6 +174,7 @@ type SchedulerCacheParams struct {
 	NumOfStatusRecordingWorkers int
 	UpdatePodEvictionCondition  bool
 	StuckInReleasingThreshold   time.Duration
+	SnapshotTime                time.Time // Fixed time of every session, for replaying a captured cluster. Defaults to the current time.
 	DiscoveryClient             discovery.DiscoveryInterface
 	EvictionActionNames         []string
 
@@ -290,7 +291,8 @@ func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) (*SchedulerCa
 	}
 
 	clusterInfo, err := cluster_info.New(sc.informerFactory, sc.kubeAiSchedulerInformerFactory, sc.nrtInformerFactory, sc.usageLister, sc.schedulingNodePoolParams,
-		sc.restrictNodeScheduling, &sc.K8sClusterPodAffinityInfo, sc.scheduleCSIStorage, sc.fullHierarchyFairness, sc.StatusUpdater, sc.stuckInReleasingThreshold)
+		sc.restrictNodeScheduling, &sc.K8sClusterPodAffinityInfo, sc.scheduleCSIStorage, sc.fullHierarchyFairness, sc.StatusUpdater, sc.stuckInReleasingThreshold,
+		schedulerCacheParams.SnapshotTime)
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cluster info object: %w", err)

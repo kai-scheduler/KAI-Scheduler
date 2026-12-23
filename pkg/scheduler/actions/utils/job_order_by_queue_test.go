@@ -799,6 +799,7 @@ func TestVictimQueue_TwoQueuesWithRunningJobs(t *testing.T) {
 
 func TestInitializeWithJobs_PreemptionDelayFilter(t *testing.T) {
 	ssn := newPrioritySession(t)
+	ssn.ClusterInfo.SnapshotTime = time.Now().Add(-time.Hour)
 
 	ssn.ClusterInfo.Queues = map[common_info.QueueID]*queue_info.QueueInfo{
 		testQueue: {
@@ -813,7 +814,7 @@ func TestInitializeWithJobs_PreemptionDelayFilter(t *testing.T) {
 
 	makeJob := func(name string, delay *metav1.Duration) *podgroup_info.PodGroupInfo {
 		job := podGroupForJobOrderTest(name, common_info.PodGroupID(name), 100)
-		job.CreationTimestamp = metav1.Now()
+		job.CreationTimestamp = metav1.NewTime(ssn.ClusterInfo.SnapshotTime)
 		job.PodGroup = &enginev2alpha2.PodGroup{
 			Spec: enginev2alpha2.PodGroupSpec{PreemptionDelay: delay},
 		}
