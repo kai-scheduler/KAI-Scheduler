@@ -1869,3 +1869,55 @@ func TestPredicateByNodeResourcesType_SharedGPU_DRANode(t *testing.T) {
 		})
 	}
 }
+
+func TestNodeInfo_GetRequiredInitQuotaFractionIsNotRoundedUp(t *testing.T) {
+	for _, gpuMemoryMiB := range []int64{16380, 40960, 81920, 81559} {
+		t.Run(strconv.FormatInt(gpuMemoryMiB, 10), func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			node := &NodeInfo{
+				Name:                   "node1",
+				VectorMap:              vectorMap,
+				MemoryOfEveryGpuOnNode: gpuMemoryMiB,
+				GpuMemorySynced:        true,
+			}
+			pod := pod_info.NewTaskInfo(&v1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "pending",
+					Namespace: "default",
+					UID:       "pending",
+					Annotations: map[string]string{
+						commonconstants.PodGroupAnnotationForPod: "pg",
+						commonconstants.GpuFraction:              "0.55",
+					},
+				},
+				Spec:   v1.PodSpec{Containers: []v1.Container{{Name: "c1"}}},
+				Status: v1.PodStatus{Phase: v1.PodPending},
+			}, vectorMap)
+
+			quota := node.GetRequiredInitQuota(pod)
+			assert.Equal(t, 0.55, quota.Get(resource_info.GPUIndex))
+		})
+	}
+}
+
+func TestNodeInfo_GetGpuMemoryFractionalOnNode(t *testing.T) {
+	tests := []struct {
+		name     string
+		total    int64
+		memory   int64
+		expected float64
+	}{
+		{"exact 55% of 80GiB", 81920, 45056, 0.55},
+		{"exact 55% of 40GiB", 40960, 22528, 0.55},
+		{"exact 55% of 16380MiB", 16380, 9009, 0.55},
+		{"non-exact value rounds up", 100000, 55100, 0.56},
+		{"full GPU", 81920, 81920, 1},
+		{"unknown GPU memory", 0, 1024, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			node := &NodeInfo{MemoryOfEveryGpuOnNode: tt.total}
+			assert.Equal(t, tt.expected, node.getGpuMemoryFractionalOnNode(tt.memory))
+		})
+	}
+}
