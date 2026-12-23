@@ -16,7 +16,6 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/scheduler_util"
 )
 
 func EvictAllPreemptees(ssn *framework.Session, preempteeTasks []*pod_info.PodInfo,
@@ -59,42 +58,30 @@ func getEvictionMessages(ssn *framework.Session, tasks []*pod_info.PodInfo, pree
 }
 
 func GetJobsToAllocate(ssn *framework.Session, preempteeTasks []*pod_info.PodInfo,
-	preemptor *podgroup_info.PodGroupInfo) *utils.JobsOrderByQueues {
+	preemptor *podgroup_info.PodGroupInfo) *utils.ScenarioJobOrder {
 	allJobsToAllocate := utils.GetAllPendingJobs(ssn)
+	participants := make(map[common_info.PodGroupID]*podgroup_info.PodGroupInfo)
 	for _, task := range preempteeTasks {
 		preempteeJob := ssn.ClusterInfo.PodGroupInfos[task.Job]
 		allJobsToAllocate[preempteeJob.UID] = preempteeJob
+		participants[preempteeJob.UID] = preempteeJob
 	}
-	// add preemptor to allJobsToAllocate if it's not there
 	allJobsToAllocate[preemptor.UID] = preemptor
-	jobsToAllocateQueue := utils.NewJobsOrderByQueues(
-		ssn, utils.JobsOrderInitOptions{MaxJobsQueueDepth: scheduler_util.QueueCapacityInfinite})
-	jobsToAllocateQueue.InitializeWithJobs(allJobsToAllocate)
-	return &jobsToAllocateQueue
+	participants[preemptor.UID] = preemptor
+	return utils.NewScenarioJobOrder(ssn, allJobsToAllocate, participants)
 }
 
 func TryToVirtuallyAllocatePreemptorAndGetVictims(
 	ssn *framework.Session, stmt *framework.Statement,
 	nodes []*node_info.NodeInfo,
 	preemptor *podgroup_info.PodGroupInfo,
-	jobsToAllocate *utils.JobsOrderByQueues,
-	preempteeTasks []*pod_info.PodInfo,
+	jobsToAllocate *utils.ScenarioJobOrder,
 	preemptorAllocationMode podgroup_info.TaskAllocationMode,
 ) (bool, []*pod_info.PodInfo) {
 	preemptorAllocated := false
 	var newVictims []*pod_info.PodInfo
 
-	potentialVictimsMap := make(map[common_info.PodGroupID]*podgroup_info.PodGroupInfo)
-	for _, task := range preempteeTasks {
-		job := ssn.ClusterInfo.PodGroupInfos[task.Job]
-		potentialVictimsMap[job.UID] = job
-	}
-
-	for !jobsToAllocate.IsEmpty() {
-		jobToAllocate := jobsToAllocate.PopNextJob()
-		if _, exists := potentialVictimsMap[jobToAllocate.UID]; !exists && jobToAllocate.UID != preemptor.UID {
-			continue
-		}
+	for jobToAllocate := jobsToAllocate.PopNextJob(); jobToAllocate != nil; jobToAllocate = jobsToAllocate.PopNextJob() {
 		allocationMode := taskAllocationModeForPipelining(jobToAllocate, preemptor, preemptorAllocationMode)
 
 		resReq := podgroup_info.GetTasksToAllocateInitResourceVector(
