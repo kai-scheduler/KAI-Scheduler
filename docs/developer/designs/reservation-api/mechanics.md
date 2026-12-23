@@ -5,7 +5,7 @@ the [terms](README.md#terms) used here. This document says how the
 scheduler implements the first version as defined in the README's
 [Scope](README.md#scope), how records are kept durable, and what happens in
 every failure and edge case. The later features listed there, `Shared`
-holds, time windows and the rest, are not covered. Readers who only need
+holds, pre-allocation and the rest, are not covered. Readers who only need
 the API and its rules can stop at the README.
 
 ## Snapshot
