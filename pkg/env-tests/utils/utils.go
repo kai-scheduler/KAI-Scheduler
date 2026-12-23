@@ -16,9 +16,9 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 	"github.com/kai-scheduler/api/constants"
 	commonconsts "github.com/kai-scheduler/api/constants"
-	kaiv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	schedulingv2 "github.com/kai-scheduler/api/scheduling/v2"
 	schedulingv2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
@@ -207,35 +207,15 @@ func CreateQueueObject(queueName, parentName string) *schedulingv2.Queue {
 }
 
 // WaitForPodScheduled waits for a pod to be scheduled (have a bind request created)
-func WaitForPodScheduled(ctx context.Context, c client.Client, podName, namespace string, timeout, interval time.Duration) error {
+func WaitForPodScheduled(ctx context.Context, c client.Client, wire *testutil.Link, podName, namespace string, timeout, interval time.Duration) error {
 	return wait.PollUntilContextTimeout(ctx, interval, timeout, true, func(ctx context.Context) (bool, error) {
 		var pod corev1.Pod
 		err := c.Get(ctx, client.ObjectKey{Name: podName, Namespace: namespace}, &pod)
 		if err != nil {
 			return false, err
 		}
-		for _, condition := range pod.Status.Conditions {
-			if condition.Type != corev1.PodScheduled {
-				continue
-			}
-
-			if condition.Status == corev1.ConditionTrue {
-				return true, nil
-			}
-		}
-
-		var bindRequestList kaiv1alpha2.BindRequestList
-		err = c.List(ctx, &bindRequestList, client.InNamespace(namespace))
-		if err != nil {
-			return false, nil // Continue polling
-		}
-
-		for _, bindRequest := range bindRequestList.Items {
-			if bindRequest.Spec.PodName == podName && bindRequest.Namespace == namespace {
-				return true, nil
-			}
-		}
-		return false, nil
+		r, err := wire.Match(&pod)
+		return err == nil && r.Spec.PodName == pod.Name && r.Namespace == namespace, nil
 	})
 }
 
@@ -325,17 +305,4 @@ func WaitForObjectDeletion(ctx context.Context, c client.Client, obj client.Obje
 		}
 		return false, err
 	})
-}
-
-func PrettyPrintBindRequestList(bindRequestList *kaiv1alpha2.BindRequestList) string {
-	var result string
-	for _, bindRequest := range bindRequestList.Items {
-		result += PrettyPrintBindRequest(&bindRequest)
-	}
-	return result
-}
-
-func PrettyPrintBindRequest(bindRequest *kaiv1alpha2.BindRequest) string {
-	return fmt.Sprintf("BindRequest: %s\nPod: %s\nNode: %s\nDRAStatus: %s\n",
-		bindRequest.Name, bindRequest.Spec.PodName, bindRequest.Spec.SelectedNode, bindRequest.Spec.ResourceClaimAllocations)
 }

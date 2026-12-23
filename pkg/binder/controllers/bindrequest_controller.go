@@ -32,6 +32,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding/resourcereservation"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
@@ -79,9 +80,6 @@ func NewBindRequestReconciler(
 // +kubebuilder:rbac:groups=resource.k8s.io,resources=resourceclaims,verbs=get;list;watch;patch;update;create;delete
 // +kubebuilder:rbac:groups=resource.k8s.io,resources=resourceclaims/status,verbs=get;list;watch;patch;update
 // +kubebuilder:rbac:groups=resource.k8s.io,resources=resourceclaims/binding,verbs=update;patch
-// +kubebuilder:rbac:groups=scheduling.run.ai,resources=bindrequests,verbs=get;list;watch;patch;update;delete
-// +kubebuilder:rbac:groups=scheduling.run.ai,resources=bindrequests/finalizers,verbs=patch;update
-// +kubebuilder:rbac:groups=scheduling.run.ai,resources=bindrequests/status,verbs=get;list;watch;patch;update
 // +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses;csinodes;csidrivers;csistoragecapacities,verbs=get;list;watch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -94,7 +92,6 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	logger.Info("Reconciling BindRequest", "name", req.NamespacedName)
 
 	var bindRequest = &schedulingv1alpha2.BindRequest{}
-	var pod *v1.Pod
 
 	// Fetch the BindRequest instance
 	if err = r.Client.Get(ctx, req.NamespacedName, bindRequest); err != nil {
@@ -104,6 +101,25 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return result, client.IgnoreNotFound(err)
 	}
 
+	return r.attempt(ctx, bindRequest, nil, "")
+}
+
+// Process executes one generation under the per-Pod queue lock. Changes to
+// this copy are published by Server only if its generation is still current.
+func (r *BindRequestReconciler) Process(reader client.Reader, scheduler string) func(context.Context, *schedulingv1alpha2.BindRequest) time.Duration {
+	return func(ctx context.Context, br *schedulingv1alpha2.BindRequest) time.Duration {
+		result, _ := r.attempt(ctx, br, reader, scheduler)
+		return result.RequeueAfter
+	}
+}
+
+func (r *BindRequestReconciler) attempt(ctx context.Context, bindRequest *schedulingv1alpha2.BindRequest, reader client.Reader, scheduler string) (result ctrl.Result, err error) {
+	logger := log.FromContext(ctx)
+	var pod *v1.Pod
+	remote := reader != nil
+	if !remote {
+		reader = r.Client
+	}
 	if !isActionableBindRequest(bindRequest) {
 		return result, nil
 	}
@@ -118,7 +134,21 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		}
 
 		recordBindRequestOutcome(bindRequest, err, outcomeReason)
-		result, err = r.UpdateStatus(ctx, bindRequest, result, err)
+		if remote {
+			if ctx.Err() != nil {
+				return
+			}
+			if errors.Is(err, binding.ErrUnconfirmed) || finalError != nil {
+				result.RequeueAfter = time.Second
+				return
+			}
+			result = recordStatus(bindRequest, result, err)
+			if !isActionableBindRequest(bindRequest) {
+				result.RequeueAfter = 0
+			}
+		} else {
+			result, err = r.UpdateStatus(ctx, bindRequest, result, err)
+		}
 		if pod != nil {
 			r.updatePodCondition(ctx, bindRequest, pod)
 		}
@@ -134,9 +164,28 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			Namespace: bindRequest.Namespace,
 		},
 	}
-	if err = r.Client.Get(ctx, client.ObjectKeyFromObject(pod), pod); err != nil {
+	if err = reader.Get(ctx, client.ObjectKeyFromObject(pod), pod); err != nil {
+		if remote {
+			pod = nil
+			if !kerrors.IsNotFound(err) {
+				err = errors.Join(binding.ErrUnconfirmed, err)
+			}
+		}
 		outcomeReason = metrics.ReasonPodLookupFailed
 		return result, err
+	}
+	if remote && (pod.UID != bindings.PodUID(bindRequest) || pod.Spec.SchedulerName != scheduler || pod.DeletionTimestamp != nil || pod.Status.Phase == v1.PodFailed || pod.Status.Phase == v1.PodSucceeded) {
+		pod = nil
+		outcomeReason = metrics.ReasonPodLookupFailed
+		return result, fmt.Errorf("binding no longer applies to pod %s/%s", bindRequest.Namespace, bindRequest.Spec.PodName)
+	}
+	if remote && pod.Spec.NodeName != "" && pod.Spec.NodeName != bindRequest.Spec.SelectedNode {
+		outcomeReason = metrics.ReasonBindFailed
+		// A previous generation won the race with replacement. The Pod is
+		// authoritative. Do not run rollback against its live allocations.
+		actual := pod.Spec.NodeName
+		pod = nil
+		return result, fmt.Errorf("pod already bound to %s", actual)
 	}
 	if pod.Spec.NodeName != "" {
 		logger.Info("Pod is already bound to node", "name", pod.Name, "namespace", pod.Namespace,
@@ -150,7 +199,7 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			Name: bindRequest.Spec.SelectedNode,
 		},
 	}
-	if err = r.Client.Get(ctx, client.ObjectKeyFromObject(node), node); err != nil {
+	if err = reader.Get(ctx, client.ObjectKeyFromObject(node), node); err != nil {
 		outcomeReason = metrics.ReasonNodeLookupFailed
 		return result, err
 	}
@@ -159,7 +208,11 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		"node", node.Name)
 	err = r.binder.Bind(ctx, pod, node, bindRequest)
 
-	if errors.Is(err, binding.InvalidCrdWarning) {
+	if remote && errors.Is(err, binding.ErrUnconfirmed) {
+		outcomeReason = metrics.ReasonBindFailed
+		return result, err
+	}
+	if !remote && errors.Is(err, binding.InvalidCrdWarning) {
 		logger.Info("This binding request seems to be created by failed conversion from the previous version."+
 			" Delete it and a new, valid one will be created.", "pod", pod.Name,
 			"namespace", pod.Namespace)
@@ -172,7 +225,12 @@ func (r *BindRequestReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		logger.Error(err, "Failed to bind pod to node", "pod", pod.Name, "namespace", pod.Namespace,
 			"node", node.Name)
 
-		if rollbackErr := r.binder.Rollback(ctx, pod, node, bindRequest); rollbackErr != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		if rollbackErr := r.binder.Rollback(cleanupCtx, pod, node, bindRequest); rollbackErr != nil {
+			if remote {
+				err = errors.Join(binding.ErrUnconfirmed, err, rollbackErr)
+			}
 			logger.Error(rollbackErr, "Failed to rollback after bind failure", "pod", pod.Name,
 				"namespace", pod.Namespace)
 		}
@@ -266,18 +324,7 @@ func (r *BindRequestReconciler) UpdateStatus(
 	originalBindRequest := &schedulingv1alpha2.BindRequest{}
 	bindRequest.DeepCopyInto(originalBindRequest)
 
-	if err != nil {
-		if bindRequest.Spec.BackoffLimit != nil && *bindRequest.Spec.BackoffLimit > bindRequest.Status.FailedAttempts {
-			result.RequeueAfter = (1 << bindRequest.Status.FailedAttempts) * time.Second
-			bindRequest.Status.FailedAttempts++
-			metrics.IncBindRetries()
-		}
-		bindRequest.Status.Phase = schedulingv1alpha2.BindRequestPhaseFailed
-		bindRequest.Status.Reason = err.Error()
-	} else {
-		bindRequest.Status.Phase = schedulingv1alpha2.BindRequestPhaseSucceeded
-	}
-
+	result = recordStatus(bindRequest, result, err)
 	if reflect.DeepEqual(originalBindRequest.Status, bindRequest.Status) {
 		return result, nil
 	}
@@ -358,7 +405,7 @@ func (r *BindRequestReconciler) updatePodCondition(
 			return
 		}
 
-		patchData := []byte(fmt.Sprintf(`{"status":%s}`, string(podStatusPatchBytes)))
+		patchData := []byte(fmt.Sprintf(`{"metadata":{"uid":%q},"status":%s}`, pod.UID, string(podStatusPatchBytes)))
 		err = r.Client.Status().Patch(ctx, pod, client.RawPatch(types.StrategicMergePatchType, patchData))
 		if err != nil {
 			logger.Error(err, "Failed to patch pod status", "pod", pod.Name,
@@ -399,4 +446,20 @@ func isActionableBindRequest(bindRequest *schedulingv1alpha2.BindRequest) bool {
 	default:
 		return true
 	}
+}
+
+func recordStatus(bindRequest *schedulingv1alpha2.BindRequest, result ctrl.Result, err error) ctrl.Result {
+	if err != nil {
+		if bindRequest.Spec.BackoffLimit != nil && *bindRequest.Spec.BackoffLimit > bindRequest.Status.FailedAttempts {
+			result.RequeueAfter = (1 << bindRequest.Status.FailedAttempts) * time.Second
+			bindRequest.Status.FailedAttempts++
+			metrics.IncBindRetries()
+		}
+		bindRequest.Status.Phase = schedulingv1alpha2.BindRequestPhaseFailed
+		bindRequest.Status.Reason = err.Error()
+	} else {
+		bindRequest.Status.Phase = schedulingv1alpha2.BindRequestPhaseSucceeded
+	}
+
+	return result
 }

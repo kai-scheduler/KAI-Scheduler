@@ -21,11 +21,11 @@ import (
 	v12 "k8s.io/client-go/listers/storage/v1"
 	"k8s.io/client-go/tools/cache"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb"
 	kubeAiSchedulerInfo "github.com/kai-scheduler/api/client/informers/externalversions"
-	scheudlinglistv1alpha2 "github.com/kai-scheduler/api/client/listers/scheduling/v1alpha2"
 	schedlistv2 "github.com/kai-scheduler/api/client/listers/scheduling/v2"
 	schedlist2alpha2 "github.com/kai-scheduler/api/client/listers/scheduling/v2alpha2"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -52,7 +52,9 @@ type k8sLister struct {
 	storageClassLister    v12.StorageClassLister
 	csiDriverLister       v12.CSIDriverLister
 
-	bindRequestLister scheudlinglistv1alpha2.BindRequestLister
+	bindRequestLister interface {
+		List(labels.Selector) ([]*schedulingv1alpha2.BindRequest, error)
+	}
 
 	kaiTopologyLister kaiv1alpha1Listers.TopologyLister
 
@@ -74,6 +76,7 @@ func New(
 	nrtInformerFactory nrtinformers.SharedInformerFactory,
 	usageLister *usagedb.UsageLister,
 	partitionSelector labels.Selector,
+	pending ...*bindings.Client,
 ) *k8sLister {
 	lister := &k8sLister{
 		podGroupLister: kubeAiSchedulerInformerFactory.Scheduling().V2alpha2().PodGroups().Lister(),
@@ -91,12 +94,16 @@ func New(
 		storageClassLister:    informerFactory.Storage().V1().StorageClasses().Lister(),
 		csiDriverLister:       informerFactory.Storage().V1().CSIDrivers().Lister(),
 
-		bindRequestLister: kubeAiSchedulerInformerFactory.Scheduling().V1alpha2().BindRequests().Lister(),
 		kaiTopologyLister: kubeAiSchedulerInformerFactory.Kai().V1alpha1().Topologies().Lister(),
 
 		partitionSelector: partitionSelector,
 	}
 
+	if len(pending) > 0 && pending[0] != nil {
+		lister.bindRequestLister = pending[0]
+	} else {
+		lister.bindRequestLister = kubeAiSchedulerInformerFactory.Scheduling().V1alpha2().BindRequests().Lister()
+	}
 	if featuregates.DynamicResourcesEnabled() {
 		lister.resourceSliceLister = informerFactory.Resource().V1().ResourceSlices().Lister()
 		lister.resourceClaimLister = informerFactory.Resource().V1().ResourceClaims().Lister()

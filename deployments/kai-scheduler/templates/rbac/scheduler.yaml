@@ -99,14 +99,10 @@ rules:
   - scheduling.run.ai
   resources:
   - bindrequests
-  - podgroups/status
+  - queues
   verbs:
-  - create
-  - delete
   - get
   - list
-  - patch
-  - update
   - watch
 - apiGroups:
   - scheduling.run.ai
@@ -121,10 +117,14 @@ rules:
 - apiGroups:
   - scheduling.run.ai
   resources:
-  - queues
+  - podgroups/status
   verbs:
+  - create
+  - delete
   - get
   - list
+  - patch
+  - update
   - watch
 - apiGroups:
   - storage.k8s.io
