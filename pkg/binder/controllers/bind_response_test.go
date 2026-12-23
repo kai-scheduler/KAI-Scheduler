@@ -17,7 +17,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -27,6 +26,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins/gpusharing"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 	"github.com/kai-scheduler/api/constants"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
@@ -95,11 +95,10 @@ func TestReconcileBindingResponse(t *testing.T) {
 			}
 			bindCalls := 0
 			kubeClient := fake.NewClientBuilder().WithScheme(scheme).
-				WithObjects(pod, node, br, reservation).
-				WithStatusSubresource(&schedulingv1alpha2.BindRequest{}, &v1.Pod{}).
+				WithObjects(pod, node, reservation).
+				WithStatusSubresource(&v1.Pod{}).
 				WithIndex(&v1.Pod{}, resourcereservation.PodNodeNameIndex, resourcereservation.PodNodeName).
 				WithIndex(&v1.Pod{}, resourcereservation.PodGPUGroupIndex, resourcereservation.PodGPUGroups).
-				WithIndex(&schedulingv1alpha2.BindRequest{}, resourcereservation.BindRequestGPUGroupIndex, resourcereservation.BindRequestGPUGroups).
 				WithInterceptorFuncs(interceptor.Funcs{
 					Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 						// Simulate the identity assigned by the API, including for guarded rollback deletion.
@@ -151,7 +150,25 @@ func TestReconcileBindingResponse(t *testing.T) {
 			reconciler := NewBindRequestReconciler(kubeClient, scheme, record.NewFakeRecorder(10),
 				&ReconcilerParams{}, binder, rrs)
 
-			_, err := reconciler.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(br)})
+			wire := testutil.New()
+			wire.StartServer(t.Context())
+			rrs.UseBindings(wire.Server)
+			go wire.Client.Run(t.Context())
+			require.NoError(t, wire.Submit(pod, br))
+			require.Eventually(t, func() bool { return wire.Server.Get(pod.UID) != nil }, 3*time.Second, 10*time.Millisecond)
+			// Run the same worker as the production server. Observe its final
+			// status on both sides before inspecting the resources it touched.
+			go wire.Server.Run(t.Context(), reconciler.Process(kubeClient, pod.Spec.SchedulerName))
+			var actualRequest *schedulingv1alpha2.BindRequest
+			require.Eventually(t, func() bool {
+				result, err := wire.Match(pod)
+				if err != nil || (result.Status.Phase != schedulingv1alpha2.BindRequestPhaseFailed && result.Status.Phase != schedulingv1alpha2.BindRequestPhaseSucceeded) {
+					return false
+				}
+				actualRequest = result
+				return true
+			}, 3*time.Second, 10*time.Millisecond)
+			require.Equal(t, br.Spec, actualRequest.Spec)
 			if tt.preBindFailure {
 				assert.Zero(t, bindCalls)
 			} else {
@@ -164,16 +181,14 @@ func TestReconcileBindingResponse(t *testing.T) {
 			}
 			actualPod := &v1.Pod{}
 			require.NoError(t, kubeClient.Get(ctx, client.ObjectKeyFromObject(pod), actualPod))
-			actualRequest := &schedulingv1alpha2.BindRequest{}
-			require.NoError(t, kubeClient.Get(ctx, client.ObjectKeyFromObject(br), actualRequest))
 			if tt.wantBound {
-				assert.NoError(t, err)
+				assert.Empty(t, actualRequest.Status.Reason)
 				assert.Equal(t, pod.UID, actualPod.UID)
 				assert.Equal(t, node.Name, actualPod.Spec.NodeName)
 				assert.Equal(t, "allocated-group", actualPod.Labels[constants.GPUGroup], "a committed bind must retain its GPU reservation connection")
 				assert.Equal(t, schedulingv1alpha2.BindRequestPhaseSucceeded, actualRequest.Status.Phase)
 			} else {
-				assert.Error(t, err)
+				assert.NotEmpty(t, actualRequest.Status.Reason)
 				assert.Empty(t, actualPod.Spec.NodeName)
 				assert.Empty(t, actualPod.Labels[constants.GPUGroup])
 				assert.Equal(t, schedulingv1alpha2.BindRequestPhaseFailed, actualRequest.Status.Phase)

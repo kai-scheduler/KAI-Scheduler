@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	binderplugins "github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	kaiConfigUtils "github.com/kai-scheduler/KAI-scheduler/pkg/operator/config"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common"
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
@@ -49,6 +50,7 @@ func (b *Binder) deploymentForKAIConfig(
 		return nil, err
 	}
 
+	common.MountBindingCredentials(deployment, true)
 	deployment.Spec.Strategy.Type = appsv1.RecreateDeploymentStrategyType
 	deployment.Spec.Strategy.RollingUpdate = nil
 	deployment.Spec.Replicas = config.Replicas
@@ -115,6 +117,7 @@ func (b *Binder) serviceForKAIConfig(
 	config := kaiConfig.Spec.Binder
 
 	service.Spec.Ports = []v1.ServicePort{
+		{Name: "grpc-binding", Port: bindings.Port, TargetPort: intstr.FromInt(bindings.Port), Protocol: v1.ProtocolTCP},
 		{
 			Name:       "http-metrics",
 			Port:       int32(*config.MetricsPort),

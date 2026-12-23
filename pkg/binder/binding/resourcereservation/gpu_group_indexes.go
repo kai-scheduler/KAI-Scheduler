@@ -23,14 +23,20 @@ const (
 
 // RegisterIndexes configures the indexes used by reservation sync.
 func RegisterIndexes(ctx context.Context, indexer client.FieldIndexer) error {
+	if err := RegisterPodIndexes(ctx, indexer); err != nil {
+		return err
+	}
+	if err := indexer.IndexField(ctx, &schedulingv1alpha2.BindRequest{}, BindRequestGPUGroupIndex, BindRequestGPUGroups); err != nil {
+		return fmt.Errorf("index BindRequests by GPU group: %w", err)
+	}
+	return nil
+}
+func RegisterPodIndexes(ctx context.Context, indexer client.FieldIndexer) error {
 	if err := indexer.IndexField(ctx, &v1.Pod{}, PodNodeNameIndex, PodNodeName); err != nil {
 		return fmt.Errorf("index Pods by node name: %w", err)
 	}
 	if err := indexer.IndexField(ctx, &v1.Pod{}, PodGPUGroupIndex, PodGPUGroups); err != nil {
 		return fmt.Errorf("index Pods by GPU group: %w", err)
-	}
-	if err := indexer.IndexField(ctx, &schedulingv1alpha2.BindRequest{}, BindRequestGPUGroupIndex, BindRequestGPUGroups); err != nil {
-		return fmt.Errorf("index BindRequests by GPU group: %w", err)
 	}
 	return nil
 }

@@ -44,6 +44,8 @@ const (
 
 // ServerOption is the main context object for the controller manager.
 type ServerOption struct {
+	BinderAddress                     string
+	BindingCertDir                    string
 	SchedulerName                     string
 	ResourceReservationAppLabel       string
 	SchedulerConf                     string
@@ -95,6 +97,8 @@ func NewServerOption() *ServerOption {
 // AddFlags adds flags for a specific CMServer to the specified FlagSet
 func (s *ServerOption) AddFlags(fs *pflag.FlagSet) {
 	// kai-scheduler will ignore pods with scheduler names other than specified with the option
+	fs.StringVar(&s.BinderAddress, "binder-address", "binder:9443", "Binder gRPC address")
+	fs.StringVar(&s.BindingCertDir, "binding-cert-dir", "/etc/kai/binding", "Directory containing the binding mTLS credentials")
 	fs.StringVar(&s.SchedulerName, "scheduler-name", constants.DefaultSchedulerName, "The scheduler name in pod spec that handled by this scheduler")
 	fs.StringVar(&s.Namspace, "namespace", constants.DefaultKAINamespace, "Scheduler service namespace")
 	fs.StringVar(&s.MetricsNamespace, "metrics-namespace", constants.DefaultMetricsNamespace, "Metrics namespace")

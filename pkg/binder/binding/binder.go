@@ -13,6 +13,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/uuid"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -21,9 +22,12 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common/gpusharingconfigmap"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins/state"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	"github.com/kai-scheduler/api/constants"
 	"github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
+
+var ErrUnconfirmed = errors.New("binding outcome unknown")
 
 var InvalidCrdWarning = errors.New("invalid binding request")
 
@@ -86,22 +90,44 @@ func (b *Binder) Bind(ctx context.Context, pod *v1.Pod, node *v1.Node, bindReque
 		return err
 	}
 
-	if err := b.applyBindingContext(ctx, pod, bindingState); err != nil {
-		return err
+	// For a plain placement, commit the resource type atomically with the
+	// node. This saves a Pod write and leaves no stale resource annotation
+	// if a replacement cancels the bind. Keep the plugin preparation order
+	// for placements with ConfigMaps, DRA or additional annotations.
+	plain := bindingState.FractionalBindingData == nil && len(bindingState.BindingPodAnnotations) == 1 &&
+		len(pod.Spec.ResourceClaims) == 0 && bindRequest.Spec.ExtendedResourceClaimAllocation == nil
+	if !plain {
+		if err := b.applyBindingContext(ctx, pod, bindingState); err != nil {
+			return err
+		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	logger.Info("Binding pod", "namespace", pod.Namespace, "name", pod.Name, "hostname", node.Name)
 	binding := &v1.Binding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: pod.Namespace, Name: pod.Name, UID: pod.UID},
+		ObjectMeta: metav1.ObjectMeta{Namespace: pod.Namespace, Name: pod.Name, UID: pod.UID, ResourceVersion: pod.ResourceVersion},
 		Target: v1.ObjectReference{
 			Kind: "Node",
 			Name: node.Name,
 		},
 	}
+	binding.Annotations = map[string]string{}
+	if plain {
+		binding.Annotations[constants.ReceivedResourceType] = bindRequest.Spec.ReceivedResourceType
+	}
+	if !bindRequest.CreationTimestamp.IsZero() {
+		binding.Annotations[bindings.AllocatedAt] = bindRequest.CreationTimestamp.UTC().Format(time.RFC3339Nano)
+	}
 	if err = b.kubeClient.SubResource("binding").Create(ctx, pod, binding); err != nil {
 		// A lost response can follow a committed bind. Only an uncached read of the
 		// same Pod on the requested node can confirm that this binding succeeded.
-		if !b.isBindingConfirmed(ctx, pod, node.Name) {
+		confirmed, readErr := b.confirmBinding(context.WithoutCancel(ctx), pod, node.Name)
+		if readErr != nil {
+			return errors.Join(ErrUnconfirmed, readErr, err)
+		}
+		if !confirmed {
 			return fmt.Errorf("failed to bind pod <%s/%s> to node <%s>: %w", pod.Namespace, pod.Name, node.Name, err)
 		}
 		logger.Info("Pod binding confirmed after API request returned an error",
@@ -112,17 +138,34 @@ func (b *Binder) Bind(ctx context.Context, pod *v1.Pod, node *v1.Node, bindReque
 	return nil
 }
 
-func (b *Binder) isBindingConfirmed(ctx context.Context, pod *v1.Pod, nodeName string) bool {
+func (b *Binder) confirmBinding(ctx context.Context, pod *v1.Pod, nodeName string) (bool, error) {
 	if b.apiReader == nil || pod.UID == "" || nodeName == "" {
-		return false
+		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, bindingConfirmationTimeout)
 	defer cancel()
 	boundPod := &v1.Pod{}
 	if err := b.apiReader.Get(ctx, client.ObjectKeyFromObject(pod), boundPod); err != nil {
-		return false
+		return false, err
 	}
-	return boundPod.UID == pod.UID && boundPod.Spec.NodeName == nodeName
+	if boundPod.UID != pod.UID || boundPod.Spec.NodeName != "" {
+		return boundPod.UID == pod.UID && boundPod.Spec.NodeName == nodeName, nil
+	}
+	// A canceled RPC can still be in flight. Invalidate its resourceVersion
+	// before rolling back plugin state. A conflict may mean the bind won, so
+	// leave allocations alone until a fresh read resolves the outcome.
+	if pod.ResourceVersion != "" && boundPod.ResourceVersion == pod.ResourceVersion {
+		before := boundPod.DeepCopy()
+		if boundPod.Annotations == nil {
+			boundPod.Annotations = make(map[string]string)
+		}
+		boundPod.Annotations["kai.scheduler/binding-fence"] = string(uuid.NewUUID())
+		patch := client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})
+		if err := b.kubeClient.Patch(ctx, boundPod, patch); err != nil {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 func (b *Binder) Rollback(ctx context.Context, pod *v1.Pod, node *v1.Node, bindRequest *v1alpha2.BindRequest) error {
@@ -187,6 +230,7 @@ func (b *Binder) patchPodBindingAnnotations(ctx context.Context, pod *v1.Pod, bi
 	patchBytes, err := json.Marshal(map[string]interface{}{
 		"metadata": map[string]interface{}{
 			"annotations": bindingState.BindingPodAnnotations,
+			"uid":         pod.UID,
 		},
 	})
 	if err != nil {

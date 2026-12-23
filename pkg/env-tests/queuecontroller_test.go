@@ -21,7 +21,6 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/queuecontroller"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/utils"
 	"github.com/kai-scheduler/api/constants"
-	kaiv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	schedulingv2 "github.com/kai-scheduler/api/scheduling/v2"
 	schedulingv2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
@@ -87,7 +86,6 @@ var _ = Describe("QueueController", Ordered, func() {
 				&corev1.Pod{},
 				&schedulingv2alpha2.PodGroup{},
 				&resourcev1beta1.ResourceClaim{},
-				&kaiv1alpha2.BindRequest{},
 			)
 			Expect(err).NotTo(HaveOccurred(), "Failed to delete test resources")
 
@@ -95,7 +93,6 @@ var _ = Describe("QueueController", Ordered, func() {
 				&corev1.PodList{},
 				&schedulingv2alpha2.PodGroupList{},
 				&resourcev1beta1.ResourceClaimList{},
-				&kaiv1alpha2.BindRequestList{},
 			)
 			Expect(err).NotTo(HaveOccurred(), "Failed to wait for test resources to be deleted")
 		})

@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/util/retry"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/binder"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/podgroupcontroller"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/utils"
@@ -39,6 +40,7 @@ var _ = Describe("PodGroupController", Ordered, func() {
 		testQueue      *schedulingv2.Queue
 		testNode       *corev1.Node
 
+		wire          *testutil.Link
 		backgroundCtx context.Context
 		cancel        context.CancelFunc
 	)
@@ -62,10 +64,12 @@ var _ = Describe("PodGroupController", Ordered, func() {
 		Expect(ctrlClient.Create(ctx, testNode)).To(Succeed(), "Failed to create test node")
 
 		backgroundCtx, cancel = context.WithCancel(context.Background())
+		wire = testutil.New()
+		go wire.Client.Run(backgroundCtx)
 		err := podgroupcontroller.RunPodGroupController(cfg, backgroundCtx)
 		Expect(err).NotTo(HaveOccurred(), "Failed to run podgroupcontroller")
 
-		err = binder.RunBinder(cfg, backgroundCtx)
+		err = binder.RunBinder(cfg, backgroundCtx, wire)
 		Expect(err).NotTo(HaveOccurred(), "Failed to run binder")
 	})
 
@@ -92,7 +96,6 @@ var _ = Describe("PodGroupController", Ordered, func() {
 				&corev1.Pod{},
 				&schedulingv2alpha2.PodGroup{},
 				&resourcev1beta1.ResourceClaim{},
-				&kaiv1alpha2.BindRequest{},
 			)
 			Expect(err).NotTo(HaveOccurred(), "Failed to delete test resources")
 
@@ -100,7 +103,6 @@ var _ = Describe("PodGroupController", Ordered, func() {
 				&corev1.PodList{},
 				&schedulingv2alpha2.PodGroupList{},
 				&resourcev1beta1.ResourceClaimList{},
-				&kaiv1alpha2.BindRequestList{},
 			)
 			Expect(err).NotTo(HaveOccurred(), "Failed to wait for test resources to be deleted")
 		})
@@ -139,7 +141,7 @@ var _ = Describe("PodGroupController", Ordered, func() {
 					},
 				},
 			}
-			Expect(ctrlClient.Create(ctx, bindRequest)).To(Succeed(), "Failed to create test bind request")
+			Expect(wire.Submit(testPod, bindRequest)).To(Succeed(), "Failed to create test bind request")
 
 			// Wait for pod to be bound
 			err := utils.WaitForPodBound(ctx, ctrlClient, testPod.Name, testNamespace.Name, defaultTimeout, interval)

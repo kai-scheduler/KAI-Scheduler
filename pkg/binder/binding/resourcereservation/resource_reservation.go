@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding/resourcereservation/group_mutex"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/fips"
 	"github.com/kai-scheduler/api/constants"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -51,7 +53,10 @@ const (
 	unknownGpuIndicator    = "-1"
 )
 
+func (rsc *service) UseBindings(server *bindings.Server) { rsc.bindings = server }
+
 type service struct {
+	bindings                            *bindings.Server
 	fakeGPuNodes                        bool
 	kubeClient                          client.WithWatch
 	reservationPodImage                 string
@@ -158,6 +163,14 @@ func (rsc *service) SyncForPodsList(ctx context.Context, podsList *v1.PodList) e
 }
 
 func (rsc *service) SyncForGpuGroup(ctx context.Context, gpuGroup string) error {
+	if rsc.bindings != nil {
+		// An empty index before replay does not mean the group is unused.
+		select {
+		case <-rsc.bindings.Restored():
+		default:
+			return nil
+		}
+	}
 	rsc.gpuGroupMutex.LockMutexForGroup(gpuGroup)
 	defer rsc.gpuGroupMutex.ReleaseMutex(gpuGroup)
 
@@ -236,7 +249,9 @@ func (rsc *service) syncForPods(ctx context.Context, pods []*v1.Pod, gpuGroupToS
 // the pod label can lag behind the BindRequest status in the controller cache.
 func (rsc *service) hasActiveBindRequestsForGpuGroup(ctx context.Context, gpuGroup string) (bool, error) {
 	bindRequestList := &schedulingv1alpha2.BindRequestList{}
-	if err := rsc.kubeClient.List(ctx, bindRequestList, client.MatchingFields{BindRequestGPUGroupIndex: gpuGroup}); err != nil {
+	if rsc.bindings != nil {
+		bindRequestList.Items = rsc.bindings.ForGroup(gpuGroup)
+	} else if err := rsc.kubeClient.List(ctx, bindRequestList, client.MatchingFields{BindRequestGPUGroupIndex: gpuGroup}); err != nil {
 		return false, fmt.Errorf("failed to list BindRequests: %w", err)
 	}
 
@@ -288,6 +303,9 @@ func (rsc *service) hasLivePodForBindRequest(ctx context.Context, bindRequest *s
 			bindRequest.Namespace, bindRequest.Name, err)
 	}
 
+	if uid := bindings.PodUID(bindRequest); uid != "" && pod.UID != uid {
+		return false, nil
+	}
 	if slices.Contains([]v1.PodPhase{v1.PodSucceeded, v1.PodFailed}, pod.Status.Phase) {
 		return false, nil
 	}
@@ -394,7 +412,7 @@ func (rsc *service) acquireGPUIndexByGroup(
 	ctx context.Context, sourcePod *v1.Pod, nodeName string,
 	fractionalGpuGroup schedulingv1alpha2.FractionalGpuGroup,
 ) (string, error) {
-	gpuIndex, err := rsc.findGPUIndexByGroup(fractionalGpuGroup.ID)
+	gpuIndex, err := rsc.findGPUIndexByGroup(ctx, fractionalGpuGroup.ID)
 	if err != nil {
 		return "", err
 	}
@@ -404,11 +422,11 @@ func (rsc *service) acquireGPUIndexByGroup(
 	return rsc.createGPUReservationPodAndGetIndex(ctx, sourcePod, nodeName, fractionalGpuGroup)
 }
 
-func (rsc *service) findGPUIndexByGroup(gpuGroup string) (
+func (rsc *service) findGPUIndexByGroup(ctx context.Context, gpuGroup string) (
 	gpuIndex string, err error,
 ) {
 	pods := &v1.PodList{}
-	err = rsc.kubeClient.List(context.Background(), pods,
+	err = rsc.kubeClient.List(ctx, pods,
 		client.InNamespace(rsc.namespace),
 		client.MatchingLabels{constants.GPUGroup: gpuGroup})
 	if err != nil {
@@ -419,11 +437,27 @@ func (rsc *service) findGPUIndexByGroup(gpuGroup string) (
 		return "", nil
 	}
 
-	gpuIndex, found := pods.Items[0].Annotations[gpuIndexAnnotationName]
-	if !found {
-		return "", fmt.Errorf("failed to find annotation on reservation pod %s", pods.Items[0].Name)
+	reservation := &pods.Items[0]
+	if index := reservation.Annotations[gpuIndexAnnotationName]; index != "" {
+		return index, nil
 	}
-
+	// After restart the reservation can predate its allocation annotation.
+	// Poll the existing Pod cache, including updates that arrived between
+	// the list and this lookup, while the group is still protected.
+	err = wait.PollUntilContextTimeout(ctx, 50*time.Millisecond, rsc.allocationTimeout, true, func(ctx context.Context) (bool, error) {
+		current := &v1.Pod{}
+		if err := rsc.kubeClient.Get(ctx, client.ObjectKeyFromObject(reservation), current); err != nil {
+			return false, err
+		}
+		if current.UID != reservation.UID || current.DeletionTimestamp != nil {
+			return false, fmt.Errorf("reservation %s was replaced or deleted", reservation.Name)
+		}
+		gpuIndex = current.Annotations[gpuIndexAnnotationName]
+		return gpuIndex != "", nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to find annotation on reservation pod %s: %w", reservation.Name, err)
+	}
 	return gpuIndex, nil
 }
 
