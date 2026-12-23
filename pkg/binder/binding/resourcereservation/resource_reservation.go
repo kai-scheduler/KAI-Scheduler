@@ -248,14 +248,14 @@ func (rsc *service) syncForPods(ctx context.Context, pods []*v1.Pod, gpuGroupToS
 // A succeeded BindRequest also protects the reservation while its pod is still alive:
 // the pod label can lag behind the BindRequest status in the controller cache.
 func (rsc *service) hasActiveBindRequestsForGpuGroup(ctx context.Context, gpuGroup string) (bool, error) {
-	bindRequestList := &schedulingv1alpha2.BindRequestList{}
-	if rsc.bindings != nil {
-		bindRequestList.Items = rsc.bindings.ForGroup(gpuGroup)
-	} else if err := rsc.kubeClient.List(ctx, bindRequestList, client.MatchingFields{BindRequestGPUGroupIndex: gpuGroup}); err != nil {
-		return false, fmt.Errorf("failed to list BindRequests: %w", err)
+	if rsc.bindings == nil {
+		return false, nil
 	}
+	return rsc.hasActiveRequests(ctx, gpuGroup, rsc.bindings.ForGroup(gpuGroup))
+}
 
-	for _, br := range bindRequestList.Items {
+func (rsc *service) hasActiveRequests(ctx context.Context, gpuGroup string, requests []schedulingv1alpha2.BindRequest) (bool, error) {
+	for _, br := range requests {
 		if br.Status.Phase == schedulingv1alpha2.BindRequestPhaseFailed {
 			var backoffLimit any
 			if br.Spec.BackoffLimit != nil {

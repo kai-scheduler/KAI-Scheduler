@@ -51,7 +51,6 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
 	kubeaischedulerfake "github.com/kai-scheduler/api/client/clientset/versioned/fake"
-	fakeschedulingv1alpha2 "github.com/kai-scheduler/api/client/clientset/versioned/typed/scheduling/v1alpha2/fake"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
 
@@ -289,7 +288,7 @@ var _ = Describe("Cache", func() {
 					},
 				}
 
-				cache, stopCh := setupCacheWithObjects(true, []runtime.Object{pod}, &schedulingv1alpha2.BindRequest{})
+				cache, stopCh := setupCacheWithObjects(true, []runtime.Object{pod})
 				defer close(stopCh)
 
 				storedPod, err := cache.(*SchedulerCache).KubeInformerFactory().Core().V1().Pods().Lister().
@@ -447,184 +446,97 @@ var _ = Describe("Cache", func() {
 		})
 	})
 
-	Describe("Stale BindRequests Cleanup", func() {
-		It("Delete a single stale bind request",
-			func() {
-				cache, stopCh := setupCacheWithObjects(true, []runtime.Object{}, &schedulingv1alpha2.BindRequest{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "bind-request-1",
-						Namespace: "namespace-1",
-					},
-					Spec: schedulingv1alpha2.BindRequestSpec{
-						PodName:      "pod-1",
-						SelectedNode: "node-1",
-						BackoffLimit: ptr.To(int32(1)),
-					},
-					Status: schedulingv1alpha2.BindRequestStatus{
-						Phase:          schedulingv1alpha2.BindRequestPhaseFailed,
-						FailedAttempts: 1,
-					},
-				})
-				defer close(stopCh)
-
-				kubeAiSchedulerClient := cache.(*SchedulerCache).kubeAiSchedulerClient
-				bindRequestsAfterCleanup, err := kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests("namespace-1").List(context.TODO(), metav1.ListOptions{})
-				Expect(err).NotTo(HaveOccurred())
-				Expect(bindRequestsAfterCleanup.Items).To(HaveLen(0))
-			},
-		)
-
-		It("Delete single stale bind and leaves on", func() {
-			cache, stopCh := setupCacheWithObjects(
-				true,
-				[]runtime.Object{
-					&v1.Node{
-						ObjectMeta: metav1.ObjectMeta{
-							Name: "node-1",
-						},
-					},
-					&v1.Pod{
-						ObjectMeta: metav1.ObjectMeta{
-							Name:      "pod-1",
-							Namespace: "namespace-1",
-						},
-						Status: v1.PodStatus{
-							Phase: v1.PodPending,
-						},
-					},
-				},
-				&schedulingv1alpha2.BindRequest{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "bind-request-1",
-						Namespace: "namespace-1",
-					},
-					Spec: schedulingv1alpha2.BindRequestSpec{
-						PodName:      "pod-1",
-						SelectedNode: "node-1",
-					},
-				},
-				&schedulingv1alpha2.BindRequest{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "bind-request-2",
-						Namespace: "namespace-1",
-					},
-					Spec: schedulingv1alpha2.BindRequestSpec{
-						PodName:      "pod-2",
-						SelectedNode: "node-2",
-						BackoffLimit: ptr.To(int32(1)),
-					},
-					Status: schedulingv1alpha2.BindRequestStatus{
-						Phase:          schedulingv1alpha2.BindRequestPhaseFailed,
-						FailedAttempts: 1,
-					},
-				},
-			)
-			defer close(stopCh)
-
-			kubeAiSchedulerClient := cache.(*SchedulerCache).kubeAiSchedulerClient
-			bindRequestsAfterCleanup, err := kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests("namespace-1").List(context.TODO(), metav1.ListOptions{})
-			Expect(err).NotTo(HaveOccurred())
-			Expect(bindRequestsAfterCleanup.Items).To(HaveLen(1))
-		})
-
-		It("Leaves stale bind requests when the scheduler runs no actions", func() {
-			bindRequest := &schedulingv1alpha2.BindRequest{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      "bind-request-1",
-					Namespace: "namespace-1",
-				},
-				Spec: schedulingv1alpha2.BindRequestSpec{
-					PodName:      "pod-1",
-					SelectedNode: "node-1",
-					BackoffLimit: ptr.To(int32(1)),
-				},
-				Status: schedulingv1alpha2.BindRequestStatus{
-					Phase:          schedulingv1alpha2.BindRequestPhaseFailed,
-					FailedAttempts: 1,
-				},
+	Describe("Stale binding cleanup", func() {
+		newPod := func(name string) *v1.Pod {
+			return &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "namespace-1", UID: types.UID(name)}, Status: v1.PodStatus{Phase: v1.PodPending}}
+		}
+		failed := func(pod *v1.Pod) *schedulingv1alpha2.BindRequest {
+			return &schedulingv1alpha2.BindRequest{
+				ObjectMeta: metav1.ObjectMeta{Name: "bind-" + pod.Name, Namespace: pod.Namespace},
+				Spec:       schedulingv1alpha2.BindRequestSpec{PodName: pod.Name, SelectedNode: "node-1", BackoffLimit: ptr.To(int32(1))},
+				Status:     schedulingv1alpha2.BindRequestStatus{Phase: schedulingv1alpha2.BindRequestPhaseFailed, FailedAttempts: 1},
 			}
-			kubeClient := fake.NewSimpleClientset()
-			kubeAiSchedulerClient := kubeaischedulerfake.NewSimpleClientset(bindRequest)
-			cache, err := New(&SchedulerCacheParams{
-				KubeClient:            kubeClient,
-				KAISchedulerClient:    kubeAiSchedulerClient,
-				NodePoolParams:        &conf.SchedulingNodePoolParams{},
-				FullHierarchyFairness: true,
-				DiscoveryClient:       kubeClient.Discovery(),
-				NoActions:             true,
+		}
+		It("removes a failed request on both sides", func() {
+			pod := newPod("pod-1")
+			cache, wire, ctx := setupBindingCache(pod, &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}})
+			go wire.Server.Run(ctx, func(_ context.Context, r *schedulingv1alpha2.BindRequest) time.Duration {
+				r.Status = failed(pod).Status
+				return 0
 			})
+			Expect(wire.Submit(pod, failed(pod))).To(Succeed())
+			Eventually(func(g Gomega) {
+				r, err := wire.Match(pod)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(r.Status).To(Equal(failed(pod).Status))
+			}).Should(Succeed())
+			snapshot, err := cache.Snapshot()
 			Expect(err).NotTo(HaveOccurred())
-
-			stopCh := make(chan struct{})
-			defer close(stopCh)
-			cache.Run(stopCh)
-			cache.WaitForCacheSync(stopCh)
-
-			_, err = cache.Snapshot()
+			Expect(snapshot.FailedBindRequestsForShard).To(HaveLen(1))
+			Expect(wire.Client.List(labels.Everything())).To(BeEmpty())
+			Eventually(func() *schedulingv1alpha2.BindRequest { return wire.Server.Get(pod.UID) }).Should(BeNil())
+			Eventually(wire.Client.PendingRemovals).Should(BeEmpty())
+		})
+		It("retires only the stale request and preserves the live decision", func() {
+			live, missing := newPod("pod-1"), newPod("pod-2")
+			cache, wire, _ := setupBindingCache(live, &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}})
+			for _, pod := range []*v1.Pod{live, missing} {
+				Expect(wire.Submit(pod, failed(pod))).To(Succeed())
+				Eventually(func() *schedulingv1alpha2.BindRequest { return wire.Server.Get(pod.UID) }).ShouldNot(BeNil())
+			}
+			snapshot, err := cache.Snapshot()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(snapshot.BindRequests).To(HaveLen(1))
+			Eventually(func() *schedulingv1alpha2.BindRequest { return wire.Server.Get(missing.UID) }).Should(BeNil())
+			_, err = wire.Match(live)
+			Expect(err).NotTo(HaveOccurred())
+		})
+		It("leaves stale requests untouched when the scheduler runs no actions", func() {
+			pod := newPod("pod-1")
+			cache, wire, ctx := setupBindingCacheMode(true)
+			go wire.Server.Run(ctx, func(_ context.Context, r *schedulingv1alpha2.BindRequest) time.Duration {
+				r.Status = failed(pod).Status
+				return 0
+			})
+			Expect(wire.Submit(pod, failed(pod))).To(Succeed())
+			Eventually(func(g Gomega) {
+				r, err := wire.Match(pod)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(r.Status).To(Equal(failed(pod).Status))
+			}).Should(Succeed())
+			_, err := cache.Snapshot()
 			Expect(err).NotTo(HaveOccurred())
 			Expect(cache.RecordJobStatusEvent(&podgroup_info.PodGroupInfo{Name: "job"}, nil)).To(Succeed())
-
-			bindRequestsAfterCleanup, err := kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests("namespace-1").List(context.TODO(), metav1.ListOptions{})
+			_, err = wire.Match(pod)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(bindRequestsAfterCleanup.Items).To(HaveLen(1))
-			expectNoClusterWrites(append(kubeClient.Actions(), kubeAiSchedulerClient.Actions()...))
+			Expect(wire.Client.PendingRemovals()).To(BeEmpty())
+
 		})
-
-		It("Reports all failed deletions", func() {
-			cache, stopCh := setupCacheWithObjects(
-				false,
-				[]runtime.Object{},
-				&schedulingv1alpha2.BindRequest{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "bind-request-1",
-						Namespace: "namespace-1",
-					},
-					Spec: schedulingv1alpha2.BindRequestSpec{
-						PodName:      "pod-1",
-						SelectedNode: "node-1",
-						BackoffLimit: ptr.To(int32(1)),
-					},
-					Status: schedulingv1alpha2.BindRequestStatus{
-						Phase:          schedulingv1alpha2.BindRequestPhaseFailed,
-						FailedAttempts: 1,
-					},
-				},
-				&schedulingv1alpha2.BindRequest{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "bind-request-2",
-						Namespace: "namespace-1",
-					},
-					Spec: schedulingv1alpha2.BindRequestSpec{
-						PodName:      "pod-2",
-						SelectedNode: "node-2",
-						BackoffLimit: ptr.To(int32(1)),
-					},
-					Status: schedulingv1alpha2.BindRequestStatus{
-						Phase:          schedulingv1alpha2.BindRequestPhaseFailed,
-						FailedAttempts: 1,
-					},
-				},
-			)
-			defer close(stopCh)
-
-			cache.(*SchedulerCache).kubeAiSchedulerClient.SchedulingV1alpha2().(*fakeschedulingv1alpha2.FakeSchedulingV1alpha2).PrependReactor(
-				"delete", "bindrequests",
-				func(action faketesting.Action) (handled bool, ret runtime.Object, err error) {
-					return true, nil, fmt.Errorf("failed to delete bind request")
-				},
-			)
-
-			_, err := cache.Snapshot()
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("bind-request-1"))
-			Expect(err.Error()).To(ContainSubstring("bind-request-2"))
-
-			kubeAiSchedulerClient := cache.(*SchedulerCache).kubeAiSchedulerClient
-			bindRequestsAfterCleanup, err := kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests("namespace-1").List(context.TODO(), metav1.ListOptions{})
+		It("reports every unacknowledged removal when the stream fails", func() {
+			cache, wire, _ := setupBindingCache()
+			pods := []*v1.Pod{newPod("pod-1"), newPod("pod-2")}
+			for _, pod := range pods {
+				Expect(wire.Submit(pod, failed(pod))).To(Succeed())
+				Eventually(func() *schedulingv1alpha2.BindRequest { return wire.Server.Get(pod.UID) }).ShouldNot(BeNil())
+			}
+			// Lose the stream after the snapshot has read the requests, before it can deliver the removals.
+			requests, err := wire.Client.List(labels.Everything())
 			Expect(err).NotTo(HaveOccurred())
-			Expect(bindRequestsAfterCleanup.Items).To(HaveLen(2))
+			Expect(requests).To(HaveLen(2))
+			wire.StopServer()
+			Eventually(wire.Client.Ready).Should(BeFalse())
+			for _, r := range requests {
+				wire.Client.Forget(r)
+			}
+			_, err = cache.Snapshot()
+			Expect(err).To(MatchError(ContainSubstring("waiting for binder replay")))
+			Expect(wire.Client.PendingRemovals()).To(ConsistOf(
+				types.NamespacedName{Namespace: "namespace-1", Name: "bind-pod-1"},
+				types.NamespacedName{Namespace: "namespace-1", Name: "bind-pod-2"}))
+			for _, pod := range pods {
+				Expect(wire.Server.Get(pod.UID)).NotTo(BeNil())
+			}
 		})
-
 	})
 })
 
@@ -663,16 +575,24 @@ func setupCacheWithObjects(snapshot bool, objects []runtime.Object, kaiScheduler
 }
 
 func setupBindingCache(objects ...runtime.Object) (*SchedulerCache, *testutil.Link, context.Context) {
+	return setupBindingCacheMode(false, objects...)
+}
+func setupBindingCacheMode(noActions bool, objects ...runtime.Object) (*SchedulerCache, *testutil.Link, context.Context) {
 	kube := fake.NewSimpleClientset(objects...)
 	wire := testutil.New()
 	stop := make(chan struct{})
 	DeferCleanup(func() { close(stop) })
 	ctx := wait.ContextForChannel(stop)
 	cache, err := New(&SchedulerCacheParams{
-		BindingClient: wire.Client, KubeClient: kube, KAISchedulerClient: kubeaischedulerfake.NewSimpleClientset(),
+		NoActions: noActions, BindingClient: wire.Client, KubeClient: kube, KAISchedulerClient: kubeaischedulerfake.NewSimpleClientset(),
 		NodePoolParams: &conf.SchedulingNodePoolParams{}, FullHierarchyFairness: true, DiscoveryClient: kube.Discovery(),
 	})
 	Expect(err).NotTo(HaveOccurred())
+	if noActions {
+		DeferCleanup(func() {
+			expectNoClusterWrites(append(kube.Actions(), cache.(*SchedulerCache).kubeAiSchedulerClient.(*kubeaischedulerfake.Clientset).Actions()...))
+		})
+	}
 	wire.StartServer(ctx)
 	cache.Run(stop)
 	cache.WaitForCacheSync(stop)

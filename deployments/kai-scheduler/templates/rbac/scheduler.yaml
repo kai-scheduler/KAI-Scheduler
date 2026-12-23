@@ -98,15 +98,6 @@ rules:
 - apiGroups:
   - scheduling.run.ai
   resources:
-  - bindrequests
-  - queues
-  verbs:
-  - get
-  - list
-  - watch
-- apiGroups:
-  - scheduling.run.ai
-  resources:
   - podgroups
   verbs:
   - get
@@ -125,6 +116,14 @@ rules:
   - list
   - patch
   - update
+  - watch
+- apiGroups:
+  - scheduling.run.ai
+  resources:
+  - queues
+  verbs:
+  - get
+  - list
   - watch
 - apiGroups:
   - storage.k8s.io
