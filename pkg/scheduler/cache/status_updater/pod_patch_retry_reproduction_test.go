@@ -42,7 +42,7 @@ func TestPodPatchRetryReproduction(t *testing.T) {
 					// Successful attempts use the fake API's tracker so the test checks the written state.
 					return false, nil, nil
 				})
-				updater := New(client, kaifake.NewSimpleClientset(), record.NewFakeRecorder(10), 1, false, nodePoolLabelKey)
+				updater := New(client, kaifake.NewSimpleClientset(), record.NewFakeRecorder(10), 1, false, nodePoolLabelKey, 5)
 				stopCh := make(chan struct{})
 				var workers sync.WaitGroup
 				workers.Go(func() { updater.queueBufferWorker(stopCh) })

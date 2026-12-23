@@ -88,7 +88,7 @@ var _ = Describe("PodGroup status patch", func() {
 		}
 		Expect(ctrlClient.Create(ctx, pod)).To(Succeed())
 
-		su := status_updater.New(kubeClient, kaiClient, record.NewFakeRecorder(100), 2, false, statusPatchNodePoolKey)
+		su := status_updater.New(kubeClient, kaiClient, record.NewFakeRecorder(100), 2, false, statusPatchNodePoolKey, 5)
 		updater = su
 		stopUpdater = make(chan struct{})
 		go su.Run(stopUpdater)

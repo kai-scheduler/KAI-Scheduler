@@ -81,7 +81,7 @@ func (su *defaultStatusUpdater) updatePod(
 			return
 		}
 		log.StatusUpdaterLogger.V(1).Errorf("Failed to patch pod %s/%s: %v", pod.Namespace, pod.Name, err)
-		su.pushToUpdateQueue(&updatePayload{key: key, objectType: podType}, updateData)
+		su.retryUpdate(&updatePayload{key: key, objectType: podType}, updateData)
 		return
 	}
 
@@ -143,7 +143,7 @@ func (su *defaultStatusUpdater) updatePodGroup(
 				podGroup.Namespace, podGroup.Name, patchErr)
 		}
 
-		su.pushToUpdateQueue(
+		su.retryUpdate(
 			&updatePayload{
 				key:        key,
 				objectType: podGroupType,
@@ -196,6 +196,26 @@ func (su *defaultStatusUpdater) updateInFlightObject(key updatePayloadKey, objec
 
 func (su *defaultStatusUpdater) pushToUpdateQueue(payload *updatePayload, update *inflightUpdate) {
 	su.updateInFlightObject(payload.key, payload.objectType, update)
+	su.updateQueueIn <- payload
+}
+
+// A retry belongs to the original update. Do not restore it over a newer update
+// or resurrect a status patch cancelled by PreBind.
+func (su *defaultStatusUpdater) retryUpdate(payload *updatePayload, update *inflightUpdate) {
+	current, found := su.loadInflightUpdate(payload)
+	if !found || current != update {
+		return
+	}
+	if update.retries.Add(1) > int64(su.maxUpdateRetries) {
+		updates := &su.inFlightPods
+		if payload.objectType == podGroupType {
+			updates = &su.inFlightPodGroups
+		}
+		if updates.CompareAndDelete(payload.key, update) {
+			log.StatusUpdaterLogger.Warningf("Dropping %s update %s after exhausting %d retries", payload.objectType, payload.key, su.maxUpdateRetries)
+		}
+		return
+	}
 	su.updateQueueIn <- payload
 }
 

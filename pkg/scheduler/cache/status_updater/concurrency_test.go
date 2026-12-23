@@ -76,7 +76,7 @@ var _ = Describe("Status Updater Concurrency - large scale: increase queue size"
 		kubeAiSchedClient = kubeaischedfake.NewSimpleClientset()
 		recorder := record.NewFakeRecorder(100)
 		statusUpdater = New(kubeClient, kubeAiSchedClient, recorder, 4, false,
-			nodePoolLabelKey)
+			nodePoolLabelKey, 5)
 	})
 
 	It("should increase queue size", func() {
@@ -337,7 +337,7 @@ var _ = Describe("Status Updater Concurrency - large scale: increase queue size"
 			ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: "ns", UID: "uid", ResourceVersion: "1"},
 		}
 		kubeAiSchedClient = kubeaischedfake.NewSimpleClientset(server)
-		statusUpdater = New(kubeClient, kubeAiSchedClient, record.NewFakeRecorder(100), 1, false, nodePoolLabelKey)
+		statusUpdater = New(kubeClient, kubeAiSchedClient, record.NewFakeRecorder(100), 1, false, nodePoolLabelKey, 5)
 
 		// Update A (stale add) is replaced in the in-flight map before reaching the server.
 		staleJob := &podgroup_info.PodGroupInfo{PodGroup: server.DeepCopy()}
