@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Add opt-in server-side apply ownership for PodGroup scheduling status with guarded migration
+custom:
+  Author: "gaoyk19"
+  Issue: "2724"

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -892,64 +893,28 @@ func TestDefaultStatusUpdater_RecordStaleJobEvent(t *testing.T) {
 }
 
 func TestDefaultStatusUpdater_RetryAfterError(t *testing.T) {
-	kubeClient := fake.NewSimpleClientset()
-	kubeAiSchedClient := kubeaischedfake.NewSimpleClientset()
-	recorder := record.NewFakeRecorder(100)
-	statusUpdater := New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey)
-
-	updateCalls := 0
-	// Return a transient error so the update is retried.
-	kubeAiSchedClient.SchedulingV2alpha2().(*fakeschedulingv2alpha2.FakeSchedulingV2alpha2).PrependReactor(
-		"update", "podgroups", func(action faketesting.Action) (handled bool, ret runtime.Object, err error) {
-			updateCalls += 1
-			return true, nil, errors.New("test")
-		},
-	)
-
+	job := &enginev2alpha2.PodGroup{ObjectMeta: metav1.ObjectMeta{Name: "test", Namespace: "retry-test"}}
+	client := kubeaischedfake.NewSimpleClientset(job)
+	updater := New(fake.NewSimpleClientset(), client, record.NewFakeRecorder(100), 1, false, nodePoolLabelKey)
+	var updateCalls atomic.Int32
+	client.PrependReactor("update", "podgroups", func(faketesting.Action) (bool, runtime.Object, error) {
+		if updateCalls.Add(1) == 1 {
+			return true, nil, errors.New("temporary error")
+		}
+		return false, nil, nil
+	})
 	stopCh := make(chan struct{})
-	statusUpdater.Run(stopCh)
-	defer close(stopCh)
-
-	job := &enginev2alpha2.PodGroup{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "test",
-			Namespace: "retry-test",
-		},
-		Status: enginev2alpha2.PodGroupStatus{},
-	}
-	jobCopy := job.DeepCopy()
-
-	jobCopy.Status.SchedulingConditions = []enginev2alpha2.SchedulingCondition{
-		{
-			TransitionID: "1",
-			Type:         enginev2alpha2.UnschedulableOnNodePool,
-			NodePool:     "test",
-			Reason:       "test",
-			Message:      "test",
-		},
-	}
-
-	patchData, err := getPodGroupPatch(job, jobCopy)
-	assert.NoError(t, err)
-
-	go func() {
-		time.Sleep(time.Millisecond * 75)
-		statusUpdater.pushToUpdateQueue(&updatePayload{
-			key:        "test",
-			objectType: "podgroup",
-		}, &inflightUpdate{
-			object:       job,
-			patchData:    patchData,
-			updateStatus: true,
-			subResources: nil,
-		})
-	}()
-
-	// Wait for an initial update call
-	assert.NoError(t, waitForIncrease(&updateCalls), "failed to wait for initial update call")
-
-	// Wait for a retry after error
-	assert.NoError(t, waitForIncrease(&updateCalls), "update was not retried after error")
+	var workers sync.WaitGroup
+	workers.Add(2)
+	go func() { defer workers.Done(); updater.updateWorker(stopCh) }()
+	go func() { defer workers.Done(); updater.queueBufferWorker(stopCh) }()
+	defer func() { close(stopCh); workers.Wait() }()
+	updater.pushToUpdateQueue(&updatePayload{key: "test", objectType: podGroupType}, &inflightUpdate{object: job, updateStatus: true})
+	require.Eventually(t, func() bool {
+		_, pending := updater.inFlightPodGroups.Load(updatePayloadKey("test"))
+		return updateCalls.Load() >= 2 && !pending
+	}, 5*time.Second, 10*time.Millisecond)
+	require.EqualValues(t, 2, updateCalls.Load())
 }
 
 func TestTaskFitErrorMessageDoesNotResolveCompactMessage(t *testing.T) {
@@ -1057,24 +1022,6 @@ func taskFitErrorMessageFixture() (
 	fitErrors := common_info.NewFitErrors()
 	fitErrors.AddNodeError(common_info.NewFitError(task.Name, task.Namespace, "node-a", "MissingGPU"))
 	return job, task, fitErrors
-}
-
-func waitForIncrease(callCount *int) error {
-	originalValue := *callCount
-	startTime := time.Now()
-	timeout := time.Second * 5
-
-	for time.Since(startTime) < timeout {
-		if *callCount > originalValue {
-			break
-		}
-		time.Sleep(time.Millisecond * 50)
-	}
-
-	if *callCount > originalValue {
-		return nil
-	}
-	return errors.New("update calls did not increase")
 }
 
 type annotatedEvent struct {
