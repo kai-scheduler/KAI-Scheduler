@@ -93,8 +93,9 @@ func (b *Binder) Bind(ctx context.Context, pod *v1.Pod, node *v1.Node, bindReque
 	// For a plain placement, commit the resource type atomically with the
 	// node. This saves a Pod write and leaves no stale resource annotation
 	// if a replacement cancels the bind. Keep the plugin preparation order
-	// for placements with ConfigMaps, DRA or additional annotations.
-	plain := bindingState.FractionalBindingData == nil && len(bindingState.BindingPodAnnotations) == 1 &&
+	// for placements with ConfigMaps, DRA or additional annotations. Without
+	// a resource version we also need the patch response for the bind precondition.
+	plain := pod.ResourceVersion != "" && bindingState.FractionalBindingData == nil && len(bindingState.BindingPodAnnotations) == 1 &&
 		len(pod.Spec.ResourceClaims) == 0 && bindRequest.Spec.ExtendedResourceClaimAllocation == nil
 	if !plain {
 		if err := b.applyBindingContext(ctx, pod, bindingState); err != nil {
