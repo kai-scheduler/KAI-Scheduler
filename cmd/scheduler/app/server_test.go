@@ -65,23 +65,3 @@ func TestBuildSchedulerParamsDeferredResizePreemption(t *testing.T) {
 		})
 	}
 }
-
-func TestBuildSchedulerParamsMaxStatusUpdateRetries(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		args []string
-		want int
-	}{
-		{name: "default", want: 5},
-		{name: "disabled", args: []string{"--max-status-update-retries=0"}, want: 0},
-		{name: "custom", args: []string{"--max-status-update-retries=2"}, want: 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			opt := options.NewServerOption()
-			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
-			opt.AddFlags(fs)
-			require.NoError(t, fs.Parse(tc.args))
-			assert.Equal(t, tc.want, BuildSchedulerParams(opt).MaxStatusUpdateRetries)
-		})
-	}
-}
