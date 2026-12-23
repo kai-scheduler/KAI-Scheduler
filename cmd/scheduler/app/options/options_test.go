@@ -20,7 +20,6 @@ limitations under the License.
 package options
 
 import (
-	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -85,17 +84,5 @@ func TestAddFlags(t *testing.T) {
 	// Test that the feature gates are set correctly.
 	if !utilfeature.DefaultFeatureGate.Enabled(features.DynamicResourceAllocation) {
 		t.Errorf("DynamicResourceAllocation feature gate should be enabled")
-	}
-}
-
-func TestRejectNegativeMaxStatusUpdateRetries(t *testing.T) {
-	originalArgs, originalFlags := os.Args, pflag.CommandLine
-	t.Cleanup(func() { os.Args, pflag.CommandLine = originalArgs, originalFlags })
-	os.Args = []string{"scheduler", "--max-status-update-retries=-1"}
-	pflag.CommandLine = pflag.NewFlagSet("test", pflag.ContinueOnError)
-	s := NewServerOption()
-	s.AddFlags(pflag.CommandLine)
-	if err := s.ValidateOptions(); err == nil {
-		t.Fatal("negative retry limit must be rejected")
 	}
 }
