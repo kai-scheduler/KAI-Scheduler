@@ -5,8 +5,10 @@ package scale
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"math"
+	"net/url"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -51,12 +53,17 @@ func retryScaleWrite(ctx context.Context, operation func() error) error {
 		if err == nil || attempt == 10 {
 			return err
 		}
-		if !errors.IsTooManyRequests(err) && !errors.IsServerTimeout(err) &&
+		// An interrupted HTTP request has no API status, even if the server
+		// already deleted some of the collection.
+		var requestErr *url.Error
+		if !stderrors.As(err, &requestErr) && !errors.IsTooManyRequests(err) && !errors.IsServerTimeout(err) &&
 			!errors.IsTimeout(err) && !errors.IsServiceUnavailable(err) && !errors.IsInternalError(err) {
 			return err
 		}
 		seconds, _ := errors.SuggestsClientDelay(err)
-		sleepOrDone(ctx, max(delay, time.Duration(seconds)*time.Second))
+		backoff := max(delay, time.Duration(seconds)*time.Second)
+		GinkgoLogr.Info("Retrying scale write", "attempt", attempt, "backoff", backoff, "error", err)
+		sleepOrDone(ctx, backoff)
 		delay = min(2*delay, 10*time.Second)
 	}
 }
