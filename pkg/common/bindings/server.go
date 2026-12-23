@@ -29,6 +29,7 @@ type entry struct {
 	shard   string
 	request *api.BindRequest
 	cancel  context.CancelFunc
+	retryAt time.Time
 }
 
 // Server owns all worker state. Sessions only replicate it. Disconnecting the
@@ -132,7 +133,9 @@ func (b *Server) apply(shard string, s *session, f frame) error {
 		b.groups[group][uid] = struct{}{}
 	}
 	s.put(uid, frame{Request: r})
-	b.queue.Add(uid)
+	if Actionable(r) {
+		b.queue.Add(uid)
+	}
 	return nil
 }
 
@@ -262,8 +265,15 @@ func (b *Server) Run(ctx context.Context, process func(context.Context, *api.Bin
 func (b *Server) process(parent context.Context, uid types.UID, process func(context.Context, *api.BindRequest) time.Duration) {
 	b.mu.Lock()
 	e := b.entries[uid]
-	if e == nil {
+	if e == nil || !Actionable(e.request) {
 		b.mu.Unlock()
+		return
+	}
+	// A delayed retry is keyed by Pod UID. A previous generation's timer
+	// must never shorten the replacement's backoff.
+	if remaining := time.Until(e.retryAt); remaining > 0 {
+		b.mu.Unlock()
+		b.queue.AddAfter(uid, remaining)
 		return
 	}
 	ctx, cancel := context.WithCancel(parent)
@@ -281,12 +291,35 @@ func (b *Server) process(parent context.Context, uid types.UID, process func(con
 		return
 	}
 	e.cancel = nil
-	e.request = r
-	if s := b.sessions[e.shard]; s != nil {
-		s.put(uid, frame{Request: r})
+	if delay > 0 {
+		e.retryAt = time.Now().Add(delay)
+	}
+	changed := e.request.Status != r.Status
+	updated := *e.request
+	updated.Status = r.Status
+	e.request = &updated
+	if s := b.sessions[e.shard]; s != nil && changed {
+		s.put(uid, frame{Request: e.request})
 	}
 	b.mu.Unlock()
 	if delay > 0 {
 		b.queue.AddAfter(uid, delay)
+	}
+}
+
+// Actionable excludes terminal and retired decisions from replay and retries.
+func Actionable(bindRequest *api.BindRequest) bool {
+	if bindRequest == nil || bindRequest.DeletionTimestamp != nil {
+		return false
+	}
+
+	switch bindRequest.Status.Phase {
+	case api.BindRequestPhaseSucceeded:
+		return false
+	case api.BindRequestPhaseFailed:
+		return bindRequest.Spec.BackoffLimit != nil &&
+			bindRequest.Status.FailedAttempts < *bindRequest.Spec.BackoffLimit
+	default:
+		return true
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -16,15 +17,18 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/wait"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	api "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
 
 type Link struct {
-	Listener *bufconn.Listener
-	Client   *bindings.Client
-	Server   *bindings.Server
+	Listener   *bufconn.Listener
+	StopServer context.CancelFunc
+	Client     *bindings.Client
+	Server     *bindings.Server
 }
 
 func New() *Link {
@@ -43,6 +47,7 @@ func Connect(l *bufconn.Listener, shard string) *bindings.Client {
 }
 
 func (l *Link) StartServer(ctx context.Context) {
+	ctx, l.StopServer = context.WithCancel(ctx)
 	l.Server = bindings.NewServer()
 	go func() { _ = l.Server.Serve(ctx, l.Listener) }()
 }
@@ -70,4 +75,41 @@ func (l *Link) Match(pod *v1.Pod) (*api.BindRequest, error) {
 		return nil, fmt.Errorf("placement mismatch for %s: local %+v, remote %+v", pod.Name, r, remote)
 	}
 	return nil, fmt.Errorf("no placement for %s/%s UID %s", pod.Namespace, pod.Name, pod.UID)
+}
+
+// WithRequests replays fixtures over a real stream. The client supplies the
+// decisions and only the worker may publish their statuses.
+func WithRequests(ctx context.Context, requests ...*api.BindRequest) (*Link, error) {
+	l := New()
+	l.StartServer(ctx)
+	go l.Client.Run(ctx)
+	statuses := make(map[types.UID]api.BindRequestStatus)
+	for _, r := range requests {
+		uid := bindings.PodUID(r)
+		if uid == "" {
+			uid = types.UID(r.Spec.PodName)
+		}
+		pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: r.Spec.PodName, Namespace: r.Namespace, UID: uid}}
+		statuses[uid] = r.Status
+		if err := l.Submit(pod, r.DeepCopy()); err != nil {
+			return nil, err
+		}
+	}
+	go l.Server.Run(ctx, func(_ context.Context, r *api.BindRequest) time.Duration {
+		r.Status = statuses[bindings.PodUID(r)]
+		return 0
+	})
+	err := wait.PollUntilContextTimeout(ctx, time.Millisecond, 5*time.Second, true, func(context.Context) (bool, error) {
+		if !l.Client.Ready() {
+			return false, nil
+		}
+		for uid, status := range statuses {
+			r, err := l.Match(&v1.Pod{ObjectMeta: metav1.ObjectMeta{UID: uid}})
+			if err != nil || r.Status != status {
+				return false, nil
+			}
+		}
+		return true, nil
+	})
+	return l, err
 }

@@ -20,7 +20,6 @@ limitations under the License.
 package cache
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -28,7 +27,6 @@ import (
 
 	nrtclientset "github.com/k8stopologyawareschedwg/noderesourcetopology-api/pkg/generated/clientset/versioned"
 	nrtinformers "github.com/k8stopologyawareschedwg/noderesourcetopology-api/pkg/generated/informers/externalversions"
-	"go.uber.org/multierr"
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -49,7 +47,6 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -328,11 +325,6 @@ func (sc *SchedulerCache) Snapshot() (*api.ClusterInfo, error) {
 		for _, r := range snapshot.FailedBindRequestsForShard {
 			sc.bindings.Forget(r.BindRequest)
 		}
-	} else if sc.bindings == nil && !sc.noActions {
-		if cleanErr := sc.cleanStaleBindRequest(snapshot.BindRequests, snapshot.FailedBindRequestsForShard); cleanErr != nil {
-			log.InfraLogger.V(2).Warnf("Failed to clean stale bind requests: %v", cleanErr)
-			err = multierr.Append(err, cleanErr)
-		}
 	}
 
 	return snapshot, err
@@ -542,49 +534,6 @@ func (sc *SchedulerCache) TaskPipelined(task *pod_info.PodInfo, message string) 
 	sc.StatusUpdater.Pipelined(task.Pod, message)
 }
 
-// Clean Stale BindRequest
-func (sc *SchedulerCache) cleanStaleBindRequest(
-	snapshotBindRequests bindrequest_info.BindRequestMap,
-	failedBindRequestsForShard []*bindrequest_info.BindRequestInfo,
-) error {
-	var err error
-
-	deletionsCompleted := sync.WaitGroup{}
-	errChan := make(chan error, len(failedBindRequestsForShard)+len(snapshotBindRequests))
-
-	deleteBindRequest := func(bri *bindrequest_info.BindRequestInfo) {
-		if deleteError := sc.kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests(
-			bri.Namespace).Delete(context.Background(), bri.Name, metav1.DeleteOptions{}); deleteError != nil {
-			errChan <- fmt.Errorf(
-				"failed to delete stale bind request <%v/%v>: %v",
-				bri.Namespace, bri.Name, deleteError)
-		}
-		deletionsCompleted.Done()
-	}
-
-	for _, bindRequest := range failedBindRequestsForShard {
-		deletionsCompleted.Add(1)
-		go deleteBindRequest(bindRequest)
-	}
-
-	for _, bindRequest := range snapshotBindRequests {
-		if bindRequest.IsFailed() {
-			deletionsCompleted.Add(1)
-			go deleteBindRequest(bindRequest)
-		}
-	}
-
-	deletionsCompleted.Wait()
-	close(errChan)
-	for errFromChannel := range errChan {
-		if errFromChannel != nil {
-			err = multierr.Append(err, errFromChannel)
-		}
-	}
-
-	return err
-}
-
 func isTerminated(phase v1.PodPhase) bool {
 	for _, terminalPhase := range terminalPodPhases {
 		if phase == terminalPhase {
@@ -646,6 +595,9 @@ func (sc *SchedulerCache) stalePlacement(r *schedulingv1alpha2.BindRequest) bool
 		}
 		_, err := sc.nodeLister.Get(r.Spec.SelectedNode)
 		return apierrors.IsNotFound(err)
+	}
+	if pod.Spec.NodeName != r.Spec.SelectedNode {
+		return true
 	}
 	return r.Status.Phase == schedulingv1alpha2.BindRequestPhaseSucceeded &&
 		len(r.Spec.ResourceClaimAllocations) == 0 && r.Spec.ExtendedResourceClaimAllocation == nil &&

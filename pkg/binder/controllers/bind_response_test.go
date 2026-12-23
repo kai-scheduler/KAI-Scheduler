@@ -147,8 +147,7 @@ func TestReconcileBindingResponse(t *testing.T) {
 				},
 			})
 			binder := binding.NewBinder(kubeClient, apiReader, rrs, binderPlugins)
-			reconciler := NewBindRequestReconciler(kubeClient, scheme, record.NewFakeRecorder(10),
-				&ReconcilerParams{}, binder, rrs)
+			reconciler := NewBindRequestReconciler(kubeClient, record.NewFakeRecorder(10), binder)
 
 			wire := testutil.New()
 			wire.StartServer(t.Context())

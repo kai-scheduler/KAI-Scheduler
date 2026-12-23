@@ -91,7 +91,7 @@ func New(
 	fullHierarchyFairness bool,
 	podGroupSync status_updater.PodGroupsSync,
 	stuckInReleasingThreshold time.Duration,
-	pending ...*bindings.Client,
+	pending *bindings.Client,
 ) (*ClusterInfo, error) {
 	indexers := cache.Indexers{
 		podByPodGroupIndexerName: podByPodGroupIndexer,
@@ -111,7 +111,7 @@ func New(
 	}
 
 	return &ClusterInfo{
-		dataLister:                data_lister.New(informerFactory, kubeAiSchedulerInformerFactory, nrtInformerFactory, usageLister, nodePoolSelector, pending...),
+		dataLister:                data_lister.New(informerFactory, kubeAiSchedulerInformerFactory, nrtInformerFactory, usageLister, nodePoolSelector, pending),
 		nodePoolParams:            nodePoolParams,
 		restrictNodeScheduling:    restrictNodeScheduling,
 		clusterPodAffinityInfo:    clusterPodAffinityInfo,

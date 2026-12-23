@@ -11,6 +11,7 @@ import (
 
 	nrtv1alpha2 "github.com/k8stopologyawareschedwg/noderesourcetopology-api/pkg/apis/topology/v1alpha2"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 	corev1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
@@ -30,6 +31,8 @@ import (
 
 	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_affinity"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -2461,7 +2464,7 @@ func TestNewClusterInfoErrorPartitionSelector(t *testing.T) {
 		NodePoolLabelKey:   "@!A",
 		NodePoolLabelValue: "!@#",
 	}
-	_, err := New(informerFactory, kubeAiSchedulerInformerFactory, nil, nil, params, false, clusterPodAffinityInfo, false, true, nil, 0)
+	_, err := New(informerFactory, kubeAiSchedulerInformerFactory, nil, nil, params, false, clusterPodAffinityInfo, false, true, nil, 0, nil)
 
 	assert.NotNil(t, err)
 }
@@ -2492,7 +2495,7 @@ func TestNewClusterInfoAddIndexerFails(t *testing.T) {
 	clusterPodAffinityInfo.EXPECT().AddNode(gomock.Any(), gomock.Any()).AnyTimes()
 
 	_, err = New(informerFactory, kubeAiSchedulerInformerFactory, nil, nil, nil, false,
-		clusterPodAffinityInfo, false, true, nil, 0)
+		clusterPodAffinityInfo, false, true, nil, 0, nil)
 	assert.NotNil(t, err, "Expected error for conflicting indexers")
 }
 
@@ -2516,7 +2519,22 @@ func newClusterInfoTests(t *testing.T, testParams clusterInfoTestParams) *Cluste
 func newClusterInfoTestsInner(t *testing.T, kubeObjects, kaiSchedulerObjects []runtime.Object,
 	nodePoolParams *conf.SchedulingNodePoolParams, fullHierarchyFairness bool,
 	clusterUsage *queue_info.ClusterUsage, clusterUsageErr error) *ClusterInfo {
-	kubeFakeClient, kubeAiSchedulerFakeClient := newFakeClients(kubeObjects, kaiSchedulerObjects)
+	var requests []*schedulingv1alpha2.BindRequest
+	var objects []runtime.Object
+	for _, obj := range kaiSchedulerObjects {
+		if r, ok := obj.(*schedulingv1alpha2.BindRequest); ok {
+			requests = append(requests, r)
+		} else {
+			objects = append(objects, obj)
+		}
+	}
+	var pending *bindings.Client
+	if len(requests) > 0 {
+		link, err := testutil.WithRequests(t.Context(), requests...)
+		require.NoError(t, err)
+		pending = link.Client
+	}
+	kubeFakeClient, kubeAiSchedulerFakeClient := newFakeClients(kubeObjects, objects)
 	informerFactory := informers.NewSharedInformerFactory(kubeFakeClient, 0)
 	kubeAiSchedulerInformerFactory := kubeAiSchedulerInfo.NewSharedInformerFactory(kubeAiSchedulerFakeClient, 0)
 
@@ -2530,7 +2548,7 @@ func newClusterInfoTestsInner(t *testing.T, kubeObjects, kaiSchedulerObjects []r
 	usageLister := usagedb.NewUsageLister(&fakeUsageClient, ptr.To(10*time.Microsecond), ptr.To(10*time.Second), ptr.To(10*time.Second))
 
 	clusterInfo, _ := New(informerFactory, kubeAiSchedulerInformerFactory, nil, usageLister, nodePoolParams, false,
-		clusterPodAffinityInfo, true, fullHierarchyFairness, nil, 0)
+		clusterPodAffinityInfo, true, fullHierarchyFairness, nil, 0, pending)
 
 	stopCh := context.Background().Done()
 	informerFactory.Start(stopCh)

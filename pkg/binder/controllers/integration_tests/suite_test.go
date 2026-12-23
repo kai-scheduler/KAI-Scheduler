@@ -128,8 +128,7 @@ var _ = BeforeSuite(func() {
 	podBinder := binding.NewBinder(k8sManager.GetClient(), k8sManager.GetAPIReader(), rrs, binderPlugins)
 
 	reconciler := controllers.NewBindRequestReconciler(
-		k8sManager.GetClient(), k8sManager.GetScheme(), k8sManager.GetEventRecorderFor("binder"), params,
-		podBinder, rrs)
+		k8sManager.GetClient(), k8sManager.GetEventRecorderFor("binder"), podBinder)
 	go wire.Server.Run(testContext, reconciler.Process(k8sManager.GetAPIReader(), "kai-scheduler"))
 
 	err = (&controllers.PodReconciler{

@@ -199,8 +199,7 @@ func (app *App) Run(ctx context.Context) error {
 	app.InformerFactory.WaitForCacheSync(ctx.Done())
 
 	reconciler := controllers.NewBindRequestReconciler(
-		app.manager.GetClient(), app.manager.GetScheme(), app.manager.GetEventRecorderFor("binder"), app.reconcilerParams,
-		binder, app.rrs)
+		app.manager.GetClient(), app.manager.GetEventRecorderFor("binder"), binder)
 	// Only the elected manager serves requests. Its workers belong to the
 	// manager lifetime, never to a scheduler connection.
 	if err = app.manager.Add(manager.RunnableFunc(func(ctx context.Context) error {

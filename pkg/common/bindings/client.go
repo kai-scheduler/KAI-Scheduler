@@ -103,6 +103,18 @@ func (c *Client) Forget(r *api.BindRequest) {
 	}
 }
 
+// PendingRemovals identifies each retirement that still needs to be replayed
+// if the stream closes before the binder acknowledges it.
+func (c *Client) PendingRemovals() []types.NamespacedName {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	pending := make([]types.NamespacedName, 0, len(c.retiring))
+	for _, r := range c.retiring {
+		pending = append(pending, types.NamespacedName{Namespace: r.Namespace, Name: r.Name})
+	}
+	return pending
+}
+
 // Prune visits immutable decisions outside the stream lock. Forget checks
 // the operation ID again so a concurrent replacement cannot be retired.
 func (c *Client) Prune(stale func(*api.BindRequest) bool) {
@@ -132,6 +144,9 @@ func (c *Client) Run(ctx context.Context) {
 			return
 		}
 		klog.ErrorS(err, "Reconnecting binder stream", "shard", c.shard)
+		if logger := klog.V(4); logger.Enabled() {
+			logger.InfoS("Retrying unacknowledged binding removals", "requests", c.PendingRemovals())
+		}
 		select {
 		case <-ctx.Done():
 			return
