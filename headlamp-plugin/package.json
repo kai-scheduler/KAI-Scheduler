@@ -51,7 +51,7 @@
   },
   "devDependencies": {
     "@kinvolk/headlamp-plugin": "^0.14.0",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.12",
     "vitest": "^5.1.2"
   }
 }
