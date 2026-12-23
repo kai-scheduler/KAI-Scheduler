@@ -1,0 +1,3 @@
+kind: Fixed
+body: |-
+  Avoid copying the full frozen victim queue and refinement node map when the first single-pod victim plan succeeds.

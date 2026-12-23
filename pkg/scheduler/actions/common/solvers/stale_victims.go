@@ -16,11 +16,43 @@ import (
 )
 
 func addVictimsLeftStale(session *framework.Session, sn *scenario.ByNodeScenario) {
+	completed := map[common_info.PodGroupID]bool{}
 	for _, job := range jobsThatMayGoStale(session, sn) {
 		if left := runningPodsLeftStale(job, sn); len(left) > 0 {
 			sn.AddPotentialVictimsTasks(left)
+			completed[job.UID] = true
 		}
 	}
+	if len(completed) == 0 {
+		return
+	}
+	// Completing a broken gang makes its selected core and leftover tasks one
+	// atomic eviction, independent of how the generator partitioned that job.
+	groups := map[*podgroup_info.PodGroupInfo][]*pod_info.PodInfo{}
+	jobGroups := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{}
+	var order []*podgroup_info.PodGroupInfo
+	for _, task := range sn.PotentialVictimsTasks() {
+		representative := sn.GetVictimJobRepresentativeById(task)
+		if completed[task.Job] {
+			if jobGroups[task.Job] == nil {
+				jobGroups[task.Job] = representative
+			}
+			representative = jobGroups[task.Job]
+		}
+		if _, found := groups[representative]; !found {
+			order = append(order, representative)
+		}
+		groups[representative] = append(groups[representative], task)
+	}
+	canonical := sn.NewSubScenario()
+	for _, representative := range order {
+		if completed[representative.UID] {
+			canonical.AddPotentialVictimsTasks(groups[representative])
+		} else {
+			canonical.AddPotentialVictimsTasksWithRepresentative(groups[representative], representative)
+		}
+	}
+	*sn = *canonical
 }
 
 func jobsThatMayGoStale(session *framework.Session, sn *scenario.ByNodeScenario) []*podgroup_info.PodGroupInfo {

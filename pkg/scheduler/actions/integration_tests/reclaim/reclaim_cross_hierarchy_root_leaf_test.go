@@ -16,6 +16,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/solver_comparison"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 )
 
@@ -36,6 +37,8 @@ func TestReclaimCrossHierarchyRootLeafVictimDoesNotPanic(t *testing.T) {
 	defer ctrl.Finish()
 
 	topology := buildCrossHierarchyRootLeafReclaimTopology()
+	solver_comparison.CompareFixture(t, topology, solver_comparison.Options{})
+
 	ssn := test_utils.BuildSession(topology, ctrl)
 
 	rootLeafQueue := ssn.ClusterInfo.Queues[common_info.QueueID(rootLeafQueueName)]

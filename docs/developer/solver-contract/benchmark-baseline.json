@@ -1,0 +1,116 @@
+{
+  "copyright": "Copyright 2026 NVIDIA CORPORATION",
+  "license": "Apache-2.0",
+  "source": "80fdef6373cedf3cec052b2942b8da82bce576db production solver unchanged; contract harness revision follows dfc9e4e7",
+  "host": "Apple M3 Pro darwin/arm64",
+  "configuration": "existing benchmark defaults; session construction included",
+  "budget": "default scenario search budgets",
+  "benchtime": "1x",
+  "samples": {
+    "BenchmarkReclaimLargeJobs_10Node": [
+      {
+        "Nanoseconds": 110665542,
+        "AllocatedBytes": 5404896,
+        "Allocations": 58865
+      },
+      {
+        "Nanoseconds": 108510709,
+        "AllocatedBytes": 4878880,
+        "Allocations": 53330
+      },
+      {
+        "Nanoseconds": 108233208,
+        "AllocatedBytes": 4984064,
+        "Allocations": 53303
+      },
+      {
+        "Nanoseconds": 113023250,
+        "AllocatedBytes": 4874208,
+        "Allocations": 53307
+      },
+      {
+        "Nanoseconds": 117830917,
+        "AllocatedBytes": 4948320,
+        "Allocations": 53306
+      },
+      {
+        "Nanoseconds": 118693417,
+        "AllocatedBytes": 4766976,
+        "Allocations": 53301
+      },
+      {
+        "Nanoseconds": 113971125,
+        "AllocatedBytes": 4839696,
+        "Allocations": 53319
+      },
+      {
+        "Nanoseconds": 119783667,
+        "AllocatedBytes": 4873824,
+        "Allocations": 53302
+      },
+      {
+        "Nanoseconds": 117917417,
+        "AllocatedBytes": 4797416,
+        "Allocations": 53295
+      },
+      {
+        "Nanoseconds": 117412250,
+        "AllocatedBytes": 4867112,
+        "Allocations": 53278
+      }
+    ],
+    "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node": [
+      {
+        "Nanoseconds": 126347709,
+        "AllocatedBytes": 9331232,
+        "Allocations": 100039
+      },
+      {
+        "Nanoseconds": 127016125,
+        "AllocatedBytes": 9055592,
+        "Allocations": 96978
+      },
+      {
+        "Nanoseconds": 127645625,
+        "AllocatedBytes": 9092760,
+        "Allocations": 96999
+      },
+      {
+        "Nanoseconds": 116073917,
+        "AllocatedBytes": 9053064,
+        "Allocations": 96991
+      },
+      {
+        "Nanoseconds": 119266541,
+        "AllocatedBytes": 9100096,
+        "Allocations": 97019
+      },
+      {
+        "Nanoseconds": 126173000,
+        "AllocatedBytes": 9131960,
+        "Allocations": 97018
+      },
+      {
+        "Nanoseconds": 125964000,
+        "AllocatedBytes": 9020120,
+        "Allocations": 97003
+      },
+      {
+        "Nanoseconds": 126202833,
+        "AllocatedBytes": 9092408,
+        "Allocations": 97008
+      },
+      {
+        "Nanoseconds": 130384958,
+        "AllocatedBytes": 9059896,
+        "Allocations": 97017
+      },
+      {
+        "Nanoseconds": 129541666,
+        "AllocatedBytes": 9125768,
+        "Allocations": 96998
+      }
+    ]
+  },
+  "interpretation": "Repeated baseline only. No rewritten candidate or performance regression claim. Single-operation samples may be noisy."
+}

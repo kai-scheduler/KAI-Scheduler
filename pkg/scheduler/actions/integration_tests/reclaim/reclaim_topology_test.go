@@ -16,6 +16,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/solver_comparison"
 	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
@@ -31,6 +32,8 @@ func TestUnschedulableDistributedReclaimTopology(t *testing.T) {
 
 	params := defaultUnschedulableDistributedReclaimParams(10)
 	topology := buildLargeJobReclaimTopology(params)
+
+	solver_comparison.CompareFixture(t, topology, solver_comparison.Options{})
 
 	ssn := test_utils.BuildSession(topology, ctrl)
 	onJobSolutionStartCalls := 0
@@ -75,6 +78,8 @@ func TestDefaultGeneratorPortfolioPreservesTopologyReclaimCoverage(t *testing.T)
 
 	params := defaultUnschedulableDistributedReclaimParams(10)
 	topology := buildLargeJobReclaimTopology(params)
+
+	solver_comparison.CompareFixture(t, topology, solver_comparison.Options{})
 
 	ssn := test_utils.BuildSession(topology, ctrl)
 	assertDefaultScenarioGeneratorPortfolio(t, ssn)

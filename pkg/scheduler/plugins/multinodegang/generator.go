@@ -1,57 +1,22 @@
-// Copyright 2025 NVIDIA CORPORATION
+// Copyright 2026 NVIDIA CORPORATION
 // SPDX-License-Identifier: Apache-2.0
 
 package multinodegang
 
 import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/api/constants"
 )
 
-type multiNodeGangGenerator struct {
-	builder *solvers.PodAccumulatedScenarioBuilder
-	first   bool
-}
-
 func NewMultiNodeGangGenerator(ctx framework.ScenarioGeneratorContext) framework.ScenarioGenerator {
-	solveCtx, generateVictimsQueue, ok := solvers.ValidateScenarioGeneratorContext(ctx)
+	solveCtx, _, ok := solvers.ValidateScenarioGeneratorContext(ctx)
 	if !ok {
 		return nil
 	}
-	victimsQueue := generateVictimsQueue()
-	if victimsQueue == nil {
-		return nil
+	if solveCtx.HintProbe {
+		return NewBaselineMultiNodeGangGenerator(ctx)
 	}
-
-	return &multiNodeGangGenerator{
-		builder: solvers.NewPodAccumulatedScenarioBuilder(
-			solveCtx.Session,
-			solveCtx.PartialPendingJob,
-			solveCtx.RecordedVictimsJobs,
-			victimsQueue,
-			solveCtx.FeasibleNodes,
-		),
-		first: true,
-	}
-}
-
-func (g *multiNodeGangGenerator) Name() string {
-	return constants.GeneratorMultiNodeGang
-}
-
-func (g *multiNodeGangGenerator) Next() api.ScenarioInfo {
-	var sn *scenario.ByNodeScenario
-	if g.first {
-		g.first = false
-		sn = g.builder.GetValidScenario()
-	} else {
-		sn = g.builder.GetNextScenario()
-	}
-	if sn == nil {
-		return nil
-	}
-	return sn
+	return solvers.NewVictimBundleGenerator(solveCtx, constants.GeneratorMultiNodeGang, false,
+		func() framework.ScenarioGenerator { return NewBaselineMultiNodeGangGenerator(ctx) })
 }

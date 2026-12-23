@@ -1,0 +1,3 @@
+kind: Changed
+body: |-
+  Search atomic victim bundles in retained victim queue order, including elastic batch ordering, before minimizing downstream disruption; try full admission batches before recovery probes.
