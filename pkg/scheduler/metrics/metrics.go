@@ -69,6 +69,9 @@ var (
 	queueCPUUsage                                  *prometheus.GaugeVec
 	queueMemoryUsage                               *prometheus.GaugeVec
 	queueGPUUsage                                  *prometheus.GaugeVec
+	queueAssignedNodes                             *prometheus.GaugeVec
+	queueAssignedGPUs                              *prometheus.GaugeVec
+	queueSquatterPods                              *prometheus.GaugeVec
 	usageQueryLatency                              *prometheus.HistogramVec
 	podGroupEvictedPodsTotal                       *prometheus.CounterVec
 	podGroupTimeToFirstAllocationSeconds           *prometheus.HistogramVec
@@ -260,6 +263,25 @@ func InitMetrics(namespace string) {
 			Help:      "GPU usage of queue, as a gauge. Units depend on UsageDB configuration",
 		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
 
+	queueAssignedNodes = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "queue_assigned_nodes",
+			Help:      "Nodes assigned to the queue by the nodeassignment plugin",
+		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
+	queueAssignedGPUs = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "queue_assigned_gpus",
+			Help:      "Allocatable GPUs on nodes assigned to the queue by the nodeassignment plugin",
+		}, []string{"queue_name", "queue_metadata_name", "queue_display_name"})
+	queueSquatterPods = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "queue_squatter_pods",
+			Help:      "Pods of other queues running on nodes assigned to the queue",
+		}, []string{"queue_name", "queue_metadata_name", "queue_display_name", "preemptible"})
+
 	usageQueryLatency = promauto.NewHistogramVec(
 		prometheus.HistogramOpts{
 			Namespace: namespace,
@@ -439,6 +461,26 @@ func ResetQueueUsage() {
 	queueCPUUsage.Reset()
 	queueMemoryUsage.Reset()
 	queueGPUUsage.Reset()
+}
+
+// UpdateQueueAssignment sets the nodes and GPUs assigned to a queue, and the pods of other queues on them.
+// See UpdateQueueFairShare for the meaning of the queue labels.
+func UpdateQueueAssignment(
+	queueName, queueMetadataName, queueDisplayName string,
+	nodes int, gpus float64, preemptibleSquatters, nonPreemptibleSquatters int,
+) {
+	queueAssignedNodes.WithLabelValues(queueName, queueMetadataName, queueDisplayName).Set(float64(nodes))
+	queueAssignedGPUs.WithLabelValues(queueName, queueMetadataName, queueDisplayName).Set(gpus)
+	queueSquatterPods.WithLabelValues(queueName, queueMetadataName, queueDisplayName, "true").
+		Set(float64(preemptibleSquatters))
+	queueSquatterPods.WithLabelValues(queueName, queueMetadataName, queueDisplayName, "false").
+		Set(float64(nonPreemptibleSquatters))
+}
+
+func ResetQueueAssignment() {
+	queueAssignedNodes.Reset()
+	queueAssignedGPUs.Reset()
+	queueSquatterPods.Reset()
 }
 
 func UpdateUsageQueryLatency(latency time.Duration) {
