@@ -81,7 +81,7 @@ func (su *defaultStatusUpdater) updatePod(
 			return
 		}
 		log.StatusUpdaterLogger.V(1).Errorf("Failed to patch pod %s/%s: %v", pod.Namespace, pod.Name, err)
-		su.retryUpdate(&updatePayload{key: key, objectType: podType}, updateData)
+		su.pushToUpdateQueue(&updatePayload{key: key, objectType: podType}, updateData)
 		return
 	}
 
@@ -143,7 +143,13 @@ func (su *defaultStatusUpdater) updatePodGroup(
 				podGroup.Namespace, podGroup.Name, patchErr)
 		}
 
-		su.retryUpdate(&updatePayload{key: key, objectType: podGroupType}, updateData)
+		su.pushToUpdateQueue(
+			&updatePayload{
+				key:        key,
+				objectType: podGroupType,
+			},
+			updateData,
+		)
 
 		return
 	}
@@ -177,28 +183,6 @@ func (su *defaultStatusUpdater) updatePodGroupStatus(
 // isTerminalUpdateError reports whether an update error can never succeed on retry.
 func isTerminalUpdateError(err error) bool {
 	return apierrors.IsNotFound(err) || apierrors.IsConflict(err) || apierrors.IsForbidden(err)
-}
-
-// retryUpdate re-queues a failed update until maxUpdateRetries is reached, then drops it. A fresh
-// update is enqueued on a later scheduling cycle if still required.
-func (su *defaultStatusUpdater) retryUpdate(payload *updatePayload, update *inflightUpdate) {
-	if update.retries >= maxUpdateRetries {
-		log.StatusUpdaterLogger.V(1).Errorf("Dropping %s update %s after %d retries",
-			payload.objectType, payload.key, update.retries)
-		su.deleteInFlightObject(payload.key, payload.objectType, update)
-		return
-	}
-	update.retries++
-	su.pushToUpdateQueue(payload, update)
-}
-
-func (su *defaultStatusUpdater) deleteInFlightObject(key updatePayloadKey, objectType string, object *inflightUpdate) {
-	switch objectType {
-	case podType:
-		su.inFlightPods.CompareAndDelete(key, object)
-	case podGroupType:
-		su.inFlightPodGroups.CompareAndDelete(key, object)
-	}
 }
 
 func (su *defaultStatusUpdater) updateInFlightObject(key updatePayloadKey, objectType string, object *inflightUpdate) {

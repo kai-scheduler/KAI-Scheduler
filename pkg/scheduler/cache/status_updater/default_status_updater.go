@@ -39,8 +39,6 @@ const (
 	podType      = "pod"
 	podGroupType = "podgroup"
 
-	maxUpdateRetries = 5
-
 	// Eviction event annotations
 	evictionGangSize                    = "num-evicted-pods"
 	evictorPodGroupNameAnnotations      = "evictor-pod-group-name"
@@ -63,7 +61,6 @@ type inflightUpdate struct {
 	subResources []string
 
 	writtenResourceVersions []string
-	retries                 int
 }
 
 type defaultStatusUpdater struct {
