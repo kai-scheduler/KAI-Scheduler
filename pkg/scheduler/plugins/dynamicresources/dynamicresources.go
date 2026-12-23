@@ -10,6 +10,8 @@ import (
 
 	v1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
 	"k8s.io/dynamic-resource-allocation/cel"
 	"k8s.io/dynamic-resource-allocation/deviceclass/extendedresourcecache"
@@ -34,12 +36,22 @@ const (
 	maxCelCacheEntriesKey     = "maxCelCacheEntries"
 )
 
+// draPlugin keeps claim reservations in a session-local view; BindRequests carry
+// the desired allocations to the binder. Cache assumptions here are speculative
+// scheduling state and do not imply that an API write has already completed.
+//
+// Ordinary claims already have API objects and use the session assume cache.
+// Extended resources share one Pod-owned implicit claim, which the binder may
+// not have created yet. Only a missing implicit claim needs a synthetic placeholder
+// tracked in flight; an existing implicit claim uses the same cache as ordinary claims.
+// Rollback data stays in task metadata, BindRequests and the immutable session snapshot.
 type draPlugin struct {
-	manager               ksf.SharedDRAManager
-	celCache              *cel.Cache
-	allocatorFeatures     structured.Features
-	queueLabelKey         string
-	deviceClassByResource *extendedresourcecache.ExtendedResourceCache
+	manager                     ksf.SharedDRAManager
+	celCache                    *cel.Cache
+	allocatorFeatures           structured.Features
+	queueLabelKey               string
+	deviceClassByResource       *extendedresourcecache.ExtendedResourceCache
+	existingExtendedClaimsByPod map[types.UID]types.NamespacedName
 }
 
 // +kubebuilder:rbac:groups="resource.k8s.io",resources=deviceclasses;resourceslices;resourceclaims,verbs=get;list;watch
@@ -102,8 +114,16 @@ func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 }
 
 func (drap *draPlugin) assumePendingClaims(ssn *framework.Session) {
+	extendedResourceClaims := indexExtendedClaimsByPod(ssn.ClusterInfo.ResourceClaims)
+	drap.mapExtendedClaims(extendedResourceClaims)
+
 	for _, podGroup := range ssn.ClusterInfo.PodGroupInfos {
 		for _, pod := range podGroup.GetAllPodsMap() {
+			// Link persisted implicit claims to tasks even without a BindRequest,
+			// so speculative eviction can release their reservations.
+			if claim := extendedResourceClaims[pod.Pod.UID]; claim != nil && claim.Status.Allocation != nil {
+				drap.setExtendedClaimInfo(pod, claim)
+			}
 			if pod.BindRequest == nil {
 				continue
 			}
@@ -111,13 +131,25 @@ func (drap *draPlugin) assumePendingClaims(ssn *framework.Session) {
 				// If the pod has already succeeded or failed, the resources are freed and we can skip assuming pending claims
 				continue
 			}
-			for _, claim := range pod.BindRequest.BindRequest.Spec.ResourceClaimAllocations {
+			spec := &pod.BindRequest.BindRequest.Spec
+			for _, claim := range spec.ResourceClaimAllocations {
 				err := drap.assumePendingClaim(&claim, pod.Pod)
 				if err != nil {
 					log.InfraLogger.Errorf("Failed to assume pending claim %s for pod %s/%s: %v", claim.Name, pod.Namespace, pod.Name, err)
 				}
 			}
+			err := drap.assumePendingExtendedResourceClaim(pod, spec.ExtendedResourceClaimAllocation, extendedResourceClaims[pod.Pod.UID])
+			if err != nil {
+				log.InfraLogger.Errorf("Failed to assume pending extended resource claim for pod %s/%s: %v", pod.Namespace, pod.Name, err)
+			}
 		}
+	}
+}
+
+func (drap *draPlugin) mapExtendedClaims(extendedResourceClaims map[types.UID]*resourceapi.ResourceClaim) {
+	drap.existingExtendedClaimsByPod = make(map[types.UID]types.NamespacedName, len(extendedResourceClaims))
+	for uid, claim := range extendedResourceClaims {
+		drap.existingExtendedClaimsByPod[uid] = types.NamespacedName{Namespace: claim.Namespace, Name: claim.Name}
 	}
 }
 
@@ -144,15 +176,46 @@ func (drap *draPlugin) assumePendingClaim(claim *schedulingv1alpha2.ResourceClai
 		return fmt.Errorf("failed to get resource claim %s/%s: %v", pod.Namespace, claim.Name, err)
 	}
 
-	if claimObject.Status.Allocation != nil {
-		return nil // Claim is already allocated, no need to assume
+	updatedClaim := claimObject.DeepCopy()
+	// An existing allocation can have another pending consumer. Record every
+	// consumer so evicting one does not release a claim still needed by others.
+	resources.UpsertReservedFor(updatedClaim, pod)
+	// The current session allocation wins over an older BindRequest payload.
+	if updatedClaim.Status.Allocation == nil {
+		updatedClaim.Status.Allocation = claim.Allocation.DeepCopy()
 	}
 
-	updatedClaim := claimObject.DeepCopy()
-	resources.UpsertReservedFor(updatedClaim, pod)
-	updatedClaim.Status.Allocation = claim.Allocation
+	return drap.manager.ResourceClaims().AssumeClaimAfterAPICall(updatedClaim)
+}
 
-	return drap.manager.ResourceClaims().SignalClaimPendingAllocation(updatedClaim.UID, updatedClaim)
+func (drap *draPlugin) assumePendingExtendedResourceClaim(
+	task *pod_info.PodInfo, claimAllocation *schedulingv1alpha2.ExtendedResourceClaimAllocation, claim *resourceapi.ResourceClaim,
+) error {
+	pod := task.Pod
+	if claimAllocation == nil || claimAllocation.Allocation == nil {
+		return nil
+	}
+	if drap.manager == nil {
+		return fmt.Errorf("DRA manager is unavailable")
+	}
+	// The binder can be before claim creation, between creation and allocation,
+	// or already finished. Only the first case needs a synthetic claim.
+	if claim == nil {
+		claim = buildSpecialClaim(pod)
+		claim.Spec.Devices.Requests = claimAllocation.DeviceRequests
+	} else {
+		claim = claim.DeepCopy()
+	}
+
+	if claim.Status.Allocation == nil {
+		claim.Status.Allocation = claimAllocation.Allocation.DeepCopy()
+	}
+	resources.UpsertReservedFor(claim, pod)
+	if err := drap.assumeExtendedClaim(pod, claim); err != nil {
+		return err
+	}
+	drap.setExtendedClaimInfo(task, claim)
+	return nil
 }
 
 func (drap *draPlugin) preFilter(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo) error {
@@ -216,7 +279,7 @@ func (drap *draPlugin) preFilter(task *pod_info.PodInfo, job *podgroup_info.PodG
 		}
 	}
 
-	if hasDRAExtResources {
+	if hasDRAExtResources && task.ExtendedResourceClaim == nil {
 		task.ExtendedResourceClaim = &pod_info.ExtendedResourceClaim{}
 	}
 
@@ -357,6 +420,11 @@ func (drap *draPlugin) allocateHandlerFn(ssn *framework.Session) func(event *fra
 			}
 		}
 
+		// preFilter marks fresh requests. Recovery handles a previous DRA placement
+		// whose marker was cleared while probing a device-plugin node.
+		if event.Task.ExtendedResourceClaim == nil && hasExtendedClaimHistory(event.Task) {
+			drap.restoreExtendedClaimInfo(event.Task, ssn.ClusterInfo.ResourceClaims)
+		}
 		if event.Task.ExtendedResourceClaim != nil {
 			if err := drap.allocateExtendedResourceClaim(event.Task, node, nodeInfo); err != nil {
 				log.InfraLogger.Errorf("Failed to allocate extended resource claim for pod %s/%s: %v", pod.Namespace, pod.Name, err)
@@ -375,18 +443,43 @@ func (drap *draPlugin) allocateExtendedResourceClaim(task *pod_info.PodInfo, nod
 	}
 
 	deviceRequests, containerMappings := createRequestsAndMappings(task.Pod, extResources, drap.deviceClassByResource)
-	specialClaim := buildSpecialClaim(task.Pod)
-	specialClaim.Spec.Devices.Requests = deviceRequests
-
-	results, err := drap.allocate(node, []*resourceapi.ResourceClaim{specialClaim})
-	if err != nil || len(results) == 0 {
-		return fmt.Errorf("failed to allocate extended resources on node %s: %v", node.Name, err)
+	specialClaim, err := drap.getPodExtendedResourcesClaim(task.Pod)
+	if err != nil {
+		return err
 	}
-
-	specialClaim.Status.Allocation = &results[0]
-	if err := drap.manager.ResourceClaims().SignalClaimPendingAllocation(specialClaim.UID, specialClaim); err != nil {
-		log.InfraLogger.Warningf("Failed to signal pending allocation for extended resource claim of pod %s/%s: %v",
-			task.Namespace, task.Name, err)
+	if specialClaim == nil {
+		specialClaim = buildSpecialClaim(task.Pod)
+		if task.ExtendedResourceClaim != nil && task.ExtendedResourceClaim.UID != "" {
+			// Eviction must remove the exact in-flight entry created for this placeholder.
+			specialClaim.UID = task.ExtendedResourceClaim.UID
+		}
+	}
+	// Virtual deallocation releases occupancy but retains the task's allocation
+	// so rollback can restore the selected devices.
+	saved := task.ExtendedResourceClaim
+	if specialClaim.Status.Allocation == nil && saved != nil && saved.Allocation != nil {
+		specialClaim.Status.Allocation = saved.Allocation.Allocation.DeepCopy()
+	}
+	if specialClaim.Status.Allocation != nil && allocationMatchesNode(specialClaim.Status.Allocation, node) {
+		if saved != nil && saved.Allocation != nil {
+			// Container mappings refer to the request names in the saved allocation.
+			deviceRequests = saved.Allocation.DeviceRequests
+			containerMappings = saved.Allocation.ContainerMappings
+		}
+	} else {
+		// A different candidate node must not inherit the previous node's devices.
+		specialClaim.Status.Allocation = nil
+		specialClaim.Spec.Devices.Requests = deviceRequests
+		results, err := drap.allocate(node, []*resourceapi.ResourceClaim{specialClaim})
+		if err != nil || len(results) == 0 {
+			return fmt.Errorf("failed to allocate extended resources on node %s: %v", node.Name, err)
+		}
+		specialClaim.Status.Allocation = &results[0]
+	}
+	specialClaim.Spec.Devices.Requests = deviceRequests
+	resources.UpsertReservedFor(specialClaim, task.Pod)
+	if err := drap.assumeExtendedClaim(task.Pod, specialClaim); err != nil {
+		return err
 	}
 	task.ExtendedResourceClaim = &pod_info.ExtendedResourceClaim{
 		UID: specialClaim.UID,
@@ -411,16 +504,15 @@ func (drap *draPlugin) deallocateHandlerFn(_ *framework.Session) func(event *fra
 			}
 		}
 
-		if event.Task.ExtendedResourceClaim != nil {
-			if event.Task.ExtendedResourceClaim.UID != "" {
-				drap.manager.ResourceClaims().RemoveClaimPendingAllocation(event.Task.ExtendedResourceClaim.UID)
-			}
-			event.Task.ExtendedResourceClaim = nil
+		if err := drap.deallocateExtendedClaim(event.Task); err != nil {
+			log.InfraLogger.Errorf("Failed to deallocate extended resource claim for pod %s/%s: %v", pod.Namespace, pod.Name, err)
 		}
 	}
 }
 
-func (drap *draPlugin) OnSessionClose(_ *framework.Session) {}
+func (drap *draPlugin) OnSessionClose(_ *framework.Session) {
+	drap.existingExtendedClaimsByPod = nil
+}
 
 func (drap *draPlugin) allocate(node *v1.Node, claims []*resourceapi.ResourceClaim) ([]resourceapi.AllocationResult, error) {
 	allocatedState, err := drap.manager.ResourceClaims().GatherAllocatedState()
@@ -460,10 +552,14 @@ func (drap *draPlugin) allocateResourceClaim(task *pod_info.PodInfo, podClaim *v
 	resources.UpsertReservedFor(claim, task.Pod)
 
 	// If the claim info has already been allocated in the past (the deallocation was virtual), recover previous allocation data
+	// A live allocation wins: another consumer of a shared claim may have allocated it since.
 	allocatedFromMemory := false
-	if claimAllocationInfo, ok := task.ResourceClaimInfo[podClaim.Name]; ok && claimAllocationInfo.Allocation != nil {
-		claim.Status.Allocation = claimAllocationInfo.Allocation.DeepCopy()
-		allocatedFromMemory = true
+	if claim.Status.Allocation == nil {
+		claimAllocationInfo, ok := task.ResourceClaimInfo[podClaim.Name]
+		if ok && claimAllocationInfo.Allocation != nil && allocationMatchesNode(claimAllocationInfo.Allocation, node) {
+			claim.Status.Allocation = claimAllocationInfo.Allocation.DeepCopy()
+			allocatedFromMemory = true
+		}
 	}
 
 	if claim.Status.Allocation == nil {
@@ -492,6 +588,14 @@ func (drap *draPlugin) allocateResourceClaim(task *pod_info.PodInfo, podClaim *v
 	}
 
 	return nil
+}
+
+func allocationMatchesNode(allocation *resourceapi.AllocationResult, node *v1.Node) bool {
+	if allocation.NodeSelector == nil {
+		return true
+	}
+	ns, err := nodeaffinity.NewNodeSelector(allocation.NodeSelector)
+	return err == nil && ns.Match(node)
 }
 
 func (drap *draPlugin) deallocateResourceClaim(task *pod_info.PodInfo, podClaim *v1.PodResourceClaim) error {
@@ -539,4 +643,159 @@ func getClaimDevicesString(claim *resourceapi.ResourceClaim) string {
 		devices = append(devices, device.Device)
 	}
 	return strings.Join(devices, ", ")
+}
+
+// A nil marker can mean either cleared rollback data or no implicit claim at all.
+func hasExtendedClaimHistory(task *pod_info.PodInfo) bool {
+	if task.Pod.Status.ExtendedResourceClaimStatus != nil {
+		return true
+	}
+	return task.BindRequest != nil &&
+		task.BindRequest.BindRequest.Spec.ExtendedResourceClaimAllocation != nil
+}
+
+// restoreExtendedClaimInfo rebuilds task metadata after a device-plugin placement
+// cleared the marker. The snapshot and BindRequest survive speculative deallocation;
+// allocateExtendedResourceClaim subsequently restores the reservation itself.
+func (drap *draPlugin) restoreExtendedClaimInfo(task *pod_info.PodInfo, claims []*resourceapi.ResourceClaim) {
+	var pending *schedulingv1alpha2.ExtendedResourceClaimAllocation
+	if task.BindRequest != nil {
+		pending = task.BindRequest.BindRequest.Spec.ExtendedResourceClaimAllocation
+	}
+	if pending == nil && task.Pod.Status.ExtendedResourceClaimStatus == nil {
+		return
+	}
+	// Prefer an observed allocation to the still-pending BindRequest allocation.
+	for _, claim := range claims {
+		if isExtendedClaimForPod(claim, task.Pod) && claim.Status.Allocation != nil {
+			drap.setExtendedClaimInfo(task, claim)
+			return
+		}
+	}
+	if pending != nil && pending.Allocation != nil {
+		claim := buildSpecialClaim(task.Pod)
+		claim.Status.Allocation = pending.Allocation
+		claim.Spec.Devices.Requests = pending.DeviceRequests
+		drap.setExtendedClaimInfo(task, claim)
+	}
+}
+
+// setExtendedClaimInfo retains claim identity and the full allocation payload for
+// rollback and BindRequest creation, including request names and container mappings.
+func (drap *draPlugin) setExtendedClaimInfo(task *pod_info.PodInfo, claim *resourceapi.ResourceClaim) {
+	allocation := &schedulingv1alpha2.ExtendedResourceClaimAllocation{
+		Allocation:     claim.Status.Allocation.DeepCopy(),
+		DeviceRequests: claim.Spec.Devices.Requests,
+	}
+	if task.Pod.Status.ExtendedResourceClaimStatus != nil {
+		allocation.ContainerMappings = task.Pod.Status.ExtendedResourceClaimStatus.RequestMappings
+	}
+	// The binder may not have published Pod status yet; pending requests already
+	// contain the mappings needed by the kubelet.
+	if task.BindRequest != nil && task.BindRequest.BindRequest.Spec.ExtendedResourceClaimAllocation != nil {
+		allocation.ContainerMappings = task.BindRequest.BindRequest.Spec.ExtendedResourceClaimAllocation.ContainerMappings
+	}
+	task.ExtendedResourceClaim = &pod_info.ExtendedResourceClaim{UID: claim.UID, Allocation: allocation}
+}
+
+// getPodExtendedResourcesClaim locates the single implicit claim expected for a pod.
+// Different extended-resource types are combined as device requests within that claim.
+func (drap *draPlugin) getPodExtendedResourcesClaim(pod *v1.Pod) (*resourceapi.ResourceClaim, error) {
+	if status := pod.Status.ExtendedResourceClaimStatus; status != nil {
+		claim, err := drap.manager.ResourceClaims().Get(pod.Namespace, status.ResourceClaimName)
+		if err == nil {
+			if isExtendedClaimForPod(claim, pod) {
+				return claim.DeepCopy(), nil
+			}
+		}
+	}
+	if name, ok := drap.existingExtendedClaimsByPod[pod.UID]; ok {
+		claim, err := drap.manager.ResourceClaims().Get(name.Namespace, name.Name)
+		if err == nil && isExtendedClaimForPod(claim, pod) {
+			return claim.DeepCopy(), nil
+		}
+	}
+	// Fall back when status and the session index cannot resolve the claim.
+	claims, err := drap.manager.ResourceClaims().List()
+	if err != nil {
+		return nil, err
+	}
+	var selected *resourceapi.ResourceClaim
+	for _, claim := range claims {
+		if !isExtendedClaimForPod(claim, pod) {
+			continue
+		}
+		if selected == nil || claim.Status.Allocation != nil {
+			selected = claim
+		}
+	}
+	if selected == nil {
+		return nil, nil
+	}
+	if drap.existingExtendedClaimsByPod == nil {
+		drap.existingExtendedClaimsByPod = make(map[types.UID]types.NamespacedName)
+	}
+	drap.existingExtendedClaimsByPod[pod.UID] = types.NamespacedName{Namespace: selected.Namespace, Name: selected.Name}
+	return selected.DeepCopy(), nil
+}
+
+// The annotation separates implicit claims from ordinary Pod-owned template claims.
+func isExtendedClaimForPod(claim *resourceapi.ResourceClaim, pod *v1.Pod) bool {
+	return claim.Annotations[resourceapi.ExtendedResourceClaimAnnotation] == "true" && claimOwnedByPod(claim, pod)
+}
+
+// The invalid API name identifies a placeholder; ownership scopes it to this Pod.
+func isSyntheticExtendedClaim(claim *resourceapi.ResourceClaim, pod *v1.Pod) bool {
+	return claim.Name == specialClaimInMemName && claimOwnedByPod(claim, pod)
+}
+
+// A recreated Pod can reuse the same name, so ownership must match the Pod UID.
+func claimOwnedByPod(claim *resourceapi.ResourceClaim, pod *v1.Pod) bool {
+	owner := metav1.GetControllerOfNoCopy(claim)
+	return claim.Namespace == pod.Namespace && owner != nil && owner.Kind == "Pod" && owner.UID == pod.UID
+}
+
+func (drap *draPlugin) assumeExtendedClaim(pod *v1.Pod, claim *resourceapi.ResourceClaim) error {
+	tracker := drap.manager.ResourceClaims()
+	// Keep each claim in one state store: updating the assume cache does not
+	// remove an in-flight allocation. Eviction must use the matching store below.
+	if isSyntheticExtendedClaim(claim, pod) {
+		// Placeholders have no session-cache entry; a cache assumption cannot insert them.
+		return tracker.SignalClaimPendingAllocation(claim.UID, claim)
+	}
+	return tracker.AssumeClaimAfterAPICall(claim)
+}
+
+// deallocateExtendedClaim releases occupancy while retaining task metadata for rollback.
+func (drap *draPlugin) deallocateExtendedClaim(task *pod_info.PodInfo) error {
+	if task.ExtendedResourceClaim == nil {
+		return nil
+	}
+	claim, err := drap.getPodExtendedResourcesClaim(task.Pod)
+	if err != nil {
+		return err
+	}
+	if claim == nil {
+		if task.ExtendedResourceClaim.UID == "" {
+			return nil
+		}
+		// Synthetic claims are absent from the cache lookup. Reconstruct the
+		// placeholder identity needed to remove the in-flight reservation.
+		claim = buildSpecialClaim(task.Pod)
+		claim.UID = task.ExtendedResourceClaim.UID
+	}
+	tracker := drap.manager.ResourceClaims()
+	if isSyntheticExtendedClaim(claim, task.Pod) {
+		tracker.RemoveClaimPendingAllocation(claim.UID)
+		return nil
+	}
+	if claim.Status.Allocation != nil {
+		// Save devices and mappings before the cached allocation is cleared.
+		drap.setExtendedClaimInfo(task, claim)
+	}
+	resources.RemoveReservedFor(claim, task.Pod)
+	if len(claim.Status.ReservedFor) == 0 {
+		claim.Status.Allocation = nil
+	}
+	return tracker.AssumeClaimAfterAPICall(claim)
 }

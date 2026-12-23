@@ -36,11 +36,12 @@ const (
 
 // PodDisruptionBudgetImplementedServices lists operand resource names with operator-side PDB creation.
 var PodDisruptionBudgetImplementedServices = map[string]struct{}{
-	"admission":        {},
-	"scheduler":        {},
-	"pod-grouper":      {},
-	"binder":           {},
-	"queue-controller": {},
+	"admission":           {},
+	"scheduler":           {},
+	"pod-grouper":         {},
+	"binder":              {},
+	"queue-controller":    {},
+	"podgroup-controller": {},
 }
 
 func PodDisruptionBudgetImplemented(serviceName string) bool {
@@ -414,12 +415,13 @@ func MergeAffinities(localAffinity *v1.Affinity,
 	globalAffinity *v1.Affinity,
 	podAntiAffinityLabel map[string]string,
 	requireDefaultPodAntiAffinityTerm bool) *v1.Affinity {
+	// Unset affinities are merged as empty ones so the default podAntiAffinity term is still added.
 	if localAffinity == nil {
-		return globalAffinity
+		localAffinity = &v1.Affinity{}
 	}
 
 	if globalAffinity == nil {
-		return localAffinity
+		globalAffinity = &v1.Affinity{}
 	}
 
 	affinity := &v1.Affinity{}

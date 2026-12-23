@@ -9,9 +9,12 @@ import (
 	"strconv"
 )
 
-// ExtractGpuAndMemoryFromMigResourceName Returns memory in GB
+// ExtractGpuAndMemoryFromMigResourceName Returns memory in GB.
+// Profiles with attributes are advertised by the NVIDIA device plugin with "+" replaced by "."
+// (e.g. mig-1g.24gb+me -> nvidia.com/mig-1g.24gb.me), and profiles without media extensions
+// carry a "-me" suffix. They use the same GPU slices and memory as the plain profile.
 func ExtractGpuAndMemoryFromMigResourceName(migResourceName string) (int, int, error) {
-	return extractGpuAndMemoryFrom(`^nvidia.com/mig-(\d+)g\.(\d+)gb$`, migResourceName)
+	return extractGpuAndMemoryFrom(`^nvidia.com/mig-(\d+)g\.(\d+)gb(?:\.me|\.me\.all|\.gfx|-me)?$`, migResourceName)
 }
 
 func extractGpuAndMemoryFrom(searchInPattern string, migString string) (int, int, error) {

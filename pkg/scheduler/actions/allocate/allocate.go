@@ -64,6 +64,9 @@ func (alloc *allocateAction) Execute(ssn *framework.Session) {
 			metrics.IncPodgroupScheduledByAction()
 			err := stmt.Commit()
 			if err == nil && !pipelined && !alreadyAllocated {
+				if job.LastStartTimestamp == nil {
+					observeTimeToFirstAllocation(ssn, job)
+				}
 				setLastStartTimestamp(job)
 			}
 			if err == nil && podgroup_info.HasTasksToAllocate(job, podgroup_info.RealTaskAllocation) {
@@ -105,11 +108,20 @@ func attemptToAllocateJob(ssn *framework.Session, stmt *framework.Statement, job
 		}
 		pipelined = true
 	} else {
-		log.InfraLogger.V(3).Infof("Succesfully allocated resources for job: <%v/%v>",
+		log.InfraLogger.V(3).Infof("Successfully allocated resources for job: <%v/%v>",
 			job.Namespace, job.Name)
 	}
 
 	return true, pipelined
+}
+
+func observeTimeToFirstAllocation(ssn *framework.Session, job *podgroup_info.PodGroupInfo) {
+	queue, found := ssn.ClusterInfo.Queues[job.Queue]
+	if !found || job.CreationTimestamp.IsZero() {
+		return
+	}
+	metrics.ObservePodGroupTimeToFirstAllocation(queue.Name, string(queue.UID), queue.DisplayName,
+		time.Since(job.CreationTimestamp.Time))
 }
 
 func setLastStartTimestamp(job *podgroup_info.PodGroupInfo) {

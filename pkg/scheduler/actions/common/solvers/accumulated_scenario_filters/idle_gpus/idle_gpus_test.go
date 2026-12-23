@@ -432,6 +432,27 @@ func TestAccumulatedIdleGpus_updateWithVictim(t *testing.T) {
 				maxFreeGpuNodesSorted: []string{"n3", "n1", "n2"},
 			},
 		},
+		{
+			name: "victim on a node the filter was not given",
+			fields: fields{
+				map[string]float64{"n1": 1.0, "n2": 2.0},
+				[]string{"n2"},
+			},
+			args: args{
+				victimTask: &pod_info.PodInfo{
+					NodeName:               "n3",
+					UID:                    "uid1",
+					AcceptedGpuRequirement: *resource_info.NewGpuResourceRequirementWithGpus(3, 0),
+					AcceptedResourceVector: resource_info.NewResourceVectorWithValues(0, 0, 3, testVectorMap),
+					VectorMap:              testVectorMap,
+				},
+				minIdleGpusRelevant: "n2",
+			},
+			want: want{
+				minIdleGpusRelevant:   "n2",
+				maxFreeGpuNodesSorted: []string{"n2"},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -694,7 +715,7 @@ func TestAccumulatedIdleGpus_updateStateWithScenario(t *testing.T) {
 				return args{
 					scenario: scenario.NewByNodeScenario(&framework.Session{
 						ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-							"pv1pg": podgroup_info.NewPodGroupInfo("pv1pg"),
+							"n2/pv1pg": podgroup_info.NewPodGroupInfo("n2/pv1pg"),
 						}}},
 						nil,
 						[]*pod_info.PodInfo{pod_info.NewTaskInfo(&v1.Pod{
@@ -783,7 +804,7 @@ func TestAccumulatedIdleGpus_updateStateWithScenario(t *testing.T) {
 				return args{
 					scenario: scenario.NewByNodeScenario(&framework.Session{
 						ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-							"pv1pg": podgroup_info.NewPodGroupInfo("pv1pg"),
+							"n2/pv1pg": podgroup_info.NewPodGroupInfo("n2/pv1pg"),
 						}}},
 						nil,
 						[]*pod_info.PodInfo{pod_info.NewTaskInfo(&v1.Pod{
@@ -869,7 +890,7 @@ func TestAccumulatedIdleGpus_updateStateWithScenario(t *testing.T) {
 				return args{
 					scenario: scenario.NewByNodeScenario(&framework.Session{
 						ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-							"rv1pg": podgroup_info.NewPodGroupInfo("rv1pg"),
+							"n2/rv1pg": podgroup_info.NewPodGroupInfo("n2/rv1pg"),
 						}}},
 						nil,
 						[]*pod_info.PodInfo{pod_info.NewTaskInfo(&v1.Pod{
@@ -891,7 +912,7 @@ func TestAccumulatedIdleGpus_updateStateWithScenario(t *testing.T) {
 							},
 						}, resource_info.NewResourceVectorMap())},
 						[]*pod_info.PodInfo{},
-						[]*podgroup_info.PodGroupInfo{podgroup_info.NewPodGroupInfo("rv1pg", recordedVictim)},
+						[]*podgroup_info.PodGroupInfo{podgroup_info.NewPodGroupInfo("n2/rv1pg", recordedVictim)},
 					),
 					isFirstScenario: true,
 				}
@@ -916,7 +937,7 @@ func TestAccumulatedIdleGpus_updateStateWithScenario(t *testing.T) {
 			args: args{
 				scenario: scenario.NewByNodeScenario(&framework.Session{
 					ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-						"rv1pg": podgroup_info.NewPodGroupInfo("rv1pg"),
+						"n2/rv1pg": podgroup_info.NewPodGroupInfo("n2/rv1pg"),
 					}}},
 					nil,
 					[]*pod_info.PodInfo{pod_info.NewTaskInfo(&v1.Pod{
@@ -938,7 +959,7 @@ func TestAccumulatedIdleGpus_updateStateWithScenario(t *testing.T) {
 						},
 					}, resource_info.NewResourceVectorMap())},
 					[]*pod_info.PodInfo{},
-					[]*podgroup_info.PodGroupInfo{podgroup_info.NewPodGroupInfo("rv1pg", pod_info.NewTaskInfo(&v1.Pod{
+					[]*podgroup_info.PodGroupInfo{podgroup_info.NewPodGroupInfo("n2/rv1pg", pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
 							UID:       "uid2",
 							Name:      "pv1",
@@ -983,7 +1004,7 @@ func TestAccumulatedIdleGpus_updateStateWithScenario(t *testing.T) {
 			args: args{
 				scenario: scenario.NewByNodeScenario(&framework.Session{
 					ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-						"rv1pg": podgroup_info.NewPodGroupInfo("rv1pg"),
+						"n2/rv1pg": podgroup_info.NewPodGroupInfo("n2/rv1pg"),
 					}}},
 					nil,
 					[]*pod_info.PodInfo{pod_info.NewTaskInfo(&v1.Pod{
@@ -1005,7 +1026,7 @@ func TestAccumulatedIdleGpus_updateStateWithScenario(t *testing.T) {
 						},
 					}, resource_info.NewResourceVectorMap())},
 					[]*pod_info.PodInfo{},
-					[]*podgroup_info.PodGroupInfo{podgroup_info.NewPodGroupInfo("rv1pg", pod_info.NewTaskInfo(&v1.Pod{
+					[]*podgroup_info.PodGroupInfo{podgroup_info.NewPodGroupInfo("n2/rv1pg", pod_info.NewTaskInfo(&v1.Pod{
 						ObjectMeta: metav1.ObjectMeta{
 							UID:       "uid2",
 							Name:      "pv1",
@@ -1194,8 +1215,8 @@ func TestAccumulatedIdleGpus_Filter(t *testing.T) {
 				return args{
 					scenario: scenario.NewByNodeScenario(&framework.Session{
 						ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-							"rv1pg": podgroup_info.NewPodGroupInfo("rv1pg"),
-							"pv1pg": podgroup_info.NewPodGroupInfo("pv1pg"),
+							"n2/rv1pg": podgroup_info.NewPodGroupInfo("n2/rv1pg"),
+							"n2/pv1pg": podgroup_info.NewPodGroupInfo("n2/pv1pg"),
 						}}},
 						nil,
 						[]*pod_info.PodInfo{
@@ -1257,7 +1278,7 @@ func TestAccumulatedIdleGpus_Filter(t *testing.T) {
 						[]*pod_info.PodInfo{
 							potentialVictim1,
 						},
-						[]*podgroup_info.PodGroupInfo{podgroup_info.NewPodGroupInfo("rv1pg", recordedVictim1)},
+						[]*podgroup_info.PodGroupInfo{podgroup_info.NewPodGroupInfo("n2/rv1pg", recordedVictim1)},
 					),
 				}
 			}(),
@@ -1348,8 +1369,8 @@ func TestAccumulatedIdleGpus_Filter(t *testing.T) {
 				return args{
 					scenario: scenario.NewByNodeScenario(&framework.Session{
 						ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-							"rv1pg": podgroup_info.NewPodGroupInfo("rv1pg"),
-							"pv1pg": podgroup_info.NewPodGroupInfo("pv1pg"),
+							"n2/rv1pg": podgroup_info.NewPodGroupInfo("n2/rv1pg"),
+							"n2/pv1pg": podgroup_info.NewPodGroupInfo("n2/pv1pg"),
 						}}},
 						nil,
 						[]*pod_info.PodInfo{
@@ -1411,7 +1432,7 @@ func TestAccumulatedIdleGpus_Filter(t *testing.T) {
 						[]*pod_info.PodInfo{
 							potentialVictim1,
 						},
-						[]*podgroup_info.PodGroupInfo{podgroup_info.NewPodGroupInfo("rv1pg", recordedVictim1)},
+						[]*podgroup_info.PodGroupInfo{podgroup_info.NewPodGroupInfo("n2/rv1pg", recordedVictim1)},
 					),
 				}
 			}(),
@@ -1473,7 +1494,7 @@ func TestAccumulatedIdleGpus_Filter(t *testing.T) {
 				return args{
 					scenario: scenario.NewByNodeScenario(&framework.Session{
 						ClusterInfo: &api.ClusterInfo{PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{
-							"potential_victims": podgroup_info.NewPodGroupInfo("potential_victims"),
+							"n2/potential_victims": podgroup_info.NewPodGroupInfo("n2/potential_victims"),
 						}}},
 						nil,
 						[]*pod_info.PodInfo{

@@ -19,6 +19,7 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
       scale_tests: ${{ steps.filter.outputs.scale_tests }}
+      headlamp-plugin: ${{ steps.filter.outputs.headlamp-plugin }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -40,8 +41,12 @@ jobs:
               - '!**/*.md'
               - '!docs/**'
               - '!.changes/**'
+              - '!headlamp-plugin/**'
             scale_tests:
               - 'docs/scale-tests/**'
+            # One pattern: with predicate-quantifier "every", a file must match all of them.
+            headlamp-plugin:
+              - '{headlamp-plugin/**,Makefile,.github/workflows/on-pr.yaml}'
 
   scale-tests-dashboard:
     needs: [ check-build-and-test-required ]
@@ -55,6 +60,29 @@ jobs:
       - name: Test dashboard
         run: node --test docs/scale-tests/*.test.js
 
+  # Runs only when the plugin, its make target or this workflow changes. The
+  # plugin's packages are pinned by its lockfile, so other changes cannot break it.
+  headlamp-plugin:
+    name: Headlamp Plugin Build
+    needs: [ check-build-and-test-required ]
+    if: needs.check-build-and-test-required.outputs.headlamp-plugin == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Lint, type-check, test and build the plugin
+        run: make headlamp-plugin-build
+
   validate-and-test:
     needs: [ check-build-and-test-required ]
     if: needs.check-build-and-test-required.outputs.code == 'true'
@@ -64,8 +92,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Cache Go build cache (Docker-mounted)
-        uses: actions/cache@v6
+      # Restore-only: main (push-artifacts) saves this cache. PR and merge-queue saves are unreachable
+      # from other refs and evict main's entries from the repo cache quota.
+      - name: Restore Go build cache (Docker-mounted)
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build-docker-gocache
@@ -77,7 +107,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: '1.26.8'
+          go-version: '1.26.10'
           cache: true
 
       - name: Run validation
@@ -87,7 +117,7 @@ jobs:
         run: make test
 
       - name: Archive code coverage results
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v6
         with:
           name: code-coverage
           path: coverage/coverage.out
@@ -103,7 +133,7 @@ jobs:
 
       - name: Archive total coverage
         if: hashFiles('coverage/total-coverage.txt') != ''
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v6
         with:
           name: total-coverage
           path: coverage/total-coverage.txt
@@ -114,7 +144,7 @@ jobs:
     needs: [ validate-and-test, check-build-and-test-required ]
     if: github.event_name != 'merge_group' && needs.check-build-and-test-required.outputs.code == 'true' && github.base_ref == 'main'
     steps:
-      - uses: fgrosse/go-coverage-report@e432de98ee94a276e8f666d25bfd76347665f75b
+      - uses: fgrosse/go-coverage-report@c4bf7e78d1379325814b4dd42d80e526082e788b
         id: coverage_reporter
         with:
           coverage-artifact-name: "code-coverage"
@@ -158,14 +188,14 @@ jobs:
             fi
           } > coverage-report.txt
       - name: Upload coverage report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v6
         with:
           name: coverage-report-for-comment
           path: coverage-report.txt
       - name: Save PR number
         run: echo "${{ github.event.number }}" > pr_number.txt
       - name: Upload PR number
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v6
         with:
           name: pr-number-for-comment
           path: pr_number.txt
@@ -190,8 +220,8 @@ jobs:
           echo "PACKAGE_VERSION=$PACKAGE_VERSION" >> $GITHUB_OUTPUT
           echo $PACKAGE_VERSION
 
-      - name: Cache Go build cache (Docker-mounted)
-        uses: actions/cache@v6
+      - name: Restore Go build cache (Docker-mounted)
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build-docker-gocache
@@ -203,7 +233,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: '1.26.8'
+          go-version: '1.26.10'
           cache: false
 
       - name: Move Docker Data to /mnt
@@ -230,8 +260,8 @@ jobs:
 
       - name: Build docker images
         run: |
-          make build DOCKER_BUILDX_ADDITIONAL_ARGS="--load --cache-from type=gha --cache-to type=gha,mode=max" VERSION=$PACKAGE_VERSION
-          docker save $(docker images --format '{{.Repository}}:{{.Tag}}' | grep $PACKAGE_VERSION) | gzip > /mnt/images/docker_images.tgz
+          make -j$(nproc) --output-sync=target build DOCKER_BUILDX_ADDITIONAL_ARGS=--load VERSION=$PACKAGE_VERSION
+          docker save $(docker images --format '{{.Repository}}:{{.Tag}}' | grep $PACKAGE_VERSION) -o /mnt/images/docker_images.tar
 
       - name: Build helm chart
         run: |
@@ -247,7 +277,7 @@ jobs:
     steps:
       - name: Skip message
         run: |
-          echo "Skipping build and test since only documentation files (.md or docs/) were changed."
+          echo "Skipping build and test since only documentation files (.md or docs/) or the Headlamp plugin (headlamp-plugin/) were changed."
 
   prepare-e2e-buckets:
     name: Prepare E2E Buckets
@@ -313,6 +343,7 @@ jobs:
       - name: Setup e2e cluster
         uses: ./.github/actions/setup-e2e-cluster
         with:
+          feature_config: mokka
           package_version: ${{ needs.build.outputs.package_version }}
 
       - name: Install KAI-scheduler
@@ -320,10 +351,8 @@ jobs:
           PACKAGE_VERSION: ${{ needs.build.outputs.package_version }}
         run: |
           helm upgrade -i kai-scheduler /mnt/images/kai-scheduler-$PACKAGE_VERSION.tgz -n kai-scheduler --create-namespace \
-            --values ./hack/kai-scheduler-fake-npe-values.yaml \
+            --set binder.runtimeClassName=nvidia \
             --set "global.gpuSharing=true" --set "global.registry=localhost:30100" --set "prometheus.enabled=true" --debug --wait
-          kubectl create clusterrole pods-patcher --verb=patch --resource=pods
-          kubectl create rolebinding fake-status-updater --clusterrole=pods-patcher --serviceaccount=gpu-operator:status-updater -n kai-resource-reservation
 
       - name: Run e2e tests
         env:
@@ -348,7 +377,7 @@ jobs:
 
       - name: Upload E2E report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v6
         with:
           name: e2e-report-${{ matrix.bucket }}
           path: e2e-report-${{ matrix.bucket }}.json
@@ -382,6 +411,13 @@ jobs:
           done
           echo "Pods did not terminate within 60 seconds. Uninstall incomplete."
           exit 1
+
+  e2e-mokka:
+    name: E2E on Mokka
+    needs: build
+    uses: ./.github/workflows/e2e-mokka.yaml
+    with:
+      package_version: ${{ needs.build.outputs.package_version }}
 
   e2e-upgrade-tests:
     name: Run E2E Upgrade Tests
@@ -450,6 +486,7 @@ jobs:
         if: steps.resolve_version.outputs.skip != 'true'
         uses: ./.github/actions/setup-e2e-cluster
         with:
+          feature_config: mokka
           package_version: ${{ needs.build.outputs.package_version }}
 
       - name: Install previous version of KAI-scheduler
@@ -460,8 +497,6 @@ jobs:
           echo "Installing kai-scheduler $UPGRADE_FROM_VERSION from OCI registry..."
           helm upgrade -i kai-scheduler oci://ghcr.io/kai-scheduler/kai-scheduler/kai-scheduler -n kai-scheduler --create-namespace \
             --set "global.gpuSharing=true" --wait --version "$UPGRADE_FROM_VERSION"
-          kubectl create clusterrole pods-patcher --verb=patch --resource=pods
-          kubectl create rolebinding fake-status-updater --clusterrole=pods-patcher --serviceaccount=gpu-operator:status-updater -n kai-resource-reservation
 
       - name: Run upgrade e2e tests
         if: steps.resolve_version.outputs.skip != 'true'
@@ -482,6 +517,7 @@ jobs:
       - name: Setup e2e cluster
         uses: ./.github/actions/setup-e2e-cluster
         with:
+          feature_config: mokka
           package_version: ${{ needs.build.outputs.package_version }}
 
       - name: Install ArgoCD and in-cluster chart repo
@@ -505,6 +541,7 @@ jobs:
       - build
       - prepare-e2e-buckets
       - e2e-tests
+      - e2e-mokka
       - e2e-upgrade-tests
     if: always()
     runs-on: ubuntu-latest
@@ -518,6 +555,7 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
           CODE_REQUIRED: ${{ needs.check-build-and-test-required.outputs.code }}
           PREPARE_RESULT: ${{ needs.prepare-e2e-buckets.result }}
+          MOKKA_RESULT: ${{ needs.e2e-mokka.result }}
           MAIN_RESULT: ${{ needs.e2e-tests.result }}
           UPGRADE_RESULT: ${{ needs.e2e-upgrade-tests.result }}
         run: |
@@ -538,6 +576,7 @@ jobs:
           results=(
             "Build:$BUILD_RESULT"
             "Prepare E2E Buckets:$PREPARE_RESULT"
+            "E2E on Mokka:$MOKKA_RESULT"
             "Main E2E Buckets:$MAIN_RESULT"
             "Upgrade E2E:$UPGRADE_RESULT"
           )
@@ -577,7 +616,7 @@ jobs:
 
   cleanup-images-cache:
     name: Cleanup Images Cache
-    needs: [ e2e-tests, e2e-upgrade-tests, e2e-gitops-tests, check-build-and-test-required ]
+    needs: [ e2e-tests, e2e-mokka, e2e-upgrade-tests, e2e-gitops-tests, check-build-and-test-required ]
     # No always(): a failed e2e job must keep the cache so "Re-run failed
     # jobs" can restore images; stale entries fall to GitHub cache eviction.
     if: success() && needs.check-build-and-test-required.outputs.code == 'true'

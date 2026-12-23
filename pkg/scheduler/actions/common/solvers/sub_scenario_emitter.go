@@ -97,15 +97,9 @@ func (sse *subScenarioEmitter) next() *scenario.ByNodeScenario {
 	}
 	sse.advanceNextK(k)
 
-	sub := scenario.NewByNodeScenario(
-		sse.session,
-		sse.base.GetPreemptor(),
-		sse.base.PendingTasks(),
-		nil,
-		sse.base.RecordedVictimsJobs(),
-	)
+	sub := sse.base.NewSubScenario()
 	for bi := range pickedBatches {
-		sub.AddPotentialVictimsTasks(sse.batches[bi].tasks)
+		sub.AddPotentialVictimsTasksWithRepresentative(sse.batches[bi].tasks, sse.batches[bi].representative)
 	}
 	return sub
 }
@@ -225,7 +219,7 @@ func sortViableCandidates(
 ) []string {
 	out := make([]string, 0, len(nodeBatches))
 	for nodeName := range nodeBatches {
-		if minPendingTask > 0 && nodeCap[nodeName] < minPendingTask {
+		if !canHostSmallestPendingTask(nodeCap[nodeName], minPendingTask) {
 			continue
 		}
 		out = append(out, nodeName)
@@ -238,6 +232,55 @@ func sortViableCandidates(
 		return nodeFirstSeenAt[out[i]] < nodeFirstSeenAt[out[j]]
 	})
 	return out
+}
+
+func canHostSmallestPendingTask(nodeCap, minPendingTask float64) bool {
+	return minPendingTask <= 0 || nodeCap >= minPendingTask
+}
+
+// NodeLocalCapacity applies the sortViableCandidates capacity rule to one node at a time.
+type NodeLocalCapacity struct {
+	session        *framework.Session
+	minPendingTask float64
+	recordedFreed  map[string]float64
+	victimGpus     map[string]float64
+	countedVictims int
+}
+
+// NewNodeLocalCapacity returns the node capacities of an accumulated scenario.
+func NewNodeLocalCapacity(session *framework.Session, base *scenario.ByNodeScenario) *NodeLocalCapacity {
+	_, minPendingTask := pendingTaskGpuStats(base)
+	capacity := &NodeLocalCapacity{
+		session:        session,
+		minPendingTask: minPendingTask,
+		victimGpus:     map[string]float64{},
+	}
+	if len(base.RecordedVictimsTasks()) > 0 {
+		capacity.recordedFreed = recordedFreedByNode(base)
+	}
+	return capacity
+}
+
+// CanHostPendingTask reports whether evicting base's victims on nodeName frees room for a pending task.
+func (c *NodeLocalCapacity) CanHostPendingTask(base *scenario.ByNodeScenario, nodeName string) bool {
+	if c.minPendingTask <= 0 {
+		return true
+	}
+	victims := base.PotentialVictimsTasks()
+	if len(victims) < c.countedVictims {
+		clear(c.victimGpus)
+		c.countedVictims = 0
+	}
+	for _, victim := range victims[c.countedVictims:] {
+		c.victimGpus[victim.NodeName] += victim.AcceptedGpuRequirement.GetGpusQuota()
+	}
+	c.countedVictims = len(victims)
+
+	nodeCap := c.recordedFreed[nodeName] + c.victimGpus[nodeName]
+	if node := c.session.ClusterInfo.Nodes[nodeName]; node != nil {
+		nodeCap += nodeIdleOrReleasingGpus(node)
+	}
+	return canHostSmallestPendingTask(nodeCap, c.minPendingTask)
 }
 
 // baselineCapacity sums capacity from feasibleNodes that aren't potential-bearing.
