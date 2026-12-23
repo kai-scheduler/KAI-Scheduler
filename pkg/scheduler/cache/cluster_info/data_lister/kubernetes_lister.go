@@ -52,9 +52,7 @@ type k8sLister struct {
 	storageClassLister    v12.StorageClassLister
 	csiDriverLister       v12.CSIDriverLister
 
-	bindRequestLister interface {
-		List(labels.Selector) ([]*schedulingv1alpha2.BindRequest, error)
-	}
+	bindRequestLister *bindings.Client
 
 	kaiTopologyLister kaiv1alpha1Listers.TopologyLister
 
@@ -76,7 +74,7 @@ func New(
 	nrtInformerFactory nrtinformers.SharedInformerFactory,
 	usageLister *usagedb.UsageLister,
 	partitionSelector labels.Selector,
-	pending ...*bindings.Client,
+	pending *bindings.Client,
 ) *k8sLister {
 	lister := &k8sLister{
 		podGroupLister: kubeAiSchedulerInformerFactory.Scheduling().V2alpha2().PodGroups().Lister(),
@@ -99,11 +97,7 @@ func New(
 		partitionSelector: partitionSelector,
 	}
 
-	if len(pending) > 0 && pending[0] != nil {
-		lister.bindRequestLister = pending[0]
-	} else {
-		lister.bindRequestLister = kubeAiSchedulerInformerFactory.Scheduling().V1alpha2().BindRequests().Lister()
-	}
+	lister.bindRequestLister = pending
 	if featuregates.DynamicResourcesEnabled() {
 		lister.resourceSliceLister = informerFactory.Resource().V1().ResourceSlices().Lister()
 		lister.resourceClaimLister = informerFactory.Resource().V1().ResourceClaims().Lister()
@@ -191,9 +185,10 @@ func (k *k8sLister) ListCSIDrivers() ([]*storage.CSIDriver, error) {
 	return k.csiDriverLister.List(labels.Everything())
 }
 
-// +kubebuilder:rbac:groups="scheduling.run.ai",resources=bindrequests,verbs=get;list;watch
-
 func (k *k8sLister) ListBindRequests() ([]*schedulingv1alpha2.BindRequest, error) {
+	if k.bindRequestLister == nil {
+		return nil, nil
+	}
 	return k.bindRequestLister.List(k.partitionSelector)
 }
 

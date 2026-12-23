@@ -6,7 +6,6 @@ package resourcereservation
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -27,6 +26,7 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics/metricstest"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/fips"
 	"github.com/kai-scheduler/api/constants"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -1452,6 +1452,15 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 	)
 
 	Context("SyncForGpuGroup with stale cache - no fraction pods visible", func() {
+		withReservations := func(c runtimeClient.WithWatch, requests ...*schedulingv1alpha2.BindRequest) *service {
+			ctx, cancel := context.WithCancel(context.Background())
+			DeferCleanup(cancel)
+			wire, err := testutil.WithRequests(ctx, requests...)
+			Expect(err).NotTo(HaveOccurred())
+			svc := initializeTestService(c)
+			svc.UseBindings(wire.Server)
+			return svc
+		}
 		failedRequest := func(backoffLimit *int32, failedAttempts int32) *schedulingv1alpha2.BindRequest {
 			return &schedulingv1alpha2.BindRequest{
 				ObjectMeta: metav1.ObjectMeta{Name: "bind-request-1", Namespace: "team-a"},
@@ -1472,8 +1481,8 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 		DescribeTable("failed BindRequests preserve only needed reservations",
 			func(limit *int32, failedAttempts int32, preserveReservation bool) {
 				clientWithObjs := newReservationClientBuilder().
-					WithRuntimeObjects(reservationPod.DeepCopy(), failedRequest(limit, failedAttempts)).Build()
-				rsc := initializeTestService(clientWithObjs)
+					WithRuntimeObjects(reservationPod.DeepCopy()).Build()
+				rsc := withReservations(clientWithObjs, failedRequest(limit, failedAttempts))
 
 				Expect(rsc.SyncForGpuGroup(context.Background(), gpuGroup)).To(Succeed())
 
@@ -1498,24 +1507,11 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 			pendingRequest.Name = "bind-request-2"
 			pendingRequest.Spec.PodName = "fraction-pod-2"
 			pendingRequest.Status = schedulingv1alpha2.BindRequestStatus{Phase: schedulingv1alpha2.BindRequestPhasePending}
-			clientWithObjs := newReservationClientBuilder().
-				WithRuntimeObjects(reservationPod.DeepCopy(), exhaustedRequest, pendingRequest).
-				WithInterceptorFuncs(interceptor.Funcs{
-					List: func(ctx context.Context, c runtimeClient.WithWatch, list runtimeClient.ObjectList, opts ...runtimeClient.ListOption) error {
-						if err := c.List(ctx, list, opts...); err != nil {
-							return err
-						}
-						if requests, ok := list.(*schedulingv1alpha2.BindRequestList); ok {
-							// Force the terminal request first to exercise the continued search.
-							sort.Slice(requests.Items, func(i, j int) bool {
-								return requests.Items[i].Name < requests.Items[j].Name
-							})
-						}
-						return nil
-					},
-				}).Build()
-			rsc := initializeTestService(clientWithObjs)
-
+			clientWithObjs := newReservationClientBuilder().WithRuntimeObjects(reservationPod.DeepCopy()).Build()
+			rsc := withReservations(clientWithObjs, exhaustedRequest, pendingRequest)
+			// Exercise the terminal-first ordering even when the live group index
+			// happens to iterate in the opposite order.
+			Expect(rsc.hasActiveRequests(context.Background(), gpuGroup, []schedulingv1alpha2.BindRequest{*exhaustedRequest, *pendingRequest})).To(BeTrue())
 			Expect(rsc.SyncForGpuGroup(context.Background(), gpuGroup)).To(Succeed())
 
 			pods := &v1.PodList{}
@@ -1542,8 +1538,8 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 			}
 
 			clientWithObjs := newReservationClientBuilder().
-				WithRuntimeObjects(reservationPod.DeepCopy(), activeBindRequest).Build()
-			rsc := initializeTestService(clientWithObjs)
+				WithRuntimeObjects(reservationPod.DeepCopy()).Build()
+			rsc := withReservations(clientWithObjs, activeBindRequest)
 
 			err := rsc.SyncForGpuGroup(context.TODO(), gpuGroup)
 			Expect(err).To(Succeed())
@@ -1586,8 +1582,8 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 			}
 
 			clientWithObjs := newReservationClientBuilder().
-				WithRuntimeObjects(reservationPod.DeepCopy(), succeededBindRequest).Build()
-			rsc := initializeTestService(clientWithObjs)
+				WithRuntimeObjects(reservationPod.DeepCopy()).Build()
+			rsc := withReservations(clientWithObjs, succeededBindRequest)
 
 			err := rsc.SyncForGpuGroup(context.TODO(), gpuGroup)
 			Expect(err).To(Succeed())
@@ -1601,7 +1597,7 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 
 		It("should preserve reservation pod when succeeded BindRequest still has a live pod", func() {
 			livePod := &v1.Pod{
-				ObjectMeta: metav1.ObjectMeta{
+				ObjectMeta: metav1.ObjectMeta{UID: "fraction-pod-1",
 					Name:      "fraction-pod-1",
 					Namespace: "team-a",
 				},
@@ -1625,8 +1621,8 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 			}
 
 			clientWithObjs := newReservationClientBuilder().
-				WithRuntimeObjects(reservationPod.DeepCopy(), livePod, succeededBindRequest).Build()
-			rsc := initializeTestService(clientWithObjs)
+				WithRuntimeObjects(reservationPod.DeepCopy(), livePod).Build()
+			rsc := withReservations(clientWithObjs, succeededBindRequest)
 
 			err := rsc.SyncForGpuGroup(context.TODO(), gpuGroup)
 			Expect(err).To(Succeed())
@@ -1656,8 +1652,8 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 			}
 
 			clientWithObjs := newReservationClientBuilder().
-				WithRuntimeObjects(reservationPod.DeepCopy(), failedBindRequest).Build()
-			rsc := initializeTestService(clientWithObjs)
+				WithRuntimeObjects(reservationPod.DeepCopy()).Build()
+			rsc := withReservations(clientWithObjs, failedBindRequest)
 
 			err := rsc.SyncForGpuGroup(context.TODO(), gpuGroup)
 			Expect(err).To(Succeed())
@@ -1699,12 +1695,12 @@ var _ = Describe("Race condition: reservation pod deleted during concurrent bind
 				},
 			}
 
-			objects := []runtime.Object{reservationPod.DeepCopy(), activeBindRequestOtherGroup}
+			requests := []*schedulingv1alpha2.BindRequest{activeBindRequestOtherGroup}
 			if includeMatchingRequest {
-				objects = append(objects, activeBindRequest)
+				requests = append(requests, activeBindRequest)
 			}
-			clientWithObjs := newReservationClientBuilder().WithRuntimeObjects(objects...).Build()
-			rsc := initializeTestService(clientWithObjs)
+			clientWithObjs := newReservationClientBuilder().WithRuntimeObjects(reservationPod.DeepCopy()).Build()
+			rsc := withReservations(clientWithObjs, requests...)
 
 			err := rsc.SyncForGpuGroup(context.TODO(), gpuGroup)
 			Expect(err).To(Succeed())
@@ -1913,6 +1909,5 @@ func ptrInt64(i int64) *int64 { return &i }
 func newReservationClientBuilder() *fake.ClientBuilder {
 	return fake.NewClientBuilder().WithScheme(testScheme).
 		WithIndex(&v1.Pod{}, PodNodeNameIndex, PodNodeName).
-		WithIndex(&v1.Pod{}, PodGPUGroupIndex, PodGPUGroups).
-		WithIndex(&schedulingv1alpha2.BindRequest{}, BindRequestGPUGroupIndex, BindRequestGPUGroups)
+		WithIndex(&v1.Pod{}, PodGPUGroupIndex, PodGPUGroups)
 }
