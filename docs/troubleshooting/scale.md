@@ -15,9 +15,7 @@
 
 2. **Limit or disable consolidation work** — Consolidation is by far the heaviest action computationally. Its configured per **SchedulingShard** (`pkg/apis/kai/v1/schedulingshard_types.go`), not on the cluster `Config` (`pkg/apis/kai/v1/config_types.go`). Edit `kubectl edit schedulingshard <shard-name>`.
 
-   Either **disable the consolidation action** entirely, or limit it by setting **both** `max-consolidation-preemptees` and `queueDepthPerAction` for consolidation, as described below. Setting only one of them leaves the other dimension unbounded.
-
-   **Cap how many consolidation victims are considered per consolidation attempt** — Use `spec.args` to lower `--max-consolidation-preemptees` (flag name `max-consolidation-preemptees`; default **16** in `cmd/scheduler/app/options/options.go`):
+   **Cap how much consolidation victims are consider per cycle** — Use `spec.args` to lower `--max-consolidation-preemptees` (flag name `max-consolidation-preemptees`; default **16** in `cmd/scheduler/app/options/options.go`):
 
    ```yaml
    spec:
