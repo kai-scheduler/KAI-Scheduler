@@ -6,8 +6,6 @@ package status_updater
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"reflect"
 	"slices"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -25,31 +23,31 @@ import (
 
 const schedulingStatusManagerPrefix = "kai-scheduler-status/"
 
-var errSchedulingInputsChanged = errors.New("scheduling inputs changed")
-
-func (su *defaultStatusUpdater) applyPodGroupStatus(ctx context.Context, desired *enginev2alpha2.PodGroup, baseline ...*enginev2alpha2.PodGroupStatus) (*enginev2alpha2.PodGroup, error) {
+func (su *defaultStatusUpdater) applyPodGroupStatus(ctx context.Context, desired *enginev2alpha2.PodGroup) (*enginev2alpha2.PodGroup, error) {
 	if err := su.verifySchedulingStatusSchema(ctx); err != nil {
 		return nil, err
 	}
 	desired = desired.DeepCopy()
-	normalizeSchedulingConditions(desired)
+	normalized := normalizeSchedulingConditions(desired)
 	if desired.DeletionTimestamp != nil {
-		return nil, apierrors.NewConflict(schema.GroupResource{Group: enginev2alpha2.SchemeGroupVersion.Group, Resource: "podgroups"}, desired.Name, errSchedulingInputsChanged)
+		return nil, apierrors.NewConflict(schema.GroupResource{Group: enginev2alpha2.SchemeGroupVersion.Group, Resource: "podgroups"}, desired.Name, nil)
 	}
 	nodePool := utils.GetNodePoolNameFromLabels(desired.Labels, su.nodePoolLabelKey)
 	manager := schedulingStatusManagerPrefix + nodePool
-	var live *enginev2alpha2.PodGroup
-	// Only legacy repair and ownership migration use version preconditions and retries.
-	err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
-		var err error
-		live, err = su.prepareSchedulingStatus(ctx, desired, baseline...)
-		return err
-	})
-	if errors.Is(err, errSchedulingInputsChanged) {
-		err = apierrors.NewConflict(schema.GroupResource{Group: enginev2alpha2.SchemeGroupVersion.Group, Resource: "podgroups"}, desired.Name, err)
-	}
+	live := desired
+	migrationRequired, err := migrateSchedulingStatusFields(desired.DeepCopy(), manager, nodePool, desired.Status.SchedulingState != nil)
 	if err != nil {
 		return nil, err
+	}
+	if normalized || migrationRequired {
+		err = retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+			var err error
+			live, err = su.prepareSchedulingStatus(ctx, desired)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Omission only deletes entries already owned by this manager.
@@ -64,15 +62,15 @@ func (su *defaultStatusUpdater) applyPodGroupStatus(ctx context.Context, desired
 	return su.sendSchedulingStatus(ctx, desired, nodePool, manager)
 }
 
-func (su *defaultStatusUpdater) prepareSchedulingStatus(ctx context.Context, desired *enginev2alpha2.PodGroup, baseline ...*enginev2alpha2.PodGroupStatus) (*enginev2alpha2.PodGroup, error) {
+func (su *defaultStatusUpdater) prepareSchedulingStatus(ctx context.Context, desired *enginev2alpha2.PodGroup) (*enginev2alpha2.PodGroup, error) {
 	client := su.kaiClient.SchedulingV2alpha2().PodGroups(desired.Namespace)
 	live, err := client.Get(ctx, desired.Name, metav1.GetOptions{})
 	if err != nil {
 		return nil, err
 	}
 	nodePool := utils.GetNodePoolNameFromLabels(desired.Labels, su.nodePoolLabelKey)
-	if !schedulingInputsEqual(live, desired) || !schedulingStatusUnchanged(live, desired, nodePool, baseline...) {
-		return nil, errSchedulingInputsChanged
+	if live.UID != desired.UID || live.DeletionTimestamp != nil || utils.GetNodePoolNameFromLabels(live.Labels, su.nodePoolLabelKey) != nodePool {
+		return nil, apierrors.NewConflict(schema.GroupResource{Resource: "podgroups"}, desired.Name, nil)
 	}
 	if normalizeSchedulingConditions(live) {
 		conditions := make([]map[string]any, 0, len(live.Status.SchedulingConditions))
@@ -95,9 +93,7 @@ func (su *defaultStatusUpdater) prepareSchedulingStatus(ctx context.Context, des
 			return nil, err
 		}
 	}
-	if err := su.verifySchedulingStatusOwnership(ctx, live, nodePool); err != nil {
-		return nil, err
-	}
+
 	manager := schedulingStatusManagerPrefix + nodePool
 	migrated, err := migrateSchedulingStatusFields(live, manager, nodePool, desired.Status.SchedulingState != nil)
 	if err != nil {
@@ -119,7 +115,7 @@ func (su *defaultStatusUpdater) prepareSchedulingStatus(ctx context.Context, des
 	return live, nil
 }
 
-func (su *defaultStatusUpdater) sendSchedulingStatus(ctx context.Context, podGroup *enginev2alpha2.PodGroup, nodePool, manager string, dryRun ...string) (*enginev2alpha2.PodGroup, error) {
+func (su *defaultStatusUpdater) sendSchedulingStatus(ctx context.Context, podGroup *enginev2alpha2.PodGroup, nodePool, manager string) (*enginev2alpha2.PodGroup, error) {
 	status := map[string]any{}
 	if condition := conditionForNodePool(podGroup, nodePool); condition != nil {
 		intent, err := schedulingConditionIntent(condition)
@@ -138,12 +134,7 @@ func (su *defaultStatusUpdater) sendSchedulingStatus(ctx context.Context, podGro
 	if err != nil {
 		return nil, err
 	}
-	options := metav1.PatchOptions{FieldManager: manager, DryRun: dryRun}
-	if len(dryRun) > 0 {
-		// Schema inspection may simulate ownership takeover, but never persists it.
-		force := true
-		options.Force = &force
-	}
+	options := metav1.PatchOptions{FieldManager: manager}
 	return su.kaiClient.SchedulingV2alpha2().PodGroups(podGroup.Namespace).Patch(ctx, podGroup.Name, types.ApplyPatchType, data, options, statusSubresource)
 }
 
@@ -173,8 +164,7 @@ func (su *defaultStatusUpdater) verifySchedulingStatusSchema(ctx context.Context
 	if su.statusSchemaVerified.Load() {
 		return nil
 	}
-	// Inspect before normalizing legacy objects: a dry-run apply cannot type-check
-	// duplicate map keys left by an atomic-list CRD.
+	// Reject the old atomic topology before any migration or status write.
 	data, err := su.kaiClient.Discovery().RESTClient().Get().AbsPath("/apis/apiextensions.k8s.io/v1/customresourcedefinitions/podgroups.scheduling.run.ai").Do(ctx).Raw()
 	if err != nil {
 		return err
@@ -194,56 +184,9 @@ func (su *defaultStatusUpdater) verifySchedulingStatusSchema(ctx context.Context
 			conditions.Items != nil && conditions.Items.Schema != nil &&
 			conditions.Items.Schema.XMapType != nil && *conditions.Items.Schema.XMapType == "atomic" &&
 			slices.Contains(conditions.Items.Schema.Required, "nodePool") && state.XMapType != nil && *state.XMapType == "atomic" {
+			su.statusSchemaVerified.Store(true)
 			return nil
 		}
 	}
 	return apierrors.NewBadRequest("PodGroup scheduling status requires map conditions keyed by nodePool and atomic condition/state objects; upgrade the PodGroup CRD before enabling scheduler status apply")
-}
-
-// CRD updates reach the API server's field manager asynchronously. Check its
-// effective topology as well before allowing an apply to persist status.
-func (su *defaultStatusUpdater) verifySchedulingStatusOwnership(ctx context.Context, live *enginev2alpha2.PodGroup, nodePool string) error {
-	if su.statusSchemaVerified.Load() {
-		return nil
-	}
-	probe := live.DeepCopy()
-	probe.Status = enginev2alpha2.PodGroupStatus{SchedulingConditions: []enginev2alpha2.SchedulingCondition{{NodePool: nodePool, Type: enginev2alpha2.UnschedulableOnNodePool}}}
-	const manager = "kai-scheduler-status-schema-check"
-	applied, err := su.sendSchedulingStatus(ctx, probe, nodePool, manager, metav1.DryRunAll)
-	if err != nil {
-		return err
-	}
-	if !ownsSchedulingCondition(applied, manager, nodePool) {
-		return apierrors.NewBadRequest("PodGroup map list schema has not reached the API server field manager")
-	}
-	su.statusSchemaVerified.Store(true)
-	return nil
-}
-
-func schedulingInputsEqual(a, b *enginev2alpha2.PodGroup) bool {
-	return a.UID == b.UID && a.DeletionTimestamp == nil && b.DeletionTimestamp == nil &&
-		reflect.DeepEqual(a.Spec, b.Spec) && reflect.DeepEqual(a.Labels, b.Labels)
-}
-
-// Check scheduling fields before writing without depending on unrelated status fields.
-// This is a preflight check, not an atomic fence against changes after the GET.
-func schedulingStatusUnchanged(live, desired *enginev2alpha2.PodGroup, nodePool string, baseline ...*enginev2alpha2.PodGroupStatus) bool {
-	if len(baseline) == 0 || baseline[0] == nil {
-		return true
-	}
-	previous := &enginev2alpha2.PodGroup{Status: *baseline[0].DeepCopy()}
-	current := live.DeepCopy()
-	normalizeSchedulingConditions(previous)
-	normalizeSchedulingConditions(current)
-	currentCondition := conditionForNodePool(current, nodePool)
-	if !reflect.DeepEqual(currentCondition, conditionForNodePool(previous, nodePool)) &&
-		!reflect.DeepEqual(currentCondition, conditionForNodePool(desired, nodePool)) {
-		return false
-	}
-	if desired.Status.SchedulingState != nil &&
-		!reflect.DeepEqual(current.Status.SchedulingState, previous.Status.SchedulingState) &&
-		!reflect.DeepEqual(current.Status.SchedulingState, desired.Status.SchedulingState) {
-		return false
-	}
-	return true
 }

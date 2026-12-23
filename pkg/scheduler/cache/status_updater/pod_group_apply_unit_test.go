@@ -6,16 +6,13 @@ package status_updater
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	faketesting "k8s.io/client-go/testing"
@@ -24,38 +21,6 @@ import (
 	kaifake "github.com/kai-scheduler/api/client/clientset/versioned/fake"
 	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
-
-func TestPodGroupCompletionPreservesNewerUpdate(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		err  error
-	}{
-		{name: "success"},
-		{name: "transient error", err: errors.New("temporary failure")},
-		{name: "terminal error", err: apierrors.NewNotFound(schema.GroupResource{Resource: "podgroups"}, "job")},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			pg := &enginev2alpha2.PodGroup{ObjectMeta: metav1.ObjectMeta{Name: "job", Namespace: "test", UID: "uid"}}
-			client := kaifake.NewSimpleClientset(pg)
-			su := &defaultStatusUpdater{kaiClient: client, nodePoolLabelKey: nodePoolLabelKey, podGroupStatusSSA: true}
-			su.statusSchemaVerified.Store(true)
-			key := su.keyForPodGroupPayload(pg.Name, pg.Namespace, pg.UID)
-			original := &inflightUpdate{object: pg, updateStatus: true}
-			newest := &inflightUpdate{object: pg.DeepCopy(), updateStatus: true}
-			su.inFlightPodGroups.Store(key, original)
-			client.PrependReactor("patch", "podgroups", func(faketesting.Action) (bool, runtime.Object, error) {
-				su.inFlightPodGroups.Store(key, newest)
-				return true, pg.DeepCopy(), test.err
-			})
-			su.updatePodGroup(context.Background(), key, original)
-			pending, found := su.inFlightPodGroups.Load(key)
-			require.True(t, found)
-			require.Same(t, newest, pending)
-			_, found = su.appliedPodGroupUpdates.Load(key)
-			require.False(t, found)
-		})
-	}
-}
 
 func TestSyncOwnSchedulingStatus(t *testing.T) {
 	for _, clear := range []bool{false, true} {
@@ -104,13 +69,6 @@ func TestSchedulingReasonChangeIsPublished(t *testing.T) {
 	require.Equal(t, "new explanation", pg.Status.SchedulingConditions[0].Reasons[0].Message)
 }
 
-func TestSchedulingInputsDistinguishDefaultPoolRouting(t *testing.T) {
-	original := &enginev2alpha2.PodGroup{}
-	routed := original.DeepCopy()
-	routed.Labels = map[string]string{nodePoolLabelKey: "default"}
-	require.False(t, schedulingInputsEqual(original, routed))
-}
-
 func TestPodGroupStatusSSAFeatureGate(t *testing.T) {
 	require.False(t, New(nil, nil, nil, 1, false, nodePoolLabelKey).podGroupStatusSSA)
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, PodGroupStatusSSA, true)
@@ -151,36 +109,5 @@ func TestEstablishedSchedulingStatusApplyOmitsResourceVersion(t *testing.T) {
 	})
 	_, err = su.applyPodGroupStatus(context.Background(), pg)
 	require.NoError(t, err)
-	require.Len(t, client.Actions(), 2)
-}
-
-func TestSchedulingRetryPreservesNewerVerdict(t *testing.T) {
-	const pool = "pool-a"
-	original := &enginev2alpha2.PodGroup{Status: enginev2alpha2.PodGroupStatus{
-		SchedulingConditions: []enginev2alpha2.SchedulingCondition{{NodePool: pool, TransitionID: "1"}},
-		SchedulingState:      &enginev2alpha2.PodGroupSchedulingState{CorePods: []string{"original"}},
-	}}
-	desired := original.DeepCopy()
-	desired.Status.SchedulingConditions[0].TransitionID = "2"
-	desired.Status.SchedulingState.CorePods = []string{"desired"}
-	baseline := original.Status.DeepCopy()
-	t.Run("unrelated pool and resources", func(t *testing.T) {
-		live := original.DeepCopy()
-		live.Status.SchedulingConditions = append(live.Status.SchedulingConditions, enginev2alpha2.SchedulingCondition{NodePool: "pool-b", TransitionID: "99"})
-		live.Status.ResourcesStatus.Requested = v1.ResourceList{v1.ResourceCPU: resource.MustParse("7")}
-		require.True(t, schedulingStatusUnchanged(live, desired, pool, baseline))
-	})
-	t.Run("own newer verdict", func(t *testing.T) {
-		live := original.DeepCopy()
-		live.Status.SchedulingConditions[0].TransitionID = "3"
-		require.False(t, schedulingStatusUnchanged(live, desired, pool, baseline))
-	})
-	t.Run("newer core membership", func(t *testing.T) {
-		live := original.DeepCopy()
-		live.Status.SchedulingState.CorePods = []string{"newer"}
-		require.False(t, schedulingStatusUnchanged(live, desired, pool, baseline))
-	})
-	t.Run("ambiguous response can retry committed intent", func(t *testing.T) {
-		require.True(t, schedulingStatusUnchanged(desired, desired, pool, baseline))
-	})
+	require.Len(t, client.Actions(), 1)
 }

@@ -285,86 +285,51 @@ func TestPodGroupStatusApply(t *testing.T) {
 		pg, err = updater.applyPodGroupStatus(ctx, pg)
 		require.NoError(t, err)
 		require.Equal(t, "second", conditionForNodePool(pg, "pool-a").Message)
-		require.EqualValues(t, 1, getCalls.Load())
+		require.EqualValues(t, 0, getCalls.Load())
 		require.EqualValues(t, 1, applyCalls.Load())
 	})
 
-	for _, changeSpec := range []bool{false} {
-		name := "resources-race"
-		if changeSpec {
-			name = "spec-race"
-		}
-		t.Run(name, func(t *testing.T) {
-			desired := create(t, name, "pool-a")
-			desired.Status.SchedulingConditions = []enginev2alpha2.SchedulingCondition{condition("pool-a", "verdict")}
-			var applyCalls atomic.Int32
-			racingConfig := rest.CopyConfig(config)
-			racingConfig.WrapTransport = func(transport http.RoundTripper) http.RoundTripper {
-				return roundTripperFunc(func(request *http.Request) (*http.Response, error) {
-					if request.Method == http.MethodPatch && request.URL.Query().Get("dryRun") == "" && strings.HasSuffix(request.URL.Path, "/"+name+"/status") && strings.Contains(request.Header.Get("Content-Type"), "apply-patch") {
-						body, readErr := io.ReadAll(request.Body)
-						if readErr != nil {
-							return nil, readErr
-						}
-						request.Body = io.NopCloser(bytes.NewReader(body))
-						var intent map[string]any
-						if err := json.Unmarshal(body, &intent); err != nil {
-							return nil, err
-						}
-						require.NotContains(t, intent["metadata"], "resourceVersion")
-						require.NotContains(t, intent["status"], "resourcesStatus")
-						applyCalls.Add(1)
-						{
-							patch := []byte(`{"status":{"resourcesStatus":{"requested":{"cpu":"7"}}}}`)
-							subresources := []string{"status"}
-							if changeSpec {
-								patch = []byte(`{"spec":{"minMember":2}}`)
-								subresources = nil
-							}
-							if _, err := groups.Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{FieldManager: "external-controller"}, subresources...); err != nil {
-								return nil, err
-							}
-						}
+	t.Run("resources race succeeds with one apply", func(t *testing.T) {
+		desired := create(t, "resources-race", "pool-a")
+		desired.Status.SchedulingConditions = []enginev2alpha2.SchedulingCondition{condition("pool-a", "verdict")}
+		var applies, gets atomic.Int32
+		tracing := rest.CopyConfig(config)
+		tracing.WrapTransport = func(next http.RoundTripper) http.RoundTripper {
+			return roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(req.URL.Path, "/resources-race") {
+					gets.Add(1)
+				}
+				if req.Method == http.MethodPatch && strings.HasSuffix(req.URL.Path, "/resources-race/status") && strings.Contains(req.Header.Get("Content-Type"), "apply-patch") {
+					applies.Add(1)
+					body, err := io.ReadAll(req.Body)
+					if err != nil {
+						return nil, err
 					}
-					return transport.RoundTrip(request)
-				})
-			}
-			racingClient, err := kai.NewForConfig(racingConfig)
-			require.NoError(t, err)
-			racingUpdater := &defaultStatusUpdater{kaiClient: racingClient, nodePoolLabelKey: nodePoolLabelKey}
-			updated, err := racingUpdater.applyPodGroupStatus(ctx, desired)
-			if changeSpec {
-				require.True(t, apierrors.IsConflict(err), "%v", err)
-				updated, err = groups.Get(ctx, name, metav1.GetOptions{})
-				require.NoError(t, err)
-				require.Empty(t, updated.Status.SchedulingConditions)
-				require.EqualValues(t, 1, applyCalls.Load())
-			} else {
-				require.NoError(t, err)
-				require.EqualValues(t, 1, applyCalls.Load())
-				require.Equal(t, "7", updated.Status.ResourcesStatus.Requested.Cpu().String())
-				require.Equal(t, "verdict", conditionForNodePool(updated, "pool-a").Message)
-			}
-		})
-	}
-
-	t.Run("rejects stale specs and recreated objects", func(t *testing.T) {
-		pg := create(t, "stale", "pool-a")
-		stale := pg.DeepCopy()
-		pg.Spec.MinMember = ptr.To(int32(2))
-		_, err := groups.Update(ctx, pg, metav1.UpdateOptions{})
+					req.Body = io.NopCloser(bytes.NewReader(body))
+					var intent map[string]any
+					require.NoError(t, json.Unmarshal(body, &intent))
+					require.NotContains(t, intent["metadata"], "resourceVersion")
+					require.NotContains(t, intent["status"], "resourcesStatus")
+					_, err = groups.Patch(ctx, desired.Name, types.MergePatchType, []byte(`{"status":{"resourcesStatus":{"requested":{"cpu":"7"}}}}`), metav1.PatchOptions{FieldManager: "podgroup-controller"}, "status")
+					if err != nil {
+						return nil, err
+					}
+				}
+				return next.RoundTrip(req)
+			})
+		}
+		traced, err := kai.NewForConfig(tracing)
 		require.NoError(t, err)
-		_, err = su.applyPodGroupStatus(ctx, stale)
-		require.True(t, apierrors.IsConflict(err), "%v", err)
-		require.NoError(t, groups.Delete(ctx, pg.Name, metav1.DeleteOptions{}))
-		replacement := create(t, pg.Name, "pool-a")
-		_, err = su.applyPodGroupStatus(ctx, stale)
-		require.True(t, apierrors.IsConflict(err), "%v", err)
-		updated, err := groups.Get(ctx, pg.Name, metav1.GetOptions{})
+		updater := &defaultStatusUpdater{kaiClient: traced, nodePoolLabelKey: nodePoolLabelKey}
+		updater.statusSchemaVerified.Store(true)
+		updated, err := updater.applyPodGroupStatus(ctx, desired)
 		require.NoError(t, err)
-		require.Equal(t, replacement.UID, updated.UID)
-		require.Empty(t, updated.Status.SchedulingConditions)
+		require.EqualValues(t, 1, applies.Load())
+		require.Zero(t, gets.Load())
+		require.Equal(t, "7", updated.Status.ResourcesStatus.Requested.Cpu().String())
+		require.Equal(t, "verdict", conditionForNodePool(updated, "pool-a").Message)
 	})
+
 }
 
 type roundTripperFunc func(*http.Request) (*http.Response, error)

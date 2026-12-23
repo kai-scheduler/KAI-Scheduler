@@ -32,15 +32,15 @@ func (su *defaultStatusUpdater) SyncPodGroupsWithPendingUpdates(podGroups []*eng
 		}
 		podGroup := pgLatestUpdate.object.(*enginev2alpha2.PodGroup)
 		if !inFlightUpdateFound && pgLatestUpdate.isSupersededBy(podGroups[i]) {
-			su.appliedPodGroupUpdates.CompareAndDelete(key, pgLatestUpdate)
+			su.appliedPodGroupUpdates.Delete(key)
 			continue
 		}
 		podGroupsyncResults := su.syncPodGroup(podGroup, podGroups[i])
 		// Delete the inflight update if it was applied + the pod group in the lister matches the inFlight
 		if podGroupsyncResults != snapshotStatusIsOlder && appliedUpdateFound {
-			su.appliedPodGroupUpdates.CompareAndDelete(key, pgLatestUpdate)
+			su.appliedPodGroupUpdates.Delete(key)
 		} else if podGroupsyncResults == updateRequestIsOlder && inFlightUpdateFound {
-			su.inFlightPodGroups.CompareAndDelete(key, pgLatestUpdate)
+			su.inFlightPodGroups.Delete(key)
 		}
 	}
 
@@ -69,24 +69,22 @@ func (su *defaultStatusUpdater) getLatestPgUpdate(key updatePayloadKey) (*inflig
 }
 
 func (su *defaultStatusUpdater) cleanUpdatesForNonSeenPodGroups(usedKeys map[updatePayloadKey]bool) {
-	su.inFlightPodGroups.Range(func(key any, update any) bool {
+	su.inFlightPodGroups.Range(func(key any, _ any) bool {
 		if _, found := usedKeys[key.(updatePayloadKey)]; !found {
-			su.inFlightPodGroups.CompareAndDelete(key, update)
+			su.inFlightPodGroups.Delete(key)
 		}
 		return true
 	})
-	su.appliedPodGroupUpdates.Range(func(key any, update any) bool {
+	su.appliedPodGroupUpdates.Range(func(key any, _ any) bool {
 		if _, found := usedKeys[key.(updatePayloadKey)]; !found {
-			su.appliedPodGroupUpdates.CompareAndDelete(key, update)
+			su.appliedPodGroupUpdates.Delete(key)
 		}
 		return true
 	})
 }
 
 func (su *defaultStatusUpdater) syncPodGroup(inFlightPodGroup, snapshotPodGroup *enginev2alpha2.PodGroup) podGroupStatusSyncResult {
-	if su.podGroupStatusSSA && !schedulingInputsEqual(inFlightPodGroup, snapshotPodGroup) {
-		return updateRequestIsOlder
-	}
+
 	staleTimeStampUpdated := false
 	if snapshotPodGroup.Annotations[commonconstants.StalePodgroupTimeStamp] == inFlightPodGroup.Annotations[commonconstants.StalePodgroupTimeStamp] {
 		staleTimeStampUpdated = true
@@ -152,40 +150,20 @@ func compareNodePoolSchedulingConditions(inFlightPodGroup, snapshotPodGroup *eng
 	lastSchedulingCondition := conditionForNodePool(inFlightPodGroup, nodePool)
 	currentLastSchedulingCondition := conditionForNodePool(snapshotPodGroup, nodePool)
 
-	if currentLastSchedulingCondition == nil && lastSchedulingCondition == nil {
-		return equalStatuses
-	}
-	if currentLastSchedulingCondition == nil {
+	if lastSchedulingCondition == nil && currentLastSchedulingCondition != nil {
 		return snapshotStatusIsOlder
 	}
-	if lastSchedulingCondition == nil {
-		return snapshotStatusIsOlder
-	}
-
-	currentID, currentErr := strconv.Atoi(currentLastSchedulingCondition.TransitionID)
-	lastID, lastErr := strconv.Atoi(lastSchedulingCondition.TransitionID)
-
-	// If an ID is invalid, use the other condition as the "newer" one
-	if currentErr != nil {
-		return snapshotStatusIsOlder
-	} else if lastErr != nil {
-		return updateRequestIsOlder
-	}
-
-	// Compare valid IDs
-	switch {
-	case lastID > currentID || currentID == 0:
-		return snapshotStatusIsOlder
-	case lastID == currentID:
-		return equalStatuses
-	default: // lastID < currentID
-		return updateRequestIsOlder
-	}
+	return compareConditionVersions(lastSchedulingCondition, currentLastSchedulingCondition)
 }
 
 func compareSchedulingConditions(inFlightPodGroup, snapshotPodGroup *enginev2alpha2.PodGroup) podGroupStatusSyncResult {
 	lastSchedulingCondition := utils.GetLastSchedulingCondition(inFlightPodGroup)
 	currentLastSchedulingCondition := utils.GetLastSchedulingCondition(snapshotPodGroup)
+
+	return compareConditionVersions(lastSchedulingCondition, currentLastSchedulingCondition)
+}
+
+func compareConditionVersions(lastSchedulingCondition, currentLastSchedulingCondition *enginev2alpha2.SchedulingCondition) podGroupStatusSyncResult {
 
 	if currentLastSchedulingCondition == nil && lastSchedulingCondition == nil {
 		return equalStatuses

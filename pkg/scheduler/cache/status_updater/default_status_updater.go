@@ -72,7 +72,6 @@ type inflightUpdate struct {
 	patchData    []byte
 	updateStatus bool
 	statusPatch  []byte
-	baseStatus   *enginev2alpha2.PodGroupStatus
 	subResources []string
 
 	writtenResourceVersions []string
@@ -92,7 +91,6 @@ type defaultStatusUpdater struct {
 
 	podGroupStatusSSA    bool
 	statusSchemaVerified atomic.Bool
-	podGroupUpdateLocks  [64]sync.Mutex
 
 	inFlightPodGroups sync.Map
 	inFlightPods      sync.Map
@@ -305,7 +303,6 @@ func (su *defaultStatusUpdater) pushPodGroupUpdate(
 			patchData:    patchData,
 			updateStatus: updateStatus,
 			statusPatch:  statusPatch,
-			baseStatus:   oldStatus.DeepCopy(),
 		},
 	)
 }

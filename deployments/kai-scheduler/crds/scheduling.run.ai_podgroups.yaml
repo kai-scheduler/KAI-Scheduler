@@ -286,7 +286,6 @@ spec:
                     nodePool:
                       description: NodePool identifies the scheduling shard that owns
                         this condition.
-                      minLength: 1
                       type: string
                     reason:
                       description: |-

@@ -91,12 +91,6 @@ manifests: controller-gen kustomize ## Generate ClusterRole and CustomResourceDe
 
 	$(MAKE) gen-license
 
-# API types and their generated CRDs must be consumed from the same module revision.
-.PHONY: podgroup-crd
-podgroup-crd:
-	@api_dir="$$(go list -m -f '{{.Dir}}' github.com/kai-scheduler/api)"; \
-	cp "$$api_dir/config/crd/scheduling.run.ai_podgroups.yaml" deployments/kai-scheduler/crds/
-
 .PHONY: controller-gen
 controller-gen: $(CONTROLLER_GEN) ## Download controller-gen locally if necessary.
 $(CONTROLLER_GEN): $(LOCALBIN)
