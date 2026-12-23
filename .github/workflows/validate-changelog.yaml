@@ -37,7 +37,7 @@ jobs:
             exit 0
           fi
 
-          if [ "$PR_AUTHOR" = "KaiPilotBot" ] || sed -nE 's|.*github\.com/([^)]*).*|\1|p' MAINTAINERS.md | grep -Fxq "$PR_AUTHOR"; then
+          if [ "$PR_AUTHOR" = "KaiPilotBot" ] || grep -oE 'github\.com/[^)]+' MAINTAINERS.md | cut -d/ -f2 | grep -Fixq "$PR_AUTHOR"; then
             echo "CHANGELOG.md change authorized for $PR_AUTHOR."
             exit 0
           fi

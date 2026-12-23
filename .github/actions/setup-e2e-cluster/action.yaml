@@ -21,6 +21,11 @@ inputs:
     required: false
     default: 'default'
 
+  mokka_numa:
+    description: Configure NUMA policies on the Mokka GPU workers
+    required: false
+    default: 'false'
+
 runs:
   using: composite
   steps:
@@ -105,6 +110,8 @@ runs:
     - name: Deploy Mokka and GPU Operator
       if: inputs.feature_config == 'mokka'
       shell: bash
+      env:
+        MOKKA_NUMA: ${{ inputs.mokka_numa }}
       run: hack/e2e/mokka/install.sh
 
     - name: Deploy fake gpu operator
