@@ -319,7 +319,7 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 		reverseOperation: func() error {
 			return s.unpipeline(
 				task, previousNode, previousStatus, previousFractionalGpuGroups,
-				previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus)
+				previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus, taskOnNode, gpuPlacementChanged)
 		},
 	})
 	task.IsVirtualStatus = true
@@ -487,7 +487,7 @@ func (s *Statement) unpipeline(
 	previousFractionalGpuGroups []schedulingv1alpha2.FractionalGpuGroup,
 	previousNumaPlacement pod_info.NUMAPlacement,
 	previousResourceClaimInfo bindrequest_info.ResourceClaimInfo,
-	previousIsVirtualStatus bool) error {
+	previousIsVirtualStatus bool, previousNodeTask *pod_info.PodInfo, gpuPlacementChanged bool) error {
 	// Only update status in session
 	job, found := s.ssn.ClusterInfo.PodGroupInfos[task.Job]
 	if found {
@@ -506,15 +506,12 @@ func (s *Statement) unpipeline(
 	task.ResourceClaimInfo = previousResourceClaimInfo.Clone()
 	task.IsVirtualStatus = previousIsVirtualStatus
 
-	if node, found := s.ssn.ClusterInfo.Nodes[hostname]; found {
-		if err := node.RemoveTask(task); err != nil {
-			log.InfraLogger.Errorf("Failed to unpipeline task <%v/%v> from node <%v> in Session <%v>: %v",
-				task.Namespace, task.Name, hostname, s.sessionID, err)
-		}
-	} else {
-		log.InfraLogger.Errorf("Failed to find Node <%s> in Session <%s> index when binding.",
-			hostname, s.sessionID)
-		return fmt.Errorf("node doesnt exist on cluster")
+	node, found := s.ssn.ClusterInfo.Nodes[hostname]
+	if !found {
+		return fmt.Errorf("cannot unpipeline task %s: node %s not found", task.Name, hostname)
+	}
+	if err := node.RemoveTask(task); err != nil {
+		return fmt.Errorf("cannot unpipeline task %s from node %s: %w", task.Name, hostname, err)
 	}
 
 	for _, eh := range s.ssn.eventHandlers {
@@ -527,6 +524,14 @@ func (s *Statement) unpipeline(
 
 	task.NodeName = previousNode
 	task.NUMAPlacement = previousNumaPlacement.Clone()
+
+	// A GPU move replaces only the pod record and leaves its old resources charged.
+	// UpdateTask removes both, so undoing it must also restore the releasing resources.
+	if gpuPlacementChanged {
+		node.PodInfos[pod_info.PodKey(task.Pod)] = previousNodeTask
+	} else if previousNodeTask != nil {
+		return node.AddTask(previousNodeTask)
+	}
 
 	return nil
 }

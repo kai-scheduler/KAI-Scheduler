@@ -460,12 +460,12 @@ func (ni *NodeInfo) IsTaskFitOnOwnGpuGroups(task *pod_info.PodInfo) bool {
 	}
 	wholeGPUs := int(ni.IdleVector.Get(resource_info.GPUIndex) + ni.ReleasingVector.Get(resource_info.GPUIndex))
 	for _, gpuGroup := range gpuGroups {
-		if !ni.enoughResourcesOnGpu(&task.GpuRequirement, gpuGroup) ||
+		if ni.UsedSharedGPUsMemory[gpuGroup] == 0 || !ni.enoughResourcesOnGpu(&task.GpuRequirement, gpuGroup) ||
 			!ni.IsGpuGroupComputeSharingModeCompatible(gpuGroup, task) {
 			return false
 		}
 		if ni.isAllGpuReleased(gpuGroup) {
-			if wholeGPUs == 0 {
+			if wholeGPUs <= 0 {
 				return false
 			}
 			wholeGPUs--

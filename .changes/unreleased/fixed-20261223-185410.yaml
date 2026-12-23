@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Preserve feasible victim placements during preemption and reclaim without leaving incomplete subgroups running.
+custom:
+  Author: "gshaibi"
+  Issue: "2426"

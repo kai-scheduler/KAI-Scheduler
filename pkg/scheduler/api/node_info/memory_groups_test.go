@@ -133,3 +133,21 @@ func TestMemoryLedgerRetainsBytePrecisionAtFloatBoundary(t *testing.T) {
 	require.Equal(t, int64(9007199254740991), state.Available(topology, 1, v1.ResourceMemory))
 	require.Error(t, state.ValidateOwner(topology, "second", []pod_info.MemoryGroupPlacement{{Mask: 1, Amount: capacity}}))
 }
+
+func TestVictimNUMAMemoryOwnership(t *testing.T) {
+	topo := memoryLedgerTopology()
+	node := &NodeInfo{NumaTopology: topo}
+	groups := []pod_info.MemoryGroupPlacement{{Mask: 1, Amount: v1.ResourceList{v1.ResourceMemory: resource.MustParse("60Gi")}}}
+	task := &pod_info.PodInfo{UID: "victim", NUMAPlacement: pod_info.NUMAPlacement{MemoryGroups: groups}}
+	state := &MemoryGroupState{}
+	topo.MemoryGroups = state
+	require.False(t, node.FitsOriginalNUMAPlacement(task))
+	state.Known = true
+	require.True(t, node.FitsOriginalNUMAPlacement(task))
+	state.ApplyOwner("other", groups)
+	require.False(t, node.FitsOriginalNUMAPlacement(task))
+	state.RemoveOwner("other")
+	state.ApplyOwner("other", []pod_info.MemoryGroupPlacement{{Mask: 3, Amount: groups[0].Amount}})
+	require.False(t, node.FitsOriginalNUMAPlacement(task))
+	require.Len(t, state.Groups, 1)
+}

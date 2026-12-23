@@ -2009,3 +2009,23 @@ func TestPredicateByNodeResourcesType_GpuWithoutDeviceSource(t *testing.T) {
 		})
 	}
 }
+
+func TestVictimNeedsWholeGPUForEachFullyReleasedGroup(t *testing.T) {
+	node := &NodeInfo{MemoryOfEveryGpuOnNode: 100, GpuSharingNodeInfo: *newGpuSharingNodeInfo()}
+	task := &pod_info.PodInfo{Pod: &v1.Pod{}, GpuRequirement: *resource_info.NewGpuResourceRequirementWithMultiFraction(2, 0.5, 0)}
+	task.SetGPUGroupIDs([]string{"a", "b"})
+	for _, id := range task.GPUGroupIDs() {
+		node.UsedSharedGPUsMemory[id] = 50
+		node.AllocatedSharedGPUsMemory[id] = 50
+		node.ReleasingSharedGPUsMemory[id] = 50
+	}
+	vm := resource_info.NewResourceVectorMap()
+	node.ReleasingVector = resource_info.NewResourceVectorWithValues(0, 0, 2, vm)
+	assert.True(t, node.IsTaskFitOnOwnGpuGroups(task))
+	// The preemptor has already consumed one of the two releasing GPUs.
+	node.IdleVector = resource_info.NewResourceVectorWithValues(0, 0, -1, vm)
+	assert.False(t, node.IsTaskFitOnOwnGpuGroups(task))
+	delete(node.UsedSharedGPUsMemory, "a")
+	node.IdleVector.Set(resource_info.GPUIndex, 0)
+	assert.False(t, node.IsTaskFitOnOwnGpuGroups(task))
+}

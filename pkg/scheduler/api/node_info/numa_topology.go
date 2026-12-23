@@ -11,8 +11,10 @@ import (
 
 	nrtv1alpha2 "github.com/k8stopologyawareschedwg/noderesourcetopology-api/pkg/apis/topology/v1alpha2"
 	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 )
 
@@ -386,4 +388,40 @@ func policyAndScopeFromLegacy(policies []string) (TopologyManagerPolicy, Topolog
 	default:
 		return TopologyPolicyNone, TopologyScopeContainer
 	}
+}
+
+// FitsOriginalNUMAPlacement checks the saved charges against the post-eviction node.
+// The NUMA predicate can find space in a different zone even when the original one is full.
+func (ni *NodeInfo) FitsOriginalNUMAPlacement(task *pod_info.PodInfo) bool {
+	topo := ni.NumaTopology
+	if topo == nil || topo.VectorMap == nil || task.NUMAPlacement.IsEmpty() {
+		return false
+	}
+	for _, charge := range task.NUMAPlacement.Zones {
+		if charge.ZoneIndex < 0 || charge.ZoneIndex >= len(topo.Zones) {
+			return false
+		}
+		for name, amount := range charge.Amount {
+			if topo.VectorMap.GetIndex(name) < 0 || amount.Sign() < 0 {
+				return false
+			}
+		}
+		requested := resource_info.NewResourceVectorFromResourceList(charge.Amount, topo.VectorMap)
+		if !requested.LessEqual(topo.Zones[charge.ZoneIndex].Available) {
+			return false
+		}
+	}
+	groups := task.NUMAPlacement.MemoryGroups
+	if len(groups) == 0 {
+		return true
+	}
+	state := topo.MemoryGroups
+	if state == nil || !state.Known {
+		return false
+	}
+	owner := types.UID(task.UID)
+	if task.Pod != nil && task.Pod.UID != "" {
+		owner = task.Pod.UID
+	}
+	return state.ValidateOwner(topo, owner, groups) == nil
 }
