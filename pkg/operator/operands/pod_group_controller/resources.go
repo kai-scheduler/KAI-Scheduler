@@ -52,6 +52,12 @@ func (p *PodGroupController) deploymentForKAIConfig(
 		*kaiConfig.Spec.Global.SchedulerName,
 		kaiConfig.Spec.Global.JSONLog,
 	)
+	deployment.Spec.Template.Spec.Containers[0].Ports = []v1.ContainerPort{
+		{
+			Name:          *config.ControllerService.Webhook.Name,
+			ContainerPort: int32(*config.ControllerService.Webhook.TargetPort),
+		},
+	}
 	deployment.Spec.Template.Spec.Containers[0].VolumeMounts = []v1.VolumeMount{
 		{
 			Name:      "cert",
@@ -248,6 +254,7 @@ func (p *PodGroupController) webhookClientConfig(namespace, path string, cabundl
 func buildArgsList(config *pod_group_controller.PodGroupController, schedulerName string, jsonLog *bool) []string {
 	args := []string{
 		"--scheduler-name", schedulerName,
+		"--webhook-addr", strconv.Itoa(*config.ControllerService.Webhook.TargetPort),
 	}
 
 	args = common.AddK8sClientConfigToArgs(config.Service.K8sClientConfig, args)

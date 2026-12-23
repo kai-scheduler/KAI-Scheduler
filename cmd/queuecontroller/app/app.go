@@ -21,6 +21,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/admission/webhook/queuehooks"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/queuecontroller/controllers"
@@ -58,6 +59,9 @@ func Run(opts *Options, clientConfig *rest.Config, ctx context.Context) error {
 		},
 		LeaderElection:   opts.EnableLeaderElection,
 		LeaderElectionID: "ov3xj497.kai.scheduler",
+		WebhookServer: webhook.NewServer(webhook.Options{
+			Port: opts.WebhookPort,
+		}),
 	}
 
 	clientConfig.QPS = float32(opts.Qps)

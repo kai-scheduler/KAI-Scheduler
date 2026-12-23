@@ -12,6 +12,7 @@ import (
 	policyv1 "k8s.io/api/policy/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes/scheme"
 
 	"golang.org/x/exp/maps"
@@ -69,6 +70,53 @@ var _ = Describe("QueueController", func() {
 				Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(ContainElements(
 					"--qps", "42", "--burst", "84",
 				))
+			})
+
+			It("binds the webhook listener and container port to the default TargetPort", func(ctx context.Context) {
+				objects, err := qc.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				deployment := *deploymentT
+				Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(ContainElements(
+					"--webhook-addr", "9443",
+				))
+				Expect(deployment.Spec.Template.Spec.Containers[0].Ports).To(ContainElement(
+					corev1.ContainerPort{Name: "webhook", ContainerPort: 9443},
+				))
+
+				serviceT := test_utils.FindTypeInObjects[*corev1.Service](objects)
+				Expect(serviceT).NotTo(BeNil())
+				Expect((*serviceT).Spec.Ports).To(ContainElement(
+					corev1.ServicePort{
+						Name:       "webhook",
+						Port:       443,
+						Protocol:   corev1.ProtocolTCP,
+						TargetPort: intstr.FromInt(9443),
+					},
+				))
+			})
+
+			It("binds the webhook listener and container port to a custom TargetPort", func(ctx context.Context) {
+				kaiConfig.Spec.QueueController.ControllerService.Webhook.TargetPort = ptr.To(10443)
+
+				objects, err := qc.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				deployment := *deploymentT
+				Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(ContainElements(
+					"--webhook-addr", "10443",
+				))
+				Expect(deployment.Spec.Template.Spec.Containers[0].Ports).To(ContainElement(
+					corev1.ContainerPort{Name: "webhook", ContainerPort: 10443},
+				))
+
+				serviceT := test_utils.FindTypeInObjects[*corev1.Service](objects)
+				Expect(serviceT).NotTo(BeNil())
+				Expect((*serviceT).Spec.Ports[0].TargetPort.IntVal).To(Equal(int32(10443)))
 			})
 
 			It("the deployment should keep labels from existing deployment", func(ctx context.Context) {

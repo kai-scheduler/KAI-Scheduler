@@ -6,6 +6,7 @@ package queue_controller
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	generate "github.com/kai-scheduler/KAI-scheduler/pkg/operator/cert-utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common"
@@ -47,6 +48,12 @@ func (q *QueueController) deploymentForKAIConfig(
 
 	deployment.Spec.Replicas = config.Replicas
 	deployment.Spec.Template.Spec.Containers[0].Args = buildArgsList(kaiConfig)
+	deployment.Spec.Template.Spec.Containers[0].Ports = []v1.ContainerPort{
+		{
+			Name:          *config.ControllerService.Webhook.Name,
+			ContainerPort: int32(*config.ControllerService.Webhook.TargetPort),
+		},
+	}
 	deployment.Spec.Template.Spec.Containers[0].VolumeMounts = []v1.VolumeMount{
 		{
 			Name:      "cert",
@@ -280,6 +287,7 @@ func buildArgsList(kaiConfig *kaiv1.Config) []string {
 	config := kaiConfig.Spec.QueueController
 	args := []string{
 		"--metrics-listen-address", fmt.Sprintf(":%d", *config.ControllerService.Metrics.Port),
+		"--webhook-addr", strconv.Itoa(*config.ControllerService.Webhook.TargetPort),
 	}
 	if config.Replicas != nil && *config.Replicas > 1 {
 		args = append(args, "--leader-elect")
