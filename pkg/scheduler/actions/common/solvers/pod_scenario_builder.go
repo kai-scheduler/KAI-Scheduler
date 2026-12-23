@@ -6,6 +6,7 @@ package solvers
 import (
 	"golang.org/x/exp/slices"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters"
 	idle_gpus_filter "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/node_affinities"
@@ -68,14 +69,17 @@ func NewPodAccumulatedScenarioBuilder(
 			scenarioFilters = append(scenarioFilters, nodeSelectorFilter)
 		}
 
+		// The idle GPU filters count only nodes the job can use.
+		usableNodes := common.UsableNodesForJob(session.ClusterInfo.Nodes, pendingJob)
+
 		// Basic topology-aware gpu capacity filter
-		topologyAwareFilter := idle_gpus_filter.NewTopologyAwareIdleGpusFilter(scenario, session.ClusterInfo.Nodes)
+		topologyAwareFilter := idle_gpus_filter.NewTopologyAwareIdleGpusFilter(scenario, usableNodes)
 		if topologyAwareFilter != nil {
 			scenarioFilters = append(scenarioFilters, topologyAwareFilter)
 		}
 
 		// Full cluster-level idle GPUs filter
-		idleGpusScenarioFilter := idle_gpus_filter.NewIdleGpusFilter(scenario, session.ClusterInfo.Nodes)
+		idleGpusScenarioFilter := idle_gpus_filter.NewIdleGpusFilter(scenario, usableNodes)
 		if idleGpusScenarioFilter != nil {
 			scenarioFilters = append(scenarioFilters, idleGpusScenarioFilter)
 		}

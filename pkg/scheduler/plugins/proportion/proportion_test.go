@@ -4,20 +4,24 @@
 package proportion
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
@@ -30,6 +34,9 @@ import (
 	k8splugins "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/k8s_internal/plugins"
 	rec "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/reclaimable"
 	rs "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_share"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 	commonconstants "github.com/kai-scheduler/api/constants"
 )
 
@@ -61,6 +68,129 @@ func TestBuildReclaimerInfoDoesNotAllocate(t *testing.T) {
 	if allocations != 0 {
 		t.Fatalf("expected zero allocations, got %v", allocations)
 	}
+}
+
+func TestPipelinedVictimAccountingRestoredWhenEvictionCommitFails(t *testing.T) {
+	vectorMap := resource_info.NewResourceVectorMap()
+	jobs, tasksToNodes, _ := jobs_fake.BuildJobsAndTasksMaps([]*jobs_fake.TestJobBasic{{
+		Name:                "victim",
+		QueueName:           "leaf",
+		RequiredGPUsPerTask: 1,
+		Tasks:               []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}},
+	}}, vectorMap)
+	nodes := nodes_fake.BuildNodesInfoMap(map[string]nodes_fake.TestNodeBasic{
+		"node0": {GPUs: 1},
+	}, tasksToNodes, nil, vectorMap)
+	job := jobs["victim"]
+	task := job.GetAllPodsMap()["victim-0"]
+
+	cacheMock := cache.NewMockCache(gomock.NewController(t))
+	evictionError := errors.New("eviction failed")
+	cacheMock.EXPECT().TaskPipelined(task, gomock.Any())
+	cacheMock.EXPECT().Evict(task.Pod, job, eviction_info.EvictionMetadata{}, "reclaim").Return(evictionError)
+
+	ssn := &framework.Session{ClusterInfo: &api.ClusterInfo{PodGroupInfos: jobs, Nodes: nodes}, Cache: cacheMock}
+	plugin := &proportionPlugin{queues: map[common_info.QueueID]*rs.QueueAttributes{
+		"leaf":   {ParentQueue: "parent"},
+		"parent": {},
+	}}
+	ssn.AddEventHandler(&framework.EventHandler{
+		AllocateFunc:   plugin.allocateHandlerFn(ssn),
+		DeallocateFunc: plugin.deallocateHandlerFn(ssn),
+	})
+	checkUsage := func(allocated, pipelined rs.ResourceQuantities) {
+		t.Helper()
+		for name, queue := range plugin.queues {
+			require.Equal(t, allocated, queue.GetAllocatedShare(), "%s allocated", name)
+			require.Equal(t, pipelined, queue.GetPipelinedShare(), "%s pipelined", name)
+		}
+	}
+
+	placement := ssn.Statement()
+	require.NoError(t, placement.Pipeline(task, "node0", false))
+	require.NoError(t, placement.Commit())
+	require.Equal(t, pod_status.Pipelined, task.Status)
+	usage := rs.NewResourceQuantities(1000, 1e9, 1)
+	checkUsage(usage, usage)
+
+	eviction := ssn.Statement()
+	require.NoError(t, eviction.Evict(task, "reclaim", eviction_info.EvictionMetadata{}))
+	require.Equal(t, pod_status.Releasing, task.Status)
+	checkUsage(rs.EmptyResourceQuantities(), nil)
+
+	require.ErrorIs(t, eviction.Commit(), evictionError)
+	require.Equal(t, pod_status.Pipelined, task.Status)
+	require.Equal(t, "node0", task.NodeName)
+	require.Contains(t, job.PodStatusIndex[pod_status.Pipelined], task.UID)
+	nodeTask := nodes["node0"].PodInfos[pod_info.PodKey(task.Pod)]
+	require.NotNil(t, nodeTask)
+	require.Equal(t, pod_status.Pipelined, nodeTask.Status)
+	checkUsage(usage, usage)
+}
+
+func TestPipelinedVictimBatchUsesOriginalCharge(t *testing.T) {
+	vectorMap := resource_info.NewResourceVectorMap()
+	jobs, _, _ := jobs_fake.BuildJobsAndTasksMaps([]*jobs_fake.TestJobBasic{{
+		Name:                "victim",
+		QueueName:           "leaf",
+		RequiredGPUsPerTask: 0.5,
+		Tasks:               []*tasks_fake.TestTaskBasic{{State: pod_status.Pipelined}},
+	}}, vectorMap)
+	job := jobs["victim"]
+	task := job.GetAllPodsMap()["victim-0"]
+	task.AcceptedResourceVector = resource_info.NewResourceVectorWithValues(1000, 1e9, 0.5, vectorMap)
+	ssn := &framework.Session{ClusterInfo: &api.ClusterInfo{PodGroupInfos: jobs}}
+
+	trial := scenario.NewBaseScenario(ssn, nil, nil, nil, nil)
+	trial.AddPotentialVictimsTasks([]*pod_info.PodInfo{task})
+	// Change the live charge in place to detect aliasing with the snapshot.
+	task.AcceptedResourceVector.Set(resource_info.GPUIndex, 0.25)
+	require.NoError(t, job.UpdateTaskStatus(task, pod_status.Releasing))
+
+	plugin := &proportionPlugin{allowConsolidatingReclaim: true}
+	batches := plugin.getVictimResources(trial.GetVictims()[job.UID])
+	require.Len(t, batches, 1)
+	require.Nil(t, batches[0].NonPipelined)
+	require.Equal(t, 0.5, batches[0].Pipelined.Get(resource_info.GPUIndex))
+}
+
+func TestPipelinedAllocationTracksRollback(t *testing.T) {
+	job := &podgroup_info.PodGroupInfo{Queue: "leaf"}
+	ssn := &framework.Session{ClusterInfo: &api.ClusterInfo{
+		PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{"job": job},
+	}}
+	plugin := &proportionPlugin{queues: map[common_info.QueueID]*rs.QueueAttributes{
+		"leaf":   {ParentQueue: "parent"},
+		"parent": {},
+	}}
+	task := &pod_info.PodInfo{
+		Job: "job", Status: pod_status.Pipelined, VectorMap: testVectorMap,
+		AcceptedResourceVector: resource_info.NewResourceVectorWithValues(1000, 1e9, 0.5, testVectorMap),
+	}
+	allocate, deallocate := plugin.allocateHandlerFn(ssn), plugin.deallocateHandlerFn(ssn)
+	usage := rs.NewResourceQuantities(1000, 1e9, 0.5)
+	checkUsage := func(wantAllocated, wantPipelined rs.ResourceQuantities) {
+		t.Helper()
+		for name, queue := range plugin.queues {
+			if got := queue.GetAllocatedShare(); !reflect.DeepEqual(got, wantAllocated) {
+				t.Errorf("%s allocated usage = %v, want %v", name, got, wantAllocated)
+			}
+			if got := queue.GetPipelinedShare(); !reflect.DeepEqual(got, wantPipelined) {
+				t.Errorf("%s pipelined usage = %v, want %v", name, got, wantPipelined)
+			}
+		}
+	}
+
+	allocate(&framework.Event{Task: task})
+	checkUsage(usage, usage)
+
+	task.Status = pod_status.Releasing
+	deallocate(&framework.Event{Task: task, PreviousStatus: pod_status.Pipelined})
+	checkUsage(rs.EmptyResourceQuantities(), nil)
+
+	task.Status = pod_status.Pipelined
+	allocate(&framework.Event{Task: task})
+	checkUsage(usage, usage)
 }
 
 var _ = Describe("Set Fair Share in Proportion", func() {
@@ -867,8 +997,8 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 			result := plugin.getVictimResources(victim)
 			// Should return resources for the single task that exists
 			Expect(len(result)).To(Equal(1))
-			Expect(result[0]).ToNot(BeNil())
-			Expect(result[0].Get(resource_info.CPUIndex)).To(Equal(1000.0))
+			Expect(result[0].NonPipelined).ToNot(BeNil())
+			Expect(result[0].NonPipelined.Get(resource_info.CPUIndex)).To(Equal(1000.0))
 		})
 
 		It("should correctly split elastic and core tasks when MinAvailable is less than task count", func() {
@@ -909,8 +1039,8 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 			// Should return 3 resources: 2 elastic tasks + 1 core task group
 			Expect(len(result)).To(Equal(3))
 			for _, res := range result {
-				Expect(res).ToNot(BeNil())
-				Expect(res.Get(resource_info.CPUIndex)).To(Equal(1000.0))
+				Expect(res.NonPipelined).ToNot(BeNil())
+				Expect(res.NonPipelined.Get(resource_info.CPUIndex)).To(Equal(1000.0))
 			}
 		})
 
@@ -946,8 +1076,8 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 
 			// Should return 1 resource for all core tasks (no elastic tasks)
 			Expect(len(result)).To(Equal(1))
-			Expect(result[0]).ToNot(BeNil())
-			Expect(result[0].Get(resource_info.CPUIndex)).To(Equal(2000.0)) // Combined resources
+			Expect(result[0].NonPipelined).ToNot(BeNil())
+			Expect(result[0].NonPipelined.Get(resource_info.CPUIndex)).To(Equal(2000.0)) // Combined resources
 		})
 
 		It("should handle zero MinAvailable", func() {
@@ -982,8 +1112,8 @@ var _ = Describe("Set Fair Share in Proportion", func() {
 			// Should return 2 resources (each task individually as elastic)
 			Expect(len(result)).To(Equal(2))
 			for _, res := range result {
-				Expect(res).ToNot(BeNil())
-				Expect(res.Get(resource_info.CPUIndex)).To(Equal(1000.0))
+				Expect(res.NonPipelined).ToNot(BeNil())
+				Expect(res.NonPipelined.Get(resource_info.CPUIndex)).To(Equal(1000.0))
 			}
 		})
 	})
