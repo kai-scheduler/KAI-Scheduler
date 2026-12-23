@@ -7,10 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
-	"reflect"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -32,39 +32,39 @@ func (su *defaultStatusUpdater) applyPodGroupStatus(ctx context.Context, desired
 		return nil, err
 	}
 	desired = desired.DeepCopy()
-	normalized := normalizeSchedulingConditions(desired)
+	normalizeSchedulingConditions(desired)
 	if desired.DeletionTimestamp != nil {
 		return nil, apierrors.NewConflict(schema.GroupResource{Group: enginev2alpha2.SchemeGroupVersion.Group, Resource: "podgroups"}, desired.Name, errSchedulingInputsChanged)
 	}
 	nodePool := utils.GetNodePoolNameFromLabels(desired.Labels, su.nodePoolLabelKey)
 	manager := schedulingStatusManagerPrefix + nodePool
-	// Once the schema and ownership are established, try the snapshot RV directly.
-	// A conflict still requires a fresh read to fence stale scheduling decisions.
-	if !normalized && su.statusSchemaVerified.Load() && desired.ResourceVersion != "" && ownsSchedulingCondition(desired, manager, nodePool) {
-		migrationRequired, err := migrateSchedulingStatusFields(desired.DeepCopy(), manager, nodePool, desired.Status.SchedulingState != nil)
-		if err != nil {
-			return nil, err
-		}
-		if !migrationRequired {
-			updated, err := su.sendSchedulingStatus(ctx, desired, nodePool, manager, desired.ResourceVersion)
-			if !apierrors.IsConflict(err) {
-				return updated, err
-			}
-		}
-	}
-	var updated *enginev2alpha2.PodGroup
+	var live *enginev2alpha2.PodGroup
+	// Only legacy repair and ownership migration use version preconditions and retries.
 	err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		var err error
-		updated, err = su.applyPodGroupStatusOnce(ctx, desired, baseline...)
+		live, err = su.prepareSchedulingStatus(ctx, desired, baseline...)
 		return err
 	})
 	if errors.Is(err, errSchedulingInputsChanged) {
 		err = apierrors.NewConflict(schema.GroupResource{Group: enginev2alpha2.SchemeGroupVersion.Group, Resource: "podgroups"}, desired.Name, err)
 	}
-	return updated, err
+	if err != nil {
+		return nil, err
+	}
+
+	// Omission only deletes entries already owned by this manager.
+	if conditionForNodePool(desired, nodePool) == nil && conditionForNodePool(live, nodePool) != nil && !ownsSchedulingCondition(live, manager, nodePool) {
+		seed := live.DeepCopy()
+		seed.Status.SchedulingState = desired.Status.SchedulingState
+		if _, err := su.sendSchedulingStatus(ctx, seed, nodePool, manager); err != nil {
+			return nil, err
+		}
+	}
+	// This apply deliberately has no resourceVersion and is outside the retry loop.
+	return su.sendSchedulingStatus(ctx, desired, nodePool, manager)
 }
 
-func (su *defaultStatusUpdater) applyPodGroupStatusOnce(ctx context.Context, desired *enginev2alpha2.PodGroup, baseline ...*enginev2alpha2.PodGroupStatus) (*enginev2alpha2.PodGroup, error) {
+func (su *defaultStatusUpdater) prepareSchedulingStatus(ctx context.Context, desired *enginev2alpha2.PodGroup, baseline ...*enginev2alpha2.PodGroupStatus) (*enginev2alpha2.PodGroup, error) {
 	client := su.kaiClient.SchedulingV2alpha2().PodGroups(desired.Namespace)
 	live, err := client.Get(ctx, desired.Name, metav1.GetOptions{})
 	if err != nil {
@@ -116,19 +116,10 @@ func (su *defaultStatusUpdater) applyPodGroupStatusOnce(ctx context.Context, des
 		}
 	}
 
-	// Adopt historical entries before omitting them: omission only deletes fields previously applied by this manager.
-	if conditionForNodePool(desired, nodePool) == nil && conditionForNodePool(live, nodePool) != nil && !ownsSchedulingCondition(live, manager, nodePool) {
-		seed := live.DeepCopy()
-		seed.Status.SchedulingState = desired.Status.SchedulingState
-		live, err = su.sendSchedulingStatus(ctx, seed, nodePool, manager, live.ResourceVersion)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return su.sendSchedulingStatus(ctx, desired, nodePool, manager, live.ResourceVersion)
+	return live, nil
 }
 
-func (su *defaultStatusUpdater) sendSchedulingStatus(ctx context.Context, podGroup *enginev2alpha2.PodGroup, nodePool, manager, resourceVersion string, dryRun ...string) (*enginev2alpha2.PodGroup, error) {
+func (su *defaultStatusUpdater) sendSchedulingStatus(ctx context.Context, podGroup *enginev2alpha2.PodGroup, nodePool, manager string, dryRun ...string) (*enginev2alpha2.PodGroup, error) {
 	status := map[string]any{}
 	if condition := conditionForNodePool(podGroup, nodePool); condition != nil {
 		intent, err := schedulingConditionIntent(condition)
@@ -141,17 +132,19 @@ func (su *defaultStatusUpdater) sendSchedulingStatus(ctx context.Context, podGro
 		status["schedulingState"] = podGroup.Status.SchedulingState
 	}
 	metadata := map[string]any{"name": podGroup.Name, "namespace": podGroup.Namespace, "uid": podGroup.UID}
-	if resourceVersion != "" {
-		metadata["resourceVersion"] = resourceVersion
-	}
 	data, err := json.Marshal(map[string]any{
 		"apiVersion": enginev2alpha2.SchemeGroupVersion.String(), "kind": "PodGroup", "metadata": metadata, statusSubresource: status,
 	})
 	if err != nil {
 		return nil, err
 	}
-	force := true
-	return su.kaiClient.SchedulingV2alpha2().PodGroups(podGroup.Namespace).Patch(ctx, podGroup.Name, types.ApplyPatchType, data, metav1.PatchOptions{FieldManager: manager, Force: &force, DryRun: dryRun}, statusSubresource)
+	options := metav1.PatchOptions{FieldManager: manager, DryRun: dryRun}
+	if len(dryRun) > 0 {
+		// Schema inspection may simulate ownership takeover, but never persists it.
+		force := true
+		options.Force = &force
+	}
+	return su.kaiClient.SchedulingV2alpha2().PodGroups(podGroup.Namespace).Patch(ctx, podGroup.Name, types.ApplyPatchType, data, options, statusSubresource)
 }
 
 func conditionForNodePool(podGroup *enginev2alpha2.PodGroup, nodePool string) *enginev2alpha2.SchedulingCondition {
@@ -216,7 +209,7 @@ func (su *defaultStatusUpdater) verifySchedulingStatusOwnership(ctx context.Cont
 	probe := live.DeepCopy()
 	probe.Status = enginev2alpha2.PodGroupStatus{SchedulingConditions: []enginev2alpha2.SchedulingCondition{{NodePool: nodePool, Type: enginev2alpha2.UnschedulableOnNodePool}}}
 	const manager = "kai-scheduler-status-schema-check"
-	applied, err := su.sendSchedulingStatus(ctx, probe, nodePool, manager, live.ResourceVersion, metav1.DryRunAll)
+	applied, err := su.sendSchedulingStatus(ctx, probe, nodePool, manager, metav1.DryRunAll)
 	if err != nil {
 		return err
 	}
@@ -232,8 +225,8 @@ func schedulingInputsEqual(a, b *enginev2alpha2.PodGroup) bool {
 		reflect.DeepEqual(a.Spec, b.Spec) && reflect.DeepEqual(a.Labels, b.Labels)
 }
 
-// A retry may ignore other controllers' fields, but must not overwrite a newer verdict.
-// Accept the desired value too, since a timed-out apply may already have committed.
+// Check scheduling fields before writing without depending on unrelated status fields.
+// This is a preflight check, not an atomic fence against changes after the GET.
 func schedulingStatusUnchanged(live, desired *enginev2alpha2.PodGroup, nodePool string, baseline ...*enginev2alpha2.PodGroupStatus) bool {
 	if len(baseline) == 0 || baseline[0] == nil {
 		return true

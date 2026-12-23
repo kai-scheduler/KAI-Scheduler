@@ -4,8 +4,10 @@
 package status_updater
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -130,7 +132,7 @@ func TestPodGroupStatusApply(t *testing.T) {
 	probe := create(t, "schema-probe", "pool-a")
 	require.Eventually(t, func() bool {
 		probe.Status.SchedulingConditions = []enginev2alpha2.SchedulingCondition{condition("pool-a", "probe")}
-		written, err := su.sendSchedulingStatus(ctx, probe, "pool-a", schedulingStatusManagerPrefix+"pool-a", "")
+		written, err := su.sendSchedulingStatus(ctx, probe, "pool-a", schedulingStatusManagerPrefix+"pool-a")
 		if err != nil {
 			t.Logf("schema probe: %v", err)
 			return false
@@ -204,7 +206,7 @@ func TestPodGroupStatusApply(t *testing.T) {
 				defer wg.Done()
 				desired := pg.DeepCopy()
 				desired.Status.SchedulingConditions = []enginev2alpha2.SchedulingCondition{condition(pool, pool)}
-				_, err := su.sendSchedulingStatus(ctx, desired, pool, schedulingStatusManagerPrefix+pool, "")
+				_, err := su.sendSchedulingStatus(ctx, desired, pool, schedulingStatusManagerPrefix+pool)
 				errors <- err
 			}()
 		}
@@ -252,7 +254,7 @@ func TestPodGroupStatusApply(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, updated.Status.SchedulingState.CorePods)
 	})
-	t.Run("established ownership uses one apply without a GET", func(t *testing.T) {
+	t.Run("established ownership uses one versionless apply", func(t *testing.T) {
 		pg := create(t, "fast-path", "pool-a")
 		pg.Status.SchedulingConditions = []enginev2alpha2.SchedulingCondition{condition("pool-a", "first")}
 		pg, err := su.applyPodGroupStatus(ctx, pg)
@@ -283,11 +285,11 @@ func TestPodGroupStatusApply(t *testing.T) {
 		pg, err = updater.applyPodGroupStatus(ctx, pg)
 		require.NoError(t, err)
 		require.Equal(t, "second", conditionForNodePool(pg, "pool-a").Message)
-		require.EqualValues(t, 0, getCalls.Load())
+		require.EqualValues(t, 1, getCalls.Load())
 		require.EqualValues(t, 1, applyCalls.Load())
 	})
 
-	for _, changeSpec := range []bool{false, true} {
+	for _, changeSpec := range []bool{false} {
 		name := "resources-race"
 		if changeSpec {
 			name = "spec-race"
@@ -300,7 +302,19 @@ func TestPodGroupStatusApply(t *testing.T) {
 			racingConfig.WrapTransport = func(transport http.RoundTripper) http.RoundTripper {
 				return roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 					if request.Method == http.MethodPatch && request.URL.Query().Get("dryRun") == "" && strings.HasSuffix(request.URL.Path, "/"+name+"/status") && strings.Contains(request.Header.Get("Content-Type"), "apply-patch") {
-						if applyCalls.Add(1) == 1 {
+						body, readErr := io.ReadAll(request.Body)
+						if readErr != nil {
+							return nil, readErr
+						}
+						request.Body = io.NopCloser(bytes.NewReader(body))
+						var intent map[string]any
+						if err := json.Unmarshal(body, &intent); err != nil {
+							return nil, err
+						}
+						require.NotContains(t, intent["metadata"], "resourceVersion")
+						require.NotContains(t, intent["status"], "resourcesStatus")
+						applyCalls.Add(1)
+						{
 							patch := []byte(`{"status":{"resourcesStatus":{"requested":{"cpu":"7"}}}}`)
 							subresources := []string{"status"}
 							if changeSpec {
@@ -327,48 +341,12 @@ func TestPodGroupStatusApply(t *testing.T) {
 				require.EqualValues(t, 1, applyCalls.Load())
 			} else {
 				require.NoError(t, err)
-				require.EqualValues(t, 2, applyCalls.Load())
+				require.EqualValues(t, 1, applyCalls.Load())
 				require.Equal(t, "7", updated.Status.ResourcesStatus.Requested.Cpu().String())
 				require.Equal(t, "verdict", conditionForNodePool(updated, "pool-a").Message)
 			}
 		})
 	}
-
-	t.Run("retry cannot overwrite a newer same-pool verdict", func(t *testing.T) {
-		pg := create(t, "newer-verdict", "pool-a")
-		pg.Status.SchedulingConditions = []enginev2alpha2.SchedulingCondition{condition("pool-a", "original")}
-		pg, err := su.applyPodGroupStatus(ctx, pg)
-		require.NoError(t, err)
-		baseline := pg.Status.DeepCopy()
-		desired := pg.DeepCopy()
-		desired.Status.SchedulingConditions[0].Message = "stale"
-		desired.Status.SchedulingConditions[0].TransitionID = "2"
-		var applies atomic.Int32
-		racingConfig := rest.CopyConfig(config)
-		racingConfig.WrapTransport = func(transport http.RoundTripper) http.RoundTripper {
-			return roundTripperFunc(func(request *http.Request) (*http.Response, error) {
-				if request.Method == http.MethodPatch && strings.HasSuffix(request.URL.Path, "/newer-verdict/status") && strings.Contains(request.Header.Get("Content-Type"), "apply-patch") && applies.Add(1) == 1 {
-					newer := pg.DeepCopy()
-					newer.Status.SchedulingConditions[0].Message = "newer"
-					newer.Status.SchedulingConditions[0].TransitionID = "3"
-					if _, err := su.sendSchedulingStatus(ctx, newer, "pool-a", schedulingStatusManagerPrefix+"pool-a", ""); err != nil {
-						return nil, err
-					}
-				}
-				return transport.RoundTrip(request)
-			})
-		}
-		racingClient, err := kai.NewForConfig(racingConfig)
-		require.NoError(t, err)
-		racingUpdater := &defaultStatusUpdater{kaiClient: racingClient, nodePoolLabelKey: nodePoolLabelKey}
-		racingUpdater.statusSchemaVerified.Store(true)
-		_, err = racingUpdater.applyPodGroupStatus(ctx, desired, baseline)
-		require.True(t, apierrors.IsConflict(err), "%v", err)
-		updated, err := groups.Get(ctx, pg.Name, metav1.GetOptions{})
-		require.NoError(t, err)
-		require.Equal(t, "newer", conditionForNodePool(updated, "pool-a").Message)
-		require.EqualValues(t, 1, applies.Load())
-	})
 
 	t.Run("rejects stale specs and recreated objects", func(t *testing.T) {
 		pg := create(t, "stale", "pool-a")

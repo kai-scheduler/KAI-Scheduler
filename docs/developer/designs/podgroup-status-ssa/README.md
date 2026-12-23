@@ -66,28 +66,19 @@ legacy manager until those pools migrate them.
 
 ## Concurrency and shard handoff
 
-Every apply carries the PodGroup UID and a resource version. After schema and
-per-pool condition ownership are established, the writer first applies using the
-snapshot resource version, without an additional GET. Migration and ownership
-handoff use a fresh read. On a conflict, the writer re-reads and retries with
-bounded backoff while the UID, spec and labels still match the scheduling snapshot
-and the object is not being deleted. SSA ownership alone cannot atomically fence
-changes to the spec or routing label.
-An input change or a newer current-pool verdict/core set discards the verdict for
-the next scheduling cycle. A retry accepts its own previously committed intent
-so an ambiguous HTTP response remains idempotent. Unrelated
-resource statistics updates can cause internal retries but do not invalidate the
-verdict or trigger a whole-status update. This is an intentional limitation of
-the experimental path: an unrelated status write can still conflict. Removing
-that precondition safely requires a server-side stale-verdict guard or a change
-to the status contract; the feature gate remains disabled by default until that
-trade-off is resolved.
+Normal SSA requests carry the PodGroup UID and omit resourceVersion. Each write
+checks current scheduling inputs with one GET, then issues one apply outside the
+migration retry loop. Unrelated resourcesStatus changes between the GET and apply
+are preserved and do not cause conflicts or retries. Normal apply does not force
+ownership takeover. Only legacy normalization and managedFields migration use
+version-guarded patches with bounded conflict retries.
 
-When a PodGroup moves to another pool, the new pool recomputes `schedulingState`
-and takes ownership of that atomic field with the same version guard. The old
-pool's condition remains intact. The previous pool's queued status write cannot
-land after the routing change. A migration does not clear the published core set
-before publishing its replacement.
+The preflight check rejects already observed spec, routing, deletion and verdict
+changes. It is not an atomic fence against changes after the GET: scheduling
+status remains an eventually consistent observation. Same-pool writers must share
+leader election. Routing handoff migrates schedulingState ownership; an old
+manager cannot force it back through normal apply. Other pools' conditions remain
+independently owned historical observations.
 
 Workers serialize updates for the same PodGroup. Completion and retries only
 remove or replace the exact pending update that was processed, preserving newer
@@ -101,6 +92,6 @@ position is not used to decide whether a condition needs another write.
 It covers an atomic-to-map CRD upgrade, legacy ownership and duplicate migration,
 first-write deletion, independent pool applies, concurrent resource updates, core
 set handoff, stale inputs, same-name PodGroup recreation, and the established-ownership path issuing a
-single apply without a GET. Set
+single versionless apply after a preflight GET. Set
 `KUBEBUILDER_ASSETS` to run this suite; the queue and snapshot unit tests also run
 without envtest assets.

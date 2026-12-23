@@ -117,7 +117,7 @@ func TestPodGroupStatusSSAFeatureGate(t *testing.T) {
 	require.True(t, New(nil, nil, nil, 1, false, nodePoolLabelKey).podGroupStatusSSA)
 }
 
-func TestEstablishedSchedulingStatusApplySkipsGet(t *testing.T) {
+func TestEstablishedSchedulingStatusApplyOmitsResourceVersion(t *testing.T) {
 	const pool = "pool-a"
 	manager := schedulingStatusManagerPrefix + pool
 	fields, err := json.Marshal(map[string]any{"f:status": map[string]any{"f:schedulingConditions": map[string]any{schedulingConditionKey(pool): map[string]any{}}}})
@@ -144,14 +144,14 @@ func TestEstablishedSchedulingStatusApplySkipsGet(t *testing.T) {
 		require.Equal(t, manager, patch.PatchOptions.FieldManager)
 		var intent enginev2alpha2.PodGroup
 		require.NoError(t, json.Unmarshal(patch.Patch, &intent))
-		require.Equal(t, pg.ResourceVersion, intent.ResourceVersion)
+		require.Empty(t, intent.ResourceVersion)
 		require.Equal(t, pg.UID, intent.UID)
 		require.Equal(t, pg.Status.SchedulingConditions, intent.Status.SchedulingConditions)
 		return true, pg.DeepCopy(), nil
 	})
 	_, err = su.applyPodGroupStatus(context.Background(), pg)
 	require.NoError(t, err)
-	require.Len(t, client.Actions(), 1)
+	require.Len(t, client.Actions(), 2)
 }
 
 func TestSchedulingRetryPreservesNewerVerdict(t *testing.T) {
