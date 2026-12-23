@@ -587,6 +587,7 @@ tiers:
   - name: nodeavailability
   - name: resourcetype
   - name: podaffinity
+  - name: tainttoleration
   - name: elastic
   - name: kubeflow
   - name: ray
@@ -642,6 +643,7 @@ tiers:
   - name: nodeavailability
   - name: resourcetype
   - name: podaffinity
+  - name: tainttoleration
   - name: elastic
   - name: kubeflow
   - name: ray
@@ -727,6 +729,7 @@ tiers:
   - name: nodeavailability
   - name: resourcetype
   - name: podaffinity
+  - name: tainttoleration
   - name: elastic
   - name: kubeflow
   - name: ray
@@ -778,6 +781,7 @@ tiers:
   - name: nodeavailability
   - name: resourcetype
   - name: podaffinity
+  - name: tainttoleration
   - name: kubeflow
   - name: ray
   - name: subgrouporder
@@ -828,6 +832,7 @@ tiers:
   - name: nodeavailability
   - name: resourcetype
   - name: podaffinity
+  - name: tainttoleration
   - name: elastic
   - name: kubeflow
   - name: ray
@@ -882,6 +887,7 @@ tiers:
   - name: nodeavailability
   - name: resourcetype
   - name: podaffinity
+  - name: tainttoleration
   - name: elastic
   - name: kubeflow
   - name: ray
@@ -933,6 +939,7 @@ tiers:
   - name: nodeavailability
   - name: resourcetype
   - name: podaffinity
+  - name: tainttoleration
   - name: elastic
   - name: kubeflow
   - name: ray
@@ -988,6 +995,7 @@ tiers:
   - name: nodeavailability
   - name: resourcetype
   - name: podaffinity
+  - name: tainttoleration
   - name: elastic
   - name: kubeflow
   - name: ray
@@ -1036,6 +1044,7 @@ tiers:
   - name: nodeavailability
   - name: resourcetype
   - name: podaffinity
+  - name: tainttoleration
   - name: elastic
   - name: kubeflow
   - name: ray
@@ -1334,6 +1343,7 @@ tiers:
   - name: nodeavailability
   - name: resourcetype
   - name: podaffinity
+  - name: tainttoleration
   - name: elastic
   - name: kubeflow
   - name: ray

@@ -25,7 +25,7 @@ func TestSetDefaultPlugins_Binpack(t *testing.T) {
 	// Verify base plugins are present and enabled
 	for _, name := range []string{
 		"predicates", "proportion", "priority", "nodeavailability",
-		"resourcetype", "podaffinity", "elastic", "kubeflow", "ray",
+		"resourcetype", "podaffinity", "tainttoleration", "elastic", "kubeflow", "ray",
 		"subgrouporder", "taskorder", "nominatednode", "dynamicresources",
 		"minruntime", "topology", "snapshot",
 	} {
