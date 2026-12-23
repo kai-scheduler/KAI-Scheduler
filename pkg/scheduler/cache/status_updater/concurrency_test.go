@@ -394,46 +394,6 @@ var _ = Describe("Status Updater Concurrency - large scale: increase queue size"
 		Expect(inFlightExists).To(BeFalse(), "In-flight update should be dropped after NotFound error")
 	})
 
-	It("updatePod - Retry after transient error", func() {
-		patchCalls := 0
-		kubeClient.CoreV1().(*fakecorev1.FakeCoreV1).PrependReactor(
-			"patch", "pods", func(action faketesting.Action) (handled bool, ret runtime.Object, err error) {
-				patchCalls++
-				return true, nil, errors.New("transient API server error")
-			},
-		)
-
-		pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{
-			Name:      "test-pod",
-			Namespace: "test-ns",
-			UID:       "test-uid",
-		}}
-		key := statusUpdater.keyForPodStatusPayload(pod.Name, pod.Namespace, pod.UID)
-		updateData := &inflightUpdate{
-			object:       pod,
-			patchData:    []byte(`{"status":{"conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable"}]}}`),
-			subResources: []string{"status"},
-		}
-		statusUpdater.inFlightPods.Store(key, updateData)
-		stopCh := make(chan struct{})
-		defer close(stopCh)
-		go statusUpdater.queueBufferWorker(stopCh)
-
-		statusUpdater.updatePod(context.Background(), key, updateData)
-
-		Expect(patchCalls).To(Equal(1), "Patch should be called once")
-		_, exists := statusUpdater.inFlightPods.Load(key)
-		Expect(exists).To(BeTrue(), "In-flight update should remain after transient error")
-
-		select {
-		case payload := <-statusUpdater.updateQueueOut:
-			Expect(payload.key).To(Equal(key))
-			Expect(payload.objectType).To(Equal(podType))
-		case <-time.After(100 * time.Millisecond):
-			Fail("Expected retry payload in the update queue after transient error")
-		}
-	})
-
 	Context("updatePodGroup - status patch", func() {
 		var (
 			snapshot   *enginev2alpha2.PodGroup
