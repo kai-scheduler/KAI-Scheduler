@@ -13,9 +13,11 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/cmd/binder/app"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 )
 
-func RunBinder(cfg *rest.Config, ctx context.Context) error {
+func RunBinder(cfg *rest.Config, ctx context.Context, wire *testutil.Link) error {
 	options := app.InitOptions(pflag.NewFlagSet("binder-test", pflag.ContinueOnError))
 
 	options.MetricsAddr = "0"
@@ -27,6 +29,8 @@ func RunBinder(cfg *rest.Config, ctx context.Context) error {
 		return err
 	}
 
+	wire.Server = app.Bindings
+	app.ServeBindings = func(ctx context.Context, server *bindings.Server) error { return server.Serve(ctx, wire.Listener) }
 	err = registerPlugins(app)
 	if err != nil {
 		return err

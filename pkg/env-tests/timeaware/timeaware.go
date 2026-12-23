@@ -20,6 +20,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/utils/ptr"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/binder"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/podgroupcontroller"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/queuecontroller"
@@ -36,7 +37,6 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins"
 	"github.com/kai-scheduler/api/constants"
-	kaiv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	schedulingv2 "github.com/kai-scheduler/api/scheduling/v2"
 	schedulingv2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
@@ -160,7 +160,8 @@ func setupControllers(backgroundCtx context.Context, cfg *rest.Config,
 	})
 
 	stopCh := make(chan struct{})
-	err = scheduler.RunScheduler(cfg, schedulerConf, stopCh)
+	wire := testutil.New()
+	err = scheduler.RunScheduler(cfg, schedulerConf, stopCh, wire.Client)
 	if err != nil {
 		return nil, cancel, nil, fmt.Errorf("failed to run scheduler: %w", err)
 	}
@@ -170,7 +171,7 @@ func setupControllers(backgroundCtx context.Context, cfg *rest.Config,
 		return nil, cancel, nil, fmt.Errorf("failed to run podgroupcontroller: %w", err)
 	}
 
-	err = binder.RunBinder(cfg, ctx)
+	err = binder.RunBinder(cfg, ctx, wire)
 	if err != nil {
 		return nil, cancel, nil, fmt.Errorf("failed to run binder: %w", err)
 	}
@@ -341,7 +342,6 @@ func cleanupSimulation(ctx context.Context, ctrlClient client.Client, testNamesp
 	if err := utils.WaitForNoObjectsInNamespace(ctx, ctrlClient, testNamespace.Name, defaultTimeout, simulationCycleInterval,
 		&corev1.PodList{},
 		&schedulingv2alpha2.PodGroupList{},
-		&kaiv1alpha2.BindRequestList{},
 	); err != nil {
 		cleanupErrors = append(cleanupErrors, fmt.Errorf("failed to wait for simulation pods and podgroups to be deleted during cleanup: %w", err))
 	}

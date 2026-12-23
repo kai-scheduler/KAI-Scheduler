@@ -269,7 +269,7 @@ func researchWorkloads(
 }
 
 // researchQueueDecisions returns the decided workloads in the queue, their bound pods and the queue's pod count.
-// A workload counts as allocated once all of its pods have BindRequests, and must be all-or-nothing.
+// A workload counts as allocated once all of its pods have scheduling decisions, and must be all-or-nothing.
 func researchQueueDecisions(
 	ctx context.Context, g Gomega, testCtx *testcontext.TestContext, testQueue *v2.Queue,
 	batchLabels map[string]string, byPodGroup map[string]researchWorkload, startTime time.Time,
@@ -281,7 +281,7 @@ func researchQueueDecisions(
 	pods := &v1.PodList{}
 	g.Expect(testCtx.ControllerClient.List(ctx, pods, runtimeClient.InNamespace(namespace),
 		runtimeClient.MatchingLabels(batchLabels))).To(Succeed())
-	allocatedAt := bindRequestCreationTimes(ctx, g, testCtx, namespace)
+	allocatedAt := allocationTimes(g, pods.Items)
 
 	type allocation struct {
 		pods int
@@ -290,8 +290,8 @@ func researchQueueDecisions(
 	allocations := map[string]*allocation{}
 	var boundPods []v1.Pod
 	for _, pod := range pods.Items {
-		createdAt, hasBindRequest := allocatedAt[pod.Name]
-		if !hasBindRequest {
+		createdAt, hasDecision := allocatedAt[pod.Name]
+		if !hasDecision {
 			continue
 		}
 		g.Expect(rd.IsPodScheduled(&pod)).To(BeTrue(), "allocated pod %s is not bound yet", pod.Name)

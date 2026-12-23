@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -33,14 +34,17 @@ import (
 	resourcev1beta1 "k8s.io/api/resource/v1beta1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/wait"
 	version "k8s.io/apimachinery/pkg/version"
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	faketesting "k8s.io/client-go/testing"
 	"k8s.io/utils/ptr"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
@@ -146,7 +150,7 @@ var _ = Describe("Cache", func() {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "pod-1",
 						Namespace: "namespace-1",
-						UID:       types.UID("pod-uid"),
+						// A missing Pod UID must fail locally before enqueue.
 						Labels: map[string]string{
 							"app": "test",
 						},
@@ -324,27 +328,84 @@ var _ = Describe("Cache", func() {
 		})
 	})
 	Describe("Bind", func() {
-		It("persists zones and memory groups and exposes the request before the informer watch", func() {
-			cache, stopCh := setupCacheWithObjects(true, nil, &schedulingv1alpha2.BindRequest{})
-			defer close(stopCh)
+		It("exposes zones and memory groups immediately and transmits the same placement to the binder", func() {
 			pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "group-owner", Namespace: "ns", UID: types.UID("owner")}}
+			schedulerCache, wire, _ := setupBindingCache(pod)
 			task := pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap())
 			groups := []schedulingv1alpha2.NUMAMemoryGroupPlacement{{MemoryNodes: []string{"node-0", "node-1"}, Amount: v1.ResourceList{v1.ResourceMemory: resource.MustParse("120Gi")}}}
 			zones := []schedulingv1alpha2.NUMAZonePlacement{{Zone: "node-0", Amount: v1.ResourceList{v1.ResourceCPU: resource.MustParse("2")}}}
-			schedulerCache := cache.(*SchedulerCache)
 			Expect(schedulerCache.createBindRequest(task, "node-1", nil, NUMAPrediction{Zones: zones, MemoryGroups: groups})).To(Succeed())
-			request, err := schedulerCache.kubeAiSchedulerClient.SchedulingV1alpha2().BindRequests("ns").Get(context.Background(), "group-owner", metav1.GetOptions{})
+			local, err := wire.Client.List(labels.Everything())
 			Expect(err).NotTo(HaveOccurred())
-			Expect(request.Spec.PredictedNUMAMemoryGroups).To(Equal(groups))
-			Expect(request.Spec.PredictedNUMAZones).To(Equal(zones))
-			stored, exists, err := schedulerCache.kubeAiSchedulerInformerFactory.Scheduling().V1alpha2().BindRequests().Informer().GetStore().GetByKey("ns/group-owner")
+			Expect(local).To(HaveLen(1))
+			Expect(local[0].Spec.PredictedNUMAMemoryGroups).To(Equal(groups))
+			Expect(local[0].Spec.PredictedNUMAZones).To(Equal(zones))
+			Eventually(func(g Gomega) {
+				request, err := wire.Match(pod)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(request.Spec.PredictedNUMAMemoryGroups).To(Equal(groups))
+				g.Expect(request.Spec.PredictedNUMAZones).To(Equal(zones))
+			}).Should(Succeed())
+			for _, action := range schedulerCache.kubeAiSchedulerClient.(*kubeaischedulerfake.Clientset).Actions() {
+				Expect(action.GetResource().Resource).NotTo(Equal("bindrequests"))
+			}
+		})
+
+		It("replaces a pending decision from the next cycle and retires only terminal failures", func() {
+			pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "job", Namespace: "ns", UID: "owner"}}
+			other := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "ns", UID: "second"}}
+			cache, wire, ctx := setupBindingCache(pod, other, &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}, &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-2"}})
+			task := pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap())
+			Expect(cache.Bind(task, "node-1", nil, NUMAPrediction{})).To(Succeed())
+			Expect(cache.Bind(pod_info.NewTaskInfo(other, resource_info.NewResourceVectorMap()), "node-1", nil, NUMAPrediction{})).To(Succeed())
+			Eventually(func() *schedulingv1alpha2.BindRequest { return wire.Server.Get(pod.UID) }).ShouldNot(BeNil())
+			snapshot, err := cache.Snapshot()
 			Expect(err).NotTo(HaveOccurred())
-			Expect(exists).To(BeTrue())
-			Expect(stored.(*schedulingv1alpha2.BindRequest).Spec.PredictedNUMAMemoryGroups).To(Equal(groups))
-			Expect(stored.(*schedulingv1alpha2.BindRequest).Spec.PredictedNUMAZones).To(Equal(zones))
+			Expect(snapshot.BindRequests.GetBindRequestForPod(pod).BindRequest.Spec.SelectedNode).To(Equal("node-1"))
+			Expect(cache.Bind(task, "node-2", map[string]string{"key": "new"}, NUMAPrediction{})).To(Succeed())
+			Eventually(func(g Gomega) {
+				r, err := wire.Match(pod)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(r.Spec.SelectedNode).To(Equal("node-2"))
+				g.Expect(r.Annotations).To(HaveKeyWithValue("key", "new"))
+				g.Expect(r.Generation).To(Equal(int64(2)))
+			}).Should(Succeed())
+			go wire.Server.Run(ctx, func(_ context.Context, r *schedulingv1alpha2.BindRequest) time.Duration {
+				if r.Spec.PodName == pod.Name {
+					r.Status.Phase = schedulingv1alpha2.BindRequestPhaseFailed
+				}
+				return 0
+			})
+			Eventually(func(g Gomega) {
+				r, err := wire.Match(pod)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(r.Status.Phase).To(Equal(schedulingv1alpha2.BindRequestPhaseFailed))
+			}).Should(Succeed())
+			snapshot, err = cache.Snapshot()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(snapshot.BindRequests.GetBindRequestForPod(pod)).To(BeNil())
+			Expect(snapshot.BindRequests.GetBindRequestForPod(other)).NotTo(BeNil())
+			Eventually(func() *schedulingv1alpha2.BindRequest { return wire.Server.Get(pod.UID) }).Should(BeNil())
+			Expect(wire.Server.Get(other.UID)).NotTo(BeNil())
+		})
+		It("allows reselection after the target node disappears", func() {
+			pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "job", Namespace: "ns", UID: "owner"}, Status: v1.PodStatus{Phase: v1.PodPending}}
+			cache, wire, _ := setupBindingCache(pod, &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "live"}})
+			task := pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap())
+			Expect(cache.Bind(task, "gone", nil, NUMAPrediction{})).To(Succeed())
+			Eventually(func() *schedulingv1alpha2.BindRequest { return wire.Server.Get(pod.UID) }).ShouldNot(BeNil())
+			snapshot, err := cache.Snapshot()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(snapshot.BindRequests.GetBindRequestForPod(pod)).To(BeNil())
+			Expect(cache.Bind(task, "live", nil, NUMAPrediction{})).To(Succeed())
+			Eventually(func(g Gomega) {
+				r, err := wire.Match(pod)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(r.Spec.SelectedNode).To(Equal("live"))
+			}).Should(Succeed())
 		})
 		Context("failure to bind", func() {
-			It("should return error", func() {
+			It("returns a submission error for an invalid placement", func() {
 				objects := []runtime.Object{
 					&v1.Node{
 						ObjectMeta: metav1.ObjectMeta{
@@ -352,21 +413,12 @@ var _ = Describe("Cache", func() {
 						},
 					},
 				}
-				cache, stopCh := setupCacheWithObjects(true, objects, &schedulingv1alpha2.BindRequest{})
-				defer close(stopCh)
-
-				cache.(*SchedulerCache).kubeAiSchedulerClient.SchedulingV1alpha2().(*fakeschedulingv1alpha2.FakeSchedulingV1alpha2).PrependReactor(
-					"create", "bindrequests",
-					func(action faketesting.Action) (handled bool, ret runtime.Object, err error) {
-						return true, nil, fmt.Errorf("failed to create bind request")
-					},
-				)
-
+				cache, _, _ := setupBindingCache(objects...)
 				pod := &v1.Pod{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "pod-1",
 						Namespace: "namespace-1",
-						UID:       types.UID("pod-uid"),
+						// A missing Pod UID must fail locally before enqueue.
 					},
 					Spec: v1.PodSpec{
 						Containers: []v1.Container{
@@ -608,4 +660,22 @@ func setupCacheWithObjects(snapshot bool, objects []runtime.Object, kaiScheduler
 	}
 
 	return cache, stopCh
+}
+
+func setupBindingCache(objects ...runtime.Object) (*SchedulerCache, *testutil.Link, context.Context) {
+	kube := fake.NewSimpleClientset(objects...)
+	wire := testutil.New()
+	stop := make(chan struct{})
+	DeferCleanup(func() { close(stop) })
+	ctx := wait.ContextForChannel(stop)
+	cache, err := New(&SchedulerCacheParams{
+		BindingClient: wire.Client, KubeClient: kube, KAISchedulerClient: kubeaischedulerfake.NewSimpleClientset(),
+		NodePoolParams: &conf.SchedulingNodePoolParams{}, FullHierarchyFairness: true, DiscoveryClient: kube.Discovery(),
+	})
+	Expect(err).NotTo(HaveOccurred())
+	wire.StartServer(ctx)
+	cache.Run(stop)
+	cache.WaitForCacheSync(stop)
+	Eventually(wire.Client.Ready).Should(BeTrue())
+	return cache.(*SchedulerCache), wire, ctx
 }
