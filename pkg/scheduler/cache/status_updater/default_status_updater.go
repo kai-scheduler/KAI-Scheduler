@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	jsonpatch "github.com/evanphx/json-patch/v5"
@@ -54,6 +55,7 @@ type updatePayload struct {
 }
 
 type inflightUpdate struct {
+	retries      atomic.Int64
 	object       runtime.Object
 	patchData    []byte
 	updateStatus bool
@@ -71,6 +73,7 @@ type defaultStatusUpdater struct {
 	nodePoolLabelKey  string
 
 	numberOfWorkers   int
+	maxUpdateRetries  int
 	updateQueueIn     chan *updatePayload
 	updateQueueOut    chan *updatePayload
 	updateQueueBuffer []*updatePayload
@@ -90,6 +93,7 @@ func New(
 	numberOfWorkers int,
 	detailedFitErrors bool,
 	nodePoolLabelKey string,
+	maxUpdateRetries int,
 ) *defaultStatusUpdater {
 	return &defaultStatusUpdater{
 		kubeClient:        kubeClient,
@@ -99,6 +103,7 @@ func New(
 		nodePoolLabelKey:  nodePoolLabelKey,
 
 		numberOfWorkers:   numberOfWorkers,
+		maxUpdateRetries:  maxUpdateRetries,
 		updateQueueIn:     make(chan *updatePayload),
 		updateQueueOut:    make(chan *updatePayload),
 		updateQueueBuffer: make([]*updatePayload, 0, 1024),

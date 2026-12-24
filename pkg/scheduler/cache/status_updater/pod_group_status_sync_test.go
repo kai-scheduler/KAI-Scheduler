@@ -50,7 +50,7 @@ var _ = Describe("Status Updater - Pod Groups Syncing", func() {
 		kubeAiSchedClient = kubeaischedfake.NewSimpleClientset()
 		recorder := record.NewFakeRecorder(100)
 		statusUpdater = New(kubeClient, kubeAiSchedClient, recorder, 4, false,
-			nodePoolLabelKey)
+			nodePoolLabelKey, 5)
 
 		wg = sync.WaitGroup{}
 		finishUpdatesChan = make(chan struct{})
@@ -353,7 +353,7 @@ var _ = Describe("Status Updater - annotation removal across cycles", func() {
 	It("does not build a remove patch for annotations the in-flight update already cleared", func() {
 		kubeClient := fake.NewSimpleClientset()
 		kubeAiSchedClient := kubeaischedfake.NewSimpleClientset()
-		su := New(kubeClient, kubeAiSchedClient, record.NewFakeRecorder(100), 4, false, nodePoolLabelKey)
+		su := New(kubeClient, kubeAiSchedClient, record.NewFakeRecorder(100), 4, false, nodePoolLabelKey, 5)
 
 		finishUpdates := make(chan struct{})
 		fakeSched := kubeAiSchedClient.SchedulingV2alpha2().(*fakeschedulingv2alpha2.FakeSchedulingV2alpha2)
