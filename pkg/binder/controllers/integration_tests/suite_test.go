@@ -24,6 +24,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding"
@@ -45,6 +46,7 @@ const (
 
 var testContext context.Context
 var cancelTestContext context.CancelFunc
+var wire *testutil.Link
 var cfg *rest.Config
 var k8sClient client.Client
 var reservationClient client.WithWatch
@@ -108,22 +110,26 @@ var _ = BeforeSuite(func() {
 		InformerFactory: informerFactory,
 	}, plugins.DefaultConfig(plugins.DefaultBindTimeoutSeconds, plugins.DefaultCDIEnabled))
 	Expect(err).NotTo(HaveOccurred())
-	Expect(resourcereservation.RegisterIndexes(testContext, k8sManager.GetFieldIndexer())).To(Succeed())
+	Expect(resourcereservation.RegisterPodIndexes(testContext, k8sManager.GetFieldIndexer())).To(Succeed())
 	reservationClient, err = client.NewWithWatch(cfg, client.Options{
 		Scheme: scheme.Scheme,
 		Cache:  &client.CacheOptions{Reader: k8sManager.GetCache()},
 	})
 	Expect(err).NotTo(HaveOccurred())
 
-	rrs = resourcereservation.NewService(false, reservationClient, "", 40*time.Second,
+	wire = testutil.New()
+	wire.StartServer(testContext)
+	go wire.Client.Run(testContext)
+	reservations := resourcereservation.NewService(false, reservationClient, "", 40*time.Second,
 		resourceReservationNameSpace, resourceReservationServiceAccount, resourceReservationAppLabelValue, scalingPodsNamespace, "",
 		nil, nil, nil, false)
+	reservations.UseBindings(wire.Server)
+	rrs = reservations
 	podBinder := binding.NewBinder(k8sManager.GetClient(), k8sManager.GetAPIReader(), rrs, binderPlugins)
 
-	err = controllers.NewBindRequestReconciler(
-		k8sManager.GetClient(), k8sManager.GetScheme(), k8sManager.GetEventRecorderFor("binder"), params,
-		podBinder, rrs).SetupWithManager(k8sManager)
-	Expect(err).ToNot(HaveOccurred())
+	reconciler := controllers.NewBindRequestReconciler(
+		k8sManager.GetClient(), k8sManager.GetEventRecorderFor("binder"), podBinder)
+	go wire.Server.Run(testContext, reconciler.Process(k8sManager.GetAPIReader(), "kai-scheduler"))
 
 	err = (&controllers.PodReconciler{
 		Client:              k8sManager.GetClient(),

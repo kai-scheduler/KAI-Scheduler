@@ -11,26 +11,20 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kai-scheduler/api/constants"
-	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 const (
-	PodNodeNameIndex         = "spec.nodeName"
-	PodGPUGroupIndex         = "kai.gpuGroups"
-	BindRequestGPUGroupIndex = "kai.selectedGPUGroupIDs"
+	PodNodeNameIndex = "spec.nodeName"
+	PodGPUGroupIndex = "kai.gpuGroups"
 )
 
-// RegisterIndexes configures the indexes used by reservation sync.
-func RegisterIndexes(ctx context.Context, indexer client.FieldIndexer) error {
+func RegisterPodIndexes(ctx context.Context, indexer client.FieldIndexer) error {
 	if err := indexer.IndexField(ctx, &v1.Pod{}, PodNodeNameIndex, PodNodeName); err != nil {
 		return fmt.Errorf("index Pods by node name: %w", err)
 	}
 	if err := indexer.IndexField(ctx, &v1.Pod{}, PodGPUGroupIndex, PodGPUGroups); err != nil {
 		return fmt.Errorf("index Pods by GPU group: %w", err)
-	}
-	if err := indexer.IndexField(ctx, &schedulingv1alpha2.BindRequest{}, BindRequestGPUGroupIndex, BindRequestGPUGroups); err != nil {
-		return fmt.Errorf("index BindRequests by GPU group: %w", err)
 	}
 	return nil
 }
@@ -58,9 +52,4 @@ func PodGPUGroups(obj client.Object) []string {
 		}
 	}
 	return groups
-}
-
-// BindRequestGPUGroups returns the fractional GPU groups selected for the bind.
-func BindRequestGPUGroups(obj client.Object) []string {
-	return obj.(*schedulingv1alpha2.BindRequest).Spec.SelectedFractionalGpuGroupIDs()
 }

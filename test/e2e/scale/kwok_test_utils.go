@@ -189,37 +189,65 @@ func waitForAllJobsToSchedule(
 	return lastScheduledTime
 }
 
-func deleteJobsFromAllNodes(ctx context.Context, testCtx *testcontext.TestContext, testQueue *v2.Queue) {
-	pods := &v1.PodList{}
-	err := testCtx.ControllerClient.List(ctx, pods,
-		runtimeClient.InNamespace(queue.GetConnectedNamespaceToQueue(testQueue)),
-		runtimeClient.MatchingLabels(map[string]string{
-			testconfig.GetConfig().QueueLabelKey: testQueue.Name,
-		}))
-	Expect(err).NotTo(HaveOccurred())
-
+func deleteJobsFromAllNodes(ctx context.Context, testCtx *testcontext.TestContext, testQueue *v2.Queue, nodes int) {
+	// The fill waits for PodScheduled. With fast binding, many of those Pods
+	// can still be Pending when we select the five victims on each node.
+	pods := waitForFillerLayout(ctx, testCtx, testQueue, nodes, gpusPerNode)
 	podsToDeletePerNode := int(math.Floor(math.Min(gpusPerNode, (gpusPerNode/2.0)+1)))
 	deletedPerNode := make(map[string]int)
-	for _, pod := range pods.Items {
-		if pod.Status.Phase == v1.PodRunning {
-			deletedOnNode, found := deletedPerNode[pod.Spec.NodeName]
-			if found && deletedOnNode == podsToDeletePerNode {
-				continue
-			}
-			job := &batchv1.Job{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      pod.OwnerReferences[0].Name,
-					Namespace: pod.Namespace,
-				},
-			}
-			Expect(deleteObjectWithRetries(
-				ctx, testCtx.ControllerClient, job,
-				runtimeClient.PropagationPolicy(metav1.DeletePropagationBackground),
-			)).To(Succeed())
-			if !found {
-				deletedOnNode = 0
-			}
-			deletedPerNode[pod.Spec.NodeName] = deletedOnNode + 1
+	for i := range pods {
+		pod := &pods[i]
+		if deletedPerNode[pod.Spec.NodeName] == podsToDeletePerNode {
+			continue
+		}
+		owner := metav1.GetControllerOf(pod)
+		Expect(owner).NotTo(BeNil(), "filler pod %s has no controller", pod.Name)
+		Expect(owner.Kind).To(Equal("Job"))
+		job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: owner.Name, Namespace: pod.Namespace}}
+		Expect(deleteObjectWithRetries(ctx, testCtx.ControllerClient, job,
+			runtimeClient.PropagationPolicy(metav1.DeletePropagationBackground))).To(Succeed())
+		deletedPerNode[pod.Spec.NodeName]++
+	}
+
+	// Job deletion is asynchronous. Measure consolidation only after every
+	// node has exactly the intended amount of fragmented free capacity.
+	waitForFillerLayout(ctx, testCtx, testQueue, nodes, gpusPerNode-podsToDeletePerNode)
+}
+
+func waitForFillerLayout(
+	ctx context.Context, testCtx *testcontext.TestContext, testQueue *v2.Queue, nodes, perNode int,
+) []v1.Pod {
+	var pods v1.PodList
+	Eventually(func(g Gomega) {
+		g.Expect(testCtx.ControllerClient.List(ctx, &pods,
+			runtimeClient.InNamespace(queue.GetConnectedNamespaceToQueue(testQueue)),
+			runtimeClient.MatchingLabels{testconfig.GetConfig().QueueLabelKey: testQueue.Name},
+		)).To(Succeed())
+		g.Expect(checkFillerLayout(pods.Items, nodes, perNode)).To(Succeed())
+	}, maxFlowTimeoutMinutes*time.Minute, podsPollIntervalSeconds*time.Second).Should(Succeed())
+	GinkgoLogr.Info("Verified consolidation layout", "nodes", nodes, "runningPodsPerNode", perNode)
+	return pods.Items
+}
+
+func checkFillerLayout(pods []v1.Pod, nodes, perNode int) error {
+	if len(pods) != nodes*perNode {
+		return fmt.Errorf("found %d filler pods, expected %d", len(pods), nodes*perNode)
+	}
+	counts := make(map[string]int, nodes)
+	for i := range pods {
+		pod := &pods[i]
+		if pod.Spec.NodeName == "" || !rd.IsPodRunning(pod) || pod.DeletionTimestamp != nil {
+			return fmt.Errorf("filler pod %s is not running on a node or is terminating", pod.Name)
+		}
+		counts[pod.Spec.NodeName]++
+	}
+	if len(counts) != nodes {
+		return fmt.Errorf("found filler pods on %d nodes, expected %d", len(counts), nodes)
+	}
+	for node, count := range counts {
+		if count != perNode {
+			return fmt.Errorf("node %s has %d filler pods, expected %d", node, count, perNode)
 		}
 	}
+	return nil
 }

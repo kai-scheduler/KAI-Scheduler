@@ -134,6 +134,9 @@ func (s *SchedulerForShard) deploymentForShard(
 		},
 	}
 
+	if kaiConfig.Spec.Binder != nil && kaiConfig.Spec.Binder.Service.Enabled != nil && *kaiConfig.Spec.Binder.Service.Enabled {
+		common.MountBindingCredentials(deployment, false)
+	}
 	return deployment, nil
 }
 

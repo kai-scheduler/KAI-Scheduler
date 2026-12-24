@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 	"github.com/kai-scheduler/api/constants"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
@@ -52,17 +52,18 @@ func TestBindRequestGPUGroups(t *testing.T) {
 	request := &schedulingv1alpha2.BindRequest{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "workloads", Name: "bind-request"},
 		Spec: schedulingv1alpha2.BindRequestSpec{
-			SelectedFractionalGpuGroups: []schedulingv1alpha2.FractionalGpuGroup{{ID: "gpu-a"}, {ID: "gpu-b"}},
+			PodName: "worker", SelectedNode: "node", SelectedFractionalGpuGroups: []schedulingv1alpha2.FractionalGpuGroup{{ID: "gpu-a"}, {ID: "gpu-b"}},
 		},
 	}
-	require.ElementsMatch(t, []string{"gpu-a", "gpu-b"}, BindRequestGPUGroups(request))
-	kubeClient := newReservationClientBuilder().WithObjects(request).Build()
+	wire, err := testutil.WithRequests(t.Context(), request)
+	require.NoError(t, err)
 	for _, group := range []string{"gpu-a", "gpu-b"} {
 		t.Run(group, func(t *testing.T) {
-			var requests schedulingv1alpha2.BindRequestList
-			require.NoError(t, kubeClient.List(t.Context(), &requests, client.MatchingFields{BindRequestGPUGroupIndex: group}))
-			require.Len(t, requests.Items, 1)
-			require.Equal(t, client.ObjectKeyFromObject(request), client.ObjectKeyFromObject(&requests.Items[0]))
+			requests := wire.Server.ForGroup(group)
+			require.Len(t, requests, 1)
+			require.Equal(t, request.Namespace, requests[0].Namespace)
+			require.Equal(t, request.Name, requests[0].Name)
+			require.Equal(t, request.Spec, requests[0].Spec)
 		})
 	}
 }

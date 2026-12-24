@@ -21,14 +21,15 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/dynamicresource"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/scheduler"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/utils"
 	"github.com/kai-scheduler/api/constants"
 	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
-	kaiv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	schedulingv2 "github.com/kai-scheduler/api/scheduling/v2"
 	schedulingv2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
+	"k8s.io/apimachinery/pkg/labels"
 )
 
 var _ = Describe("Scheduler", Ordered, func() {
@@ -42,6 +43,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 		testQueue      *schedulingv2.Queue
 		testNode       *corev1.Node
 		stopCh         chan struct{}
+		wire           *testutil.Link
 	)
 
 	BeforeEach(func(ctx context.Context) {
@@ -63,7 +65,9 @@ var _ = Describe("Scheduler", Ordered, func() {
 		Expect(ctrlClient.Create(ctx, testNode)).To(Succeed(), "Failed to create test node")
 
 		stopCh = make(chan struct{})
-		err := scheduler.RunScheduler(cfg, nil, stopCh)
+		wire = testutil.New()
+		wire.StartServer(wait.ContextForChannel(stopCh))
+		err := scheduler.RunScheduler(cfg, nil, stopCh, wire.Client)
 		Expect(err).NotTo(HaveOccurred(), "Failed to run scheduler")
 	})
 
@@ -90,7 +94,6 @@ var _ = Describe("Scheduler", Ordered, func() {
 				&corev1.Pod{},
 				&schedulingv2alpha2.PodGroup{},
 				&resourceapi.ResourceClaim{},
-				&kaiv1alpha2.BindRequest{},
 			)
 			Expect(err).NotTo(HaveOccurred(), "Failed to delete test resources")
 
@@ -98,7 +101,6 @@ var _ = Describe("Scheduler", Ordered, func() {
 				&corev1.PodList{},
 				&schedulingv2alpha2.PodGroupList{},
 				&resourceapi.ResourceClaimList{},
-				&kaiv1alpha2.BindRequestList{},
 			)
 			Expect(err).NotTo(HaveOccurred(), "Failed to wait for test resources to be deleted")
 		})
@@ -122,15 +124,17 @@ var _ = Describe("Scheduler", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred(), "Failed to group pods")
 
 			// Wait for bind request to be created instead of checking pod binding
-			err = utils.WaitForPodScheduled(ctx, ctrlClient, testPod.Name, testNamespace.Name, defaultTimeout, interval)
+			err = utils.WaitForPodScheduled(ctx, ctrlClient, wire, testPod.Name, testNamespace.Name, defaultTimeout, interval)
 			Expect(err).NotTo(HaveOccurred(), "Failed to wait for test pod to be scheduled")
 
 			// list bind requests
-			bindRequests := &kaiv1alpha2.BindRequestList{}
-			Expect(ctrlClient.List(ctx, bindRequests, client.InNamespace(testNamespace.Name))).
-				To(Succeed(), "Failed to list bind requests")
-
-			Expect(len(bindRequests.Items)).To(Equal(1), "Expected 1 bind request", utils.PrettyPrintBindRequestList(bindRequests))
+			bindRequests, listErr := wire.Client.List(labels.Everything())
+			Expect(listErr).NotTo(HaveOccurred())
+			Expect(bindRequests).To(HaveLen(1))
+			received, err := wire.Match(testPod)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(received.Spec.PodName).To(Equal(testPod.Name))
+			Expect(received.Spec.SelectedNode).NotTo(BeEmpty())
 		})
 
 		It("Should allow optional projected configmap references", func(ctx context.Context) {
@@ -173,14 +177,16 @@ var _ = Describe("Scheduler", Ordered, func() {
 			err := utils.GroupPods(ctx, ctrlClient, podGroupConfig, []*corev1.Pod{testPod})
 			Expect(err).NotTo(HaveOccurred(), "Failed to group pods")
 
-			err = utils.WaitForPodScheduled(ctx, ctrlClient, testPod.Name, testNamespace.Name, defaultTimeout, interval)
+			err = utils.WaitForPodScheduled(ctx, ctrlClient, wire, testPod.Name, testNamespace.Name, defaultTimeout, interval)
 			Expect(err).NotTo(HaveOccurred(), "Failed to wait for test pod to be scheduled")
 
-			bindRequests := &kaiv1alpha2.BindRequestList{}
-			Expect(ctrlClient.List(ctx, bindRequests, client.InNamespace(testNamespace.Name))).
-				To(Succeed(), "Failed to list bind requests")
-
-			Expect(len(bindRequests.Items)).To(Equal(1), "Expected 1 bind request", utils.PrettyPrintBindRequestList(bindRequests))
+			bindRequests, listErr := wire.Client.List(labels.Everything())
+			Expect(listErr).NotTo(HaveOccurred())
+			Expect(bindRequests).To(HaveLen(1))
+			received, err := wire.Match(testPod)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(received.Spec.PodName).To(Equal(testPod.Name))
+			Expect(received.Spec.SelectedNode).NotTo(BeEmpty())
 		})
 
 		It("Should respect scheduling gates - simple pod", func(ctx context.Context) {
@@ -228,15 +234,17 @@ var _ = Describe("Scheduler", Ordered, func() {
 			patch := client.MergeFrom(testPod)
 			Expect(ctrlClient.Patch(ctx, ungatedPod, patch)).To(Succeed(), "Failed to remove scheduling gates from test pod")
 
-			err = utils.WaitForPodScheduled(ctx, ctrlClient, testPod.Name, testNamespace.Name, defaultTimeout, interval)
+			err = utils.WaitForPodScheduled(ctx, ctrlClient, wire, testPod.Name, testNamespace.Name, defaultTimeout, interval)
 			Expect(err).NotTo(HaveOccurred(), "Failed to wait for test pod to be scheduled")
 
 			// list bind requests
-			bindRequests := &kaiv1alpha2.BindRequestList{}
-			Expect(ctrlClient.List(ctx, bindRequests, client.InNamespace(testNamespace.Name))).
-				To(Succeed(), "Failed to list bind requests")
-
-			Expect(len(bindRequests.Items)).To(Equal(1), "Expected 1 bind request", utils.PrettyPrintBindRequestList(bindRequests))
+			bindRequests, listErr := wire.Client.List(labels.Everything())
+			Expect(listErr).NotTo(HaveOccurred())
+			Expect(bindRequests).To(HaveLen(1))
+			received, err := wire.Match(testPod)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(received.Spec.PodName).To(Equal(testPod.Name))
+			Expect(received.Spec.SelectedNode).NotTo(BeEmpty())
 		})
 
 		It("Should respect scheduling gates - podgroup", func(ctx context.Context) {
@@ -296,7 +304,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 			patch := client.MergeFrom(testPod1)
 			Expect(ctrlClient.Patch(ctx, ungatedPod, patch)).To(Succeed(), "Failed to remove scheduling gates from test pod")
 
-			err = utils.WaitForPodScheduled(ctx, ctrlClient, testPod1.Name, testNamespace.Name, defaultTimeout, interval)
+			err = utils.WaitForPodScheduled(ctx, ctrlClient, wire, testPod1.Name, testNamespace.Name, defaultTimeout, interval)
 			Expect(err).NotTo(HaveOccurred(), "Failed to wait for test pod to be scheduled")
 
 			ctrlClient.Get(ctx, client.ObjectKey{Name: testPod2.Name, Namespace: testNamespace.Name}, testPod2)
@@ -309,7 +317,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 			patch2 := client.MergeFrom(testPod2)
 			Expect(ctrlClient.Patch(ctx, ungatedPod2, patch2)).To(Succeed(), "Failed to remove scheduling gates from test pod")
 
-			err = utils.WaitForPodScheduled(ctx, ctrlClient, testPod2.Name, testNamespace.Name, defaultTimeout, interval)
+			err = utils.WaitForPodScheduled(ctx, ctrlClient, wire, testPod2.Name, testNamespace.Name, defaultTimeout, interval)
 			Expect(err).NotTo(HaveOccurred(), "Failed to wait for test pod to be scheduled")
 		})
 
@@ -461,7 +469,6 @@ var _ = Describe("Scheduler", Ordered, func() {
 				&corev1.Pod{},
 				&schedulingv2alpha2.PodGroup{},
 				&resourceapi.ResourceClaim{},
-				&kaiv1alpha2.BindRequest{},
 			)
 			Expect(err).NotTo(HaveOccurred(), "Failed to delete test resources")
 
@@ -469,7 +476,6 @@ var _ = Describe("Scheduler", Ordered, func() {
 				&corev1.PodList{},
 				&schedulingv2alpha2.PodGroupList{},
 				&resourceapi.ResourceClaimList{},
-				&kaiv1alpha2.BindRequestList{},
 			)
 			Expect(err).NotTo(HaveOccurred(), "Failed to wait for test resources to be deleted")
 		})
@@ -503,15 +509,17 @@ var _ = Describe("Scheduler", Ordered, func() {
 			err = utils.GroupPods(ctx, ctrlClient, podGroupConfig, []*corev1.Pod{testPod})
 			Expect(err).NotTo(HaveOccurred(), "Failed to group pods")
 
-			err = utils.WaitForPodScheduled(ctx, ctrlClient, testPod.Name, testNamespace.Name, defaultTimeout, interval)
+			err = utils.WaitForPodScheduled(ctx, ctrlClient, wire, testPod.Name, testNamespace.Name, defaultTimeout, interval)
 			Expect(err).NotTo(HaveOccurred(), "Failed to wait for test pod to be scheduled")
 
 			// list bind requests
-			bindRequests := &kaiv1alpha2.BindRequestList{}
-			Expect(ctrlClient.List(ctx, bindRequests, client.InNamespace(testNamespace.Name))).
-				To(Succeed(), "Failed to list bind requests")
-
-			Expect(len(bindRequests.Items)).To(Equal(1), "Expected 1 bind request", utils.PrettyPrintBindRequestList(bindRequests))
+			bindRequests, listErr := wire.Client.List(labels.Everything())
+			Expect(listErr).NotTo(HaveOccurred())
+			Expect(bindRequests).To(HaveLen(1))
+			received, err := wire.Match(testPod)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(received.Spec.PodName).To(Equal(testPod.Name))
+			Expect(received.Spec.SelectedNode).NotTo(BeEmpty())
 		})
 
 		It("Should schedule multiple pods with ExactCount resource claims", func(ctx context.Context) {
@@ -546,7 +554,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 
 			podMap := map[string]bool{}
 			for _, pod := range createdPods {
-				err := utils.WaitForPodScheduled(ctx, ctrlClient, pod.Name, testNamespace.Name, defaultTimeout, interval)
+				err := utils.WaitForPodScheduled(ctx, ctrlClient, wire, pod.Name, testNamespace.Name, defaultTimeout, interval)
 				if err != nil {
 					continue
 				}
@@ -622,7 +630,6 @@ var _ = Describe("Scheduler", Ordered, func() {
 				&corev1.Pod{},
 				&schedulingv2alpha2.PodGroup{},
 				&resourceapi.ResourceClaim{},
-				&kaiv1alpha2.BindRequest{},
 			)
 			Expect(err).NotTo(HaveOccurred(), "Failed to delete test resources")
 
@@ -630,7 +637,6 @@ var _ = Describe("Scheduler", Ordered, func() {
 				&corev1.PodList{},
 				&schedulingv2alpha2.PodGroupList{},
 				&resourceapi.ResourceClaimList{},
-				&kaiv1alpha2.BindRequestList{},
 			)
 			Expect(err).NotTo(HaveOccurred(), "Failed to wait for test resources to be deleted")
 		})
@@ -677,7 +683,7 @@ var _ = Describe("Scheduler", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred(), "Failed to group pods")
 
 			for _, pod := range workloadPods {
-				err = utils.WaitForPodScheduled(ctx, ctrlClient, pod.Name, testNamespace.Name, defaultTimeout, interval)
+				err = utils.WaitForPodScheduled(ctx, ctrlClient, wire, pod.Name, testNamespace.Name, defaultTimeout, interval)
 				Expect(err).NotTo(HaveOccurred(), "Failed to wait for test pod to be scheduled")
 			}
 
