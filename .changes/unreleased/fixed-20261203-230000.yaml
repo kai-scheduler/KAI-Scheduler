@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Reclaim and preempt no longer evict pods that request none of the resources the preemptor requests when it fits without evicting them, and a pod fits a node over-committed on a resource it does not request, such as Koordinator's batch-cpu
+custom:
+  Author: "liuxu623"
+  Issue: "2891"

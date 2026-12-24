@@ -44,6 +44,9 @@ type byPodSolver struct {
 	solutionValidator        SolutionValidator
 	allowVictimConsolidation bool
 	actionType               framework.ActionType
+	// budgetExhausted, when set, reports whether the search budget is spent. No simulation is started to drop
+	// unneeded victims once it is.
+	budgetExhausted func() bool
 }
 
 func newByPodSolver(
@@ -83,7 +86,7 @@ func (s *byPodSolver) solve(session *framework.Session, scenario *scenario.ByNod
 	}
 	newFeasibleNodes := s.updateFeasibleNodes(session, allVictims)
 
-	result := s.runSimulation(session, scenario, statement, allVictims, maps.Values(s.feasibleNodes))
+	result := s.runSimulation(session, scenario, statement, checkpoint, allVictims, maps.Values(s.feasibleNodes))
 	if result != nil {
 		// Roll back on validator-rejected and error results too: the map is
 		// shared across the probe's scenarios and must stay derived from the
@@ -104,13 +107,84 @@ func (s *byPodSolver) solve(session *framework.Session, scenario *scenario.ByNod
 
 func (s *byPodSolver) runSimulation(
 	session *framework.Session, scenario *scenario.ByNodeScenario, statement *framework.Statement,
-	victimTasks []*pod_info.PodInfo, nodes []*node_info.NodeInfo) *solutionResult {
+	checkpoint framework.Checkpoint, victimTasks []*pod_info.PodInfo, nodes []*node_info.NodeInfo,
+) *solutionResult {
 	successfulSimulation, solutionVictims :=
 		s.tryScenarioWithEvictedVictims(session, scenario, statement, victimTasks, nodes)
-	if successfulSimulation {
-		return s.handleScenarioSolution(scenario, statement, solutionVictims)
+	if !successfulSimulation {
+		return nil
 	}
-	return nil
+	if !s.isValidSolution(scenario) {
+		statement.Discard()
+		return &solutionResult{false, nil, nil, nil}
+	}
+
+	scenario, solutionVictims = s.dropUnneededVictims(session, scenario, statement, checkpoint, solutionVictims, nodes)
+	if solutionVictims == nil {
+		statement.Discard()
+		return &solutionResult{false, nil, nil, nil}
+	}
+	return s.handleScenarioSolution(scenario, statement, solutionVictims)
+}
+
+func (s *byPodSolver) isValidSolution(scenario *scenario.ByNodeScenario) bool {
+	return s.solutionValidator == nil || s.solutionValidator(scenario)
+}
+
+// dropUnneededVictims solves the scenario again without the victims that request none of the resources the
+// preemptor requests. They are dropped only when the preemptor still fits and the validator accepts the smaller
+// scenario, as evicting such a victim can still help the preemptor, through pod anti-affinity for example. A victim is
+// dropped only with its whole batch. The try costs a simulation, and a failed try another one to restore the solution,
+// so no try is made once the search budget is spent.
+//
+// A victim that the simulation places again on its own node is not evicted, so it needs no handling here.
+//
+// It returns the scenario that the statement now holds a solution for, with that solution. A nil solution means that
+// the solution could not be restored.
+func (s *byPodSolver) dropUnneededVictims(
+	session *framework.Session, solved *scenario.ByNodeScenario, statement *framework.Statement,
+	checkpoint framework.Checkpoint, solution *simulationVictims, nodes []*node_info.NodeInfo,
+) (*scenario.ByNodeScenario, *simulationVictims) {
+	if s.budgetExhausted != nil && s.budgetExhausted() {
+		return solved, solution
+	}
+	reduced := scenarioWithoutVictims(solved, victimsNotSharingPreemptorResources(solved))
+	if reduced == nil {
+		return solved, solution
+	}
+	if reducedSolution := s.resimulate(session, reduced, statement, checkpoint, nodes); reducedSolution != nil {
+		log.InfraLogger.V(4).Do(func() {
+			log.InfraLogger.Infof(
+				"Dropped victims that share no requested resource with the preemptor. Victims before: %s, after: %s",
+				victimPrintingStruct{getVictimTasks(solved.RecordedVictimsTasks(), solved.PotentialVictimsTasks())},
+				victimPrintingStruct{getVictimTasks(reduced.RecordedVictimsTasks(), reduced.PotentialVictimsTasks())})
+		})
+		return reduced, reducedSolution
+	}
+	return solved, s.resimulate(session, solved, statement, checkpoint, nodes)
+}
+
+// resimulate rolls the statement back to the checkpoint taken before the victims were evicted, then evicts the
+// scenario's victims and simulates the allocation again. It returns nil if the preemptor does not fit or the validator
+// rejects the scenario.
+func (s *byPodSolver) resimulate(
+	session *framework.Session, scenario *scenario.ByNodeScenario, statement *framework.Statement,
+	checkpoint framework.Checkpoint, nodes []*node_info.NodeInfo,
+) *simulationVictims {
+	if err := statement.Rollback(checkpoint); err != nil {
+		log.InfraLogger.Errorf("Failed to roll back the simulation of scenario %s: %v", scenario, err)
+		return nil
+	}
+	victims := getVictimTasks(scenario.RecordedVictimsTasks(), scenario.PotentialVictimsTasks())
+	if err := common.EvictAllPreemptees(session, victims, scenario.GetPreemptor(), statement, s.actionType); err != nil {
+		log.InfraLogger.V(4).Infof("Failed to evict the victims of scenario %s: %v", scenario, err)
+		return nil
+	}
+	solved, solution := s.tryScenarioWithEvictedVictims(session, scenario, statement, victims, nodes)
+	if !solved || !s.isValidSolution(scenario) {
+		return nil
+	}
+	return solution
 }
 
 func (s *byPodSolver) feasibleNodesRollback(newFeasibleNodes map[string]bool) {
@@ -140,14 +214,6 @@ func (s *byPodSolver) handleScenarioSolution(
 		victimsTasks = append(victimsTasks, solutionVictims.pipelinedVictims...)
 	}
 	actualVictimJobs := getVictimJobsFromVictimTasks(victimsTasks, scenario)
-
-	if s.solutionValidator != nil {
-		validSolution := s.solutionValidator(scenario)
-		if !validSolution {
-			statement.Discard()
-			return &solutionResult{false, nil, nil, nil}
-		}
-	}
 
 	if s.allowVictimConsolidation {
 		victimsTasks = append(victimsTasks, solutionVictims.pipelinedVictims...)
