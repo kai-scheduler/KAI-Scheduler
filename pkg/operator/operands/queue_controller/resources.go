@@ -50,7 +50,7 @@ func (q *QueueController) deploymentForKAIConfig(
 	deployment.Spec.Template.Spec.Containers[0].Args = buildArgsList(kaiConfig)
 	deployment.Spec.Template.Spec.Containers[0].Ports = []v1.ContainerPort{
 		{
-			Name:          *config.ControllerService.Webhook.Name,
+			Name:          "webhook",
 			ContainerPort: int32(*config.ControllerService.Webhook.TargetPort),
 		},
 	}

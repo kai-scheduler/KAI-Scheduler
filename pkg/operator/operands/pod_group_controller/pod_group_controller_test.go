@@ -109,6 +109,19 @@ var _ = Describe("PodGrouper", func() {
 				Expect((*serviceT).Spec.Ports[0].TargetPort.IntVal).To(Equal(int32(10443)))
 			})
 
+			It("uses a fixed webhook container port name even when the Service port name is longer than 15 characters", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.ControllerService.Webhook.Name = ptr.To("podgroup-webhook")
+
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				Expect((*deploymentT).Spec.Template.Spec.Containers[0].Ports).To(ContainElement(
+					corev1.ContainerPort{Name: "webhook", ContainerPort: 9443},
+				))
+			})
+
 			It("the deployment should keep labels from existing deployment", func(ctx context.Context) {
 				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
 				Expect(err).To(BeNil())
