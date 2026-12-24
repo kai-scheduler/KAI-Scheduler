@@ -21,6 +21,7 @@ package pod_info
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -109,6 +110,11 @@ type PodInfo struct {
 	IsResizeStandIn bool
 	// HasDRAGPUClaim marks a pod that references a GPU ResourceClaim, admin access claims included.
 	HasDRAGPUClaim bool
+
+	// draGpusByNode holds, for nodes where it differs from GpuRequirement, the DRA GPU devices per
+	// device class that the pod gets when placed on that node: an "All" request gets every matching
+	// device there. The dynamicresources plugin records it when it checks the pod against a node.
+	draGpusByNode map[string]map[string]int64
 
 	BindRequest *bindrequest_info.BindRequestInfo
 
@@ -319,9 +325,32 @@ func (pi *PodInfo) Clone() *PodInfo {
 		IsLegacyMIGtask:        pi.IsLegacyMIGtask,
 		IsResizeStandIn:        pi.IsResizeStandIn,
 		HasDRAGPUClaim:         pi.HasDRAGPUClaim,
+		draGpusByNode:          maps.Clone(pi.draGpusByNode),
 		storageClaims:          pi.storageClaims,
 		ownedStorageClaims:     pi.ownedStorageClaims,
 	}
+}
+
+// SetDraGpusOnNode records the DRA GPU devices per device class that the pod gets when placed on
+// nodeName. A nil draGpus clears the record, so the counts in GpuRequirement apply on that node.
+func (pi *PodInfo) SetDraGpusOnNode(nodeName string, draGpus map[string]int64) {
+	if draGpus == nil {
+		delete(pi.draGpusByNode, nodeName)
+		return
+	}
+	if pi.draGpusByNode == nil {
+		pi.draGpusByNode = map[string]map[string]int64{}
+	}
+	pi.draGpusByNode[nodeName] = draGpus
+}
+
+// DraGpusOnNode returns the DRA GPU devices per device class that the pod gets when placed on
+// nodeName: the counts recorded by SetDraGpusOnNode, or else the counts in GpuRequirement.
+func (pi *PodInfo) DraGpusOnNode(nodeName string) map[string]int64 {
+	if draGpus, found := pi.draGpusByNode[nodeName]; found {
+		return draGpus
+	}
+	return pi.GpuRequirement.DraGpuCounts()
 }
 
 func (pi *PodInfo) SetFractionalGpuGroups(fractionalGpuGroups []schedulingv1alpha2.FractionalGpuGroup) {
@@ -518,6 +547,41 @@ func getTaskStatus(pod *v1.Pod, bindRequest *bindrequest_info.BindRequestInfo, s
 	return pod_status.Unknown
 }
 
+// claimsWithKnownAllocations returns the pod's claims, with the allocation from ResourceClaimInfo filled in
+// for claims whose status has none yet. This covers a pod whose bind request already picked its devices
+// before the binder wrote them to the claim, so that the GPU count of an "All" request is the number of
+// devices it was given rather than the pre-allocation placeholder.
+func (pi *PodInfo) claimsWithKnownAllocations(draPodClaims []*resourceapi.ResourceClaim) []*resourceapi.ResourceClaim {
+	allocationByClaimName := map[string]*resourceapi.AllocationResult{}
+	for _, podClaim := range pi.Pod.Spec.ResourceClaims {
+		claimInfo, found := pi.ResourceClaimInfo[podClaim.Name]
+		if !found || claimInfo == nil || claimInfo.Allocation == nil {
+			continue
+		}
+		claimName, err := resources.GetResourceClaimName(pi.Pod, &podClaim)
+		if err != nil {
+			continue
+		}
+		allocationByClaimName[claimName] = claimInfo.Allocation
+	}
+	if len(allocationByClaimName) == 0 {
+		return draPodClaims
+	}
+
+	claims := make([]*resourceapi.ResourceClaim, 0, len(draPodClaims))
+	for _, claim := range draPodClaims {
+		allocation, found := allocationByClaimName[claim.Name]
+		if claim.Status.Allocation != nil || !found {
+			claims = append(claims, claim)
+			continue
+		}
+		claimWithAllocation := *claim
+		claimWithAllocation.Status.Allocation = allocation
+		claims = append(claims, &claimWithAllocation)
+	}
+	return claims
+}
+
 func (pi *PodInfo) updatePodAdditionalFields(bindRequest *bindrequest_info.BindRequestInfo, draPodClaims ...*resourceapi.ResourceClaim) {
 	if bindRequest != nil && len(bindRequest.BindRequest.Spec.SelectedFractionalGpuGroupsOrDefault()) > 0 {
 		pi.SetFractionalGpuGroups(bindRequest.BindRequest.Spec.SelectedFractionalGpuGroupsOrDefault())
@@ -562,7 +626,7 @@ func (pi *PodInfo) updatePodAdditionalFields(bindRequest *bindrequest_info.BindR
 
 	pi.HasDRAGPUClaim = slices.ContainsFunc(draPodClaims, resources.IsGpuResourceClaim)
 	if len(draPodClaims) > 0 {
-		draGpus := resources.ExtractDRAGPUResourcesFromClaims(draPodClaims)
+		draGpus := resources.ExtractDRAGPUResourcesFromClaims(pi.claimsWithKnownAllocations(draPodClaims))
 		pi.GpuRequirement.SetDraGpus(draGpus)
 	}
 

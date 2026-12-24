@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Enforce queue GPU limits for DRA claims with AllocationMode All, which take every matching device on their node
+custom:
+  Author: "YichenZhou113"
+  Issue: "3049"

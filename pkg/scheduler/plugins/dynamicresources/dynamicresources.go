@@ -6,6 +6,7 @@ package dynamicresources
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	v1 "k8s.io/api/core/v1"
@@ -21,6 +22,7 @@ import (
 
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/k8s_utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
@@ -52,6 +54,8 @@ type draPlugin struct {
 	queueLabelKey               string
 	deviceClassByResource       *extendedresourcecache.ExtendedResourceCache
 	existingExtendedClaimsByPod map[types.UID]types.NamespacedName
+	// isTaskAllocationOnNodeOverCapacity checks a pod's queue capacity for a placement on a node.
+	isTaskAllocationOnNodeOverCapacity api.IsTaskAllocationOverCapacityFn
 }
 
 // +kubebuilder:rbac:groups="resource.k8s.io",resources=deviceclasses;resourceslices;resourceclaims,verbs=get;list;watch
@@ -91,6 +95,7 @@ func (drap *draPlugin) Name() string {
 func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 	drap.queueLabelKey = ssn.SchedulerParams.QueueLabelKey
 	drap.deviceClassByResource = ssn.ClusterInfo.DeviceClassByResource
+	drap.isTaskAllocationOnNodeOverCapacity = ssn.IsTaskAllocationOnNodeOverCapacityFn
 
 	k8sPlugins := ssn.InternalK8sPlugins()
 	if k8sPlugins != nil && k8sPlugins.ResourceSliceTracker != nil {
@@ -286,7 +291,7 @@ func (drap *draPlugin) preFilter(task *pod_info.PodInfo, job *podgroup_info.PodG
 	return nil
 }
 
-func (drap *draPlugin) filter(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, nodeInfo *node_info.NodeInfo) error {
+func (drap *draPlugin) filter(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo, nodeInfo *node_info.NodeInfo) error {
 	pod := task.Pod
 
 	hasDRAExtResources := task.ExtendedResourceClaim != nil
@@ -294,7 +299,8 @@ func (drap *draPlugin) filter(task *pod_info.PodInfo, _ *podgroup_info.PodGroupI
 		return nil
 	}
 
-	var claimsToAllocate []*resourceapi.ResourceClaim
+	// claimsOnNode are the pod's claims as they are or would be allocated on the node.
+	var claimsToAllocate, claimsOnNode []*resourceapi.ResourceClaim
 	for _, podClaim := range pod.Spec.ResourceClaims {
 		claimName, err := resources.GetResourceClaimName(pod, &podClaim)
 		if err != nil {
@@ -318,6 +324,7 @@ func (drap *draPlugin) filter(task *pod_info.PodInfo, _ *podgroup_info.PodGroupI
 						claim.Namespace, claim.Name, nodeInfo.Name)
 				}
 			}
+			claimsOnNode = append(claimsOnNode, claim)
 			continue
 		}
 
@@ -336,7 +343,7 @@ func (drap *draPlugin) filter(task *pod_info.PodInfo, _ *podgroup_info.PodGroupI
 	}
 
 	if len(claimsToAllocate) == 0 {
-		return nil
+		return drap.checkDraGpusOnNode(task, job, nodeInfo, claimsOnNode)
 	}
 
 	allocatedState, err := drap.manager.ResourceClaims().GatherAllocatedState()
@@ -368,6 +375,37 @@ func (drap *draPlugin) filter(task *pod_info.PodInfo, _ *podgroup_info.PodGroupI
 		return fmt.Errorf("cannot allocate all DRA claims on node %s", nodeInfo.Name)
 	}
 
+	for i, claim := range claimsToAllocate {
+		claimOnNode := *claim
+		claimOnNode.Status.Allocation = &results[i]
+		claimsOnNode = append(claimsOnNode, &claimOnNode)
+	}
+	return drap.checkDraGpusOnNode(task, job, nodeInfo, claimsOnNode)
+}
+
+// checkDraGpusOnNode records on the pod the DRA GPU devices it gets on the node, counted from
+// claimsOnNode, its claims as they are or would be allocated there. An "All" request gets every
+// matching device on the node but counts as one device until it is allocated, so this count can be
+// higher than the pod's GpuRequirement. In that case the capacity checks that ran before this filter
+// counted too few GPUs, so the pod's queue capacity is checked again with the recorded count.
+func (drap *draPlugin) checkDraGpusOnNode(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo,
+	nodeInfo *node_info.NodeInfo, claimsOnNode []*resourceapi.ResourceClaim,
+) error {
+	draGpus := resources.ExtractDRAGPUResourcesFromClaims(claimsOnNode)
+	if maps.Equal(draGpus, task.GpuRequirement.DraGpuCounts()) {
+		task.SetDraGpusOnNode(nodeInfo.Name, nil)
+		return nil
+	}
+	task.SetDraGpusOnNode(nodeInfo.Name, draGpus)
+
+	if result := drap.isTaskAllocationOnNodeOverCapacity(task, job, nodeInfo); !result.IsSchedulable {
+		devices := int64(0)
+		for _, count := range draGpus {
+			devices += count
+		}
+		return fmt.Errorf("pod %s/%s would get %d DRA GPU devices on node %s, which is over its queue capacity: %s",
+			task.Namespace, task.Name, devices, nodeInfo.Name, result.Message)
+	}
 	return nil
 }
 
