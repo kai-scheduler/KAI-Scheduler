@@ -6,13 +6,24 @@ package preempt_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+	. "go.uber.org/mock/gomock"
+	v1 "k8s.io/api/core/v1"
 	"k8s.io/utils/ptr"
 
+	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/allocate"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/consolidation"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/integration_tests_utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/stalegangeviction"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/dra_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
@@ -334,5 +345,77 @@ func getAllocateDeallocateSubgroupsTestsMetadata() []integration_tests_utils.Tes
 				},
 			},
 		},
+	}
+}
+
+// A pending pod can share a claim with the pod it preempts. If its other
+// claim takes the released device first, the shared claim must get a different one.
+func TestPreemptSharedClaimAfterHolderEviction(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	featuregates.SetDynamicResourcesEnabledForTest(true)
+	t.Cleanup(func() { featuregates.SetDynamicResourcesEnabledForTest(false) })
+
+	for _, claims := range [][]string{{"independent", "shared"}, {"shared", "independent"}} {
+		t.Run(claims[0]+"-first", func(t *testing.T) {
+			controller := NewController(t)
+			defer controller.Finish()
+
+			shared := dra_fake.NewTestResourceClaim("shared", "test", "q").WithAllocation("node-a", "0", "holder-0")
+			shared.ClaimStatus.Allocation.NodeSelector = &v1.NodeSelector{NodeSelectorTerms: []v1.NodeSelectorTerm{{
+				MatchFields: []v1.NodeSelectorRequirement{{Key: "metadata.name", Operator: v1.NodeSelectorOpIn, Values: []string{"node-a"}}},
+			}}}
+			topology := test_utils.TestTopologyBasic{
+				// CPU pressure forces preemption even when the pod can share the first GPU.
+				Nodes:  map[string]nodes_fake.TestNodeBasic{"node-a": {CPUMillis: 2}},
+				Queues: []test_utils.TestQueueBasic{{Name: "q", DeservedGPUs: 2, GPUOverQuotaWeight: 2}},
+				Jobs: []*jobs_fake.TestJobBasic{
+					{
+						Name: "holder", Namespace: "test", QueueName: "q", Priority: constants.PriorityTrainNumber, RequiredCPUsPerTask: 2,
+						Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Running, NodeName: "node-a", ResourceClaimNames: []string{"shared"}}},
+					},
+					{
+						Name: "incoming", Namespace: "test", QueueName: "q", Priority: constants.PriorityBuildNumber, RequiredCPUsPerTask: 2,
+						Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending, ResourceClaimNames: claims}},
+					},
+				},
+				TestDRAObjects: dra_fake.TestDRAObjects{
+					DeviceClasses: []string{"nvidia.com/gpu"},
+					ResourceSlices: []*dra_fake.TestResourceSlice{
+						{Name: "node-a-gpu", DeviceClassName: "nvidia.com/gpu", NodeName: "node-a", Count: 2},
+					},
+					ResourceClaims: []*dra_fake.TestResourceClaim{shared, dra_fake.NewTestResourceClaim("independent", "test", "q")},
+				},
+				Mocks: &test_utils.TestMock{CacheRequirements: &test_utils.CacheMocking{
+					NumberOfCacheEvictions: 1, NumberOfPipelineActions: 1,
+				}},
+			}
+			ssn := test_utils.BuildSession(topology, controller)
+			status := func(name string) pod_status.PodStatus {
+				return ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("test", name)].GetAllPodsMap()[common_info.PodID(name+"-0")].Status
+			}
+			allocate.New().Execute(ssn)
+			consolidation.New().Execute(ssn)
+			reclaim.New().Execute(ssn)
+			require.Equal(t, pod_status.Running, status("holder"))
+			require.Equal(t, pod_status.Pending, status("incoming"))
+			preempt.New().Execute(ssn)
+			stalegangeviction.New().Execute(ssn)
+			require.Equal(t, pod_status.Releasing, status("holder"))
+			require.Equal(t, pod_status.Pipelined, status("incoming"))
+
+			device := func(name string) string {
+				t.Helper()
+				claim, err := ssn.InternalK8sPlugins().SessionDRAManager.ResourceClaims().Get("test", name)
+				require.NoError(t, err)
+				require.NotNil(t, claim.Status.Allocation)
+				require.Len(t, claim.Status.Allocation.Devices.Results, 1)
+				result := claim.Status.Allocation.Devices.Results[0]
+				require.Equal(t, "nvidia.com/gpu", result.Driver)
+				require.Equal(t, "node-a", result.Pool)
+				require.NotEmpty(t, result.Device)
+				return result.Device
+			}
+			require.NotEqual(t, device("independent"), device("shared"), "two exclusive claims ended up on the same device")
+		})
 	}
 }
