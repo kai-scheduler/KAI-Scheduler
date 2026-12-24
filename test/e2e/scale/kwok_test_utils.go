@@ -5,8 +5,10 @@ package scale
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"math"
+	"net/url"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -29,9 +31,6 @@ import (
 const (
 	kwokNodeAnnotationKey = "kwok.x-k8s.io/node"
 	kwokNodeAnnotationVal = "fake"
-
-	operationAttemptsRetries = 10
-	retryInterval            = 100 * time.Microsecond
 )
 
 var (
@@ -42,33 +41,48 @@ var (
 	}
 )
 
+// A collection delete can partially succeed before etcd throttles writes.
+// Only retry operations that are safe to repeat against the remaining objects.
+func retryScaleWrite(ctx context.Context, operation func() error) error {
+	delay := 250 * time.Millisecond
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := operation()
+		if err == nil || attempt == 10 {
+			return err
+		}
+		// An interrupted HTTP request has no API status, even if the server
+		// already deleted some of the collection.
+		var requestErr *url.Error
+		if !stderrors.As(err, &requestErr) && !errors.IsTooManyRequests(err) && !errors.IsServerTimeout(err) &&
+			!errors.IsTimeout(err) && !errors.IsServiceUnavailable(err) && !errors.IsInternalError(err) {
+			return err
+		}
+		seconds, _ := errors.SuggestsClientDelay(err)
+		backoff := max(delay, time.Duration(seconds)*time.Second)
+		GinkgoLogr.Info("Retrying scale write", "attempt", attempt, "backoff", backoff, "error", err)
+		sleepOrDone(ctx, backoff)
+		delay = min(2*delay, 10*time.Second)
+	}
+}
+
 func deleteObjectWithRetries(
 	ctx context.Context, kubeClient runtimeClient.Client,
 	obj runtimeClient.Object, opts ...runtimeClient.DeleteOption) error {
-	var err error
-	for i := 0; i < operationAttemptsRetries; i++ {
-		err = kubeClient.Delete(ctx, obj, opts...)
-		if err == nil || errors.IsNotFound(err) {
-			return nil
-		}
-		time.Sleep(retryInterval)
-	}
-	return err
+	return retryScaleWrite(ctx, func() error {
+		return runtimeClient.IgnoreNotFound(kubeClient.Delete(ctx, obj, opts...))
+	})
 }
 
 func deleteAllOfWithRetries(
 	ctx context.Context, kubeClient runtimeClient.Client,
 	obj runtimeClient.Object, opts ...runtimeClient.DeleteAllOfOption,
 ) error {
-	var err error
-	for i := 0; i < operationAttemptsRetries; i++ {
-		err = kubeClient.DeleteAllOf(ctx, obj, opts...)
-		if err == nil {
-			return nil
-		}
-		time.Sleep(retryInterval)
-	}
-	return err
+	return retryScaleWrite(ctx, func() error {
+		return kubeClient.DeleteAllOf(ctx, obj, opts...)
+	})
 }
 
 func getPodScheduledTime(pod *v1.Pod) (time.Time, error) {
@@ -109,34 +123,17 @@ func addKWOKTaintsAndAffinity(podSpec *v1.PodSpec) {
 }
 
 func cleanupTestQueue(ctx context.Context, testCtx *testcontext.TestContext, queueToClean *v2.Queue) {
-	Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, &batchv1.Job{},
-		runtimeClient.InNamespace(queue.GetConnectedNamespaceToQueue(queueToClean)),
-		runtimeClient.PropagationPolicy(metav1.DeletePropagationBackground),
-		runtimeClient.MatchingLabels{
-			"app": "engine-e2e",
-		},
-	)).To(Succeed())
+	namespace := queue.GetConnectedNamespaceToQueue(queueToClean)
+	deleteCollection := func(obj runtimeClient.Object, opts ...runtimeClient.DeleteAllOfOption) {
+		opts = append(opts, runtimeClient.InNamespace(namespace), runtimeClient.MatchingLabels{"app": "engine-e2e"})
+		Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, obj, opts...)).
+			To(Succeed(), "Failed to clean up %T in namespace %s", obj, namespace)
+	}
 
-	Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, &v1.Pod{},
-		runtimeClient.InNamespace(queue.GetConnectedNamespaceToQueue(queueToClean)),
-		runtimeClient.MatchingLabels{
-			"app": "engine-e2e",
-		},
-	)).To(Succeed())
-
-	Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, &v2alpha2.PodGroup{},
-		runtimeClient.InNamespace(queue.GetConnectedNamespaceToQueue(queueToClean)),
-		runtimeClient.MatchingLabels{
-			"app": "engine-e2e",
-		},
-	)).To(Succeed())
-
-	Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, &v1.Pod{},
-		runtimeClient.InNamespace(queue.GetConnectedNamespaceToQueue(queueToClean)),
-		runtimeClient.MatchingLabels{
-			"app": "engine-e2e",
-		},
-	)).To(Succeed())
+	deleteCollection(&batchv1.Job{}, runtimeClient.PropagationPolicy(metav1.DeletePropagationBackground))
+	deleteCollection(&v1.Pod{})
+	deleteCollection(&v2alpha2.PodGroup{})
+	deleteCollection(&v1.Pod{})
 }
 
 func waitForAllJobsToSchedule(
