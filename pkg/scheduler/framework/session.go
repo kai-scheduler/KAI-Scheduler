@@ -97,6 +97,7 @@ type Session struct {
 	IsNonPreemptibleJobOverQueueQuotaFns  []api.IsJobOverCapacityFn
 	IsJobOverCapacityFns                  []api.IsJobOverCapacityFn
 	IsTaskAllocationOnNodeOverCapacityFns []api.IsTaskAllocationOverCapacityFn
+	AssignedNodesFn                       api.AssignedNodesFn
 	SubsetNodesFns                        []api.SubsetNodesFn
 	PrePredicateFns                       []api.PrePredicateFn
 	VictimInvariantPrePredicateFns        []api.VictimInvariantPrePredicateFn
@@ -493,6 +494,7 @@ func (ssn *Session) clear() {
 	ssn.IsNonPreemptibleJobOverQueueQuotaFns = nil
 	ssn.IsJobOverCapacityFns = nil
 	ssn.IsTaskAllocationOnNodeOverCapacityFns = nil
+	ssn.AssignedNodesFn = nil
 	ssn.SubsetNodesFns = nil
 	ssn.PrePredicateFns = nil
 	ssn.VictimInvariantPrePredicateFns = nil

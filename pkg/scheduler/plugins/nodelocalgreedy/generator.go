@@ -74,6 +74,7 @@ func (g *nodeLocalGreedyGenerator) ensureBuilder() bool {
 		g.solveCtx.RecordedVictimsJobs,
 		victimsQueue,
 		g.solveCtx.FeasibleNodes,
+		nil,
 	)
 	return true
 }
