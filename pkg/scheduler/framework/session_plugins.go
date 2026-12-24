@@ -56,6 +56,21 @@ func (ssn *Session) AddVictimInvariantPrePredicateFn(pf api.VictimInvariantPrePr
 	ssn.VictimInvariantPrePredicateFns = append(ssn.VictimInvariantPrePredicateFns, pf)
 }
 
+func (ssn *Session) AddAssignedNodesFn(fn api.AssignedNodesFn) {
+	if ssn.AssignedNodesFn != nil {
+		log.InfraLogger.Errorf("AssignedNodesFn already registered, ignoring duplicate registration")
+		return
+	}
+	ssn.AssignedNodesFn = fn
+}
+
+func (ssn *Session) AssignedNodes(queueID common_info.QueueID) map[string]*node_info.NodeInfo {
+	if ssn.AssignedNodesFn == nil {
+		return nil
+	}
+	return ssn.AssignedNodesFn(queueID)
+}
+
 func (ssn *Session) AddSubsetNodesFn(snf api.SubsetNodesFn) {
 	ssn.SubsetNodesFns = append(ssn.SubsetNodesFns, snf)
 }

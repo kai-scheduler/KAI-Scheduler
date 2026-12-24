@@ -27,6 +27,7 @@ type SolveContext struct {
 	RecordedVictimsJobs  []*podgroup_info.PodGroupInfo
 	RecordedVictimsTasks []*pod_info.PodInfo
 	GenerateVictimsQueue GenerateVictimsQueue
+	ScopedVictimsQueue   GenerateVictimsQueue
 	VictimsQueue         *utils.JobsOrderByQueues
 	FeasibleNodes        map[string]*node_info.NodeInfo
 	ProbeK               int

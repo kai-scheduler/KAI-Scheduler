@@ -64,6 +64,19 @@ func TestLogNodeSetsPluginResultDoesNotAllocateWhenVerboseLoggingIsDisabled(t *t
 	assert.Zero(t, allocations)
 }
 
+func TestAssignedNodesUsesFirstProviderUntilSessionClear(t *testing.T) {
+	ssn := &Session{}
+	require.Nil(t, ssn.AssignedNodes("team-a"))
+
+	nodes := map[string]*node_info.NodeInfo{"node-a": {Name: "node-a"}}
+	ssn.AddAssignedNodesFn(func(common_info.QueueID) map[string]*node_info.NodeInfo { return nodes })
+	ssn.AddAssignedNodesFn(func(common_info.QueueID) map[string]*node_info.NodeInfo { return nil })
+	require.Equal(t, nodes, ssn.AssignedNodes("team-a"))
+
+	ssn.clear()
+	require.Nil(t, ssn.AssignedNodes("team-a"))
+}
+
 func TestMutateBindRequestAnnotations(t *testing.T) {
 	tests := []struct {
 		name                string

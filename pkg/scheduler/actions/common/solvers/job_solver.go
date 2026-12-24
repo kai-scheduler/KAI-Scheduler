@@ -28,6 +28,7 @@ type JobSolver struct {
 	feasibleNodes        []*node_info.NodeInfo
 	solutionValidator    SolutionValidator
 	generateVictimsQueue GenerateVictimsQueue
+	scopedVictimsQueue   GenerateVictimsQueue
 	actionType           framework.ActionType
 	actionBudget         *ActionSearchBudget
 	failedScenarios      sets.Set[scenarioFingerprint]
@@ -45,6 +46,16 @@ func NewJobsSolver(
 	action framework.ActionType,
 	actionBudget *ActionSearchBudget,
 ) *JobSolver {
+	return NewJobsSolverWithScopedVictims(feasibleNodes, solutionValidator, generateVictimsQueue, nil, action, actionBudget)
+}
+
+func NewJobsSolverWithScopedVictims(
+	feasibleNodes []*node_info.NodeInfo,
+	solutionValidator SolutionValidator,
+	generateVictimsQueue, scopedVictimsQueue GenerateVictimsQueue,
+	action framework.ActionType,
+	actionBudget *ActionSearchBudget,
+) *JobSolver {
 	budget := actionBudget
 	if budget == nil {
 		budget = newUnlimitedActionSearchBudget(action)
@@ -53,6 +64,7 @@ func NewJobsSolver(
 		feasibleNodes:        feasibleNodes,
 		solutionValidator:    solutionValidator,
 		generateVictimsQueue: generateVictimsQueue,
+		scopedVictimsQueue:   scopedVictimsQueue,
 		actionType:           action,
 		actionBudget:         budget,
 	}
@@ -340,6 +352,7 @@ func (s *JobSolver) solvePartialJob(
 		RecordedVictimsJobs:  state.recordedVictimsJobs,
 		RecordedVictimsTasks: state.recordedVictimsTasks,
 		GenerateVictimsQueue: s.generateVictimsQueue,
+		ScopedVictimsQueue:   s.scopedVictimsQueue,
 		FeasibleNodes:        feasibleNodeMap,
 		ProbeK:               probeK,
 	}

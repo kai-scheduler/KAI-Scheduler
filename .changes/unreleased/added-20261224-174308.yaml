@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Opt-in reclaim generator prioritizes nodes assigned to the pending job's queue
+custom:
+  Author: "gaoyk19"
+  Issue: "2590"
