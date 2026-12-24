@@ -513,7 +513,7 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 
 						It("consolidates for many large jobs", func(ctx context.Context) {
 							GinkgoLogr.Info("delete jobs from each node.", "queue", sanityTestQueue.Name)
-							deleteJobsFromAllNodes(ctx, testCtx, sanityTestQueue)
+							deleteJobsFromAllNodes(ctx, testCtx, sanityTestQueue, numberOfNodes)
 
 							GinkgoLogr.Info("running consolidate test")
 							consolidateScaleTest(ctx, testCtx, reclaimMultiNodeQueue, numberOfNodes)
