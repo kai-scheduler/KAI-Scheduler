@@ -1,0 +1,6 @@
+kind: Performance
+body: |-
+  Reduced time and memory consumption of topology filtering by building fit errors lazily
+custom:
+  Author: "amitaekbote"
+  Issue: "3091"
