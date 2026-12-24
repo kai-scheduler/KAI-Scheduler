@@ -5,6 +5,8 @@ package scale
 
 import (
 	"context"
+	"errors"
+	"net/url"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -54,6 +56,51 @@ func TestReclaimJobWaitsForDelayedPodGroup(t *testing.T) {
 		}
 		if !result.PodGroup.CreationTimestamp.Time.Equal(ready) || len(result.Pods) != 10 {
 			t.Fatal("expected the delayed PodGroup and all ten pods")
+		}
+	})
+}
+
+func TestCleanupRetriesThrottledCollectionDelete(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ready := time.Now().Add(3 * time.Second)
+		attempts := 0
+		c := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+			DeleteAllOf: func(_ context.Context, _ client.WithWatch, _ client.Object, _ ...client.DeleteAllOfOption) error {
+				attempts++
+				if time.Now().Before(ready) {
+					return apierrors.NewTooManyRequests("etcdserver: throttle: too many requests", 3)
+				}
+				return nil
+			},
+		}).Build()
+		if err := deleteAllOfWithRetries(t.Context(), c, &batchv1.Job{}); err != nil {
+			t.Fatal(err)
+		}
+		if attempts != 2 {
+			t.Fatalf("expected one retry after Retry-After, got %d attempts", attempts)
+		}
+	})
+}
+
+func TestCleanupRetriesInterruptedDeleteRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// The API server can close the HTTP/2 stream before returning a Kubernetes status.
+		failures := []error{
+			&url.Error{Op: "Delete", Err: errors.New("stream error: INTERNAL_ERROR; received from peer")},
+			&url.Error{Op: "Delete", Err: errors.New("http2: server sent GOAWAY and closed the connection")},
+		}
+		c := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+			DeleteAllOf: func(_ context.Context, _ client.WithWatch, _ client.Object, _ ...client.DeleteAllOfOption) error {
+				if len(failures) == 0 {
+					return nil
+				}
+				err := failures[0]
+				failures = failures[1:]
+				return err
+			},
+		}).Build()
+		if err := deleteAllOfWithRetries(t.Context(), c, &v1.Pod{}); err != nil {
+			t.Fatal(err)
 		}
 	})
 }
