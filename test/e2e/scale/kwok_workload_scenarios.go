@@ -233,7 +233,7 @@ func disaggregatedInferenceAllocate(
 	startTime := time.Now()
 	schedulerconfig.EnableScheduler(ctx, testCtx)
 	schedulerReadyAt := time.Now()
-	endTime := waitForBatchToSchedule(ctx, testCtx, testQueue, batchLabels, expectedPods)
+	endTime, _ := waitForBatchToSchedule(ctx, testCtx, testQueue, batchLabels, expectedPods)
 	placement := validateInferencePlacement(ctx, testCtx, testQueue, batchLabels, deployments)
 
 	details := map[string]interface{}{
@@ -258,7 +258,7 @@ func disaggregatedInferenceReclaim(
 	victimsBefore, victimGPUsBefore := scheduledBatchResources(ctx, testCtx, victimQueue, victimBatchLabels)
 	startTime := time.Now()
 	batchLabels := createInferenceDeployments(ctx, testCtx, reclaimQueue, 1, topologyName)
-	endTime := waitForBatchToSchedule(ctx, testCtx, reclaimQueue, batchLabels, inferencePodsPerDeployment())
+	endTime, _ := waitForBatchToSchedule(ctx, testCtx, reclaimQueue, batchLabels, inferencePodsPerDeployment())
 	placement := validateInferencePlacement(ctx, testCtx, reclaimQueue, batchLabels, 1)
 	victimsAfter, victimGPUsAfter := scheduledBatchResources(ctx, testCtx, victimQueue, victimBatchLabels)
 
@@ -345,7 +345,7 @@ func elasticJobReclaim(
 	}
 	wg.Wait()
 	Expect(creationError).NotTo(HaveOccurred(), "Failed to create elastic reclaimers")
-	endTime := waitForBatchToSchedule(ctx, testCtx, reclaimQueue, batchLabels, reclaimerPods)
+	endTime, _ := waitForBatchToSchedule(ctx, testCtx, reclaimQueue, batchLabels, reclaimerPods)
 	waitForElasticVictimState(ctx, testCtx, victimNamespace, victim, victimMinMember)
 
 	// The measured PodGroups are the reclaimers; the elastic victim lives in another queue.
@@ -429,7 +429,6 @@ func heroJobReclaim(
 ) {
 	victimsBefore := countScheduledQueuePods(ctx, testCtx, victimQueue)
 	batchLabels := map[string]string{distributedJobBatchLabel: utils.GenerateRandomK8sName(10)}
-	startTime := time.Now()
 	_, err := submitDistributedJobForKwok(
 		ctx, testCtx, reclaimQueue, FullNodeGPURequirement, heroPods,
 		batchLabels, batchLabels, &v2alpha2.TopologyConstraint{
@@ -438,9 +437,13 @@ func heroJobReclaim(
 		},
 	)
 	Expect(err).NotTo(HaveOccurred())
-	endTime := waitForBatchToSchedule(ctx, testCtx, reclaimQueue, batchLabels, heroPods)
+	endTime, heroPodList := waitForBatchToSchedule(ctx, testCtx, reclaimQueue, batchLabels, heroPods)
 
-	heroPodList := listBatchPods(ctx, testCtx, reclaimQueue, batchLabels)
+	// The Job controller may still be processing the cluster fill. Start when KAI can
+	// first see a reclaim Pod, using the same batch as the final PodScheduled timestamp.
+	startTime, err := firstPodCreationTime(heroPodList)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(endTime).To(BeTemporally(">=", startTime))
 	zones, err := domainPathsForPods(heroPodList, listNodes(ctx, testCtx), []string{topologyZoneLabel})
 	Expect(err).NotTo(HaveOccurred())
 	Expect(zones).To(HaveLen(1), "hero pods must occupy one zone")
@@ -460,10 +463,27 @@ func heroJobReclaim(
 	})).To(Succeed())
 }
 
+func firstPodCreationTime(pods []v1.Pod) (time.Time, error) {
+	if len(pods) == 0 {
+		return time.Time{}, fmt.Errorf("cannot measure an empty Pod batch")
+	}
+	first := pods[0].CreationTimestamp.Time
+	for i := range pods {
+		created := pods[i].CreationTimestamp.Time
+		if created.IsZero() {
+			return time.Time{}, fmt.Errorf("pod %s has no creation timestamp", pods[i].Name)
+		}
+		if created.Before(first) {
+			first = created
+		}
+	}
+	return first, nil
+}
+
 func waitForBatchToSchedule(
 	ctx context.Context, testCtx *testcontext.TestContext, testQueue *v2.Queue,
 	batchLabels map[string]string, expectedPods int,
-) time.Time {
+) (time.Time, []v1.Pod) {
 	var podsList v1.PodList
 	Eventually(func(g Gomega) {
 		g.Expect(testCtx.ControllerClient.List(ctx, &podsList,
@@ -484,7 +504,7 @@ func waitForBatchToSchedule(
 			lastScheduledTime = scheduledTime
 		}
 	}
-	return lastScheduledTime
+	return lastScheduledTime, podsList.Items
 }
 
 func scheduledBatchResources(
