@@ -267,7 +267,7 @@ func TestTopologyPlugin_subsetNodesFn(t *testing.T) {
 		domainParent             map[DomainID]DomainID
 		domainLevel              map[DomainID]DomainLevel
 		expectedError            string
-		expectedJobFitError      string
+		expectedJobFitErrors     []string
 		expectedNodesFirstSubset map[string]bool
 	}{
 		{
@@ -545,7 +545,7 @@ func TestTopologyPlugin_subsetNodesFn(t *testing.T) {
 					},
 				}
 			},
-			expectedJobFitError: "Requested topology nonexistent-topology does not exist",
+			expectedJobFitErrors: []string{"Requested topology nonexistent-topology does not exist"},
 		},
 		{
 			name: "insufficient allocatable pods - no domains found",
@@ -604,7 +604,69 @@ func TestTopologyPlugin_subsetNodesFn(t *testing.T) {
 
 				return tree
 			},
-			expectedJobFitError: "topology test-topology, requirement zone couldn't be satisfied for job </test-job>: not enough resources in zone1 to allocate the job",
+			expectedJobFitErrors: []string{"topology test-topology, requirement zone couldn't be satisfied for job </test-job>: not enough resources in zone1 to allocate the job"},
+		},
+		{
+			name: "no zone fits the job - one fit error per zone",
+			job: &jobs_fake.TestJobBasic{
+				Name:                "test-job",
+				RequiredCPUsPerTask: 750,
+				RootSubGroupSet: subgroup_info.NewSubGroupSet(subgroup_info.RootSubGroupSetName,
+					&topology_info.TopologyConstraintInfo{
+						Topology:      "test-topology",
+						RequiredLevel: "zone",
+					},
+				),
+				Tasks: []*tasks_fake.TestTaskBasic{
+					{State: pod_status.Pending},
+					{State: pod_status.Pending},
+				},
+			},
+			nodes: map[string]nodes_fake.TestNodeBasic{
+				"node-1": {CPUMillis: 1000, MaxTaskNum: ptr.To(100), Labels: map[string]string{"zone": "zone1"}},
+				"node-2": {CPUMillis: 1000, MaxTaskNum: ptr.To(100), Labels: map[string]string{"zone": "zone2"}},
+			},
+			nodesToDomains: map[string]DomainID{
+				"node-1": "zone1",
+				"node-2": "zone2",
+			},
+			setupTopologyTree: func() *Info {
+				zone := func(id DomainID) *DomainInfo {
+					return &DomainInfo{
+						ID:                    id,
+						Level:                 "zone",
+						Nodes:                 map[string]*node_info.NodeInfo{},
+						IdleOrReleasingVector: resource_info.NewResource(1000, 0, 0).ToVector(testVectorMap),
+					}
+				}
+				zone1, zone2 := zone("zone1"), zone("zone2")
+				root := &DomainInfo{
+					ID:                    rootDomainId,
+					Level:                 rootLevel,
+					Nodes:                 map[string]*node_info.NodeInfo{},
+					IdleOrReleasingVector: resource_info.NewResource(2000, 0, 0).ToVector(testVectorMap),
+				}
+				root.AddChild(zone1)
+				root.AddChild(zone2)
+				return &Info{
+					Name:      "test-topology",
+					VectorMap: resource_info.NewResourceVectorMap(),
+					TopologyResource: &kaiv1alpha1.Topology{
+						Spec: kaiv1alpha1.TopologySpec{
+							Levels: []kaiv1alpha1.TopologyLevel{{NodeLabel: "zone"}},
+						},
+					},
+					DomainsByLevel: map[DomainLevel]LevelDomainInfos{
+						"zone":    {"zone1": zone1, "zone2": zone2},
+						rootLevel: {rootDomainId: root},
+					},
+				}
+			},
+			expectedJobFitErrors: []string{
+				"node-group zone1 can allocate only 1 of 2 required pods",
+				"node-group zone2 can allocate only 1 of 2 required pods",
+				"topology test-topology, requirement zone couldn't be satisfied for job </test-job>",
+			},
 		},
 		{
 			name: "successful allocation with mixed GPU tasks - usePodCountAccounting returns false",
@@ -845,14 +907,11 @@ func TestTopologyPlugin_subsetNodesFn(t *testing.T) {
 				return
 			}
 
-			if tt.expectedJobFitError != "" {
-				if len(job.JobFitErrors) == 0 {
-					t.Errorf("expected job fit error '%s', but got nil", tt.expectedJobFitError)
-				}
-				if job.JobFitErrors[0].Messages()[0] != tt.expectedJobFitError {
-					t.Errorf("expected job fit error '%s', but got '%s'", tt.expectedJobFitError, job.JobFitErrors[0].Messages()[0])
-				}
+			var jobFitErrors []string
+			for _, fitError := range job.JobFitErrors {
+				jobFitErrors = append(jobFitErrors, fitError.Messages()...)
 			}
+			assert.ElementsMatch(t, tt.expectedJobFitErrors, jobFitErrors)
 
 			if err != nil {
 				t.Errorf("unexpected error: %v", err)
@@ -2600,6 +2659,35 @@ func TestCalculateRelevantDomainLevelsSearchBoundary(t *testing.T) {
 			}
 			assert.NoError(t, err)
 			assert.Equal(t, tc.want, levels)
+		})
+	}
+}
+
+func TestJobFitsDomain(t *testing.T) {
+	tests := []struct {
+		name            string
+		allocatablePods int
+		idleMilliCPU    float64
+		tasksMilliCPU   float64
+		tasksCount      int
+		want            bool
+	}{
+		{name: "pod count fits", allocatablePods: 2, tasksCount: 2, want: true},
+		{name: "pod count too small", allocatablePods: 1, tasksCount: 2, want: false},
+		{name: "pod count ignores resources", allocatablePods: 2, idleMilliCPU: 0, tasksMilliCPU: 4000, tasksCount: 2, want: true},
+		{name: "resources fit", allocatablePods: allocatablePodsNotSet, idleMilliCPU: 2000, tasksMilliCPU: 1500, tasksCount: 2, want: true},
+		{name: "resources fit exactly", allocatablePods: allocatablePodsNotSet, idleMilliCPU: 2000, tasksMilliCPU: 2000, tasksCount: 2, want: true},
+		{name: "resources too small", allocatablePods: allocatablePodsNotSet, idleMilliCPU: 2000, tasksMilliCPU: 2500, tasksCount: 2, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			domain := &DomainInfo{
+				ID:                    "zone1",
+				AllocatablePods:       tt.allocatablePods,
+				IdleOrReleasingVector: resource_info.NewResource(tt.idleMilliCPU, 0, 0).ToVector(testVectorMap),
+			}
+			tasksResources := resource_info.NewResource(tt.tasksMilliCPU, 0, 0).ToVector(testVectorMap)
+			assert.Equal(t, tt.want, jobFitsDomain(tasksResources, tt.tasksCount, domain, testVectorMap, nil))
 		})
 	}
 }
