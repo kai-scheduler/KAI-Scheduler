@@ -1,0 +1,6 @@
+kind: Fixed
+body: Operator no longer stops reconciling when the VPA CRD is installed after it starts
+time: 2026-12-22T16:33:48.000000Z
+custom:
+    Author: amitaekbote
+    Issue: "3109"

@@ -29,7 +29,9 @@ func vpaIndexer(object client.Object) []string {
 func registerVerticalPodAutoscalers() {
 	var vpaAvailable bool
 	collectable := &Collectable{
-		Collect: getCurrentVPAState,
+		Collect: func(ctx context.Context, runtimeClient client.Client, reconciler client.Object) (map[string]client.Object, error) {
+			return getCurrentVPAState(ctx, runtimeClient, reconciler, vpaAvailable)
+		},
 		InitWithManager: func(ctx context.Context, mgr manager.Manager) error {
 			err := mgr.GetFieldIndexer().IndexField(ctx, &vpav1.VerticalPodAutoscaler{}, CollectableOwnerKey, vpaIndexer)
 			if err != nil {
@@ -78,7 +80,9 @@ func VPAFieldInherit(current, desired client.Object) {
 	desiredVPA.Status = currentVPA.Status
 }
 
-func getCurrentVPAState(ctx context.Context, runtimeClient client.Client, reconciler client.Object) (map[string]client.Object, error) {
+func getCurrentVPAState(
+	ctx context.Context, runtimeClient client.Client, reconciler client.Object, ownerIndexed bool,
+) (map[string]client.Object, error) {
 	result := map[string]client.Object{}
 
 	hasVPACRD, err := common.CheckCRDsAvailable(ctx, runtimeClient, "verticalpodautoscalers.autoscaling.k8s.io")
@@ -92,11 +96,23 @@ func getCurrentVPAState(ctx context.Context, runtimeClient client.Client, reconc
 	vpas := &vpav1.VerticalPodAutoscalerList{}
 	reconcilerKey := getReconcilerKey(reconciler)
 
-	err = runtimeClient.List(ctx, vpas, client.MatchingFields{CollectableOwnerKey: reconcilerKey})
-	if err != nil {
-		return nil, err
+	// The owner index is registered only if the VPA CRD existed when the operator started.
+	if !ownerIndexed {
+		if err = runtimeClient.List(ctx, vpas); err != nil {
+			return nil, err
+		}
+		for _, vpa := range vpas.Items {
+			owner := metav1.GetControllerOf(&vpa)
+			if owner != nil && checkOwnerType(owner) && getOwnerKey(owner) == reconcilerKey {
+				result[GetKey(vpa.GroupVersionKind(), vpa.Namespace, vpa.Name)] = &vpa
+			}
+		}
+		return result, nil
 	}
 
+	if err = runtimeClient.List(ctx, vpas, client.MatchingFields{CollectableOwnerKey: reconcilerKey}); err != nil {
+		return nil, err
+	}
 	for _, vpa := range vpas.Items {
 		result[GetKey(vpa.GroupVersionKind(), vpa.Namespace, vpa.Name)] = &vpa
 	}
