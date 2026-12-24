@@ -149,6 +149,7 @@ func solveDeferredResize(ssn *framework.Session, actionBudget *solvers.ActionSea
 			getOrderedVictimsQueueOnNode(ssn, job, node.Name),
 			framework.Reclaim,
 			actionBudget,
+			false,
 		).SolveWithResult(ssn, job)
 		return statement, result
 	}
@@ -171,7 +172,8 @@ func (ra *reclaimAction) attemptToReclaimForSpecificJob(
 		ssn.ReclaimScenarioValidatorFn,
 		getOrderedVictimsQueue(ssn, reclaimer),
 		framework.Reclaim,
-		actionBudget)
+		actionBudget,
+		false)
 	return solver.SolveWithResult(ssn, reclaimer)
 }
 
