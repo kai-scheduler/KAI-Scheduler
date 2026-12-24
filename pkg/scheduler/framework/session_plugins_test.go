@@ -348,6 +348,18 @@ func TestVictimOrderFn_PreservesExistingJobOrderFnBehavior(t *testing.T) {
 	}
 }
 
+func TestAfterSessionOpenRunsOnceInRegistrationOrder(t *testing.T) {
+	ssn := &Session{}
+	var calls []string
+	ssn.AfterSessionOpen(func() { calls = append(calls, "first") })
+	ssn.AfterSessionOpen(func() { calls = append(calls, "second") })
+	assert.Empty(t, calls)
+
+	ssn.RunAfterSessionOpen()
+	ssn.RunAfterSessionOpen()
+	assert.Equal(t, []string{"first", "second"}, calls)
+}
+
 func TestCapacityFnsTryAllPlugins(t *testing.T) {
 	allow := &api.SchedulableResult{IsSchedulable: true}
 	reject := &api.SchedulableResult{IsSchedulable: false}
