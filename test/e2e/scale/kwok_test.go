@@ -195,9 +195,9 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 		})
 
 		AfterAll(func(ctx context.Context) {
-			Expect(testCtx.ControllerClient.Delete(ctx, &clusterTopology)).To(Succeed(), "Failed to delete cluster topology")
+			Expect(deleteObjectWithRetries(ctx, testCtx.ControllerClient, &clusterTopology)).To(Succeed(), "Failed to delete cluster topology")
 
-			Expect(testCtx.ControllerClient.DeleteAllOf(ctx, &kwok.NodePool{},
+			Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, &kwok.NodePool{},
 				runtimeClient.MatchingLabels{"test": "topology-e2e"})).
 				To(Succeed(), "Failed to delete topology node pools")
 
@@ -209,7 +209,9 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 				originalNodeCount += int(nodePool.Spec.NodeCount)
 				baseNodePool := nodePool.DeepCopy()
 				baseNodePool.Spec.NodeCount = 0
-				Expect(testCtx.ControllerClient.Patch(ctx, &nodePool, runtimeClient.MergeFrom(baseNodePool))).To(Succeed(), "Failed to restore node pool", "nodePool", nodePool.Name)
+				Expect(retryScaleWrite(ctx, func() error {
+					return testCtx.ControllerClient.Patch(ctx, &nodePool, runtimeClient.MergeFrom(baseNodePool))
+				})).To(Succeed(), "Failed to restore node pool %s", nodePool.Name)
 				wait.ForKWOKOperatorNodePool(ctx, testCtx.ControllerClient, nodePool.Name)
 			}
 			wait.ForAtLeastNNodes(ctx, testCtx.ControllerClient, map[string]string{"type": "kwok"}, originalNodeCount)
@@ -763,7 +765,9 @@ func patchQueueGPU(ctx context.Context, testCtx *testcontext.TestContext, queue 
 	if err != nil {
 		return err
 	}
-	return testCtx.ControllerClient.Patch(ctx, queue, runtimeClient.RawPatch(types.MergePatchType, patch))
+	return retryScaleWrite(ctx, func() error {
+		return testCtx.ControllerClient.Patch(ctx, queue, runtimeClient.RawPatch(types.MergePatchType, patch))
+	})
 }
 
 func updateFakeGPUOperatorGPUsPerNode(ctx context.Context, testCtx *testcontext.TestContext) {
