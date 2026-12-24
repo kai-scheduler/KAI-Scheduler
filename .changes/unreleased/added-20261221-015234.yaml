@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Raise unit-test coverage of the reflectjoborder plugin
+custom:
+  Author: "kaddynator"
+  Issue: "3020"
