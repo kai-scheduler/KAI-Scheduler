@@ -11,6 +11,7 @@ The snapshot plugin is a framework plugin that provides an HTTP endpoint to capt
 ### Features
 
 - Captures scheduler configuration and parameters
+- Records the capture time
 - Collects raw Kubernetes objects that the scheduler uses to perform its actions including:
   - Pods
   - Nodes
@@ -90,6 +91,7 @@ The snapshot is returned as a ZIP file containing a single JSON file (`snapshot.
   "schedulerParams": {
     // Scheduler parameters
   },
+  "captureTime": "2026-12-22T10:13:01.123456789Z", // When the raw objects were listed
   "rawObjects": {
     // Raw Kubernetes objects
   }
@@ -106,6 +108,16 @@ The snapshot tool is a command-line utility that can load and analyze snapshots 
 - Recreates the scheduler environment from a snapshot
 - Supports running scheduler actions on the snapshot data
 - Provides detailed logging of operations
+
+### Time-Based Decisions
+
+The stuck-in-releasing threshold, min runtime, preemption delay and staleness grace period compare object timestamps with
+the current time. In the tool, time stands still at the snapshot's `captureTime`: object timestamps are compared with it,
+and the allocations and evictions of the replay are recorded at it. These decisions therefore do not depend on when the
+snapshot is replayed, or on the clock of the machine that replays it.
+
+Snapshots from schedulers that did not record `captureTime` yet are compared with the time of the replay. To replay such a
+snapshot as of its capture, add the field to its `snapshot.json`.
 
 ### Usage
 
@@ -135,7 +147,7 @@ snapshot-tool --filename snapshot.zip --verbosity 5
 The snapshot plugin (`pkg/scheduler/plugins/snapshot/snapshot.go`) implements the following key components:
 
 1. `RawKubernetesObjects`: Structure containing all captured Kubernetes objects
-2. `Snapshot`: Main structure containing configuration, parameters, and raw objects
+2. `Snapshot`: Main structure containing configuration, parameters, capture time, and raw objects
 3. `snapshotPlugin`: Plugin implementation with HTTP endpoint handler
 
 ### Snapshot Tool

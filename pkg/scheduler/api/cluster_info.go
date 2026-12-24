@@ -21,6 +21,7 @@ package api
 
 import (
 	"fmt"
+	"time"
 
 	v1 "k8s.io/api/core/v1"
 
@@ -42,6 +43,12 @@ import (
 
 // ClusterInfo is a snapshot of cluster by cache.
 type ClusterInfo struct {
+	// SnapshotTime is the time the snapshot was taken. Scheduling rules compare object timestamps with it instead of
+	// the wall clock, so a session sees one point in time and a replay sees the time of the capture.
+	SnapshotTime time.Time
+	// FixedTime is set when a snapshot is replayed as of its capture time. Time then stands still at SnapshotTime.
+	FixedTime bool
+
 	Pods                       []*v1.Pod
 	PodGroupInfos              map[common_info.PodGroupID]*podgroup_info.PodGroupInfo
 	Nodes                      map[string]*node_info.NodeInfo
@@ -85,6 +92,16 @@ func NewClusterInfo() *ClusterInfo {
 		ConfigMaps:         make(map[common_info.ConfigMapID]*configmap_info.ConfigMapInfo),
 		Topologies:         []*kaiv1alpha1.Topology{},
 	}
+}
+
+// EventTime returns the time to record for an event of the session, such as an allocation or an eviction. It is the
+// current time, unless the time is fixed: the local clock can be behind the capture that is replayed, and a job started
+// in the session would look like one that has been running for a while.
+func (ci *ClusterInfo) EventTime() time.Time {
+	if ci.FixedTime {
+		return ci.SnapshotTime
+	}
+	return time.Now()
 }
 
 func (ci ClusterInfo) String() string {

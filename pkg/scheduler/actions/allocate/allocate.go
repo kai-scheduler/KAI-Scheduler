@@ -67,7 +67,7 @@ func (alloc *allocateAction) Execute(ssn *framework.Session) {
 				if job.LastStartTimestamp == nil {
 					observeTimeToFirstAllocation(ssn, job)
 				}
-				setLastStartTimestamp(job)
+				setLastStartTimestamp(ssn, job)
 			}
 			if err == nil && podgroup_info.HasTasksToAllocate(job, podgroup_info.RealTaskAllocation) {
 				jobsOrderByQueues.PushJob(job)
@@ -124,7 +124,7 @@ func observeTimeToFirstAllocation(ssn *framework.Session, job *podgroup_info.Pod
 		time.Since(job.CreationTimestamp.Time))
 }
 
-func setLastStartTimestamp(job *podgroup_info.PodGroupInfo) {
-	timeNow := time.Now()
+func setLastStartTimestamp(ssn *framework.Session, job *podgroup_info.PodGroupInfo) {
+	timeNow := ssn.ClusterInfo.EventTime()
 	job.LastStartTimestamp = &timeNow
 }

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
@@ -40,6 +41,20 @@ const (
 	NodePoolLabelKey   = "test-key"
 	NodePoolLabelValue = "test-value"
 )
+
+// timedCache is its own data lister. It records when the pods are listed, the first objects of a snapshot.
+type timedCache struct {
+	cache.Cache
+	data_lister.DataLister
+	listingTime time.Time
+}
+
+func (c *timedCache) GetDataLister() data_lister.DataLister { return c }
+
+func (c *timedCache) ListPods() ([]*v1.Pod, error) {
+	c.listingTime = time.Now()
+	return c.DataLister.ListPods()
+}
 
 func TestSnapshotPlugin(t *testing.T) {
 	fakeKubeClient := fake.NewSimpleClientset()
@@ -210,10 +225,11 @@ func TestSnapshotPlugin(t *testing.T) {
 		return true, nil, errors.New("metrics.k8s.io/v1beta1: the server is currently unable to handle the request")
 	})
 
+	sessionCache := &timedCache{Cache: schedulerCache, DataLister: schedulerCache.GetDataLister()}
 	session := &framework.Session{
 		Config:          schedulerConfig,
 		SchedulerParams: schedulerParams,
-		Cache:           schedulerCache,
+		Cache:           sessionCache,
 	}
 
 	plugin := New(nil)
@@ -222,6 +238,7 @@ func TestSnapshotPlugin(t *testing.T) {
 	req := httptest.NewRequest("GET", "/get-snapshot", nil)
 	w := httptest.NewRecorder()
 
+	requestTime := time.Now()
 	plugin.(*snapshotPlugin).serveSnapshot(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
@@ -252,6 +269,8 @@ func TestSnapshotPlugin(t *testing.T) {
 	assert.Equal(t, schedulerParams.SchedulerName, snapshot.SchedulerParams.SchedulerName)
 	assert.Equal(t, schedulerParams.PartitionParams.NodePoolLabelKey, snapshot.SchedulerParams.PartitionParams.NodePoolLabelKey)
 	assert.Equal(t, schedulerParams.PartitionParams.NodePoolLabelValue, snapshot.SchedulerParams.PartitionParams.NodePoolLabelValue)
+
+	assert.WithinRange(t, snapshot.CaptureTime, requestTime, sessionCache.listingTime)
 
 	assert.NotNil(t, snapshot.RawObjects)
 	if assert.Len(t, snapshot.RawObjects.ConfigMaps, 1) {

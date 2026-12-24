@@ -493,7 +493,7 @@ func TestSnapshotNodes(t *testing.T) {
 			if err != nil {
 				assert.FailNow(t, fmt.Sprintf("SnapshotNode got error in test %s", t.Name()), err)
 			}
-			pods, err := clusterInfo.addTasksToNodes(allPods, existingPods, nodes, nil, nil, vectorMap)
+			pods, err := clusterInfo.addTasksToNodes(allPods, existingPods, nodes, nil, nil, vectorMap, time.Now())
 
 			assert.Equal(t, len(test.resultNodes), len(nodes))
 			assert.Equal(t, test.resultPodsLen, len(pods))
@@ -1307,7 +1307,7 @@ func TestSnapshotPodGroups(t *testing.T) {
 		existingPods := map[common_info.PodID]*pod_info.PodInfo{}
 		podGroups, err := clusterInfo.snapshotPodGroups(
 			map[common_info.QueueID]*queue_info.QueueInfo{"queue-0": predefinedQueue},
-			existingPods, resource_info.NewResourceVectorMap())
+			existingPods, resource_info.NewResourceVectorMap(), time.Now())
 		if err != nil {
 			assert.FailNow(t, fmt.Sprintf("SnapshotNode got error in test %v", name), err)
 		}
@@ -1383,6 +1383,7 @@ func TestSnapshotPodGroupsWithSameNameInDifferentNamespaces(t *testing.T) {
 		map[common_info.QueueID]*queue_info.QueueInfo{"queue-0": {Name: "queue-0"}},
 		map[common_info.PodID]*pod_info.PodInfo{},
 		resource_info.NewResourceVectorMap(),
+		time.Now(),
 	)
 	assert.NoError(t, err)
 	assert.Len(t, result, len(namespaces))
@@ -1508,7 +1509,7 @@ func TestSnapshotPodGroups_QueueDoesNotExist_AddsJobFitError(t *testing.T) {
 	existingPods := map[common_info.PodID]*pod_info.PodInfo{}
 	podGroups, err := clusterInfo.snapshotPodGroups(
 		map[common_info.QueueID]*queue_info.QueueInfo{"queue-0": predefinedQueue},
-		existingPods, resource_info.NewResourceVectorMap())
+		existingPods, resource_info.NewResourceVectorMap(), time.Now())
 
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(podGroups), "Expected 1 podgroup even with missing queue")
@@ -2461,7 +2462,7 @@ func TestNewClusterInfoErrorPartitionSelector(t *testing.T) {
 		NodePoolLabelKey:   "@!A",
 		NodePoolLabelValue: "!@#",
 	}
-	_, err := New(informerFactory, kubeAiSchedulerInformerFactory, nil, nil, params, false, clusterPodAffinityInfo, false, true, nil, 0)
+	_, err := New(informerFactory, kubeAiSchedulerInformerFactory, nil, nil, params, false, clusterPodAffinityInfo, false, true, nil, 0, time.Time{})
 
 	assert.NotNil(t, err)
 }
@@ -2492,7 +2493,7 @@ func TestNewClusterInfoAddIndexerFails(t *testing.T) {
 	clusterPodAffinityInfo.EXPECT().AddNode(gomock.Any(), gomock.Any()).AnyTimes()
 
 	_, err = New(informerFactory, kubeAiSchedulerInformerFactory, nil, nil, nil, false,
-		clusterPodAffinityInfo, false, true, nil, 0)
+		clusterPodAffinityInfo, false, true, nil, 0, time.Time{})
 	assert.NotNil(t, err, "Expected error for conflicting indexers")
 }
 
@@ -2530,7 +2531,7 @@ func newClusterInfoTestsInner(t *testing.T, kubeObjects, kaiSchedulerObjects []r
 	usageLister := usagedb.NewUsageLister(&fakeUsageClient, ptr.To(10*time.Microsecond), ptr.To(10*time.Second), ptr.To(10*time.Second))
 
 	clusterInfo, _ := New(informerFactory, kubeAiSchedulerInformerFactory, nil, usageLister, nodePoolParams, false,
-		clusterPodAffinityInfo, true, fullHierarchyFairness, nil, 0)
+		clusterPodAffinityInfo, true, fullHierarchyFairness, nil, 0, time.Time{})
 
 	stopCh := context.Background().Done()
 	informerFactory.Start(stopCh)
@@ -2545,6 +2546,21 @@ func newClusterInfoTestsInner(t *testing.T, kubeObjects, kaiSchedulerObjects []r
 
 func newFakeClients(kubernetesObjects, kaiSchedulerObjects []runtime.Object) (kubernetes.Interface, kubeAiSchedulerClient.Interface) {
 	return fake.NewSimpleClientset(kubernetesObjects...), kubeAiSchedulerClientFake.NewSimpleClientset(kaiSchedulerObjects...)
+}
+
+// A scheduler keeps its cache, and takes a snapshot from it for every session.
+func TestSnapshotTimeDefaultsToCurrentTime(t *testing.T) {
+	clusterInfo := newClusterInfoTests(t, clusterInfoTestParams{})
+
+	for range 2 {
+		start := time.Now()
+		snapshot, err := clusterInfo.Snapshot()
+		assert.NoError(t, err)
+		end := time.Now()
+
+		assert.WithinRange(t, snapshot.SnapshotTime, start, end)
+		assert.WithinRange(t, snapshot.EventTime(), end, time.Now(), "an event happens after the snapshot")
+	}
 }
 
 func TestSnapshotPodsInPartition(t *testing.T) {

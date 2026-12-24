@@ -87,6 +87,7 @@ var _ = Describe("MinRuntime Plugin", func() {
 		// Initialize the plugin
 		plugin = &minruntimePlugin{
 			queues:                   queues,
+			snapshotTime:             time.Now(),
 			defaultPreemptMinRuntime: defaultPreemptDuration,
 			defaultReclaimMinRuntime: defaultReclaimDuration,
 			reclaimResolveMethod:     resolveMethodLCA,
@@ -104,8 +105,11 @@ var _ = Describe("MinRuntime Plugin", func() {
 				arguments[defaultConsolidationMinRuntimeConfig] = consolidationRuntime
 			}
 			plugin := New(arguments)
+			// By the current time, every job here has run for long enough.
+			snapshotTime := time.Now().Add(-2 * time.Hour)
 			ssn := &framework.Session{ClusterInfo: &api.ClusterInfo{
-				Queues: map[common_info.QueueID]*queue_info.QueueInfo{"queue": {UID: "queue"}},
+				SnapshotTime: snapshotTime,
+				Queues:       map[common_info.QueueID]*queue_info.QueueInfo{"queue": {UID: "queue"}},
 			}}
 			plugin.OnSessionOpen(ssn)
 			defer plugin.OnSessionClose(ssn)
@@ -113,7 +117,7 @@ var _ = Describe("MinRuntime Plugin", func() {
 			pendingJob := createPodGroup("pending", "queue", nil, 1, 1)
 			var start *time.Time
 			if startAge != nil {
-				timestamp := time.Now().Add(-*startAge)
+				timestamp := snapshotTime.Add(-*startAge)
 				start = &timestamp
 			}
 			victim := createPodGroup("victim", "queue", start, minAvailable, podsCount)
@@ -138,7 +142,7 @@ var _ = Describe("MinRuntime Plugin", func() {
 				"leaf":    {UID: "leaf", ParentQueue: "parent", ConsolidationMinRuntime: leafRuntime},
 				"pending": {UID: "pending", ConsolidationMinRuntime: &metav1.Duration{Duration: time.Hour}},
 			}
-			ssn := &framework.Session{ClusterInfo: &api.ClusterInfo{Queues: queues}}
+			ssn := &framework.Session{ClusterInfo: &api.ClusterInfo{SnapshotTime: time.Now(), Queues: queues}}
 			plugin.OnSessionOpen(ssn)
 			defer plugin.OnSessionClose(ssn)
 			pendingJob := createPodGroup("pending", "pending", nil, 1, 1)
@@ -224,7 +228,8 @@ var _ = Describe("MinRuntime Plugin", func() {
 
 				// Create a victim job from prod-team2 queue that started recently
 				// Using prod-team2 with reclaim min runtime of 35s
-				now := time.Now()
+				now := time.Now().Add(-2 * time.Hour)
+				plugin.snapshotTime = now
 				recentStart := now.Add(-20 * time.Second) // Started 20 seconds ago
 				victim := createPodGroup("victim-job", "prod-team2", &recentStart, 1, 1)
 

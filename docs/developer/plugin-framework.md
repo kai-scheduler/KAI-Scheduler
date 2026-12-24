@@ -154,6 +154,7 @@ These callbacks can be used by plugins to maintain their state and enforce polic
 
 1. Keep scoring functions lightweight and efficient as they're called very frequently during scheduling simulations.
 2. Where possible, initiate state and perform pre-calculations in `OnSessionOpen`, as it's only called once per cycle.
+3. Compare object timestamps with `ssn.ClusterInfo.SnapshotTime` instead of the current time, so that replaying a [snapshot](../plugins/snapshot.md) later does not change the decision. For the same reason, take a timestamp that is recorded during the session from `ssn.ClusterInfo.EventTime()`.
 
 ## Example Plugin: Spot Instance Management
 

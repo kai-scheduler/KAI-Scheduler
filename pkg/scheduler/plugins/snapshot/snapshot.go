@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	nrtv1alpha2 "github.com/k8stopologyawareschedwg/noderesourcetopology-api/pkg/apis/topology/v1alpha2"
 	v1 "k8s.io/api/core/v1"
@@ -64,6 +65,7 @@ type DiscoverySnapshot struct {
 type Snapshot struct {
 	Config          *conf.SchedulerConfiguration `json:"config"`
 	SchedulerParams *conf.SchedulerParams        `json:"schedulerParams"`
+	CaptureTime     time.Time                    `json:"captureTime,omitzero"` // When RawObjects were listed. Zero in older snapshots.
 	RawObjects      *RawKubernetesObjects        `json:"rawObjects"`
 	Discovery       *DiscoverySnapshot           `json:"discovery,omitempty"`
 }
@@ -99,6 +101,7 @@ func (sp *snapshotPlugin) OnSessionOpen(ssn *framework.Session) {
 func (sp *snapshotPlugin) OnSessionClose(ssn *framework.Session) {}
 
 func (sp *snapshotPlugin) serveSnapshot(writer http.ResponseWriter, request *http.Request) {
+	captureTime := time.Now().UTC()
 	rawObjects, err := sp.listRawObjects()
 	if err != nil {
 		log.InfraLogger.Errorf("Error listing snapshot objects: %v", err)
@@ -122,12 +125,14 @@ func (sp *snapshotPlugin) serveSnapshot(writer http.ResponseWriter, request *htt
 		return
 	}
 
-	if err := sp.writeSnapshot(request.Context(), jsonWriter, rawObjects); err != nil {
+	if err := sp.writeSnapshot(request.Context(), jsonWriter, captureTime, rawObjects); err != nil {
 		log.InfraLogger.Errorf("Error writing snapshot: %v", err)
 	}
 }
 
-func (sp *snapshotPlugin) writeSnapshot(ctx context.Context, writer io.Writer, rawObjects jsonFieldWriter) error {
+func (sp *snapshotPlugin) writeSnapshot(
+	ctx context.Context, writer io.Writer, captureTime time.Time, rawObjects jsonFieldWriter,
+) error {
 	stream := newJSONStream(writer)
 
 	return stream.writeObject(func(object *jsonObjectWriter) error {
@@ -135,6 +140,7 @@ func (sp *snapshotPlugin) writeSnapshot(ctx context.Context, writer io.Writer, r
 			object,
 			valueField("config", sp.config),
 			valueField("schedulerParams", &sp.session.SchedulerParams),
+			valueField("captureTime", captureTime),
 			rawObjects,
 			streamedField("discovery", func(stream *jsonStream) error {
 				return sp.writeDiscoverySnapshot(ctx, stream)
