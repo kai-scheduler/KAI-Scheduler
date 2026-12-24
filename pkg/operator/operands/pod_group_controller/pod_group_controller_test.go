@@ -12,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -58,6 +59,66 @@ var _ = Describe("PodGrouper", func() {
 				Expect(deployment.Name).To(Equal(defaultResourceName))
 				Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(ContainElements(
 					"--qps", "20", "--burst", "100",
+				))
+			})
+
+			It("binds the webhook listener and container port to the default TargetPort", func(ctx context.Context) {
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				deployment := *deploymentT
+				Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(ContainElements(
+					"--webhook-addr", "9443",
+				))
+				Expect(deployment.Spec.Template.Spec.Containers[0].Ports).To(ContainElement(
+					corev1.ContainerPort{Name: "webhook", ContainerPort: 9443},
+				))
+
+				serviceT := test_utils.FindTypeInObjects[*corev1.Service](objects)
+				Expect(serviceT).NotTo(BeNil())
+				Expect((*serviceT).Spec.Ports).To(ContainElement(
+					corev1.ServicePort{
+						Name:       "webhook",
+						Port:       443,
+						Protocol:   corev1.ProtocolTCP,
+						TargetPort: intstr.FromInt(9443),
+					},
+				))
+			})
+
+			It("binds the webhook listener and container port to a custom TargetPort", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.ControllerService.Webhook.TargetPort = ptr.To(10443)
+
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				deployment := *deploymentT
+				Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(ContainElements(
+					"--webhook-addr", "10443",
+				))
+				Expect(deployment.Spec.Template.Spec.Containers[0].Ports).To(ContainElement(
+					corev1.ContainerPort{Name: "webhook", ContainerPort: 10443},
+				))
+
+				serviceT := test_utils.FindTypeInObjects[*corev1.Service](objects)
+				Expect(serviceT).NotTo(BeNil())
+				Expect((*serviceT).Spec.Ports[0].TargetPort.IntVal).To(Equal(int32(10443)))
+			})
+
+			It("uses a fixed webhook container port name even when the Service port name is longer than 15 characters", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.ControllerService.Webhook.Name = ptr.To("podgroup-webhook")
+
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				Expect((*deploymentT).Spec.Template.Spec.Containers[0].Ports).To(ContainElement(
+					corev1.ContainerPort{Name: "webhook", ContainerPort: 9443},
 				))
 			})
 

@@ -20,6 +20,7 @@ type Options struct {
 	LogLevel                     int
 	SchedulerName                string
 	EnablePodGroupWebhook        bool
+	WebhookPort                  int
 }
 
 func InitOptions(fs *flag.FlagSet) *Options {
@@ -49,6 +50,8 @@ func InitOptions(fs *flag.FlagSet) *Options {
 		"The name of the scheduler used to schedule pod groups")
 	fs.BoolVar(&options.EnablePodGroupWebhook, "enable-podgroup-webhook", true,
 		"Enable podgroup webhook")
+	fs.IntVar(&options.WebhookPort, "webhook-addr", 9443,
+		"The port the webhook binds to.")
 
 	return options
 }

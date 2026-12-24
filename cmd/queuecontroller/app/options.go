@@ -22,6 +22,7 @@ type Options struct {
 
 	MetricsAddress                 string
 	MetricsNamespace               string
+	WebhookPort                    int
 	QueueLabelToMetricLabel        kaiflags.StringMapFlag
 	QueueLabelToDefaultMetricValue kaiflags.StringMapFlag
 
@@ -38,6 +39,7 @@ func InitOptions(fs *flag.FlagSet) *Options {
 	fs.BoolVar(&o.SkipControllerNameValidation, "skip-controller-name-validation", false, "Skip controller name validation.")
 	fs.BoolVar(&o.EnableQuotaValidation, "enable-quota-validation", false, "Enable validation warnings for queue quota relationships (opt-in).")
 	fs.StringVar(&o.MetricsAddress, "metrics-listen-address", defaultMetricsAddress, "The address the metrics endpoint binds to.")
+	fs.IntVar(&o.WebhookPort, "webhook-addr", 9443, "The port the webhook binds to.")
 	fs.StringVar(&o.MetricsNamespace, "metrics-namespace", constants.DefaultMetricsNamespace, "Metrics namespace.")
 	fs.Var(&o.QueueLabelToMetricLabel, "queue-label-to-metric-label", "Map of queue label keys to metric label keys, e.g. 'foo=bar,baz=qux'.")
 	fs.Var(&o.QueueLabelToDefaultMetricValue, "queue-label-to-default-metric-value", "Map of queue label keys to default metric values, in case the label doesn't exist on the queue, e.g. 'foo=1,baz=0'.")
