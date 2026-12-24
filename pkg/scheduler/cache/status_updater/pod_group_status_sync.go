@@ -4,6 +4,7 @@
 package status_updater
 
 import (
+	"reflect"
 	"slices"
 	"strconv"
 
@@ -83,6 +84,7 @@ func (su *defaultStatusUpdater) cleanUpdatesForNonSeenPodGroups(usedKeys map[upd
 }
 
 func (su *defaultStatusUpdater) syncPodGroup(inFlightPodGroup, snapshotPodGroup *enginev2alpha2.PodGroup) podGroupStatusSyncResult {
+
 	staleTimeStampUpdated := false
 	if snapshotPodGroup.Annotations[commonconstants.StalePodgroupTimeStamp] == inFlightPodGroup.Annotations[commonconstants.StalePodgroupTimeStamp] {
 		staleTimeStampUpdated = true
@@ -96,15 +98,37 @@ func (su *defaultStatusUpdater) syncPodGroup(inFlightPodGroup, snapshotPodGroup 
 		syncAnnotation(snapshotPodGroup, inFlightPodGroup, commonconstants.LastStartTimeStamp)
 	}
 
-	statusComparison := compareSchedulingConditions(inFlightPodGroup, snapshotPodGroup)
-
-	if statusComparison == equalStatuses || statusComparison == snapshotStatusIsOlder {
-		snapshotPodGroup.Status.SchedulingConditions = inFlightPodGroup.Status.SchedulingConditions
+	var statusComparison podGroupStatusSyncResult
+	if su.podGroupStatusSSA {
+		statusComparison = su.syncNodePoolStatus(inFlightPodGroup, snapshotPodGroup)
+	} else {
+		statusComparison = compareSchedulingConditions(inFlightPodGroup, snapshotPodGroup)
+		if statusComparison == equalStatuses || statusComparison == snapshotStatusIsOlder {
+			snapshotPodGroup.Status.SchedulingConditions = inFlightPodGroup.Status.SchedulingConditions
+		}
 	}
 	if statusComparison == equalStatuses && (!lastStartTimestampUpdated || !staleTimeStampUpdated) {
 		statusComparison = snapshotStatusIsOlder
 	}
+	return statusComparison
+}
 
+func (su *defaultStatusUpdater) syncNodePoolStatus(inFlightPodGroup, snapshotPodGroup *enginev2alpha2.PodGroup) podGroupStatusSyncResult {
+	nodePool := utils.GetNodePoolNameFromLabels(inFlightPodGroup.Labels, su.nodePoolLabelKey)
+	statusComparison := compareNodePoolSchedulingConditions(inFlightPodGroup, snapshotPodGroup, nodePool)
+
+	if statusComparison == equalStatuses || statusComparison == snapshotStatusIsOlder {
+		removeNodePoolSchedulingCondition(snapshotPodGroup, nodePool)
+		if condition := conditionForNodePool(inFlightPodGroup, nodePool); condition != nil {
+			snapshotPodGroup.Status.SchedulingConditions = append(snapshotPodGroup.Status.SchedulingConditions, *condition.DeepCopy())
+		}
+		if inFlightPodGroup.Status.SchedulingState != nil {
+			if !reflect.DeepEqual(inFlightPodGroup.Status.SchedulingState, snapshotPodGroup.Status.SchedulingState) {
+				statusComparison = snapshotStatusIsOlder
+			}
+			snapshotPodGroup.Status.SchedulingState = inFlightPodGroup.Status.SchedulingState.DeepCopy()
+		}
+	}
 	return statusComparison
 }
 
@@ -122,9 +146,24 @@ func syncAnnotation(snapshotPodGroup, inFlightPodGroup *enginev2alpha2.PodGroup,
 	snapshotPodGroup.Annotations[key] = value
 }
 
+func compareNodePoolSchedulingConditions(inFlightPodGroup, snapshotPodGroup *enginev2alpha2.PodGroup, nodePool string) podGroupStatusSyncResult {
+	lastSchedulingCondition := conditionForNodePool(inFlightPodGroup, nodePool)
+	currentLastSchedulingCondition := conditionForNodePool(snapshotPodGroup, nodePool)
+
+	if lastSchedulingCondition == nil && currentLastSchedulingCondition != nil {
+		return snapshotStatusIsOlder
+	}
+	return compareConditionVersions(lastSchedulingCondition, currentLastSchedulingCondition)
+}
+
 func compareSchedulingConditions(inFlightPodGroup, snapshotPodGroup *enginev2alpha2.PodGroup) podGroupStatusSyncResult {
 	lastSchedulingCondition := utils.GetLastSchedulingCondition(inFlightPodGroup)
 	currentLastSchedulingCondition := utils.GetLastSchedulingCondition(snapshotPodGroup)
+
+	return compareConditionVersions(lastSchedulingCondition, currentLastSchedulingCondition)
+}
+
+func compareConditionVersions(lastSchedulingCondition, currentLastSchedulingCondition *enginev2alpha2.SchedulingCondition) podGroupStatusSyncResult {
 
 	if currentLastSchedulingCondition == nil && lastSchedulingCondition == nil {
 		return equalStatuses

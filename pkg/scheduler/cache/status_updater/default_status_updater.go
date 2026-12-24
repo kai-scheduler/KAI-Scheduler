@@ -12,14 +12,18 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	jsonpatch "github.com/evanphx/json-patch/v5"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/component-base/featuregate"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
@@ -36,8 +40,9 @@ import (
 )
 
 const (
-	podType      = "pod"
-	podGroupType = "podgroup"
+	podType           = "pod"
+	podGroupType      = "podgroup"
+	statusSubresource = "status"
 
 	// Eviction event annotations
 	evictionGangSize                    = "num-evicted-pods"
@@ -45,6 +50,15 @@ const (
 	evictorPodGroupNamespaceAnnotations = "evictor-pod-group-namespace"
 	evictorActionType                   = "evictor-action-type"
 )
+
+// PodGroupStatusSSA enables independent ownership of scheduler status fields.
+const PodGroupStatusSSA featuregate.Feature = "PodGroupStatusSSA"
+
+func init() {
+	utilruntime.Must(utilfeature.DefaultMutableFeatureGate.Add(map[featuregate.Feature]featuregate.FeatureSpec{
+		PodGroupStatusSSA: {Default: false, PreRelease: featuregate.Alpha},
+	}))
+}
 
 type updatePayloadKey string
 
@@ -75,6 +89,9 @@ type defaultStatusUpdater struct {
 	updateQueueOut    chan *updatePayload
 	updateQueueBuffer []*updatePayload
 
+	podGroupStatusSSA    bool
+	statusSchemaVerified atomic.Bool
+
 	inFlightPodGroups sync.Map
 	inFlightPods      sync.Map
 
@@ -97,6 +114,7 @@ func New(
 		recorder:          recorder,
 		detailedFitErrors: detailedFitErrors,
 		nodePoolLabelKey:  nodePoolLabelKey,
+		podGroupStatusSSA: utilfeature.DefaultFeatureGate.Enabled(PodGroupStatusSSA),
 
 		numberOfWorkers:   numberOfWorkers,
 		updateQueueIn:     make(chan *updatePayload),
@@ -268,7 +286,7 @@ func (su *defaultStatusUpdater) pushPodGroupUpdate(
 		return
 	}
 	var statusPatch []byte
-	if updateStatus {
+	if updateStatus && !su.podGroupStatusSSA {
 		var err error
 		if statusPatch, err = getPodGroupStatusPatch(job.PodGroup, oldStatus, su.nodePoolLabelKey); err != nil {
 			log.InfraLogger.Warningf("Failed to create status patch for podgroup %s/%s, using update instead: %v",
@@ -281,7 +299,7 @@ func (su *defaultStatusUpdater) pushPodGroupUpdate(
 			objectType: podGroupType,
 		},
 		&inflightUpdate{
-			object:       job.PodGroup,
+			object:       job.PodGroup.DeepCopy(),
 			patchData:    patchData,
 			updateStatus: updateStatus,
 			statusPatch:  statusPatch,
@@ -403,7 +421,7 @@ func (su *defaultStatusUpdater) updatePodCondition(pod *v1.Pod, condition *v1.Po
 			&inflightUpdate{
 				object:       pod,
 				patchData:    patchData,
-				subResources: []string{"status"},
+				subResources: []string{statusSubresource},
 			},
 		)
 	}
@@ -559,6 +577,9 @@ func (su *defaultStatusUpdater) updatePodGroupSchedulingCondition(
 			"Updating pod group scheduling condition for %s/%s to (%s,nodepool=%s)",
 			podGroup.Namespace, podGroup.Name, schedulingCondition.Type, schedulingCondition.NodePool)
 	})
+	if su.podGroupStatusSSA {
+		return setPodGroupSchedulingConditionSSA(podGroup, schedulingCondition)
+	}
 	return setPodGroupSchedulingCondition(podGroup, schedulingCondition)
 }
 
@@ -568,6 +589,9 @@ func (su *defaultStatusUpdater) clearPodGroupSchedulingCondition(job *podgroup_i
 	// task has a node assigned by the scheduler but is not yet bound.
 	if hasTasksAwaitingBind(job) {
 		return false
+	}
+	if su.podGroupStatusSSA {
+		return removeNodePoolSchedulingCondition(job.PodGroup, utils.GetNodePoolNameFromLabels(job.PodGroup.Labels, su.nodePoolLabelKey))
 	}
 	return removePodGroupSchedulingCondition(job.PodGroup)
 }
@@ -682,6 +706,21 @@ func setPodGroupSchedulingCondition(podGroup *enginev2alpha2.PodGroup, schedulin
 	return true
 }
 
+func setPodGroupSchedulingConditionSSA(podGroup *enginev2alpha2.PodGroup, schedulingCondition *enginev2alpha2.SchedulingCondition) bool {
+	lastSchedulingCondition := utils.GetLastSchedulingCondition(podGroup)
+
+	setTransitionID(podGroup, schedulingCondition, lastSchedulingCondition)
+
+	if !shouldUpdateConditionSSA(podGroup, schedulingCondition, lastSchedulingCondition) {
+		return false
+	}
+
+	// Deduplicate locally; SSA does not guarantee append order on the server.
+	// Consumers must select the latest condition by TransitionID, not list position.
+	squashAndAppendConditionsForNodepool(podGroup, schedulingCondition)
+	return true
+}
+
 func setTransitionID(podGroup *enginev2alpha2.PodGroup, schedulingCondition, lastSchedulingCondition *enginev2alpha2.SchedulingCondition) {
 	var lastTransitionID uint32 = 0
 	if lastSchedulingCondition != nil {
@@ -708,6 +747,20 @@ func shouldUpdateCondition(
 	// BC: older versions of pod group assigner rely on the most recent condition to be the last in the list.
 	// Only if ours is the last we can return false and not update the podgroup.
 	return currentSchedulingConditionIndex != len(podGroup.Status.SchedulingConditions)-1
+}
+
+func shouldUpdateConditionSSA(podGroup *enginev2alpha2.PodGroup, schedulingCondition, lastSchedulingCondition *enginev2alpha2.SchedulingCondition) bool {
+	if !equalSchedulingConditions(lastSchedulingCondition, schedulingCondition) ||
+		!reflect.DeepEqual(lastSchedulingCondition.Reasons, schedulingCondition.Reasons) {
+		return true
+	}
+	count := 0
+	for _, condition := range podGroup.Status.SchedulingConditions {
+		if condition.NodePool == schedulingCondition.NodePool {
+			count++
+		}
+	}
+	return count > 1
 }
 
 func equalSchedulingConditions(a, b *enginev2alpha2.SchedulingCondition) bool {
@@ -743,6 +796,16 @@ func removePodGroupSchedulingCondition(podGroup *enginev2alpha2.PodGroup) bool {
 		return false
 	}
 	podGroup.Status.SchedulingConditions = nil
+	return true
+}
+
+func removeNodePoolSchedulingCondition(podGroup *enginev2alpha2.PodGroup, nodePool string) bool {
+	index := utils.GetSchedulingConditionIndex(podGroup, nodePool)
+	if index < 0 {
+		return false
+	}
+	conditions := slices.Clone(podGroup.Status.SchedulingConditions)
+	podGroup.Status.SchedulingConditions = slices.DeleteFunc(conditions, func(condition enginev2alpha2.SchedulingCondition) bool { return condition.NodePool == nodePool })
 	return true
 }
 

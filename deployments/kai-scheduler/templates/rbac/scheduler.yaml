@@ -58,6 +58,14 @@ rules:
   - patch
   - update
 - apiGroups:
+  - apiextensions.k8s.io
+  resourceNames:
+  - podgroups.scheduling.run.ai
+  resources:
+  - customresourcedefinitions
+  verbs:
+  - get
+- apiGroups:
   - coordination.k8s.io
   resources:
   - leases
