@@ -5,6 +5,7 @@ package known_types
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -16,9 +17,7 @@ import (
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 )
 
-// A VPA CRD installed after the operator started leaves the owner index
-// unregistered; collecting VPAs must still work instead of failing every reconcile.
-func TestGetCurrentVPAStateWithoutOwnerIndex(t *testing.T) {
+func TestGetCurrentVPAState(t *testing.T) {
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{kaiv1.AddToScheme, vpav1.AddToScheme, apiextensionsv1.AddToScheme} {
 		if err := add(scheme); err != nil {
@@ -38,19 +37,25 @@ func TestGetCurrentVPAStateWithoutOwnerIndex(t *testing.T) {
 	other := &vpav1.VerticalPodAutoscaler{ObjectMeta: metav1.ObjectMeta{Name: "unrelated", Namespace: "default"}}
 	crd := &apiextensionsv1.CustomResourceDefinition{ObjectMeta: metav1.ObjectMeta{Name: "verticalpodautoscalers.autoscaling.k8s.io"}}
 
-	// No WithIndex for VPAs: the operator started before the CRD existed.
-	runtimeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(crd, config, owned, other).Build()
+	for _, ownerIndexed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("ownerIndexed=%v", ownerIndexed), func(t *testing.T) {
+			builder := fake.NewClientBuilder().WithScheme(scheme).WithObjects(crd, config, owned, other)
+			if ownerIndexed {
+				builder.WithIndex(&vpav1.VerticalPodAutoscaler{}, CollectableOwnerKey, vpaIndexer)
+			}
 
-	result, err := getCurrentVPAState(context.Background(), runtimeClient, config)
-	if err != nil {
-		t.Fatalf("getCurrentVPAState: %v", err)
-	}
-	if len(result) != 1 {
-		t.Fatalf("got %d VPAs, want only the one the Config owns: %v", len(result), result)
-	}
-	for _, obj := range result {
-		if obj.GetName() != "scheduler" {
-			t.Errorf("got VPA %s, want scheduler", obj.GetName())
-		}
+			result, err := getCurrentVPAState(context.Background(), builder.Build(), config, ownerIndexed)
+			if err != nil {
+				t.Fatalf("getCurrentVPAState: %v", err)
+			}
+			if len(result) != 1 {
+				t.Fatalf("got %d VPAs, want only the one the Config owns: %v", len(result), result)
+			}
+			for _, obj := range result {
+				if obj.GetName() != "scheduler" {
+					t.Errorf("got VPA %s, want scheduler", obj.GetName())
+				}
+			}
+		})
 	}
 }
