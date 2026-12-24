@@ -32,7 +32,8 @@ kubectl apply -f "${SCALE_DIR}/binder.yaml"
 
 kubectl delete stage pod-complete --ignore-not-found
 
-# Keep the scheduler at the baseline scale-test limits to isolate binder changes.
+# Allocation creates a BindRequest per pod. Match the binder's API limits
+# so a large batch does not stall at the scheduler's default 50 requests/s.
 kubectl patch schedulingshard default --type merge -p '{
   "spec": {"args": {
     "max-consolidation-preemptees": "0",
@@ -51,8 +52,8 @@ kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"admissi
 # Scheduler
 kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"scheduler":{"service":{"resources":{"requests":{"cpu":"3","memory":"7Gi"},"limits":{"cpu":"5","memory":"7Gi"}}}}}}'
 
-# The binder still writes to the Kubernetes API for each pod handed off over gRPC.
-kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"binder":{"service":{"resources":{"requests":{"cpu":"2","memory":"16Gi"},"limits":{"cpu":"4","memory":"16Gi"}},"k8sClientConfig":{"qps":1000,"burst":4000}}}}}'
+# Binder
+kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"binder":{"service":{"resources":{"requests":{"cpu":"2","memory":"16Gi"},"limits":{"cpu":"4","memory":"16Gi"}},"k8sClientConfig":{"qps":500,"burst":2000}}}}}'
 
 # pod group controller
 kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"podGroupController":{"service":{"resources":{"requests":{"cpu":"50m","memory":"8000Mi"},"limits":{"cpu":"200m","memory":"8000Mi"}}}}}}'
