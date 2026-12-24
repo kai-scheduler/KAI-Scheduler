@@ -7,11 +7,41 @@ import (
 	"testing"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/watch"
+	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/scale/topology"
 )
+
+func TestFillerJobsReady(t *testing.T) {
+	check := fillerJobsReady(2)
+	a := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "a"}}
+	b := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "b"}}
+	observe := func(eventType watch.EventType, job *batchv1.Job, want bool) {
+		t.Helper()
+		got, err := check(watch.Event{Type: eventType, Object: job})
+		if err != nil || got != want {
+			t.Fatalf("after %s for %s, ready = %t, err = %v, want %t", eventType, job.Name, got, err, want)
+		}
+	}
+	a.Status.Ready = ptr.To(int32(1))
+	observe(watch.Added, a, false)
+	observe(watch.Modified, a, false)
+	observe(watch.Added, b, false)
+	a.Status.Ready = ptr.To(int32(0))
+	observe(watch.Modified, a, false)
+	b.Status.Ready = ptr.To(int32(1))
+	observe(watch.Modified, b, false)
+	a.Status.Ready = ptr.To(int32(1))
+	observe(watch.Modified, a, true)
+	observe(watch.Deleted, b, false)
+	now := metav1.Now()
+	b.DeletionTimestamp = &now
+	observe(watch.Added, b, false)
+}
 
 func TestFirstPodCreationTime(t *testing.T) {
 	first := time.Unix(100, 0)

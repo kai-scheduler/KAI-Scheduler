@@ -276,10 +276,10 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 			}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
 
 			It("workload scale scenario: zone-constrained hero job reclaim", func(ctx context.Context) {
-				fillClusterWithJobs(ctx, testCtx, sanityTestQueue, true, totalNodes, SingleGPURequirement)
+				_, _, fillerJobs, _ := fillClusterWithJobs(ctx, testCtx, sanityTestQueue, true, totalNodes, SingleGPURequirement)
 				heroJobReclaim(
 					ctx, testCtx, sanityTestQueue, topologyReclaimQueue,
-					topologyConfig.nodesPerZone(), topologyName)
+					topologyConfig.nodesPerZone(), fillerJobs, topologyName)
 			}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
 		})
 	})
