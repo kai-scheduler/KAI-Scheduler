@@ -18,6 +18,7 @@ type Options struct {
 	Burst                        int
 	EnableLeaderElection         bool
 	MetricsAddr                  string
+	MetricsNamespace             string
 	ProbeAddr                    string
 	WebhookPort                  int
 	FakeGPUNodes                 bool
@@ -67,6 +68,9 @@ func InitOptions() *Options {
 	fs.StringVar(&options.MetricsAddr,
 		"metrics-bind-address", ":8080",
 		"The address the metric endpoint binds to.")
+	fs.StringVar(&options.MetricsNamespace,
+		"metrics-namespace", constants.DefaultMetricsNamespace,
+		"The namespace prefix of the admission metrics.")
 	fs.StringVar(&options.ProbeAddr,
 		"health-probe-bind-address", ":8081",
 		"The address the probe endpoint binds to.")
