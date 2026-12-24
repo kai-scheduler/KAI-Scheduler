@@ -13,6 +13,9 @@ import (
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 )
 
+// reconcileFailedReason is used when the reconcile loop returns an error; not yet in kai/v1 ConditionReason.
+const reconcileFailedReason = "reconcile_failed"
+
 type objectWithConditions interface {
 	client.Object
 	GetConditions() []metav1.Condition
@@ -56,7 +59,10 @@ func (r *StatusReconciler) hasReconcilingConditionForGeneration(object objectWit
 	return false
 }
 
-func (r *StatusReconciler) ReconcileStatus(ctx context.Context, object objectWithConditions) error {
+func (r *StatusReconciler) ReconcileStatus(ctx context.Context, object objectWithConditions, reconcileErr error) error {
+	if reconcileErr != nil {
+		return r.reconcileFailedStatus(ctx, object, reconcileErr)
+	}
 	if err := r.reconcileCondition(ctx, object, r.getDeployedCondition(ctx, object.GetGeneration())); err != nil {
 		return err
 	}
@@ -72,27 +78,86 @@ func (r *StatusReconciler) ReconcileStatus(ctx context.Context, object objectWit
 	return r.reconcileCondition(ctx, object, r.getReconcilingCondition(object.GetGeneration(), false))
 }
 
+func (r *StatusReconciler) reconcileFailedStatus(ctx context.Context, object objectWithConditions, reconcileErr error) error {
+	gen := object.GetGeneration()
+	msg := reconcileErr.Error()
+	now := metav1.Now()
+
+	// One patch so a mid-loop failure cannot leave Ready/Reconciling on the
+	// success path while Deployed/Available already reflect the error.
+	// Skip DependenciesFulfilled: ArgoCD treats False as Degraded (missing
+	// dependency), which is the wrong signal for a Deploy/Monitor error.
+	return r.reconcileConditions(ctx, object, []metav1.Condition{
+		{
+			Type:               string(kaiv1.ConditionTypeDeployed),
+			Status:             metav1.ConditionFalse,
+			Reason:             reconcileFailedReason,
+			Message:            msg,
+			ObservedGeneration: gen,
+			LastTransitionTime: now,
+		},
+		{
+			Type:               string(kaiv1.ConditionTypeAvailable),
+			Status:             metav1.ConditionFalse,
+			Reason:             reconcileFailedReason,
+			Message:            msg,
+			ObservedGeneration: gen,
+			LastTransitionTime: now,
+		},
+		{
+			Type:               string(kaiv1.ConditionTypeReady),
+			Status:             metav1.ConditionFalse,
+			Reason:             string(kaiv1.NotReady),
+			Message:            msg,
+			ObservedGeneration: gen,
+			LastTransitionTime: now,
+		},
+		{
+			Type:               string(kaiv1.ConditionTypeReconciling),
+			Status:             metav1.ConditionFalse,
+			Reason:             reconcileFailedReason,
+			Message:            msg,
+			ObservedGeneration: gen,
+			LastTransitionTime: now,
+		},
+	})
+}
+
 func (r *StatusReconciler) reconcileCondition(ctx context.Context, object objectWithConditions, condition metav1.Condition) error {
+	return r.reconcileConditions(ctx, object, []metav1.Condition{condition})
+}
+
+func (r *StatusReconciler) reconcileConditions(ctx context.Context, object objectWithConditions, conditions []metav1.Condition) error {
 	configToUpdate := object.DeepCopy()
 	patch := client.MergeFrom(configToUpdate.DeepCopy().GetInternalObject())
-	found := false
+	updatedConditions := append([]metav1.Condition(nil), configToUpdate.GetConditions()...)
+	changed := false
 
-	updatedConditions := configToUpdate.DeepCopy().GetConditions()
-	for index, existingCondition := range configToUpdate.GetConditions() {
-		if existingCondition.Type == condition.Type {
-			if existingCondition.ObservedGeneration == condition.ObservedGeneration &&
-				existingCondition.Status == condition.Status &&
-				existingCondition.Message == condition.Message {
-				return nil
+	for _, condition := range conditions {
+		found := false
+		for index, existingCondition := range updatedConditions {
+			if existingCondition.Type != condition.Type {
+				continue
 			}
 			found = true
+			if existingCondition.ObservedGeneration == condition.ObservedGeneration &&
+				existingCondition.Status == condition.Status &&
+				existingCondition.Reason == condition.Reason &&
+				existingCondition.Message == condition.Message {
+				break
+			}
 			updatedConditions[index] = condition
+			changed = true
 			break
+		}
+		if !found {
+			updatedConditions = append(updatedConditions, condition)
+			changed = true
 		}
 	}
 
-	if !found {
-		updatedConditions = append(updatedConditions, condition)
+	if !changed {
+		return nil
 	}
 
 	configToUpdate.SetConditions(updatedConditions)
