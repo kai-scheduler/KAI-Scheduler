@@ -49,6 +49,7 @@ func (p *PodGroupController) DesiredState(
 			return []client.Object{secret[0]}, nil
 		},
 		p.deploymentForKAIConfig,
+		p.podDisruptionBudgetForKAIConfig,
 		p.serviceAccountForKAIConfig,
 		p.serviceForKAIConfig,
 		func(ctx context.Context, runtimeClient client.Reader, kaiConfig *kaiv1.Config) ([]client.Object, error) {

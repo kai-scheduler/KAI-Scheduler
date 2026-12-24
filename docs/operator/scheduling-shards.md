@@ -144,11 +144,11 @@ metadata:
 spec:
   priority: 50
   parentQueue: cpu-queue-parent
-  resourceQuota:
+  resources:
     cpu:
-       quota: 200
+      quota: 200
     memory:
-        quota: -1
+      quota: -1
 ```
 
 ## Job Submission
