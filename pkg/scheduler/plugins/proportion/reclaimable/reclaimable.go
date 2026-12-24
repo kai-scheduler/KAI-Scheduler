@@ -102,15 +102,9 @@ func (r *Reclaimable) reclaimResourcesFromReclaimees(
 	involvedResourcesByQueue := map[common_info.QueueID]map[rs.ResourceName]any{}
 	remaining := map[common_info.QueueID]queueUsage{}
 	for reclaimeeQueueID, batches := range reclaimeesResourcesByQueue {
-		reclaimerQueue, reclaimeeQueue := r.getLeveledQueues(queues, reclaimer.Queue, reclaimeeQueueID)
-		usage := remainingQueueUsage(remaining, reclaimeeQueue)
 		involvedResources := map[rs.ResourceName]any{}
 
 		for _, batch := range batches {
-			if !r.canReclaimBatch(reclaimer, reclaimerQueue, reclaimeeQueue, usage, batch) {
-				return false, nil, nil
-			}
-
 			subtractReclaimedResources(queues, remaining, reclaimeeQueueID, batch, reclaimer.VectorMap)
 			addInvolvedResources(involvedResources, batch.NonPipelined, batch.Pipelined)
 		}
@@ -130,7 +124,59 @@ func (r *Reclaimable) reclaimResourcesFromReclaimees(
 		}
 	}
 
+	// Each queue's batches are checked as if that queue were taken last: against what its leveled queue
+	// keeps after the other queues' batches, then in their own order. A scenario is accepted only if it
+	// would be accepted with the queues in any order, so the result does not depend on map iteration order.
+	for reclaimeeQueueID, batches := range reclaimeesResourcesByQueue {
+		if len(batches) == 0 {
+			continue
+		}
+		reclaimerQueue, reclaimeeQueue := r.getLeveledQueues(queues, reclaimer.Queue, reclaimeeQueueID)
+		usage := cloneQueueUsage(remaining[reclaimeeQueue.UID])
+		for _, batch := range batches {
+			giveBackBatch(usage, batch, reclaimer.VectorMap)
+		}
+		for _, batch := range batches {
+			if !r.canReclaimBatch(reclaimer, reclaimerQueue, reclaimeeQueue, usage, batch) {
+				return false, nil, nil
+			}
+			takeBatch(usage, batch, reclaimer.VectorMap)
+		}
+	}
+
 	return true, remaining, involvedResourcesByQueue
+}
+
+func cloneQueueUsage(usage queueUsage) queueUsage {
+	clone := queueUsage{allocated: usage.allocated.Clone()}
+	if usage.pipelined != nil {
+		clone.pipelined = usage.pipelined.Clone()
+	}
+	return clone
+}
+
+// giveBackBatch undoes takeBatch.
+func giveBackBatch(usage queueUsage, batch VictimResources, vectorMap *resource_info.ResourceVectorMap) {
+	usage.allocated.Add(utils.QuantifyVector(batch.NonPipelined, vectorMap))
+	if batch.Pipelined != nil {
+		pipelined := utils.QuantifyVector(batch.Pipelined, vectorMap)
+		usage.allocated.Add(pipelined)
+		if usage.pipelined != nil {
+			usage.pipelined.Add(pipelined)
+		}
+	}
+}
+
+// takeBatch removes a batch from one queue's usage, as subtractReclaimedResources does for each queue.
+func takeBatch(usage queueUsage, batch VictimResources, vectorMap *resource_info.ResourceVectorMap) {
+	usage.allocated.Sub(utils.QuantifyVector(batch.NonPipelined, vectorMap))
+	if batch.Pipelined != nil {
+		pipelined := utils.QuantifyVector(batch.Pipelined, vectorMap)
+		usage.allocated.Sub(pipelined)
+		if usage.pipelined != nil {
+			usage.pipelined.Sub(pipelined)
+		}
+	}
 }
 
 func (r *Reclaimable) canReclaimBatch(
