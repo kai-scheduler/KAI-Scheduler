@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.16.22] - 2026-12-24
+
+### Fixed
+- Shared DRA ResourceClaims keep their live allocation when a pod is re-allocated after a statement rollback [#2924](https://github.com/kai-scheduler/KAI-Scheduler/issues/2924) [amitaekbote](https://github.com/amitaekbote)
+- Avoid redundant PodGroup updates that delay gang scheduling when sibling pods join concurrently. [#3077](https://github.com/kai-scheduler/KAI-Scheduler/issues/3077) [davidLif](https://github.com/davidLif)
+- Charge a fractional GPU request such as 0.55 against queue GPU limits without rounding it up on some GPU memory sizes [#3075](https://github.com/kai-scheduler/KAI-Scheduler/issues/3075) [ducnt3](https://github.com/ducnt3)
+
 ## [v0.16.21] - 2026-12-17
 
 ### Fixed
