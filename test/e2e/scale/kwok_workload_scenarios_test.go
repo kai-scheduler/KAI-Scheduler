@@ -5,12 +5,33 @@ package scale
 
 import (
 	"testing"
+	"time"
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/scale/topology"
 )
+
+func TestFirstPodCreationTime(t *testing.T) {
+	first := time.Unix(100, 0)
+	pods := []v1.Pod{
+		{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(first.Add(5 * time.Second))}},
+		{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(first)}},
+		{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(first.Add(time.Second))}},
+	}
+	got, err := firstPodCreationTime(pods)
+	if err != nil || !got.Equal(first) {
+		t.Fatalf("firstPodCreationTime() = %v, %v, want %v", got, err, first)
+	}
+	if _, err := firstPodCreationTime(nil); err == nil {
+		t.Fatal("expected an error for an empty batch")
+	}
+	pods[2].CreationTimestamp = metav1.Time{}
+	if _, err := firstPodCreationTime(pods); err == nil {
+		t.Fatal("expected an error for a missing timestamp")
+	}
+}
 
 func TestTopologyNodeCount(t *testing.T) {
 	testCases := []struct {
