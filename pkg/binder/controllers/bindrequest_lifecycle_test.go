@@ -17,7 +17,6 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/utils/ptr"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -27,6 +26,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/plugins/state"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 	"github.com/kai-scheduler/api/constants"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
@@ -48,9 +48,8 @@ func TestBinderReservationLifecycle(t *testing.T) {
 			apiClient := fake.NewClientBuilder().WithScheme(scheme).
 				WithIndex(&v1.Pod{}, resourcereservation.PodNodeNameIndex, resourcereservation.PodNodeName).
 				WithIndex(&v1.Pod{}, resourcereservation.PodGPUGroupIndex, resourcereservation.PodGPUGroups).
-				WithIndex(&schedulingv1alpha2.BindRequest{}, resourcereservation.BindRequestGPUGroupIndex, resourcereservation.BindRequestGPUGroups).
 				WithIndex(&v1.Pod{}, "metadata.name", func(obj client.Object) []string { return []string{obj.GetName()} }).
-				WithStatusSubresource(&schedulingv1alpha2.BindRequest{}, &v1.Pod{}).Build()
+				WithStatusSubresource(&v1.Pod{}).Build()
 			pod, node, request, reservation := createLifecycleObjects(t, apiClient, "retry-"+testCase.name, ptr.To(int32(2)))
 			hideWorkload := false
 			workloadDeleteCalls := 0
@@ -94,7 +93,13 @@ func TestBinderReservationLifecycle(t *testing.T) {
 					return w, nil
 				},
 			})
-			rrs := lifecycleReservationService(reservationClient)
+			wire := testutil.New()
+			wire.StartServer(t.Context())
+			go wire.Client.Run(t.Context())
+			require.NoError(t, wire.Submit(pod, request))
+			rrs := resourcereservation.NewService(false, reservationClient, "test-image", time.Second, resourceReservationNameSpace,
+				resourceReservationServiceAccount, resourceReservationAppLabelValue, scalingPodsNamespace, "", nil, nil, nil, false)
+			rrs.UseBindings(wire.Server)
 			failAnnotationPatch := true
 			binderClient := interceptor.NewClient(apiClient, interceptor.Funcs{
 				Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
@@ -133,27 +138,57 @@ func TestBinderReservationLifecycle(t *testing.T) {
 				if preBindCalls != 2 {
 					return nil
 				}
-				liveRequest := &schedulingv1alpha2.BindRequest{}
-				require.NoError(t, apiClient.Get(ctx, client.ObjectKeyFromObject(request), liveRequest))
+				liveRequest, err := wire.Match(pod)
+				if err != nil {
+					return err
+				}
 				require.Equal(t, schedulingv1alpha2.BindRequestPhaseFailed, liveRequest.Status.Phase)
 				require.EqualValues(t, 1, liveRequest.Status.FailedAttempts)
 				hideWorkload = testCase.hideWorkload
-				err := rrs.SyncForGpuGroup(ctx, reservation.Labels[constants.GPUGroup])
+				err = rrs.SyncForGpuGroup(ctx, reservation.Labels[constants.GPUGroup])
 				hideWorkload = false
 				return err
 			}})
 			binder := binding.NewBinder(binderClient, binderClient, rrs, binderPlugins)
-			reconciler := NewBindRequestReconciler(apiClient, scheme, record.NewFakeRecorder(20), &ReconcilerParams{}, binder, rrs)
-			req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(request)}
-			result, err := reconciler.Reconcile(ctx, req)
-			require.ErrorContains(t, err, "injected admission webhook timeout")
-			require.Positive(t, result.RequeueAfter)
+			reconciler := NewBindRequestReconciler(apiClient, record.NewFakeRecorder(20), binder)
+			process := reconciler.Process(apiClient, pod.Spec.SchedulerName)
+			firstDelay := make(chan time.Duration, 1)
+			resume := make(chan struct{})
+			go wire.Server.Run(t.Context(), func(ctx context.Context, r *schedulingv1alpha2.BindRequest) time.Duration {
+				first := r.Status.FailedAttempts == 0
+				if !first {
+					select {
+					case <-resume:
+					case <-ctx.Done():
+						return 0
+					}
+				}
+				delay := process(ctx, r)
+				if first {
+					firstDelay <- delay
+				}
+				return delay
+			})
+			waitForStatus := func(phase string) *schedulingv1alpha2.BindRequest {
+				t.Helper()
+				var result *schedulingv1alpha2.BindRequest
+				require.Eventually(t, func() bool {
+					r, err := wire.Match(pod)
+					if err != nil || r.Status.Phase != phase {
+						return false
+					}
+					result = r
+					return true
+				}, 5*time.Second, 10*time.Millisecond)
+				return result
+			}
+			failed := waitForStatus(schedulingv1alpha2.BindRequestPhaseFailed)
+			require.Contains(t, failed.Status.Reason, "injected admission webhook timeout")
+			require.Positive(t, <-firstDelay)
 			require.NoError(t, apiClient.Get(ctx, client.ObjectKeyFromObject(pod), pod))
 			require.Empty(t, pod.Labels[constants.GPUGroup], "rollback must remove the group label")
-			_, err = reconciler.Reconcile(ctx, req)
-			require.NoError(t, err)
-			require.NoError(t, apiClient.Get(ctx, req.NamespacedName, request))
-			require.Equal(t, schedulingv1alpha2.BindRequestPhaseSucceeded, request.Status.Phase)
+			close(resume)
+			waitForStatus(schedulingv1alpha2.BindRequestPhaseSucceeded)
 			require.NoError(t, apiClient.Get(ctx, client.ObjectKeyFromObject(pod), pod))
 			require.Equal(t, node.Name, pod.Spec.NodeName)
 			require.Equal(t, 2, preBindCalls)
@@ -183,7 +218,7 @@ func createLifecycleObjects(t *testing.T, c client.Client, name string, backoff 
 	ctx := context.Background()
 	ns := &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "lifecycle-" + name}}
 	node := &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: ns.Name}}
-	pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: ns.Name},
+	pod := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: ns.Name, UID: "worker"},
 		Spec: v1.PodSpec{Containers: []v1.Container{{Name: "worker", Image: "test-image"}}}, Status: v1.PodStatus{Phase: v1.PodPending}}
 	group := "group-" + name
 	request := &schedulingv1alpha2.BindRequest{ObjectMeta: metav1.ObjectMeta{Name: "bind", Namespace: ns.Name}, Spec: schedulingv1alpha2.BindRequestSpec{
@@ -193,15 +228,10 @@ func createLifecycleObjects(t *testing.T, c client.Client, name string, backoff 
 	reservation := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "gpu-reservation-" + name, Namespace: resourceReservationNameSpace,
 		Labels: map[string]string{constants.GPUGroup: group}, Annotations: map[string]string{"run.ai/reserve_for_gpu_index": "GPU-test"}},
 		Spec: v1.PodSpec{NodeName: node.Name, Containers: []v1.Container{{Name: "reservation", Image: "test-image"}}}}
-	for _, obj := range []client.Object{ns, node, pod, request, reservation} {
+	for _, obj := range []client.Object{ns, node, pod, reservation} {
 		require.NoError(t, c.Create(ctx, obj))
 	}
 	return pod, node, request, reservation
-}
-
-func lifecycleReservationService(c client.WithWatch) resourcereservation.Interface {
-	return resourcereservation.NewService(false, c, "test-image", time.Second, resourceReservationNameSpace,
-		resourceReservationServiceAccount, resourceReservationAppLabelValue, scalingPodsNamespace, "", nil, nil, nil, false)
 }
 
 type lifecyclePlugin struct{ preBind func() error }

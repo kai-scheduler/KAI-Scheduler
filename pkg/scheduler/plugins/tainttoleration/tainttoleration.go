@@ -38,7 +38,7 @@ func (tp *taintTolerationPlugin) OnSessionOpen(ssn *framework.Session) {
 	k8sPluginScorers := predicates.NewSessionScorePredicates(ssn)
 
 	ssn.AddNodePreOrderFn(nodePreOrderFn(k8sPluginScorers))
-	ssn.AddNodeOrderFn(nodeOrderFn(k8sPluginScorers))
+	ssn.AddSharedNodeOrderFn(nodeOrderFn(k8sPluginScorers), nil)
 }
 
 // Upstream Score reads the tolerations that PreScore writes to the session state.

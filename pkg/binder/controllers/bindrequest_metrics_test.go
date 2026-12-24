@@ -18,11 +18,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/utils/ptr"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	kubeaischedulerscheme "github.com/kai-scheduler/api/client/clientset/versioned/scheme"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding"
@@ -38,7 +36,7 @@ func TestReconcileRecordsBindRequestMetrics(t *testing.T) {
 	)
 	newPod := func(boundNode string) *v1.Pod {
 		return &v1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Name: podName, Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: podName, Namespace: "default", UID: "metrics"},
 			Spec:       v1.PodSpec{NodeName: boundNode},
 		}
 	}
@@ -115,9 +113,7 @@ func TestReconcileRecordsBindRequestMetrics(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			testScheme := runtime.NewScheme()
 			require.NoError(t, v1.AddToScheme(testScheme))
-			require.NoError(t, kubeaischedulerscheme.AddToScheme(testScheme))
 			fakeClient := fake.NewClientBuilder().WithScheme(testScheme).
-				WithStatusSubresource(&schedulingv1alpha2.BindRequest{}).
 				Build()
 			for _, object := range tc.objects {
 				require.NoError(t, fakeClient.Create(context.TODO(), object))
@@ -125,7 +121,7 @@ func TestReconcileRecordsBindRequestMetrics(t *testing.T) {
 
 			bindRequest := &schedulingv1alpha2.BindRequest{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:              "metrics-bind-request",
+					Name: "metrics-bind-request", OwnerReferences: []metav1.OwnerReference{{Kind: "Pod", Name: podName, UID: "metrics"}},
 					Namespace:         "default",
 					CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Second)),
 				},
@@ -135,7 +131,6 @@ func TestReconcileRecordsBindRequestMetrics(t *testing.T) {
 					BackoffLimit: tc.backoffLimit,
 				},
 			}
-			require.NoError(t, fakeClient.Create(context.TODO(), bindRequest))
 
 			mockBinder := mock_binder.NewMockInterface(gomock.NewController(t))
 			if tc.expectBind {
@@ -146,16 +141,14 @@ func TestReconcileRecordsBindRequestMetrics(t *testing.T) {
 				mockBinder.EXPECT().Rollback(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 					Return(nil).Times(1)
 			}
-			reconciler := NewBindRequestReconciler(fakeClient, testScheme, record.NewFakeRecorder(10),
-				&ReconcilerParams{MaxConcurrentReconciles: 1}, mockBinder, nil)
+			reconciler := NewBindRequestReconciler(fakeClient, record.NewFakeRecorder(10),
+				mockBinder)
 
 			requestsBefore := metricstest.BindRequestsCount(tc.expectedResult, tc.expectedReason)
 			retriesBefore := metricstest.BindRetriesCount()
 			toBoundBefore := metricstest.BindRequestToBoundSampleCount()
 
-			_, _ = reconciler.Reconcile(context.TODO(), ctrl.Request{
-				NamespacedName: client.ObjectKeyFromObject(bindRequest),
-			})
+			reconciler.Process(fakeClient, "")(t.Context(), bindRequest)
 
 			assert.Equal(t, requestsBefore+1, metricstest.BindRequestsCount(tc.expectedResult, tc.expectedReason))
 			assert.Equal(t, retriesBefore+tc.expectedRetries, metricstest.BindRetriesCount())
@@ -167,27 +160,22 @@ func TestReconcileRecordsBindRequestMetrics(t *testing.T) {
 func TestReconcileSkipsMetricsForNonActionableBindRequest(t *testing.T) {
 	testScheme := runtime.NewScheme()
 	require.NoError(t, v1.AddToScheme(testScheme))
-	require.NoError(t, kubeaischedulerscheme.AddToScheme(testScheme))
 	fakeClient := fake.NewClientBuilder().WithScheme(testScheme).
-		WithStatusSubresource(&schedulingv1alpha2.BindRequest{}).
 		Build()
 
 	bindRequest := &schedulingv1alpha2.BindRequest{
 		ObjectMeta: metav1.ObjectMeta{Name: "done", Namespace: "default"},
 		Spec:       schedulingv1alpha2.BindRequestSpec{PodName: "pod", SelectedNode: "node"},
 	}
-	require.NoError(t, fakeClient.Create(context.TODO(), bindRequest))
 	bindRequest.Status.Phase = schedulingv1alpha2.BindRequestPhaseSucceeded
-	require.NoError(t, fakeClient.Status().Update(context.TODO(), bindRequest))
 
-	reconciler := NewBindRequestReconciler(fakeClient, testScheme, record.NewFakeRecorder(10),
-		&ReconcilerParams{MaxConcurrentReconciles: 1}, mock_binder.NewMockInterface(gomock.NewController(t)), nil)
+	reconciler := NewBindRequestReconciler(fakeClient, record.NewFakeRecorder(10),
+		mock_binder.NewMockInterface(gomock.NewController(t)))
 
 	succeededBefore := metricstest.BindRequestsCount(metrics.ResultSucceeded, metrics.ReasonBound)
 	alreadyBoundBefore := metricstest.BindRequestsCount(metrics.ResultSucceeded, metrics.ReasonAlreadyBound)
 
-	_, err := reconciler.Reconcile(context.TODO(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(bindRequest)})
-	require.NoError(t, err)
+	require.Zero(t, reconciler.Process(fakeClient, "")(t.Context(), bindRequest))
 
 	assert.Equal(t, succeededBefore, metricstest.BindRequestsCount(metrics.ResultSucceeded, metrics.ReasonBound))
 	assert.Equal(t, alreadyBoundBefore, metricstest.BindRequestsCount(metrics.ResultSucceeded, metrics.ReasonAlreadyBound))

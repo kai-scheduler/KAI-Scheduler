@@ -31,6 +31,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	schedcache "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb"
 	api "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
@@ -85,7 +86,16 @@ func NewScheduler(
 		usageDBParams = schedulerConf.UsageDBConfig.GetUsageParams()
 	}
 
+	client := schedulerParams.BindingClient
+	if client == nil && !schedulerConf.NoActions() {
+		conn, err := bindings.Dial(schedulerParams.BinderAddress, schedulerParams.BindingCertDir)
+		if err != nil {
+			return nil, fmt.Errorf("connect to binder: %w", err)
+		}
+		client = bindings.NewClient(conn, schedulerParams.PartitionParams.NodePoolLabelValue)
+	}
 	schedulerCacheParams := &schedcache.SchedulerCacheParams{
+		BindingClient:               client,
 		KubeClient:                  kubeClient,
 		KAISchedulerClient:          kubeAiSchedulerClient,
 		NRTClient:                   nrtClient,

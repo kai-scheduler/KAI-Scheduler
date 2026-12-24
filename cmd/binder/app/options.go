@@ -15,6 +15,8 @@ import (
 )
 
 type Options struct {
+	BindingAddress                              string
+	BindingCertDir                              string
 	SchedulerName                               string
 	ResourceReservationNamespace                string
 	ResourceReservationServiceAccount           string
@@ -47,6 +49,8 @@ func InitOptions(fs *pflag.FlagSet) *Options {
 		fs = pflag.CommandLine
 	}
 
+	fs.StringVar(&options.BindingAddress, "binding-address", ":9443", "Binder gRPC listen address")
+	fs.StringVar(&options.BindingCertDir, "binding-cert-dir", "/etc/kai/binding", "Directory containing the binding mTLS credentials")
 	fs.StringVar(&options.SchedulerName,
 		"scheduler-name", constants.DefaultSchedulerName,
 		"The scheduler name the workloads are scheduled with")

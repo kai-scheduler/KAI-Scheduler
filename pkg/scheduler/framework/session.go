@@ -114,10 +114,15 @@ type Session struct {
 	SchedulerParams conf.SchedulerParams
 	mux             *http.ServeMux
 
-	k8sResourceStateCache  sync.Map
-	terminatingPods        *terminatingPods
-	nodeScoringPool        *ants.Pool
-	scoringPoolWorkerCount int
+	k8sResourceStateCache   sync.Map
+	nodeAffinityCache       nodeAffinityCache
+	terminatingPods         *terminatingPods
+	nodeScoringPool         *ants.Pool
+	scoringPoolWorkerCount  int
+	nodeScoreKeys           []NodeScoreCacheKey
+	replicaInvariantScorers int
+	sharedScorers           int
+	nodeScoreCache          *nodeScoreCache
 }
 
 func (ssn *Session) Statement() *Statement {
@@ -306,38 +311,63 @@ func logPredicateFailure(task *pod_info.PodInfo, node *node_info.NodeInfo, err e
 	})
 }
 
-// OrderedNodesByTask scores nodes for a task and returns them in order of their scores
-// The function is parallelized using multiple workers to speed up the scoring process
+// OrderedNodesByTask scores candidates in parallel, then orders by score and name.
 func (ssn *Session) OrderedNodesByTask(nodes []*node_info.NodeInfo, task *pod_info.PodInfo) []*node_info.NodeInfo {
-	ssn.NodePreOrderFn(task, nodes)
-
-	numWorkersToUseInParallel := max(min(ssn.scoringPoolWorkerCount, len(nodes)), 1)
-	scores := make([]nodeScore, len(nodes))
-
-	var wg sync.WaitGroup
-	chunkSize := (len(nodes) + numWorkersToUseInParallel - 1) / numWorkersToUseInParallel
-	scoreChunk := func(idx int) {
-		start := idx * chunkSize
-		for i := start; i < min(start+chunkSize, len(nodes)); i++ {
-			scores[i] = ssn.scoreNode(nodes[i], task)
+	// A single candidate needs no ranking. Still run the scorer to catch errors.
+	if ssn.NodePreOrderFn(task, nodes) && ssn.nodeScoreCache != nil && len(nodes) > 1 {
+		if row := ssn.nodeScoreCache.forTask(task, ssn.nodeScoreKeys); row != nil {
+			cache := ssn.nodeScoreCache
+			cache.partition(nodes, row)
+			// The common retry only has a small batch of cheap node-local
+			// misses. Dispatching many tiny chunks costs more than scoring them.
+			const inlineScoreLimit = 128
+			if len(cache.misses) <= inlineScoreLimit {
+				ssn.scoreBatch(task, cache.misses)
+			} else {
+				ssn.scoreNodes(task, cache.misses)
+			}
+			cache.misses = sortedScores(cache.misses)
+			return cache.merge(row)
 		}
 	}
-	for workerIdx := range numWorkersToUseInParallel {
+	scores := make([]nodeScore, len(nodes))
+	for i, node := range nodes {
+		scores[i].node = node
+	}
+	ssn.scoreNodes(task, scores)
+	return sortNodesByScore(scores)
+}
+
+func (ssn *Session) scoreNodes(task *pod_info.PodInfo, scores []nodeScore) {
+	if len(scores) == 0 {
+		return
+	}
+	if len(scores) == 1 {
+		scores[0] = ssn.scoreNode(scores[0].node, task)
+		return
+	}
+	numWorkers := max(min(ssn.scoringPoolWorkerCount, len(scores)), 1)
+	var wg sync.WaitGroup
+	chunkSize := (len(scores) + numWorkers - 1) / numWorkers
+	for start := 0; start < len(scores); start += chunkSize {
+		chunk := scores[start:min(start+chunkSize, len(scores))]
 		wg.Add(1)
-		idx := workerIdx
-		err := ssn.nodeScoringPool.Submit(func() {
+		scoreChunk := func() {
 			defer wg.Done()
-			scoreChunk(idx)
-		})
-		if err != nil {
-			defer wg.Done()
+			ssn.scoreBatch(task, chunk)
+		}
+		if err := ssn.nodeScoringPool.Submit(scoreChunk); err != nil {
 			log.InfraLogger.Errorf("Failed to submit node scoring task, running sequentially: %v", err)
-			scoreChunk(idx)
+			scoreChunk()
 		}
 	}
 	wg.Wait()
+}
 
-	return sortNodesByScore(scores)
+func (ssn *Session) scoreBatch(task *pod_info.PodInfo, chunk []nodeScore) {
+	for i := range chunk {
+		chunk[i] = ssn.scoreNode(chunk[i].node, task)
+	}
 }
 
 type nodeScore struct {
@@ -474,6 +504,10 @@ func (ssn *Session) clear() {
 	ssn.GpuOrderFns = nil
 	ssn.NodePreOrderFns = nil
 	ssn.NodeOrderFns = nil
+	ssn.nodeScoreKeys = nil
+	ssn.replicaInvariantScorers = 0
+	ssn.sharedScorers = 0
+	ssn.nodeScoreCache = nil
 	ssn.JobOrderFns = nil
 	ssn.VictimOrderFns = nil
 	ssn.SubGroupOrderFns = nil
@@ -502,6 +536,7 @@ func (ssn *Session) clear() {
 	ssn.PreJobAllocationFns = nil
 	ssn.Config = nil
 	ssn.k8sResourceStateCache = sync.Map{}
+	ssn.nodeAffinityCache = nodeAffinityCache{}
 }
 
 func (ssn *Session) releaseNodeScoringPool() {
@@ -672,18 +707,25 @@ func (ssn *Session) ResourceVectorMap() *resource_info.ResourceVectorMap {
 	return ssn.ClusterInfo.ResourceVectorMap
 }
 
+func compareNodeScores(a, b nodeScore) int {
+	if c := cmp.Compare(b.score, a.score); c != 0 {
+		return c
+	}
+	return strings.Compare(a.node.Name, b.node.Name)
+}
+
+func sortedScores(scores []nodeScore) []nodeScore {
+	scores = slices.DeleteFunc(scores, func(s nodeScore) bool { return s.node == nil })
+	slices.SortFunc(scores, compareNodeScores)
+	return scores
+}
+
 // sortNodesByScore orders nodes by score, highest first, and by name within a score.
 func sortNodesByScore(scores []nodeScore) []*node_info.NodeInfo {
-	scores = slices.DeleteFunc(scores, func(s nodeScore) bool { return s.node == nil })
+	scores = sortedScores(scores)
 	if len(scores) == 0 {
 		return nil
 	}
-	slices.SortFunc(scores, func(a, b nodeScore) int {
-		if c := cmp.Compare(b.score, a.score); c != 0 {
-			return c
-		}
-		return strings.Compare(a.node.Name, b.node.Name)
-	})
 	ordered := make([]*node_info.NodeInfo, len(scores))
 	for i, s := range scores {
 		ordered[i] = s.node

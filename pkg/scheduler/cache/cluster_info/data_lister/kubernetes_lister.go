@@ -21,11 +21,11 @@ import (
 	v12 "k8s.io/client-go/listers/storage/v1"
 	"k8s.io/client-go/tools/cache"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb"
 	kubeAiSchedulerInfo "github.com/kai-scheduler/api/client/informers/externalversions"
-	scheudlinglistv1alpha2 "github.com/kai-scheduler/api/client/listers/scheduling/v1alpha2"
 	schedlistv2 "github.com/kai-scheduler/api/client/listers/scheduling/v2"
 	schedlist2alpha2 "github.com/kai-scheduler/api/client/listers/scheduling/v2alpha2"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -52,7 +52,7 @@ type k8sLister struct {
 	storageClassLister    v12.StorageClassLister
 	csiDriverLister       v12.CSIDriverLister
 
-	bindRequestLister scheudlinglistv1alpha2.BindRequestLister
+	bindRequestLister *bindings.Client
 
 	kaiTopologyLister kaiv1alpha1Listers.TopologyLister
 
@@ -74,6 +74,7 @@ func New(
 	nrtInformerFactory nrtinformers.SharedInformerFactory,
 	usageLister *usagedb.UsageLister,
 	partitionSelector labels.Selector,
+	pending *bindings.Client,
 ) *k8sLister {
 	lister := &k8sLister{
 		podGroupLister: kubeAiSchedulerInformerFactory.Scheduling().V2alpha2().PodGroups().Lister(),
@@ -91,12 +92,12 @@ func New(
 		storageClassLister:    informerFactory.Storage().V1().StorageClasses().Lister(),
 		csiDriverLister:       informerFactory.Storage().V1().CSIDrivers().Lister(),
 
-		bindRequestLister: kubeAiSchedulerInformerFactory.Scheduling().V1alpha2().BindRequests().Lister(),
 		kaiTopologyLister: kubeAiSchedulerInformerFactory.Kai().V1alpha1().Topologies().Lister(),
 
 		partitionSelector: partitionSelector,
 	}
 
+	lister.bindRequestLister = pending
 	if featuregates.DynamicResourcesEnabled() {
 		lister.resourceSliceLister = informerFactory.Resource().V1().ResourceSlices().Lister()
 		lister.resourceClaimLister = informerFactory.Resource().V1().ResourceClaims().Lister()
@@ -184,9 +185,10 @@ func (k *k8sLister) ListCSIDrivers() ([]*storage.CSIDriver, error) {
 	return k.csiDriverLister.List(labels.Everything())
 }
 
-// +kubebuilder:rbac:groups="scheduling.run.ai",resources=bindrequests,verbs=get;list;watch
-
 func (k *k8sLister) ListBindRequests() ([]*schedulingv1alpha2.BindRequest, error) {
+	if k.bindRequestLister == nil {
+		return nil, nil
+	}
 	return k.bindRequestLister.List(k.partitionSelector)
 }
 

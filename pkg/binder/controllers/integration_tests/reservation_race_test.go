@@ -133,7 +133,7 @@ var _ = Describe("Reservation pod race condition", Ordered, func() {
 				ReceivedGPU:          &scheudlingv1alpha2.ReceivedGPU{Count: 1, Portion: "0.5"},
 			},
 		}
-		Expect(k8sClient.Create(ctx, bindReq)).To(Succeed())
+		Expect(wire.Submit(fractionPod, bindReq)).To(Succeed())
 
 		// Sync must see the reservation and request in its cache before testing protection.
 		Eventually(func(g Gomega) {
@@ -143,11 +143,12 @@ var _ = Describe("Reservation pod race condition", Ordered, func() {
 			g.Expect(pods.Items).To(HaveLen(1))
 			g.Expect(pods.Items[0].UID).To(Equal(reservationPod.UID))
 
-			var requests scheudlingv1alpha2.BindRequestList
-			g.Expect(reservationClient.List(ctx, &requests,
-				client.MatchingFields{resourcereservation.BindRequestGPUGroupIndex: gpuGroup})).To(Succeed())
-			g.Expect(requests.Items).To(HaveLen(1))
-			g.Expect(requests.Items[0].UID).To(Equal(bindReq.UID))
+			received, err := wire.Match(fractionPod)
+			g.Expect(err).NotTo(HaveOccurred())
+			g.Expect(received.Spec).To(Equal(bindReq.Spec))
+			requests := wire.Server.ForGroup(gpuGroup)
+			g.Expect(requests).To(HaveLen(1))
+			g.Expect(requests[0].UID).To(Equal(received.UID))
 		}, 5*time.Second).Should(Succeed())
 
 		// Step 4: Call SyncForGpuGroup - this simulates what happens when
@@ -166,7 +167,7 @@ var _ = Describe("Reservation pod race condition", Ordered, func() {
 
 		// Cleanup
 		_ = k8sClient.Delete(ctx, fractionPod)
-		_ = k8sClient.Delete(ctx, bindReq)
+		wire.Client.Forget(wire.Server.Get(fractionPod.UID))
 		_ = k8sClient.Delete(ctx, reservationPod)
 	})
 
@@ -174,7 +175,6 @@ var _ = Describe("Reservation pod race condition", Ordered, func() {
 		ctx := context.Background()
 		_ = k8sClient.DeleteAllOf(ctx, &v1.Pod{}, client.InNamespace(fracNamespaceName))
 		_ = k8sClient.DeleteAllOf(ctx, &v1.Pod{}, client.InNamespace(resourceReservationNameSpace))
-		_ = k8sClient.DeleteAllOf(ctx, &scheudlingv1alpha2.BindRequest{}, client.InNamespace(fracNamespaceName))
 		_ = k8sClient.Delete(ctx, &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: fracNodeName}})
 	})
 })

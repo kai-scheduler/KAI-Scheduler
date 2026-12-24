@@ -6,6 +6,7 @@ package bindrequest_info
 import (
 	v1 "k8s.io/api/core/v1"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
@@ -17,6 +18,9 @@ func (brm BindRequestMap) GetBindRequestForPod(pod *v1.Pod) *BindRequestInfo {
 	key := NewKeyFromPod(pod)
 	request, found := brm[key]
 	if !found {
+		return nil
+	}
+	if uid := bindings.PodUID(request.BindRequest); uid != "" && pod.UID != uid {
 		return nil
 	}
 	if request.IsFailed() {
