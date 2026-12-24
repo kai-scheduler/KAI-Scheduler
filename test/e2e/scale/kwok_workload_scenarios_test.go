@@ -183,3 +183,27 @@ func TestDomainPathsForPods(t *testing.T) {
 		t.Fatal("expected missing topology domains to fail")
 	}
 }
+
+func TestCheckFillerLayout(t *testing.T) {
+	build := func(node string) v1.Pod {
+		return v1.Pod{Spec: v1.PodSpec{NodeName: node}, Status: v1.PodStatus{Phase: v1.PodRunning}}
+	}
+	pods := []v1.Pod{build("a"), build("b"), build("a"), build("b")}
+	if err := checkFillerLayout(pods, 2, 2); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*v1.Pod){
+		"scheduled but pending": func(p *v1.Pod) { p.Status.Phase = v1.PodPending },
+		"terminating":           func(p *v1.Pod) { now := metav1.Now(); p.DeletionTimestamp = &now },
+		"uneven":                func(p *v1.Pod) { p.Spec.NodeName = "b" },
+		"wrong node count":      func(p *v1.Pod) { p.Spec.NodeName = "c" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := append([]v1.Pod(nil), pods...)
+			change(&input[0])
+			if err := checkFillerLayout(input, 2, 2); err == nil {
+				t.Fatal("expected an invalid filler layout")
+			}
+		})
+	}
+}
