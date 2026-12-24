@@ -17,6 +17,8 @@
 
 import { registerRoute, registerSidebarEntry } from '@kinvolk/headlamp-plugin/lib';
 import { SectionBox } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
+import { QueueDetail } from './queues/QueueDetail';
+import { QueueList } from './queues/QueueList';
 
 export const SIDEBAR_SECTION = 'kai-scheduler';
 
@@ -39,4 +41,27 @@ registerRoute({
       Views for KAI Scheduler resources will appear in this section.
     </SectionBox>
   ),
+});
+
+registerSidebarEntry({
+  parent: SIDEBAR_SECTION,
+  name: 'kai-queues',
+  label: 'Queues',
+  url: '/kai/queues',
+});
+
+registerRoute({
+  path: '/kai/queues',
+  sidebar: 'kai-queues',
+  name: 'kai-queues',
+  exact: true,
+  component: () => <QueueList />,
+});
+
+registerRoute({
+  path: '/kai/queues/:name',
+  sidebar: 'kai-queues',
+  name: 'kai-queue-detail',
+  exact: true,
+  component: () => <QueueDetail />,
 });

@@ -25,6 +25,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', async importOriginal => ({
 
 // vi.mock is hoisted, so this import already sees the mocks above.
 import './index';
+import { Queue } from './queues/queue';
 
 // Registration happens at import time. Vitest clears mock history before each
 // test, so what the import recorded is captured here.
@@ -49,5 +50,23 @@ describe('plugin registration', () => {
     for (const route of routes) {
       expect(route.path).toMatch(/^\/kai(\/|$)/);
     }
+  });
+
+  it.each([
+    ['queue list', '/kai/queues', 'kai-queues'],
+    ['queue detail', '/kai/queues/:name', 'kai-queue-detail'],
+  ])('registers the %s route', (_label, path, name) => {
+    expect(routes).toContainEqual(
+      expect.objectContaining({ path, name, sidebar: 'kai-queues', exact: true })
+    );
+  });
+
+  it('lists Queues under the section, with the routes the Queue links use', () => {
+    expect(sidebarEntries).toContainEqual(
+      expect.objectContaining({ parent: 'kai-scheduler', name: 'kai-queues', url: '/kai/queues' })
+    );
+    const names = routes.map(route => route.name);
+    expect(names).toContain(Queue.listRoute);
+    expect(names).toContain(Queue.detailsRoute);
   });
 });
