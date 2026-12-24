@@ -329,3 +329,57 @@ func TestGetPodMetadata_EffectiveRequests(t *testing.T) {
 		})
 	}
 }
+
+// TestGetPodMetadata_PodOverhead checks that the status counts the overhead the scheduler charges.
+func TestGetPodMetadata_PodOverhead(t *testing.T) {
+	pod := &v1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "default"},
+		Spec: v1.PodSpec{
+			Containers: []v1.Container{
+				{Name: "main", Resources: v1.ResourceRequirements{
+					Requests: v1.ResourceList{
+						v1.ResourceCPU:    resource.MustParse("1"),
+						v1.ResourceMemory: resource.MustParse("1Gi"),
+					},
+				}},
+			},
+			Overhead: v1.ResourceList{
+				v1.ResourceCPU:              resource.MustParse("250m"),
+				v1.ResourceMemory:           resource.MustParse("128Mi"),
+				v1.ResourceEphemeralStorage: resource.MustParse("1Gi"),
+				"nvidia.com/gpu":            resource.MustParse("1"),
+				"amd.com/gpu":               resource.MustParse("1"),
+				"nvidia.com/mig-1g.5gb":     resource.MustParse("1"),
+			},
+		},
+		Status: v1.PodStatus{
+			Phase:      v1.PodRunning,
+			Conditions: []v1.PodCondition{{Type: v1.PodScheduled, Status: v1.ConditionTrue}},
+		},
+	}
+	scheme := runtime.NewScheme()
+	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+	kubeClient := fake.NewClientBuilder().WithScheme(scheme).Build()
+
+	meta, err := GetPodMetadata(t.Context(), pod, kubeClient, "V1")
+	assert.NoError(t, err)
+
+	want := v1.ResourceList{
+		v1.ResourceCPU:              resource.MustParse("1250m"),
+		v1.ResourceMemory:           resource.MustParse("1152Mi"),
+		v1.ResourceEphemeralStorage: resource.MustParse("1Gi"),
+	}
+	for name, got := range map[string]v1.ResourceList{
+		"requested": meta.RequestedResources,
+		"allocated": meta.AllocatedResources,
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Len(t, got, len(want), "%v", got)
+			for resourceName, wantQuantity := range want {
+				gotQuantity := got[resourceName]
+				assert.Zero(t, wantQuantity.Cmp(gotQuantity), "%s: want %s got %s",
+					resourceName, wantQuantity.String(), gotQuantity.String())
+			}
+		})
+	}
+}
