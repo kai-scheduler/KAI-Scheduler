@@ -22,6 +22,7 @@ import (
 	"github.com/kai-scheduler/api/kai/v1/common"
 
 	appsv1 "k8s.io/api/apps/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -128,6 +129,26 @@ var _ = Describe("PodGrouper", func() {
 				}
 			})
 
+			It("should name validating webhooks from WebhookConfigurationNamePrefix", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.Webhooks.WebhookConfigurationNamePrefix = ptr.To("custom-podgroup-validation-")
+
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				validatingWebhookConfigurations := test_utils.FindTypesInObjects[*v1.ValidatingWebhookConfiguration](objects)
+				Expect(validatingWebhookConfigurations).To(HaveLen(len(constants.PodGroupValidatedVersions())))
+
+				var names []string
+				for _, webhookConfig := range validatingWebhookConfigurations {
+					names = append(names, webhookConfig.Name)
+				}
+				var expected []string
+				for _, version := range constants.PodGroupValidatedVersions() {
+					expected = append(expected, "custom-podgroup-validation-"+version)
+				}
+				Expect(names).To(ConsistOf(expected))
+			})
+
 			It("should not return validating webhooks when flag is off", func(ctx context.Context) {
 				noValidationKAIConfig := kaiConfig.DeepCopy()
 				noValidationKAIConfig.Spec.PodGroupController.Webhooks.EnableValidation = ptr.To(false)
@@ -152,6 +173,7 @@ var _ = Describe("PodGrouper", func() {
 				maps.Copy(validatingWebhookConfiguration.Labels, map[string]string{
 					"foo": "bar",
 				})
+				validatingWebhookConfiguration.SetOwnerReferences([]metav1.OwnerReference{kaiConfigOwnerRef(kaiConfig)})
 				Expect(fakeKubeClient.Create(ctx, validatingWebhookConfiguration)).To(Succeed())
 
 				objects, err = pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
@@ -163,6 +185,26 @@ var _ = Describe("PodGrouper", func() {
 				validatingWebhookConfiguration = validatingWebhookConfigurations[0]
 
 				Expect(validatingWebhookConfiguration.Labels).To(HaveKeyWithValue("foo", "bar"))
+			})
+
+			It("should not overwrite validating webhooks owned by another application", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.Webhooks.WebhookConfigurationNamePrefix = ptr.To("foreign-podgroup-")
+				foreignName := "foreign-podgroup-" + constants.PodGroupValidatedVersions()[0]
+				Expect(fakeKubeClient.Create(ctx, &v1.ValidatingWebhookConfiguration{
+					ObjectMeta: metav1.ObjectMeta{
+						Name: foreignName,
+						OwnerReferences: []metav1.OwnerReference{{
+							APIVersion: "apps/v1",
+							Kind:       "Deployment",
+							Name:       "other-app",
+							UID:        "other-uid",
+							Controller: ptr.To(true),
+						}},
+					},
+				})).To(Succeed())
+
+				_, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(MatchError(ContainSubstring("already exists and is owned by Deployment/other-app")))
 			})
 		})
 
@@ -242,8 +284,27 @@ var _ = Describe("PodGrouper", func() {
 	})
 })
 
+func kaiConfigOwnerRef(kaiConfig *kaiv1.Config) metav1.OwnerReference {
+	return metav1.OwnerReference{
+		APIVersion: kaiv1.GroupVersion.String(),
+		Kind:       "Config",
+		Name:       kaiConfig.Name,
+		UID:        kaiConfig.UID,
+		Controller: ptr.To(true),
+	}
+}
+
 func kaiConfigForPodGrouper() *kaiv1.Config {
-	kaiConfig := &kaiv1.Config{}
+	kaiConfig := &kaiv1.Config{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: kaiv1.GroupVersion.String(),
+			Kind:       "Config",
+		},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: constants.DefaultKAIConfigSingeltonInstanceName,
+			UID:  "kai-config-uid",
+		},
+	}
 	kaiConfig.Spec.SetDefaultsWhereNeeded()
 	kaiConfig.Spec.PodGroupController.Service.Enabled = ptr.To(true)
 

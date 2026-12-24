@@ -140,6 +140,57 @@ func ObjectForKAIConfig(
 	return object, nil
 }
 
+// EnsureExistingObjectOwnedByKAIConfig ignores a NotFound Get error so callers can
+// create the object. If the object already exists, it must be controlled by kaiConfig;
+// otherwise a collision error is returned so we do not overwrite another app's resource.
+func EnsureExistingObjectOwnedByKAIConfig(err error, obj client.Object, kaiConfig *kaiv1.Config) error {
+	if errors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if isOwnedByKAIConfig(obj, kaiConfig) {
+		return nil
+	}
+
+	kind := obj.GetObjectKind().GroupVersionKind().Kind
+	if kind == "" {
+		kind = "object"
+	}
+	owner := metav1.GetControllerOf(obj)
+	if owner == nil {
+		return fmt.Errorf("%s %q already exists and is not owned by KAI Config %q",
+			kind, obj.GetName(), kaiConfig.GetName())
+	}
+	return fmt.Errorf("%s %q already exists and is owned by %s/%s, not KAI Config %q",
+		kind, obj.GetName(), owner.Kind, owner.Name, kaiConfig.GetName())
+}
+
+func isOwnedByKAIConfig(obj client.Object, kaiConfig *kaiv1.Config) bool {
+	owner := metav1.GetControllerOf(obj)
+	if owner == nil {
+		return false
+	}
+	if owner.APIVersion != kaiv1.GroupVersion.String() {
+		return false
+	}
+	expectedKind := kaiConfig.Kind
+	if expectedKind == "" {
+		expectedKind = "Config"
+	}
+	if owner.Kind != expectedKind {
+		return false
+	}
+	if kaiConfig.Name != "" && owner.Name != kaiConfig.Name {
+		return false
+	}
+	if kaiConfig.UID != "" && owner.UID != kaiConfig.UID {
+		return false
+	}
+	return true
+}
+
 func DeploymentForKAIConfig(
 	ctx context.Context, runtimeClient client.Reader, kaiConfig *kaiv1.Config, service *kaiv1common.Service, deploymentName string,
 ) (*appsv1.Deployment, error) {
