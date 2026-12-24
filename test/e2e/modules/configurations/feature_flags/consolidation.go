@@ -7,11 +7,17 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/onsi/ginkgo/v2"
+
+	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/configurations"
 	testContext "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/context"
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 )
 
-const defaultShardName = "default"
+const (
+	defaultShardName              = "default"
+	maxConsolidationPreempteesArg = "max-consolidation-preemptees"
+)
 
 func SetMaxConsolidationPreemptees(
 	ctx context.Context, testCtx *testContext.TestContext, maxConsolidationPreemptees int,
@@ -23,7 +29,16 @@ func SetMaxConsolidationPreemptees(
 				shard.Spec.Args = map[string]string{}
 			}
 
-			shard.Spec.Args["max-number-consolidation-preemptees"] = strconv.Itoa(maxConsolidationPreemptees)
+			// The scale runner disables consolidation for the other workloads.
+			// Restore its original value even if this spec fails.
+			var previous *string
+			if value, found := shard.Spec.Args[maxConsolidationPreempteesArg]; found {
+				previous = &value
+			}
+			ginkgo.DeferCleanup(func(ctx context.Context) error {
+				return configurations.SetShardArg(ctx, testCtx, defaultShardName, maxConsolidationPreempteesArg, previous)
+			})
+			shard.Spec.Args[maxConsolidationPreempteesArg] = strconv.Itoa(maxConsolidationPreemptees)
 			shard.Status = kaiv1.SchedulingShardStatus{}
 		},
 	)
