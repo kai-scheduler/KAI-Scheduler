@@ -27,11 +27,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
@@ -364,6 +366,7 @@ func TestBuildArgsList(t *testing.T) {
 				},
 			},
 			shard: &kaiv1.SchedulingShard{
+				ObjectMeta: metav1.ObjectMeta{Name: "prod-shard"},
 				Spec: kaiv1.SchedulingShardSpec{
 					PartitionLabelValue: "prod",
 				},
@@ -374,6 +377,7 @@ func TestBuildArgsList(t *testing.T) {
 				"namespace":             "kai-system",
 				"nodepool-label-key":    "nodepool",
 				"partition-label-value": "prod",
+				"shard-name":            "prod-shard",
 				"leader-elect":          "true",
 			},
 			notExpected: []string{"metrics-namespace"},
@@ -550,6 +554,30 @@ func TestBuildArgsList(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBuildArgsListIncludesShardName(t *testing.T) {
+	config := &kaiv1.Config{
+		Spec: kaiv1.ConfigSpec{
+			Global: &kaiv1.GlobalConfig{
+				SchedulerName: ptr.To("kai-scheduler"),
+			},
+			Namespace: "kai-system",
+			Scheduler: &kaiv1scheduler.Scheduler{
+				Replicas: ptr.To(int32(2)),
+			},
+		},
+	}
+	config.Spec.SetDefaultsWhereNeeded()
+	shard := &kaiv1.SchedulingShard{
+		ObjectMeta: metav1.ObjectMeta{Name: "default"},
+		Spec:       kaiv1.SchedulingShardSpec{PartitionLabelValue: ""},
+	}
+
+	args, err := buildArgsList(shard, config, "config.yaml")
+	require.NoError(t, err)
+	assert.Contains(t, args, "--shard-name=default")
+	assert.Contains(t, args, "--partition-label-value=")
 }
 
 func TestConfigMapForShard(t *testing.T) {
@@ -1256,6 +1284,141 @@ func TestEndpointSliceForShard_usesTargetPort(t *testing.T) {
 	require.Len(t, es.Ports, 1)
 	require.NotNil(t, es.Ports[0].Port)
 	assert.Equal(t, int32(8080), *es.Ports[0].Port)
+}
+
+func TestLeaseName(t *testing.T) {
+	config := &kaiv1.Config{
+		Spec: kaiv1.ConfigSpec{
+			Global: &kaiv1.GlobalConfig{
+				SchedulerName: ptr.To("kai-scheduler"),
+			},
+		},
+	}
+
+	tests := []struct {
+		name     string
+		shard    *kaiv1.SchedulingShard
+		expected string
+	}{
+		{
+			name: "empty partition uses shard name",
+			shard: &kaiv1.SchedulingShard{
+				ObjectMeta: metav1.ObjectMeta{Name: "default"},
+				Spec:       kaiv1.SchedulingShardSpec{PartitionLabelValue: ""},
+			},
+			expected: "kai-scheduler-default",
+		},
+		{
+			name: "second empty-partition shard stays unique",
+			shard: &kaiv1.SchedulingShard{
+				ObjectMeta: metav1.ObjectMeta{Name: "catch-all"},
+				Spec:       kaiv1.SchedulingShardSpec{PartitionLabelValue: ""},
+			},
+			expected: "kai-scheduler-catch-all",
+		},
+		{
+			name: "partitioned shard uses shard name rather than partition",
+			shard: &kaiv1.SchedulingShard{
+				ObjectMeta: metav1.ObjectMeta{Name: "gpu-shard"},
+				Spec:       kaiv1.SchedulingShardSpec{PartitionLabelValue: "gpu-nodes"},
+			},
+			expected: "kai-scheduler-gpu-shard",
+		},
+	}
+
+	seen := map[string]string{}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := LeaseName(config, tt.shard)
+			assert.Equal(t, tt.expected, got)
+			if other, exists := seen[got]; exists {
+				t.Fatalf("lease name %q collided between shards %q and %q", got, other, tt.shard.Name)
+			}
+			seen[got] = tt.shard.Name
+		})
+	}
+
+	defaultShard := &kaiv1.SchedulingShard{
+		ObjectMeta: metav1.ObjectMeta{Name: "default"},
+		Spec:       kaiv1.SchedulingShardSpec{PartitionLabelValue: ""},
+	}
+	otherEmpty := &kaiv1.SchedulingShard{
+		ObjectMeta: metav1.ObjectMeta{Name: "catch-all"},
+		Spec:       kaiv1.SchedulingShardSpec{PartitionLabelValue: ""},
+	}
+	assert.NotEqual(t, LeaseName(config, defaultShard), LeaseName(config, otherEmpty),
+		"two shards with empty partitionLabelValue must not share a Lease")
+}
+
+func TestEndpointSliceForShard_isolatesEmptyPartitionLeases(t *testing.T) {
+	ctx := context.Background()
+	config := &kaiv1.Config{
+		Spec: kaiv1.ConfigSpec{
+			Global: &kaiv1.GlobalConfig{
+				SchedulerName: ptr.To("kai-scheduler"),
+			},
+			Namespace: "kai-system",
+			Scheduler: &kaiv1scheduler.Scheduler{
+				Replicas: ptr.To(int32(2)),
+				SchedulerService: &kaiv1scheduler.Service{
+					Port:       ptr.To(8080),
+					TargetPort: ptr.To(8080),
+					Type:       ptr.To(corev1.ServiceTypeClusterIP),
+				},
+			},
+		},
+	}
+	config.Spec.SetDefaultsWhereNeeded()
+
+	defaultShard := &kaiv1.SchedulingShard{
+		ObjectMeta: metav1.ObjectMeta{Name: "default"},
+		Spec:       kaiv1.SchedulingShardSpec{PartitionLabelValue: ""},
+	}
+	otherShard := &kaiv1.SchedulingShard{
+		ObjectMeta: metav1.ObjectMeta{Name: "catch-all"},
+		Spec:       kaiv1.SchedulingShardSpec{PartitionLabelValue: ""},
+	}
+
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, coordinationv1.AddToScheme(scheme))
+	require.NoError(t, discoveryv1.AddToScheme(scheme))
+
+	fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&coordinationv1.Lease{
+			ObjectMeta: metav1.ObjectMeta{Name: LeaseName(config, defaultShard), Namespace: "kai-system"},
+			Spec:       coordinationv1.LeaseSpec{HolderIdentity: ptr.To("kai-scheduler-default-abc_uuid")},
+		},
+		&coordinationv1.Lease{
+			ObjectMeta: metav1.ObjectMeta{Name: LeaseName(config, otherShard), Namespace: "kai-system"},
+			Spec:       coordinationv1.LeaseSpec{HolderIdentity: ptr.To("kai-scheduler-catch-all-xyz_uuid")},
+		},
+		&corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "kai-scheduler-default-abc", Namespace: "kai-system"},
+			Status:     corev1.PodStatus{PodIP: "10.0.0.1"},
+		},
+		&corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "kai-scheduler-catch-all-xyz", Namespace: "kai-system"},
+			Status:     corev1.PodStatus{PodIP: "10.0.0.2"},
+		},
+	).Build()
+
+	defaultES, err := NewSchedulerForShard(defaultShard).endpointSliceForShard(ctx, fakeClient, config, defaultShard)
+	require.NoError(t, err)
+	otherES, err := NewSchedulerForShard(otherShard).endpointSliceForShard(ctx, fakeClient, config, otherShard)
+	require.NoError(t, err)
+
+	defaultSlice, ok := defaultES.(*discoveryv1.EndpointSlice)
+	require.True(t, ok)
+	otherSlice, ok := otherES.(*discoveryv1.EndpointSlice)
+	require.True(t, ok)
+
+	require.Len(t, defaultSlice.Endpoints, 1)
+	require.Len(t, otherSlice.Endpoints, 1)
+	assert.Equal(t, []string{"10.0.0.1"}, defaultSlice.Endpoints[0].Addresses)
+	assert.Equal(t, []string{"10.0.0.2"}, otherSlice.Endpoints[0].Addresses)
+	assert.Equal(t, "kai-scheduler-default-abc", defaultSlice.Endpoints[0].TargetRef.Name)
+	assert.Equal(t, "kai-scheduler-catch-all-xyz", otherSlice.Endpoints[0].TargetRef.Name)
 }
 
 func TestServiceAccountForScheduler(t *testing.T) {

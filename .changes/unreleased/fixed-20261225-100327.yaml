@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Scheduler shards with empty or duplicate partitionLabelValue no longer share a leader-election Lease
+custom:
+  Author: "dttung2905"
+  Issue: "3154"

@@ -382,6 +382,7 @@ func buildArgsList(
 		fmt.Sprintf("--%s=%s", "namespace", kaiConfig.Spec.Namespace),
 		fmt.Sprintf("--%s=%s", "nodepool-label-key", *kaiConfig.Spec.Global.NodePoolLabelKey),
 		fmt.Sprintf("--%s=%s", "partition-label-value", shard.Spec.PartitionLabelValue),
+		fmt.Sprintf("--%s=%s", "shard-name", shard.Name),
 		fmt.Sprintf("--%s=%s", "resource-reservation-app-label", *kaiConfig.Spec.Binder.ResourceReservation.AppLabel),
 		fmt.Sprintf("--%s=%s", "queue-label-key", *kaiConfig.Spec.Global.QueueLabelKey),
 	}
@@ -441,11 +442,12 @@ func serviceName(config *kaiv1.Config, shard *kaiv1.SchedulingShard) string {
 	return fmt.Sprintf("%s-%s", *config.Spec.Global.SchedulerName, shard.Name)
 }
 
+// LeaseName is the per-shard leader-election Lease. Shard names are unique, so
+// shards that share an empty or duplicate partitionLabelValue still elect
+// independently. The scheduler process must use the same name; the operator
+// passes --shard-name so both sides agree.
 func LeaseName(config *kaiv1.Config, shard *kaiv1.SchedulingShard) string {
-	if shard.Spec.PartitionLabelValue != "" {
-		return fmt.Sprintf("%s-%s", *config.Spec.Global.SchedulerName, shard.Spec.PartitionLabelValue)
-	}
-	return *config.Spec.Global.SchedulerName
+	return fmt.Sprintf("%s-%s", *config.Spec.Global.SchedulerName, shard.Name)
 }
 
 // endpointSliceForShard produces an EndpointSlice pointing at the current
