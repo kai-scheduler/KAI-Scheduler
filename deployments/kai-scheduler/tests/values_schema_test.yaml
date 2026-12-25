@@ -1,0 +1,167 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+
+suite: test values.schema.json validation
+
+set:
+  kaiConfigDeployer:
+    enabled: false
+  kaiConfig:
+    render: true
+templates:
+  - kai-config.yaml
+tests:
+  - it: accepts the default values
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: rejects an unknown top-level key
+    set:
+      schedulr:
+        enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "schedulr"
+
+  - it: rejects a typo in a component key
+    set:
+      scheduler.placmentStrategy: spread
+    asserts:
+      - failedTemplate:
+          errorPattern: "placmentStrategy"
+
+  - it: rejects a typo in a nested image key
+    set:
+      binder.image.pullPolcy: Always
+    asserts:
+      - failedTemplate:
+          errorPattern: "pullPolcy"
+
+  - it: rejects a string where a boolean is expected
+    set:
+      scheduler.enabled: "yes"
+    asserts:
+      - failedTemplate:
+          errorPattern: "scheduler"
+
+  - it: rejects a string where an integer is expected
+    set:
+      operator.replicaCount: two
+    asserts:
+      - failedTemplate:
+          errorPattern: "replicaCount"
+
+  - it: rejects a value outside an enum
+    set:
+      global.fipsMode: maybe
+    asserts:
+      - failedTemplate:
+          errorPattern: "fipsMode"
+
+  - it: rejects a wrong type under global
+    set:
+      global.leaderElection: "true"
+    asserts:
+      - failedTemplate:
+          errorPattern: "leaderElection"
+
+  # A parent chart shares its own global values with this chart when it is
+  # installed as a subchart, so unknown keys under global must be accepted.
+  - it: accepts unknown keys under global
+    set:
+      global:
+        parentChartSetting: value
+        parentChartBlock:
+          enabled: true
+    asserts:
+      - notFailedTemplate: {}
+
+  # A parent chart that gates this chart with `condition: kai-scheduler.enabled`
+  # passes that key down in this chart's values.
+  - it: accepts the top-level enabled key set by a parent chart's condition
+    set:
+      enabled: true
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: accepts overrides for the gpu-fractioning subchart
+    set:
+      gpu-fractioning:
+        anyKey: anyValue
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: accepts optional keys that have no default in values.yaml
+    set:
+      global.gpuSharing: true
+      operator.image.tag: v1.2.3
+      crdupgrader.image.registry: mirror.example.com/kai
+      binder.cdiEnabled: true
+      binder.runtimeClassName: nvidia
+      binder.resourceReservationPodResources:
+        requests:
+          cpu: 1m
+          memory: 10Mi
+      binder.resources:
+        limits:
+          memory: 1Gi
+      podgrouper.genericKartaFallback: false
+      scheduler.goMemLimit: 6Gi
+      scheduler.affinity:
+        nodeAffinity: {}
+      admission.gpuPodRuntimeClassName: nvidia
+      numaPlacementExporter.enabled: true
+      numaPlacementExporter.pollInterval: 1s
+      numaPlacementExporter.driftResyncInterval: 60s
+      numaPlacementExporter.podResourcesHostPath: /var/lib/kubelet/pod-resources
+      numaPlacementExporter.podResourcesSocket: /var/lib/kubelet/pod-resources/kubelet.sock
+      numaPlacementExporter.sysfsHostPath: /sys
+      prometheus.externalPrometheusUrl: http://prometheus.monitoring.svc:9090
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: accepts custom scheduler plugins and actions and binder plugins
+    set:
+      scheduler:
+        args:
+          v: "4"
+        plugins:
+          mycustomplugin:
+            enabled: true
+            priority: 1050
+            arguments:
+              customKey: customValue
+        actions:
+          mycustomaction:
+            enabled: true
+            priority: 150
+        scenarioSearchBudgets:
+          maxJobSearchDuration: 10s
+      binder:
+        plugins:
+          gpusharing:
+            enabled: false
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: accepts the free-form Kubernetes blocks
+    set:
+      global:
+        securityContext:
+          runAsNonRoot: true
+        podSecurityContext:
+          fsGroup: 1000
+        imagePullSecrets:
+          - name: regcred
+        nodeSelector:
+          kubernetes.io/os: linux
+        tolerations:
+          - key: dedicated
+            operator: Exists
+        namespaceLabelSelector:
+          team: research
+      numaPlacementExporter:
+        nodeSelector:
+          nvidia.com/gpu.present: "true"
+    asserts:
+      - notFailedTemplate: {}

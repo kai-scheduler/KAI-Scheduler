@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Helm chart values.schema.json that rejects unknown keys and wrong types in values files
+custom:
+  Author: "ranyodh"
+  Issue: "3026"
