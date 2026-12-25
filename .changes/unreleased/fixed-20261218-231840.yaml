@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Refresh hierarchical queue ordering after job insertion and resource usage changes
+custom:
+  Author: "gaoyk19"
+  Issue: "3072"
