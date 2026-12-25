@@ -121,6 +121,7 @@ func TestTopologyPlugin_subsetNodesFnResourceSizes(t *testing.T) {
 		requests        []resource_info.ResourceVector
 		capacities      []resource_info.ResourceVector
 		sharedFractions bool
+		fractionalCount int64
 		useDRA          bool
 		expectedFit     bool
 	}{
@@ -133,6 +134,14 @@ func TestTopologyPlugin_subsetNodesFnResourceSizes(t *testing.T) {
 		{name: "heterogeneous CPU-only fits", requests: []resource_info.ResourceVector{{2000, 16, 0, 1}, {8000, 16, 0, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, expectedFit: true},
 		{name: "heterogeneous extended resource fits", requests: []resource_info.ResourceVector{{2000, 16, 0, 1, 1}, {2000, 16, 0, 1, 4}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100, 5}}, expectedFit: true},
 		{name: "heterogeneous extended resource insufficient", requests: []resource_info.ResourceVector{{2000, 16, 0, 1, 1}, {2000, 16, 0, 1, 4}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100, 4}}},
+		{
+			name:            "two half GPUs fit on two half-free GPUs",
+			requests:        []resource_info.ResourceVector{{2000, 16, 1, 1}},
+			capacities:      []resource_info.ResourceVector{{10000, 64, 0, 100}},
+			sharedFractions: true,
+			fractionalCount: 2,
+			expectedFit:     true,
+		},
 		{name: "homogeneous fractions fit shared GPUs", requests: []resource_info.ResourceVector{{2000, 16, 0.5, 1}, {2000, 16, 0.5, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, sharedFractions: true, expectedFit: true},
 		{name: "heterogeneous fractions fit shared GPUs", requests: []resource_info.ResourceVector{{2000, 16, 0.25, 1}, {2000, 16, 0.5, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, sharedFractions: true, expectedFit: true},
 		{name: "heterogeneous CPU with fractions fits", requests: []resource_info.ResourceVector{{2000, 16, 0.5, 1}, {8000, 16, 0.5, 1}}, capacities: []resource_info.ResourceVector{{10000, 64, 0, 100}}, sharedFractions: true, expectedFit: true},
@@ -177,7 +186,12 @@ func TestTopologyPlugin_subsetNodesFnResourceSizes(t *testing.T) {
 					&topology_info.TopologyConstraintInfo{Topology: tree.Name, RequiredLevel: "zone"})}
 			var tasks []*pod_info.PodInfo
 			for _, request := range tt.requests {
-				tasks = append(tasks, newTaskFromVector(vectorMap, request, tt.useDRA))
+				task := newTaskFromVector(vectorMap, request, tt.useDRA)
+				if tt.fractionalCount > 0 {
+					portion := request.Get(resource_info.GPUIndex) / float64(tt.fractionalCount)
+					task.GpuRequirement = *resource_info.NewGpuResourceRequirementWithMultiFraction(tt.fractionalCount, portion, 0)
+				}
+				tasks = append(tasks, task)
 			}
 			plugin := &topologyPlugin{TopologyTrees: map[string]*Info{tree.Name: tree}}
 			subsets, err := plugin.subSetNodesFn(job, &job.RootSubGroupSet.SubGroupInfo, nil, tasks, nodes)

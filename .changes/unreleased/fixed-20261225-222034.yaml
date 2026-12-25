@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Topology filtering counts available shared GPU capacity for fractional requests spanning multiple GPU devices.
+custom:
+  Author: "gaoyk19"
+  Issue: "3152"

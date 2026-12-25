@@ -144,8 +144,7 @@ func calcTreeCapacity(tasks []*pod_info.PodInfo, domain *DomainInfo) {
 		representor = initTasksRepresentorMetadataStruct(tasks)
 	}
 	includeSharedFractions := slices.ContainsFunc(tasks, func(task *pod_info.PodInfo) bool {
-		gpuRequest := task.ResReqVector.Get(resource_info.GPUIndex)
-		return gpuRequest > 0 && gpuRequest < 1
+		return task.GpuRequirement.IsFractionalRequest()
 	})
 	calcSubTreeCapacity(domain, representor, includeSharedFractions)
 }
