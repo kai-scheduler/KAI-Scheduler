@@ -1,0 +1,6 @@
+kind: Added
+body: '`nodeassignment` plugin metrics: `queue_assigned_nodes`, `queue_assigned_gpus` and `queue_squatter_pods` (by `preemptible`) per owning queue'
+time: 2026-12-23T12:00:00.000000000+00:00
+custom:
+    Author: amitaekbote
+    Issue: "2465"

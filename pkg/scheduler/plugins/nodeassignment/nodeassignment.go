@@ -14,9 +14,12 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/metrics"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/scores"
 )
 
@@ -53,6 +56,7 @@ func (p *nodeAssignmentPlugin) Name() string {
 func (p *nodeAssignmentPlugin) OnSessionOpen(ssn *framework.Session) {
 	p.ssn = ssn
 	p.owners = p.buildOwners(ssn)
+	p.reportMetrics(ssn)
 	ssn.AddNodeOrderFn(p.nodeOrderFn)
 	ssn.AddPredicateFn(p.predicateFn)
 }
@@ -89,6 +93,52 @@ func (p *nodeAssignmentPlugin) buildOwners(ssn *framework.Session) map[string]co
 			len(invalid), strings.Join(invalid, ", "))
 	}
 	return owners
+}
+
+type queueAssignment struct {
+	nodes                   int
+	gpus                    float64
+	preemptibleSquatters    int
+	nonPreemptibleSquatters int
+}
+
+// reportMetrics publishes, per owning queue, its assigned nodes and GPUs and the pods of other queues on them.
+func (p *nodeAssignmentPlugin) reportMetrics(ssn *framework.Session) {
+	assignments := map[common_info.QueueID]*queueAssignment{}
+	for nodeName, owner := range p.owners {
+		node := ssn.ClusterInfo.Nodes[nodeName]
+		if owner == unknownQueue || node == nil {
+			continue
+		}
+		assignment, found := assignments[owner]
+		if !found {
+			assignment = &queueAssignment{}
+			assignments[owner] = assignment
+		}
+		assignment.nodes++
+		assignment.gpus += node.AllocatableVector.Get(resource_info.GPUIndex)
+		for _, task := range node.PodInfos {
+			if !pod_status.IsActiveAllocatedStatus(task.Status) {
+				continue
+			}
+			job, found := ssn.ClusterInfo.PodGroupInfos[task.Job]
+			if !found || isNative(owner, job) {
+				continue
+			}
+			if job.IsPreemptibleJob() {
+				assignment.preemptibleSquatters++
+			} else {
+				assignment.nonPreemptibleSquatters++
+			}
+		}
+	}
+
+	metrics.ResetQueueAssignment()
+	for queueID, assignment := range assignments {
+		queue := ssn.ClusterInfo.Queues[queueID]
+		metrics.UpdateQueueAssignment(queue.Name, string(queue.UID), queue.DisplayName,
+			assignment.nodes, assignment.gpus, assignment.preemptibleSquatters, assignment.nonPreemptibleSquatters)
+	}
 }
 
 func (p *nodeAssignmentPlugin) nodeOrderFn(task *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {
