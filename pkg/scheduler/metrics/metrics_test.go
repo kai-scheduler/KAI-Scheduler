@@ -421,6 +421,109 @@ func TestScenarioSearchConfiguredBudgetMetricsAcceptUnlimitedZero(t *testing.T) 
 	}))
 }
 
+type gaugeCheck struct {
+	gauge  *prometheus.GaugeVec
+	labels prometheus.Labels
+	want   float64
+}
+
+func TestGPULedgerMetrics(t *testing.T) {
+	t.Cleanup(ResetGPULedger)
+
+	cases := []struct {
+		name   string
+		update func()
+		checks []gaugeCheck
+	}{
+		{
+			name: "node GPU counts",
+			update: func() {
+				UpdateNodeGPUs("node-a", "pool-a", 4, 1, 1)
+			},
+			checks: []gaugeCheck{
+				{gauge: nodeGPUsAllocatable, labels: prometheus.Labels{"node": "node-a", "nodepool": "pool-a"}, want: 4},
+				{gauge: nodeGPUsAllocated, labels: prometheus.Labels{"node": "node-a", "nodepool": "pool-a", "mode": "whole"}, want: 1},
+				{gauge: nodeGPUsAllocated, labels: prometheus.Labels{"node": "node-a", "nodepool": "pool-a", "mode": "fractional"}, want: 1},
+				{gauge: nodeGPUsFree, labels: prometheus.Labels{"node": "node-a", "nodepool": "pool-a"}, want: 2},
+			},
+		},
+		{
+			name: "node free GPUs floor at zero",
+			update: func() {
+				UpdateNodeGPUs("node-b", "pool-a", 1, 2, 1)
+			},
+			checks: []gaugeCheck{
+				{gauge: nodeGPUsAllocatable, labels: prometheus.Labels{"node": "node-b", "nodepool": "pool-a"}, want: 1},
+				{gauge: nodeGPUsAllocated, labels: prometheus.Labels{"node": "node-b", "nodepool": "pool-a", "mode": "whole"}, want: 2},
+				{gauge: nodeGPUsAllocated, labels: prometheus.Labels{"node": "node-b", "nodepool": "pool-a", "mode": "fractional"}, want: 1},
+				{gauge: nodeGPUsFree, labels: prometheus.Labels{"node": "node-b", "nodepool": "pool-a"}, want: 0},
+			},
+		},
+		{
+			name: "node GPU memory capacity",
+			update: func() {
+				UpdateNodeGPUMemoryCapacity("node-c", "pool-c", 17179869184)
+			},
+			checks: []gaugeCheck{
+				{gauge: nodeGPUMemoryCapacityBytes, labels: prometheus.Labels{"node": "node-c", "nodepool": "pool-c"}, want: 17179869184},
+			},
+		},
+		{
+			name: "shared GPU memory split",
+			update: func() {
+				UpdateGPUMemory("node-d", "pool-d", "GPU-d", 21474836480, 5368709120)
+			},
+			checks: []gaugeCheck{
+				{gauge: gpuMemoryCapacityBytes, labels: prometheus.Labels{"node": "node-d", "nodepool": "pool-d", "gpu_uuid": "GPU-d"}, want: 21474836480},
+				{gauge: gpuMemoryAllocatedBytes, labels: prometheus.Labels{"node": "node-d", "nodepool": "pool-d", "gpu_uuid": "GPU-d"}, want: 5368709120},
+				{gauge: gpuMemoryFreeBytes, labels: prometheus.Labels{"node": "node-d", "nodepool": "pool-d", "gpu_uuid": "GPU-d"}, want: 16106127360},
+			},
+		},
+		{
+			name: "shared GPU free memory floors at zero",
+			update: func() {
+				UpdateGPUMemory("node-e", "pool-e", "GPU-e", 100, 150)
+			},
+			checks: []gaugeCheck{
+				{gauge: gpuMemoryCapacityBytes, labels: prometheus.Labels{"node": "node-e", "nodepool": "pool-e", "gpu_uuid": "GPU-e"}, want: 100},
+				{gauge: gpuMemoryAllocatedBytes, labels: prometheus.Labels{"node": "node-e", "nodepool": "pool-e", "gpu_uuid": "GPU-e"}, want: 150},
+				{gauge: gpuMemoryFreeBytes, labels: prometheus.Labels{"node": "node-e", "nodepool": "pool-e", "gpu_uuid": "GPU-e"}, want: 0},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ResetGPULedger()
+			tc.update()
+			for _, check := range tc.checks {
+				assertGauge(t, check.gauge, check.labels, check.want)
+			}
+		})
+	}
+
+	t.Run("reset removes all series", func(t *testing.T) {
+		UpdateNodeGPUs("node-f", "pool-f", 4, 1, 1)
+		UpdateNodeGPUMemoryCapacity("node-f", "pool-f", 21474836480)
+		UpdateGPUMemory("node-f", "pool-f", "GPU-f", 21474836480, 5368709120)
+
+		ResetGPULedger()
+
+		collectors := map[string]prometheus.Collector{
+			"node_gpus_allocatable":          nodeGPUsAllocatable,
+			"node_gpus_free":                 nodeGPUsFree,
+			"node_gpus_allocated":            nodeGPUsAllocated,
+			"node_gpu_memory_capacity_bytes": nodeGPUMemoryCapacityBytes,
+			"gpu_memory_capacity_bytes":      gpuMemoryCapacityBytes,
+			"gpu_memory_allocated_bytes":     gpuMemoryAllocatedBytes,
+			"gpu_memory_free_bytes":          gpuMemoryFreeBytes,
+		}
+		for name, collector := range collectors {
+			require.Zero(t, testutil.CollectAndCount(collector), name)
+		}
+	})
+}
+
 func assertGauge(t *testing.T, gauge *prometheus.GaugeVec, labels prometheus.Labels, expected float64) {
 	t.Helper()
 	g, err := gauge.GetMetricWith(labels)
