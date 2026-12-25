@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Allow reusing existing fractional GPU groups with one remaining pod slot
+custom:
+  Author: "gaoyk19"
+  Issue: "2853"
