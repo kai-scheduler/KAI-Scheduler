@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Add queue-controller flag --enforce-quota-violation (None, Warning, Block) to check queue updates that lower limits or quotas below allocation
+custom:
+  Author: "thc1006"
+  Issue: "1810"
