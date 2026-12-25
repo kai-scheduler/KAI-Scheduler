@@ -172,7 +172,11 @@ test('renders both result formats and fifteen unified charts', async () => {
   assert.ok(browser.renderedCharts.every(chart => (
     chart.config.options.plugins.migrationLine.timestamp === '2026-06-29T08:42:33Z'
   )));
-  assert.equal(browser.renderedCharts.flatMap(chart => chart.config.data.datasets).length, 17);
+  const datasets = browser.renderedCharts.flatMap(chart => chart.config.data.datasets);
+  assert.equal(datasets.filter(dataset => !dataset.percentileName).length, 17);
+  assert.ok(datasets.some(dataset => dataset.percentileName === 'PodGroup p95'), 'PodGroup latency is plotted');
+  assert.ok(datasets.filter(dataset => dataset.percentileName)
+    .every(dataset => datasets.some(main => main.label === dataset.parentLabel)));
   const durationAxis = browser.renderedCharts[0].config.options.scales.y;
   assert.equal(durationAxis.title.text, 'Duration');
   assert.equal(durationAxis.ticks.callback(396.5), '6m 36.5s');
