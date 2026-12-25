@@ -73,16 +73,15 @@ func GetJobsToAllocate(ssn *framework.Session, preempteeTasks []*pod_info.PodInf
 	return &jobsToAllocateQueue
 }
 
-func TryToVirtuallyAllocatePreemptorAndGetVictims(
+func TryToVirtuallyAllocatePreemptor(
 	ssn *framework.Session, stmt *framework.Statement,
 	nodes []*node_info.NodeInfo,
 	preemptor *podgroup_info.PodGroupInfo,
 	jobsToAllocate *utils.JobsOrderByQueues,
 	preempteeTasks []*pod_info.PodInfo,
 	preemptorAllocationMode podgroup_info.TaskAllocationMode,
-) (bool, []*pod_info.PodInfo) {
+) bool {
 	preemptorAllocated := false
-	var newVictims []*pod_info.PodInfo
 
 	potentialVictimsMap := make(map[common_info.PodGroupID]*podgroup_info.PodGroupInfo)
 	for _, task := range preempteeTasks {
@@ -104,25 +103,17 @@ func TryToVirtuallyAllocatePreemptorAndGetVictims(
 				jobToAllocate.Namespace, jobToAllocate.Name, resReq)
 		})
 
+		allocated := AllocateJob(ssn, stmt, nodes, jobToAllocate, allocationMode)
 		if jobToAllocate.UID != preemptor.UID {
-			if !AllocateJob(ssn, stmt, nodes, jobToAllocate, allocationMode) {
-				tasksToAllocate := podgroup_info.GetTasksToAllocate(jobToAllocate, ssn.SubGroupOrderFn,
-					ssn.TaskOrderFn, allocationMode)
-				newVictims = append(newVictims, tasksToAllocate...)
-			}
 			continue
 		}
-
-		if !AllocateJob(ssn, stmt, nodes, jobToAllocate, allocationMode) {
-			return false, nil
+		if !allocated {
+			return false
 		}
 		preemptorAllocated = true
 	}
 
-	if !preemptorAllocated {
-		return false, nil
-	}
-	return true, newVictims
+	return preemptorAllocated
 }
 
 func taskAllocationModeForPipelining(

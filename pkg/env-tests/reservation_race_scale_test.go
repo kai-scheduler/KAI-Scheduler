@@ -273,10 +273,20 @@ var _ = Describe("Reservation pod race at scale", Ordered, func() {
 			Expect(ctrlClient.Create(ctx, g.bindRequest)).To(Succeed())
 		}
 
+		// An unassigned, unclaimed reservation can only be swept by global startup sync.
+		orphan := utils.CreatePodObject(constants.DefaultResourceReservationName,
+			"orphan-reservation-"+testNamespace.Name, corev1.ResourceRequirements{})
+		orphan.Labels = map[string]string{
+			constants.GPUGroup:     orphan.Name,
+			constants.AppLabelName: constants.DefaultResourceReservationName,
+		}
+		Expect(ctrlClient.Create(ctx, orphan)).To(Succeed())
+
 		startReservationPodAnnotator(backgroundCtx, ctrlClient)
 		err := binder.RunBinder(cfg, backgroundCtx)
 		Expect(err).NotTo(HaveOccurred())
-		time.Sleep(1 * time.Second)
+		Expect(utils.WaitForObjectDeletion(ctx, ctrlClient, orphan, 10*time.Second, 50*time.Millisecond)).To(Succeed(),
+			"Binder startup sync should delete an unclaimed reservation")
 
 		// Step 5: Check how many reservation pods survived.
 		var reservationPods corev1.PodList

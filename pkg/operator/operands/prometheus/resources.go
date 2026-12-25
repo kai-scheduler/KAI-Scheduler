@@ -89,7 +89,11 @@ func prometheusForKAIConfig(
 		},
 	}
 
-	prometheusSpec.Storage = getStorageSpecForPrometheus(config)
+	storageSpec, err := getStorageSpecForPrometheus(config)
+	if err != nil {
+		return nil, err
+	}
+	prometheusSpec.Storage = storageSpec
 
 	if config.RetentionPeriod != nil {
 		prometheusSpec.Retention = monitoringv1.Duration(*config.RetentionPeriod)
@@ -409,16 +413,22 @@ func createServiceMonitorsForExternalPrometheus(
 	return serviceMonitors, nil
 }
 
-func getStorageSpecForPrometheus(config *kaiprometheus.Prometheus) *monitoringv1.StorageSpec {
+func getStorageSpecForPrometheus(config *kaiprometheus.Prometheus) (*monitoringv1.StorageSpec, error) {
 	// Only if explicitly disabled, return nil
 	if config.EnablePersistentStorage != nil && !*config.EnablePersistentStorage {
-		return nil
+		return nil, nil
 	}
 
 	storageSize := defaultStorageSize
 	if config.StorageSize != nil {
 		storageSize = *config.StorageSize
 	}
+
+	storageQuantity, err := resource.ParseQuantity(storageSize)
+	if err != nil {
+		return nil, fmt.Errorf("invalid prometheus storageSize %q: %w", storageSize, err)
+	}
+
 	storageSpec := &monitoringv1.StorageSpec{
 		VolumeClaimTemplate: monitoringv1.EmbeddedPersistentVolumeClaim{
 			Spec: v1.PersistentVolumeClaimSpec{
@@ -426,13 +436,13 @@ func getStorageSpecForPrometheus(config *kaiprometheus.Prometheus) *monitoringv1
 				AccessModes:      []v1.PersistentVolumeAccessMode{v1.ReadWriteOnce},
 				Resources: v1.VolumeResourceRequirements{
 					Requests: v1.ResourceList{
-						v1.ResourceStorage: resource.MustParse(storageSize),
+						v1.ResourceStorage: storageQuantity,
 					},
 				},
 			},
 		},
 	}
-	return storageSpec
+	return storageSpec, nil
 }
 
 func getRetentionPeriodForPrometheus(prom *monitoringv1.Prometheus, defaultRetentionPeriod time.Duration) (time.Duration, error) {
