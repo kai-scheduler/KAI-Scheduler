@@ -1,0 +1,42 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+
+suite: test operator container security context
+templates:
+  - services/operator.yaml
+tests:
+  - it: should default to the restricted Pod Security profile
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsUser
+          value: 10000
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          value:
+            - ALL
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.seccompProfile.type
+          value: RuntimeDefault
+
+  - it: should preserve a configured container security context
+    set:
+      global.securityContext.runAsUser: 20000
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsUser
+          value: 20000
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext.seccompProfile
+
+  - it: should not add the default context on OpenShift
+    set:
+      openshift: true
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext
