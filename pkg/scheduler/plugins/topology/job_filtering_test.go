@@ -2603,3 +2603,106 @@ func TestCalculateRelevantDomainLevelsSearchBoundary(t *testing.T) {
 		})
 	}
 }
+
+func TestTopologyPlugin_subsetNodesFnMissingLabels(t *testing.T) {
+	allLabels := func(rack string) map[string]string { return map[string]string{"zone": "z1", "rack": rack} }
+	onlyRack := map[string]string{"rack": "r1"}
+
+	for _, tc := range []struct {
+		name         string
+		nodeLabels   []map[string]string
+		cpuPerTask   float64
+		wantMessages []string
+	}{
+		{
+			name:       "label missing on every node",
+			nodeLabels: []map[string]string{onlyRack, onlyRack},
+			cpuPerTask: 100,
+			wantMessages: []string{
+				"topology test-topology, requirement rack couldn't be satisfied for job </test-job>: not enough resources in the cluster to allocate the job",
+				"topology test-topology skipped 2 node(s) that have the label rack but are missing: zone",
+			},
+		},
+		{
+			name:       "nodes without the required label are not reported",
+			nodeLabels: []map[string]string{{"zone": "z1"}, {}},
+			cpuPerTask: 100,
+			wantMessages: []string{
+				"topology test-topology, requirement rack couldn't be satisfied for job </test-job>: not enough resources in the cluster to allocate the job",
+			},
+		},
+		{
+			name:       "label missing on a node the job needs",
+			nodeLabels: []map[string]string{allLabels("r1"), onlyRack},
+			cpuPerTask: 600,
+			wantMessages: []string{
+				"topology test-topology, requirement rack couldn't be satisfied for job </test-job>: not enough resources in z1.r1 to allocate the job",
+				"topology test-topology skipped 1 node(s) that have the label rack but are missing: zone",
+			},
+		},
+		{
+			name:       "no rack fits and a node is skipped",
+			nodeLabels: []map[string]string{allLabels("r1"), allLabels("r2"), onlyRack},
+			cpuPerTask: 600,
+			wantMessages: []string{
+				"node-group z1.r1 can allocate only 1 of 2 required pods",
+				"node-group z1.r2 can allocate only 1 of 2 required pods",
+				"topology test-topology, requirement rack couldn't be satisfied for job </test-job>",
+				"topology test-topology skipped 1 node(s) that have the label rack but are missing: zone",
+			},
+		},
+		{
+			name:       "no rack fits and an unlabeled node is ignored",
+			nodeLabels: []map[string]string{allLabels("r1"), allLabels("r2"), {}},
+			cpuPerTask: 600,
+			wantMessages: []string{
+				"node-group z1.r1 can allocate only 1 of 2 required pods",
+				"node-group z1.r2 can allocate only 1 of 2 required pods",
+				"topology test-topology, requirement rack couldn't be satisfied for job </test-job>",
+			},
+		},
+		{
+			name:       "job fits without the skipped node",
+			nodeLabels: []map[string]string{allLabels("r1"), onlyRack},
+			cpuPerTask: 100,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			jobSpec := &jobs_fake.TestJobBasic{
+				Name: "test-job", RequiredCPUsPerTask: tc.cpuPerTask,
+				Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}, {State: pod_status.Pending}},
+				RootSubGroupSet: subgroup_info.NewSubGroupSet(subgroup_info.RootSubGroupSetName,
+					&topology_info.TopologyConstraintInfo{Topology: "test-topology", RequiredLevel: "rack"}),
+			}
+			jobs, tasksToNodes, _ := jobs_fake.BuildJobsAndTasksMaps([]*jobs_fake.TestJobBasic{jobSpec}, vectorMap)
+			testNodes := map[string]nodes_fake.TestNodeBasic{}
+			for i, labels := range tc.nodeLabels {
+				testNodes[fmt.Sprintf("node-%d", i)] = nodes_fake.TestNodeBasic{
+					CPUMillis: 1000, MaxTaskNum: ptr.To(100), Labels: labels,
+				}
+			}
+			nodes := nodes_fake.BuildNodesInfoMap(testNodes, tasksToNodes, nil, vectorMap)
+			plugin := &topologyPlugin{TopologyTrees: map[string]*Info{}, subGroupNodeScores: map[subgroupName]map[string]float64{}}
+			plugin.initializeTopologyTree([]*kaiv1alpha1.Topology{{ObjectMeta: metav1.ObjectMeta{Name: "test-topology"},
+				Spec: kaiv1alpha1.TopologySpec{Levels: []kaiv1alpha1.TopologyLevel{{NodeLabel: "zone"}, {NodeLabel: "rack"}}}}}, nodes)
+			job := jobs[common_info.NewPodGroupID(jobSpec.Namespace, jobSpec.Name)]
+
+			subsets, err := plugin.subSetNodesFn(job, &job.RootSubGroupSet.SubGroupInfo, nil,
+				podgroup_info.GetTasksToAllocate(job, nil, nil, podgroup_info.RealTaskAllocation),
+				maps.Values(nodes))
+			assert.NoError(t, err)
+
+			var messages []string
+			for _, fitError := range job.JobFitErrors {
+				messages = append(messages, fitError.Messages()...)
+			}
+			assert.ElementsMatch(t, tc.wantMessages, messages)
+			if len(tc.wantMessages) > 0 {
+				assert.Empty(t, subsets)
+			} else {
+				assert.NotEmpty(t, subsets)
+			}
+		})
+	}
+}

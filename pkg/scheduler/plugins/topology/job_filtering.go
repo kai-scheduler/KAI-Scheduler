@@ -78,6 +78,7 @@ func (t *topologyPlugin) subSetNodesFn(
 				getNoTopologyMatchError(job, subGroup, topologyTree,
 					fmt.Sprintf("not enough resources in %s to allocate the job", string(domain.ID))).Error())
 		}
+		addSkippedNodesFitError(job, subGroup, topologyTree, nodeSet)
 		return []node_info.NodeSet{}, nil
 	}
 
@@ -91,6 +92,11 @@ func (t *topologyPlugin) subSetNodesFn(
 	jobAllocatableDomains, err := t.getJobAllocatableDomains(job, subGroup, tasksResources, tasksCount, topologyTree, relevantLevels, dbc)
 	if err != nil {
 		return nil, err
+	}
+
+	if len(jobAllocatableDomains) == 0 {
+		addSkippedNodesFitError(job, subGroup, topologyTree, nodeSet)
+		return []node_info.NodeSet{}, nil
 	}
 
 	jobAllocatableDomains = sortDomainInfos(topologyTree, jobAllocatableDomains)
@@ -570,6 +576,23 @@ func useRepresentorPodsAccounting(tasks []*pod_info.PodInfo) bool {
 		}
 	}
 	return true
+}
+
+// addSkippedNodesFitError reports nodes that have the label the job asks for but are left out of the topology because
+// they are missing the label of another level. Without it, the missing label looks like a lack of resources.
+func addSkippedNodesFitError(
+	job *podgroup_info.PodGroupInfo, subGroup *subgroup_info.SubGroupInfo, topologyTree *Info, nodeSet node_info.NodeSet,
+) {
+	constraint := subGroup.GetTopologyConstraint()
+	levelLabel := cmp.Or(constraint.RequiredLevel, constraint.PreferredLevel)
+	skippedNodes, missingLabels := partiallyLabeledNodes(nodeSet, topologyTree.TopologyResource.Spec.Levels, levelLabel)
+	if skippedNodes == 0 {
+		return
+	}
+	job.AddSimpleJobFitError(
+		podgroup_info.PodSchedulingErrors,
+		fmt.Sprintf("topology %s skipped %d node(s) that have the label %s but are missing: %s",
+			topologyTree.Name, skippedNodes, levelLabel, strings.Join(missingLabels, ", ")))
 }
 
 func getNoTopologyMatchError(job *podgroup_info.PodGroupInfo, subGroup *subgroup_info.SubGroupInfo, topologyTree *Info, suffixes ...string) error {
