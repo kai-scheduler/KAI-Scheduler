@@ -77,6 +77,41 @@ func TestCheckMaxPodsWithGpuGroupReservation(t *testing.T) {
 	}
 }
 
+func TestReservationSlotsOnlyScoreGPUsWhenNeeded(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		idleSlots int64
+		wantScore bool
+	}{
+		{name: "room for two new groups", idleSlots: 2},
+		{name: "one existing group must be reused", idleSlots: 1, wantScore: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			node := newGpuNode("node-a", 2, tt.idleSlots+1, vectorMap)
+			node.IdleVector.Set(resource_info.PodsIndex, float64(tt.idleSlots))
+			node.ReleasingVector.Set(resource_info.PodsIndex, 1)
+			node.IdleVector.Set(resource_info.GPUIndex, 1)
+			node.UsedSharedGPUsMemory["0"] = node.MemoryOfEveryGpuOnNode / 2
+			node.AllocatedSharedGPUsMemory["0"] = node.UsedSharedGPUsMemory["0"]
+			task := newMultiFractionTask("shared-pod", 2, 0.5, vectorMap)
+
+			scored := false
+			ssn := &framework.Session{}
+			ssn.AddGPUOrderFn(func(*pod_info.PodInfo, *node_info.NodeInfo, string) (float64, error) {
+				scored = true
+				return 0, nil
+			})
+			if err := Validate(task, node, ssn); err != nil {
+				t.Fatal(err)
+			}
+			if scored != tt.wantScore {
+				t.Errorf("GPU scoring called = %t, want %t", scored, tt.wantScore)
+			}
+		})
+	}
+}
+
 func TestCountNewGpuGroups(t *testing.T) {
 	tests := []struct {
 		name     string
