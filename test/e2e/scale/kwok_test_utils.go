@@ -109,34 +109,30 @@ func addKWOKTaintsAndAffinity(podSpec *v1.PodSpec) {
 }
 
 func cleanupTestQueue(ctx context.Context, testCtx *testcontext.TestContext, queueToClean *v2.Queue) {
-	Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, &batchv1.Job{},
-		runtimeClient.InNamespace(queue.GetConnectedNamespaceToQueue(queueToClean)),
-		runtimeClient.PropagationPolicy(metav1.DeletePropagationBackground),
-		runtimeClient.MatchingLabels{
-			"app": "engine-e2e",
-		},
-	)).To(Succeed())
+	namespace := runtimeClient.InNamespace(queue.GetConnectedNamespaceToQueue(queueToClean))
+	labels := runtimeClient.MatchingLabels{"app": "engine-e2e"}
+	client := testCtx.ControllerClient
+	pollInterval := podsPollIntervalSeconds * time.Second
 
-	Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, &v1.Pod{},
-		runtimeClient.InNamespace(queue.GetConnectedNamespaceToQueue(queueToClean)),
-		runtimeClient.MatchingLabels{
-			"app": "engine-e2e",
-		},
-	)).To(Succeed())
+	// Wait for Jobs to disappear before deleting remaining Pods, so a Job
+	// controller cannot replace those Pods while cleanup is in progress.
+	Expect(deleteAllOfWithRetries(ctx, client, &batchv1.Job{}, namespace, labels,
+		runtimeClient.PropagationPolicy(metav1.DeletePropagationBackground))).To(Succeed())
+	Eventually(ctx, func(g Gomega) {
+		var jobs batchv1.JobList
+		g.Expect(client.List(ctx, &jobs, namespace, labels)).To(Succeed())
+		g.Expect(jobs.Items).To(BeEmpty())
+	}).WithPolling(pollInterval).Should(Succeed(), "waiting for Jobs in %s to be deleted", namespace)
 
-	Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, &v2alpha2.PodGroup{},
-		runtimeClient.InNamespace(queue.GetConnectedNamespaceToQueue(queueToClean)),
-		runtimeClient.MatchingLabels{
-			"app": "engine-e2e",
-		},
-	)).To(Succeed())
+	Expect(deleteAllOfWithRetries(ctx, client, &v1.Pod{}, namespace, labels)).To(Succeed())
+	wait.ForPodsToBeDeleted(ctx, client, namespace, labels)
 
-	Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, &v1.Pod{},
-		runtimeClient.InNamespace(queue.GetConnectedNamespaceToQueue(queueToClean)),
-		runtimeClient.MatchingLabels{
-			"app": "engine-e2e",
-		},
-	)).To(Succeed())
+	Expect(deleteAllOfWithRetries(ctx, client, &v2alpha2.PodGroup{}, namespace, labels)).To(Succeed())
+	Eventually(ctx, func(g Gomega) {
+		var podGroups v2alpha2.PodGroupList
+		g.Expect(client.List(ctx, &podGroups, namespace, labels)).To(Succeed())
+		g.Expect(podGroups.Items).To(BeEmpty())
+	}).WithPolling(pollInterval).Should(Succeed(), "waiting for PodGroups in %s to be deleted", namespace)
 }
 
 func waitForAllJobsToSchedule(
