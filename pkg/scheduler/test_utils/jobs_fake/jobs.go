@@ -42,6 +42,7 @@ type TestJobBasic struct {
 	Preemptibility                      enginev2alpha2.Preemptibility
 	PreemptionDelay                     *metav1.Duration
 	SafeToDisrupt                       *bool
+	SearchBackoffFor                    []string
 	Name                                string
 	Namespace                           string
 	QueueName                           string
@@ -103,6 +104,12 @@ func BuildJobsAndTasksMaps(Jobs []*TestJobBasic, vectorMap *resource_info.Resour
 				jobInfo.PodGroup.Annotations = map[string]string{}
 			}
 			jobInfo.PodGroup.Annotations[safe_to_disrupt.AnnotationKey] = strconv.FormatBool(*job.SafeToDisrupt)
+		}
+		for _, action := range job.SearchBackoffFor {
+			if jobInfo.SearchBackoffUntil == nil {
+				jobInfo.SearchBackoffUntil = map[string]time.Time{}
+			}
+			jobInfo.SearchBackoffUntil[action] = time.Now().Add(time.Hour)
 		}
 		jobsInfoMap[jobUID] = jobInfo
 	}
