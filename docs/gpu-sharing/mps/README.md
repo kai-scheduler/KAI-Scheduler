@@ -29,9 +29,10 @@ If you're running the MPS server as a pod on a GPU node, you must ensure that th
 To achieve this, label the relevant nodes and apply node affinity or a node selector to the workload pods.
 
 For example:
-1. Label GPU nodes running the MPS server: `kubectl label node <NODE_NAME> nvidia.mps/enabled: true`
-2. Add nodeAffinity / nodeSelector to your workload pods:
-```
+1. Label each node running the MPS server. For a node named `gpu-node-1`, run `kubectl label node gpu-node-1 nvidia.mps/enabled=true`.
+2. Add the following node selector under `spec` in each workload Pod:
+
+```yaml
 nodeSelector:
-    nvidia.mps/enabled: true
+  nvidia.mps/enabled: "true"
 ```

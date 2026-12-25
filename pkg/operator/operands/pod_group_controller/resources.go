@@ -75,6 +75,28 @@ func (p *PodGroupController) deploymentForKAIConfig(
 	return []client.Object{deployment}, nil
 }
 
+func (p *PodGroupController) podDisruptionBudgetForKAIConfig(
+	ctx context.Context, runtimeClient client.Reader, kaiConfig *kaiv1.Config,
+) ([]client.Object, error) {
+	config := kaiConfig.Spec.PodGroupController
+	pdbObj, err := common.PodDisruptionBudgetForKAIConfig(
+		ctx,
+		runtimeClient,
+		kaiConfig.Spec.Namespace,
+		p.BaseResourceName,
+		config.Replicas,
+		config.Service,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if pdbObj == nil {
+		return nil, nil
+	}
+
+	return []client.Object{pdbObj}, nil
+}
+
 func (p *PodGroupController) serviceAccountForKAIConfig(
 	ctx context.Context, k8sReader client.Reader, kaiConfig *kaiv1.Config,
 ) ([]client.Object, error) {

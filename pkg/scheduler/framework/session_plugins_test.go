@@ -347,3 +347,43 @@ func TestVictimOrderFn_PreservesExistingJobOrderFnBehavior(t *testing.T) {
 		}
 	}
 }
+
+func TestCapacityFnsTryAllPlugins(t *testing.T) {
+	allow := &api.SchedulableResult{IsSchedulable: true}
+	reject := &api.SchedulableResult{IsSchedulable: false}
+
+	tests := []struct {
+		name            string
+		results         []*api.SchedulableResult
+		wantSchedulable bool
+	}{
+		{name: "no plugins", wantSchedulable: true},
+		{name: "all allow", results: []*api.SchedulableResult{allow, allow}, wantSchedulable: true},
+		{name: "first rejects", results: []*api.SchedulableResult{reject, allow}, wantSchedulable: false},
+		{name: "later rejects", results: []*api.SchedulableResult{allow, reject}, wantSchedulable: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ssn := &Session{}
+			for _, result := range tt.results {
+				jobFn := func(*podgroup_info.PodGroupInfo, []*pod_info.PodInfo) *api.SchedulableResult {
+					return result
+				}
+				ssn.AddIsNonPreemptibleJobOverQueueQuotaFns(jobFn)
+				ssn.AddIsJobOverCapacityFn(jobFn)
+				ssn.AddIsTaskAllocationOnNodeOverCapacityFn(
+					func(*pod_info.PodInfo, *podgroup_info.PodGroupInfo, *node_info.NodeInfo) *api.SchedulableResult {
+						return result
+					})
+			}
+
+			assert.Equal(t, tt.wantSchedulable,
+				ssn.IsNonPreemptibleJobOverQueueQuotaFn(nil, nil).IsSchedulable, "IsNonPreemptibleJobOverQueueQuotaFn")
+			assert.Equal(t, tt.wantSchedulable,
+				ssn.IsJobOverQueueCapacityFn(nil, nil).IsSchedulable, "IsJobOverQueueCapacityFn")
+			assert.Equal(t, tt.wantSchedulable,
+				ssn.IsTaskAllocationOnNodeOverCapacityFn(nil, nil, nil).IsSchedulable, "IsTaskAllocationOnNodeOverCapacityFn")
+		})
+	}
+}

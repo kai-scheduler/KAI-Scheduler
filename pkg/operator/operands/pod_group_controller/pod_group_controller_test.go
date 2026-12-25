@@ -10,6 +10,8 @@ import (
 	"golang.org/x/exp/maps"
 	v1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -17,6 +19,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common/test_utils"
 	"github.com/kai-scheduler/api/constants"
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	"github.com/kai-scheduler/api/kai/v1/common"
 
 	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/utils/ptr"
@@ -160,6 +163,80 @@ var _ = Describe("PodGrouper", func() {
 				validatingWebhookConfiguration = validatingWebhookConfigurations[0]
 
 				Expect(validatingWebhookConfiguration.Labels).To(HaveKeyWithValue("foo", "bar"))
+			})
+		})
+
+		Context("PodDisruptionBudget", func() {
+			It("includes PDB when HA and enabled with matching deployment selector", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
+				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
+					Enabled:        ptr.To(true),
+					MaxUnavailable: ptr.To(int32(1)),
+				}
+
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				pdbs := test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)
+				Expect(pdbs).To(HaveLen(1))
+				Expect(pdbs[0].Name).To(Equal(defaultResourceName))
+				Expect(pdbs[0].Namespace).To(Equal(constants.DefaultKAINamespace))
+				Expect(pdbs[0].Spec.MaxUnavailable).NotTo(BeNil())
+				Expect(pdbs[0].Spec.MaxUnavailable.IntVal).To(Equal(int32(1)))
+
+				deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				Expect(pdbs[0].Spec.Selector.MatchLabels).To(HaveKeyWithValue("app", (*deploymentT).Spec.Template.Labels["app"]))
+			})
+
+			It("drops the PDB from the desired state when scaled to one replica or disabled", func(ctx context.Context) {
+				existing := &policyv1.PodDisruptionBudget{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      defaultResourceName,
+						Namespace: constants.DefaultKAINamespace,
+					},
+				}
+				fakeKubeClient = fake.NewClientBuilder().WithObjects(existing).Build()
+				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
+					Enabled: ptr.To(true),
+				}
+
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)).To(HaveLen(1))
+
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(1))
+				objects, err = pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)).To(BeEmpty())
+
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
+				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget.Enabled = ptr.To(false)
+				objects, err = pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)).To(BeEmpty())
+			})
+
+			It("omits PDB when HA and the PDB config is left to defaults", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
+
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(*kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget.Enabled).To(BeFalse())
+				Expect(test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)).To(BeEmpty())
+			})
+
+			It("returns empty desired state when the podgroup controller is disabled", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.Service.Enabled = ptr.To(false)
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
+				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
+					Enabled: ptr.To(true),
+				}
+
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(objects).To(BeEmpty())
 			})
 		})
 	})

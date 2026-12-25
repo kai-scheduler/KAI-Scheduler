@@ -1,0 +1,79 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+
+suite: podgroupcontroller podDisruptionBudget in kai-config
+
+set:
+  kaiConfigDeployer:
+    enabled: false
+  kaiConfig:
+    render: true
+
+templates:
+  - kai-config.yaml
+tests:
+  - it: renders podgroupcontroller podDisruptionBudget from values
+    set:
+      podgroupcontroller.podDisruptionBudget:
+        enabled: true
+        maxUnavailable: 1
+    asserts:
+      - equal:
+          path: spec.podGroupController.service.podDisruptionBudget.enabled
+          value: true
+      - equal:
+          path: spec.podGroupController.service.podDisruptionBudget.maxUnavailable
+          value: 1
+
+  - it: renders disabled PDB when enabled is false
+    set:
+      podgroupcontroller.podDisruptionBudget:
+        enabled: false
+    asserts:
+      - equal:
+          path: spec.podGroupController.service.podDisruptionBudget.enabled
+          value: false
+
+  - it: omits podDisruptionBudget when the values map is absent
+    set:
+      podgroupcontroller.podDisruptionBudget: null
+    asserts:
+      - isNull:
+          path: spec.podGroupController.service.podDisruptionBudget
+
+  - it: is disabled by default
+    asserts:
+      - equal:
+          path: spec.podGroupController.service.podDisruptionBudget.enabled
+          value: false
+
+  - it: fails when maxUnavailable is zero
+    set:
+      podgroupcontroller.podDisruptionBudget:
+        enabled: true
+        maxUnavailable: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: maxUnavailable must be at least 1
+
+  - it: fails when maxUnavailable is negative
+    set:
+      podgroupcontroller.podDisruptionBudget:
+        enabled: true
+        maxUnavailable: -1
+    asserts:
+      - failedTemplate:
+          errorPattern: maxUnavailable must be at least 1
+
+  - it: renders custom maxUnavailable
+    set:
+      podgroupcontroller.podDisruptionBudget:
+        enabled: true
+        maxUnavailable: 2
+    asserts:
+      - equal:
+          path: spec.podGroupController.service.podDisruptionBudget.enabled
+          value: true
+      - equal:
+          path: spec.podGroupController.service.podDisruptionBudget.maxUnavailable
+          value: 2

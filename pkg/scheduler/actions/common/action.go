@@ -74,7 +74,7 @@ func GetJobsToAllocate(ssn *framework.Session, preempteeTasks []*pod_info.PodInf
 	return &jobsToAllocateQueue
 }
 
-func TryToVirtuallyAllocatePreemptorAndGetVictims(
+func TryToVirtuallyAllocatePreemptor(
 	ssn *framework.Session, stmt *framework.Statement,
 	nodes []*node_info.NodeInfo,
 	preemptor *podgroup_info.PodGroupInfo,
@@ -82,13 +82,12 @@ func TryToVirtuallyAllocatePreemptorAndGetVictims(
 	preempteeTasks []*pod_info.PodInfo,
 	preemptorAllocationMode podgroup_info.TaskAllocationMode,
 	restoreVictimsOnOwnNodes bool,
-) (bool, []*pod_info.PodInfo) {
+) bool {
 	if restoreVictimsOnOwnNodes {
 		return allocatePreemptorThenRestoreVictims(
 			ssn, stmt, nodes, preemptor, jobsToAllocate, preempteeTasks, preemptorAllocationMode)
 	}
 	preemptorAllocated := false
-	var newVictims []*pod_info.PodInfo
 
 	potentialVictimsMap := make(map[common_info.PodGroupID]*podgroup_info.PodGroupInfo)
 	for _, task := range preempteeTasks {
@@ -110,25 +109,17 @@ func TryToVirtuallyAllocatePreemptorAndGetVictims(
 				jobToAllocate.Namespace, jobToAllocate.Name, resReq)
 		})
 
+		allocated := AllocateJob(ssn, stmt, nodes, jobToAllocate, allocationMode)
 		if jobToAllocate.UID != preemptor.UID {
-			if !AllocateJob(ssn, stmt, nodes, jobToAllocate, allocationMode) {
-				tasksToAllocate := podgroup_info.GetTasksToAllocate(jobToAllocate, ssn.SubGroupOrderFn,
-					ssn.TaskOrderFn, allocationMode)
-				newVictims = append(newVictims, tasksToAllocate...)
-			}
 			continue
 		}
-
-		if !AllocateJob(ssn, stmt, nodes, jobToAllocate, allocationMode) {
-			return false, nil
+		if !allocated {
+			return false
 		}
 		preemptorAllocated = true
 	}
 
-	if !preemptorAllocated {
-		return false, nil
-	}
-	return true, newVictims
+	return preemptorAllocated
 }
 
 // allocatePreemptorThenRestoreVictims follows the job order like the loop above, but once the preemptor
@@ -143,23 +134,17 @@ func allocatePreemptorThenRestoreVictims(
 	jobsToAllocate *utils.JobsOrderByQueues,
 	preempteeTasks []*pod_info.PodInfo,
 	preemptorAllocationMode podgroup_info.TaskAllocationMode,
-) (bool, []*pod_info.PodInfo) {
+) bool {
 	victimTasksByJob := make(map[common_info.PodGroupID][]*pod_info.PodInfo)
 	for _, task := range preempteeTasks {
 		victimTasksByJob[task.Job] = append(victimTasksByJob[task.Job], task)
 	}
 
-	var newVictims []*pod_info.PodInfo
 	reallocateVictimJob := func(job *podgroup_info.PodGroupInfo) bool {
 		if !podgroup_info.HasTasksToAllocate(job, podgroup_info.VictimReallocation) {
 			return true
 		}
-		if AllocateJob(ssn, stmt, nodes, job, podgroup_info.VictimReallocation) {
-			return true
-		}
-		newVictims = append(newVictims, podgroup_info.GetTasksToAllocate(job, ssn.SubGroupOrderFn,
-			ssn.TaskOrderFn, podgroup_info.VictimReallocation)...)
-		return false
+		return AllocateJob(ssn, stmt, nodes, job, podgroup_info.VictimReallocation)
 	}
 
 	var victimJobsAfterPreemptor []*podgroup_info.PodGroupInfo
@@ -168,7 +153,7 @@ func allocatePreemptorThenRestoreVictims(
 		job := jobsToAllocate.PopNextJob()
 		if job.UID == preemptor.UID {
 			if !AllocateJob(ssn, stmt, nodes, preemptor, preemptorAllocationMode) {
-				return false, nil
+				return false
 			}
 			preemptorAllocated = true
 			continue
@@ -183,7 +168,7 @@ func allocatePreemptorThenRestoreVictims(
 		reallocateVictimJob(job)
 	}
 	if !preemptorAllocated {
-		return false, nil
+		return false
 	}
 
 	nodesByName := make(map[string]*node_info.NodeInfo, len(nodes))
@@ -194,7 +179,6 @@ func allocatePreemptorThenRestoreVictims(
 	// A gang whose remaining tasks cannot be re-placed must be fully evicted. If such a gang had
 	// tasks restored on their own nodes, roll back to here and retry without restoring that gang.
 	afterPreemptor := stmt.Checkpoint()
-	victimsBeforePreemptor := len(newVictims)
 	noRestore := map[common_info.PodGroupID]bool{}
 	for {
 		restored := map[common_info.PodGroupID]bool{}
@@ -218,13 +202,12 @@ func allocatePreemptorThenRestoreVictims(
 			}
 		}
 		if brokenGang == nil {
-			return true, newVictims
+			return true
 		}
 		noRestore[brokenGang.UID] = true
-		newVictims = newVictims[:victimsBeforePreemptor]
 		if err := stmt.Rollback(afterPreemptor); err != nil {
 			log.InfraLogger.Errorf("Failed to rollback statement in session %v, err: %v", ssn.ID, err)
-			return false, nil
+			return false
 		}
 	}
 }
