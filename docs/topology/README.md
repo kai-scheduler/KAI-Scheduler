@@ -24,7 +24,7 @@ To enforce strict rack-level locality, a workload can be annotated as follows:
 kai.scheduler/topology: "cluster-topology"
 kai.scheduler/topology-required-placement: "cloud.provider.com/topology-rack"
 ```
-With a required placement, the scheduler will not place the workload on nodes lacking the specified label.
+With a required placement, the scheduler will not place the workload on nodes lacking the specified label. Nodes also need the labels of all the other levels in the Topology, otherwise they are not considered part of it.
 
 For soft affinity, the annotation can specify a preferred placement:
 ```yaml
