@@ -119,7 +119,7 @@ func listSchedulerPods(ctx context.Context, g Gomega, testCtx *testcontext.TestC
 func leaseHolderPodName(ctx context.Context, testCtx *testcontext.TestContext, cfg testconfig.TestConfig) string {
 	lease := &coordinationv1.Lease{}
 	if err := testCtx.ControllerClient.Get(ctx,
-		runtimeClient.ObjectKey{Namespace: cfg.SystemPodsNamespace, Name: cfg.SchedulerName},
+		runtimeClient.ObjectKey{Namespace: cfg.SystemPodsNamespace, Name: cfg.SchedulerDeploymentName},
 		lease); err != nil {
 		return ""
 	}

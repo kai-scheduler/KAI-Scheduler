@@ -91,6 +91,20 @@ func flushLogs() {
 	}
 }
 
+// leaderElectionResourceName is the Lease name used for scheduler HA.
+// Operator-managed shards pass --shard-name so each SchedulingShard elects on
+// its own Lease even when partitionLabelValue is empty. Standalone scheduler
+// processes that omit --shard-name keep the historical partition-based name.
+func leaderElectionResourceName(opt *options.ServerOption) string {
+	if opt.ShardName != "" {
+		return fmt.Sprintf("%s-%s", opt.SchedulerName, opt.ShardName)
+	}
+	if len(opt.NodePoolLabelValue) > 0 {
+		return fmt.Sprintf("%s-%s", opt.SchedulerName, opt.NodePoolLabelValue)
+	}
+	return opt.SchedulerName
+}
+
 func BuildSchedulerParams(opt *options.ServerOption) *conf.SchedulerParams {
 	schedulingPartitionParams := &conf.SchedulingNodePoolParams{
 		NodePoolLabelKey:   opt.NodePoolLabelKey,
@@ -238,10 +252,7 @@ func Run(ctx context.Context, opt *options.ServerOption, config *restclient.Conf
 	// Prepare event clients.
 	broadcaster := record.NewBroadcaster()
 	broadcaster.StartRecordingToSink(&corev1.EventSinkImpl{Interface: leaderElectionClient.CoreV1().Events(opt.Namspace)})
-	componentName := opt.SchedulerName
-	if len(opt.NodePoolLabelValue) > 0 {
-		componentName = fmt.Sprintf("%s-%s", opt.SchedulerName, opt.NodePoolLabelValue)
-	}
+	componentName := leaderElectionResourceName(opt)
 	eventRecorder := broadcaster.NewRecorder(scheme.Scheme, v1.EventSource{Component: componentName})
 
 	hostname, err := os.Hostname()

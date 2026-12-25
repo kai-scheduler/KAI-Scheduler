@@ -39,6 +39,7 @@ func TestAddFlags(t *testing.T) {
 
 	args := []string{
 		"--schedule-period=5m",
+		"--shard-name=default",
 		"--feature-gates=DynamicResourceAllocation=true,VolumeCapacityPriority=false",
 	}
 	fs.Parse(args)
@@ -67,6 +68,7 @@ func TestAddFlags(t *testing.T) {
 		GlobalDefaultStalenessGracePeriod: defaultStalenessGracePeriod,
 		NumOfStatusRecordingWorkers:       defaultNumOfStatusRecordingWorkers,
 		NodePoolLabelKey:                  constants.DefaultNodePoolLabelKey,
+		ShardName:                         "default",
 		QueueLabelKey:                     constants.DefaultQueueLabel,
 		PluginServerPort:                  8081,
 		CPUWorkerNodeLabelKey:             constants.DefaultCPUWorkerNodeLabelKey,
