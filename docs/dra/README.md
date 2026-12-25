@@ -11,10 +11,7 @@ KAI Scheduler supports DRA through its [Binder controller](https://github.com/ka
 ### Prerequisites
 - The [NVIDIA k8s-dra-driver-gpu](https://github.com/NVIDIA/k8s-dra-driver-gpu) must be installed by following [instructions from here](https://github.com/NVIDIA/k8s-dra-driver-gpu/discussions/249). This driver leverages the upstream DRA API to support NVIDIA Multi-Node NVLink available in GB200 GPUs via a ComputeDomain CRD that lets you define resource templates which you can reference in your workloads.
 
-- DRA is disabled by default. To enable it, add the following flag to the helm install command:
-```
- --set scheduler.additionalArgs[0]=--feature-gates=DynamicResourceAllocation=true --set binder.additionalArgs[0]=--feature-gates=DynamicResourceAllocation=true
-```
+- The cluster must serve the `resource.k8s.io` API, `v1beta1` or newer. Kubernetes 1.34 and later serve it by default. KAI Scheduler needs no extra flags: the scheduler and the binder look for this API when they start and turn DRA support on if they find it. If you enable DRA on a cluster that already runs KAI Scheduler, restart both.
 
 ### DRA IMEX POD
 To submit a pod that requests an IMEX channel, run this command:
@@ -22,7 +19,7 @@ To submit a pod that requests an IMEX channel, run this command:
 kubectl apply -f gpu-imex-pod.yaml
 ```
 
-The scheuler will autogenerate this BindRequest for the requested IMEX channel
+The scheduler will autogenerate this BindRequest for the requested IMEX channel
 
 ```bash
 kubectl get BindRequest gpu-imex-pod-8g6vlrjxpp -o yaml
