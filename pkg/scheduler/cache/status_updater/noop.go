@@ -28,7 +28,7 @@ func (noop) PreBind(*v1.Pod) {}
 
 func (noop) Bound(*v1.Pod, string, error, string) error { return nil }
 
-func (noop) Pipelined(*v1.Pod, string) {}
+func (noop) Pipelined(*v1.Pod, *enginev2alpha2.PodGroup, string) {}
 
 func (noop) PatchPodLabels(*v1.Pod, map[string]interface{}) {}
 
