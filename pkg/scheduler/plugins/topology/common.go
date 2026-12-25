@@ -77,3 +77,31 @@ func isNodePartOfTopology(nodeInfo *node_info.NodeInfo, levels []kaiv1alpha1.Top
 	}
 	return true
 }
+
+// partiallyLabeledNodes counts the nodes that have the label of the given level but are not part of the topology, and
+// returns the level labels they are missing, in the order of the topology levels.
+func partiallyLabeledNodes(
+	nodeSet node_info.NodeSet, levels []kaiv1alpha1.TopologyLevel, levelLabel string,
+) (int, []string) {
+	count := 0
+	missing := map[string]bool{}
+	for _, node := range nodeSet {
+		if _, found := node.Node.Labels[levelLabel]; !found || isNodePartOfTopology(node, levels) {
+			continue
+		}
+		count++
+		for _, level := range levels {
+			if _, found := node.Node.Labels[level.NodeLabel]; !found {
+				missing[level.NodeLabel] = true
+			}
+		}
+	}
+
+	var missingLabels []string
+	for _, level := range levels {
+		if missing[level.NodeLabel] {
+			missingLabels = append(missingLabels, level.NodeLabel)
+		}
+	}
+	return count, missingLabels
+}

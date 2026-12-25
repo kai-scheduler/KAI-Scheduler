@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Report nodes left out of a topology because they are missing a level label, instead of only blaming resources
+custom:
+  Author: "MiguelGarrido02"
+  Issue: "3148"
