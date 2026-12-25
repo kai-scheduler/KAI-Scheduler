@@ -270,6 +270,73 @@ func getTestsGangMetadata() []integration_tests_utils.TestTopologyMetadata {
 				},
 			},
 		},
+		terminatingFractionTopology(
+			"Terminating fractional pod on a shared GPU - preempt 2 jobs for 3 whole GPU tasks", 1, 3, 2),
+		terminatingFractionTopology(
+			"Terminating fractional pod on a shared GPU - preempt 1 job for 4 half GPU tasks", 0.5, 4, 1),
+	}
+}
+
+// terminatingFractionTopology is a 4-GPU node on which one GPU is shared by a terminating 0.5 GPU
+// pod and each of the other three runs a preemptible 1-GPU job. A higher priority job with the
+// given tasks can use the GPU that is being released, so it needs the given number of evictions.
+func terminatingFractionTopology(
+	name string, gpusPerTask float64, tasks, evictions int,
+) integration_tests_utils.TestTopologyMetadata {
+	jobs := []*jobs_fake.TestJobBasic{{
+		Name:                "terminating_job0",
+		RequiredGPUsPerTask: 0.5,
+		Priority:            constants.PriorityTrainNumber,
+		QueueName:           "queue0",
+		Tasks: []*tasks_fake.TestTaskBasic{
+			{NodeName: "node0", State: pod_status.Releasing, GPUGroups: []string{"0"}},
+		},
+	}}
+	results := map[string]test_utils.TestExpectedResultBasic{
+		"pending_job0": {NodeName: "node0", GPUsRequired: gpusPerTask * float64(tasks), Status: pod_status.Pipelined},
+	}
+	for i := range 3 {
+		runningJob := fmt.Sprintf("running_job%d", i)
+		jobs = append(jobs, &jobs_fake.TestJobBasic{
+			Name:                runningJob,
+			RequiredGPUsPerTask: 1,
+			Priority:            constants.PriorityTrainNumber,
+			QueueName:           "queue0",
+			Tasks:               []*tasks_fake.TestTaskBasic{{NodeName: "node0", State: pod_status.Running}},
+		})
+		status := pod_status.Running
+		if i >= 3-evictions {
+			status = pod_status.Releasing
+		}
+		results[runningJob] = test_utils.TestExpectedResultBasic{NodeName: "node0", GPUsRequired: 1, Status: status}
+	}
+	pendingJob := &jobs_fake.TestJobBasic{
+		Name:                "pending_job0",
+		RequiredGPUsPerTask: gpusPerTask,
+		Priority:            constants.PriorityBuildNumber,
+		QueueName:           "queue0",
+	}
+	for range tasks {
+		pendingJob.Tasks = append(pendingJob.Tasks, &tasks_fake.TestTaskBasic{State: pod_status.Pending})
+	}
+
+	return integration_tests_utils.TestTopologyMetadata{
+		TestTopologyBasic: test_utils.TestTopologyBasic{
+			Name:   name,
+			Jobs:   append(jobs, pendingJob),
+			Nodes:  map[string]nodes_fake.TestNodeBasic{"node0": {GPUs: 4}},
+			Queues: []test_utils.TestQueueBasic{{Name: "queue0", DeservedGPUs: 4}},
+			Mocks: &test_utils.TestMock{
+				CacheRequirements: &test_utils.CacheMocking{
+					NumberOfCacheEvictions:  evictions,
+					NumberOfPipelineActions: tasks,
+				},
+			},
+			JobExpectedResults: results,
+			ExpectedNodesResources: map[string]test_utils.TestExpectedNodesResources{
+				"node0": {ReleasingGPUs: 0, IdleGPUs: 0},
+			},
+		},
 	}
 }
 

@@ -170,5 +170,40 @@ func getAllocatePodAntiAffinityTestsMetadata() []integration_tests_utils.TestTop
 				},
 			},
 		},
+		{
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name:   "Whole-GPU pod waits while a fractional pod is terminating and the other GPU is reserved",
+				Nodes:  node(2),
+				Queues: []test_utils.TestQueueBasic{{Name: "queue0", DeservedGPUs: 2, GPUOverQuotaWeight: 1}},
+				Mocks:  &test_utils.TestMock{CacheRequirements: &test_utils.CacheMocking{NumberOfPipelineActions: 4, NumberOfCacheBinds: 1}},
+				Jobs: []*jobs_fake.TestJobBasic{
+					{
+						Name: "terminating", RequiredGPUsPerTask: 0.5, QueueName: "queue0", Priority: constants.PriorityTrainNumber,
+						Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Releasing, NodeName: "node0", GPUGroups: []string{"old"}, PodAffinityLabels: preprocessLabels}},
+					},
+					{
+						Name: "gang", RequiredGPUsPerTask: 0.5, QueueName: "queue0", Priority: constants.PriorityInferenceNumber,
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{State: pod_status.Pending},
+							{State: pod_status.Pending, PodAntiAffinitySelector: preprocessLabels, PodAntiAffinityTopologyKey: hostnameTopologyKey},
+						},
+					},
+					// The CPU-only pod also waits for the terminating pod and is considered before the whole-GPU pod.
+					{
+						Name: "cpu", RequiredCPUsPerTask: 0.1, QueueName: "queue0", Priority: constants.PriorityBuildNumber,
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{State: pod_status.Pending, PodAntiAffinitySelector: preprocessLabels, PodAntiAffinityTopologyKey: hostnameTopologyKey},
+						},
+					},
+					{
+						Name: "whole", RequiredGPUsPerTask: 1, QueueName: "queue0", Priority: constants.PriorityTrainNumber,
+						Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}},
+					},
+				},
+				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+					"whole": {GPUsRequired: 1, Status: pod_status.Pipelined, NodeName: "node0"},
+				},
+			},
+		},
 	}
 }
