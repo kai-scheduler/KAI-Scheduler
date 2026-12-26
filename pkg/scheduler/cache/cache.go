@@ -350,6 +350,10 @@ func (sc *SchedulerCache) Evict(evictedPod *v1.Pod, evictedPodGroup *podgroup_in
 	if err != nil {
 		return err
 	}
+	if pod.UID != evictedPod.UID {
+		return fmt.Errorf("cannot evict pod %s/%s: UID changed from %s to %s",
+			pod.Namespace, pod.Name, evictedPod.UID, pod.UID)
+	}
 
 	podGroup, err := sc.podGroupLister.PodGroups(evictedPodGroup.Namespace).Get(
 		evictedPodGroup.Name)

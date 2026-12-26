@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -31,15 +32,19 @@ func New(kubeClient kubernetes.Interface, updatePodCondition bool) *defaultEvict
 // +kubebuilder:rbac:groups="",resources=pods,verbs=delete
 
 func (de *defaultEvictor) Evict(pod *v1.Pod, message string) error {
+	if pod.UID == "" {
+		return fmt.Errorf("cannot evict pod %s/%s without a UID", pod.Namespace, pod.Name)
+	}
+
 	if de.shouldUpdatePodCondition {
-		err := de.updatePodCondition(pod, message)
-		if err != nil {
+		if err := de.updatePodCondition(pod, message); err != nil {
 			return err
 		}
 	}
 
-	return de.kubeClient.CoreV1().Pods(pod.Namespace).Delete(context.Background(), pod.Name,
-		metav1.DeleteOptions{})
+	return de.kubeClient.CoreV1().Pods(pod.Namespace).Delete(context.Background(), pod.Name, metav1.DeleteOptions{
+		Preconditions: &metav1.Preconditions{UID: &pod.UID},
+	})
 }
 
 func (de *defaultEvictor) updatePodCondition(pod *v1.Pod, message string) error {
@@ -50,22 +55,22 @@ func (de *defaultEvictor) updatePodCondition(pod *v1.Pod, message string) error 
 		Message: message,
 	}
 
-	if k8s_internal.UpdatePodCondition(&pod.Status, condition) {
-		statusPatchBaseObject := v1.PodStatus{}
-		statusPatchBaseObject.Conditions = []v1.PodCondition{*condition}
-		podStatusPatchBytes, err := json.Marshal(statusPatchBaseObject)
-		if err != nil {
-			return err
-		}
-
-		patchData := []byte(fmt.Sprintf(`{"status": %s}`, string(podStatusPatchBytes)))
-		_, err = de.kubeClient.CoreV1().Pods(pod.Namespace).Patch(
-			context.Background(), pod.Name, types.StrategicMergePatchType, patchData, metav1.PatchOptions{},
-			"status",
-		)
-		if err != nil {
-			return err
-		}
+	// UpdatePodCondition must not mutate the informer's copy.
+	status := v1.PodStatus{Conditions: slices.Clone(pod.Status.Conditions)}
+	if !k8s_internal.UpdatePodCondition(&status, condition) {
+		return nil
 	}
-	return nil
+
+	patchData, err := json.Marshal(map[string]any{
+		"metadata": map[string]types.UID{"uid": pod.UID},
+		"status":   v1.PodStatus{Conditions: []v1.PodCondition{*condition}},
+	})
+	if err != nil {
+		return err
+	}
+
+	_, err = de.kubeClient.CoreV1().Pods(pod.Namespace).Patch(
+		context.Background(), pod.Name, types.StrategicMergePatchType, patchData, metav1.PatchOptions{}, "status",
+	)
+	return err
 }
