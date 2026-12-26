@@ -24,6 +24,7 @@ const queuePathStackSize = 8
 type Reclaimable struct {
 	saturationMultiplier        float64
 	queuePriorityInQuotaReclaim bool
+	steadyFairShareReclaim      bool
 }
 
 // VictimResources is one indivisible batch, split by allocation before simulation.
@@ -39,6 +40,14 @@ func New(multiplier float64, queuePriorityInQuotaReclaim bool) *Reclaimable {
 	}
 }
 
+// WithSteadyFairShareReclaim adds the steady fair-share reclaim path: a queue below its steady fair
+// share may reclaim from queues above theirs, never taking them below it
+// (docs/developer/designs/steady-fair-share-reclaim.md).
+func (r *Reclaimable) WithSteadyFairShareReclaim(enabled bool) *Reclaimable {
+	r.steadyFairShareReclaim = enabled
+	return r
+}
+
 func (r *Reclaimable) CanReclaimResources(
 	queues map[common_info.QueueID]*rs.QueueAttributes,
 	reclaimer *ReclaimerInfo,
@@ -46,9 +55,8 @@ func (r *Reclaimable) CanReclaimResources(
 	reclaimerQueue := queues[reclaimer.Queue]
 	requestedResources := utils.QuantifyVector(reclaimer.RequiredResources, reclaimer.VectorMap)
 
-	allocatedResources := reclaimerQueue.GetAllocatedShare()
-	allocatedResources.Add(requestedResources)
-	if !allocatedResources.LessEqual(reclaimerQueue.GetFairShare()) {
+	if !reclaimerFitsFairShare(reclaimerQueue, requestedResources) &&
+		!r.reclaimerBelowSteadyFairShare(reclaimerQueue, reclaimer) {
 		return false
 	}
 
@@ -65,17 +73,94 @@ func (r *Reclaimable) CanReclaimResources(
 	return true
 }
 
+func reclaimerFitsFairShare(reclaimerQueue *rs.QueueAttributes, requestedResources rs.ResourceQuantities) bool {
+	if reclaimerQueue == nil {
+		return false
+	}
+	allocatedResources := reclaimerQueue.GetAllocatedShare()
+	allocatedResources.Add(requestedResources)
+	return allocatedResources.LessEqual(reclaimerQueue.GetFairShare())
+}
+
+// reclaimerBelowSteadyFairShare is the steady fair-share path's condition on the reclaimer, which then
+// may reclaim even if its job takes its queue above its fair share.
+func (r *Reclaimable) reclaimerBelowSteadyFairShare(reclaimerQueue *rs.QueueAttributes, reclaimer *ReclaimerInfo) bool {
+	return r.steadyFairShareReclaim && reclaimerQueue != nil &&
+		strategies.ReclaimerBelowSteadyFairShare(reclaimer.RequiredResources, reclaimer.VectorMap, reclaimerQueue)
+}
+
 func (r *Reclaimable) Reclaimable(
 	queues map[common_info.QueueID]*rs.QueueAttributes,
 	reclaimer *ReclaimerInfo,
 	reclaimeeResourcesByQueue map[common_info.QueueID][]VictimResources,
 ) bool {
-	reclaimable, reclaimedQueuesRemainingResources, involvedResources :=
-		r.reclaimResourcesFromReclaimees(queues, reclaimer, reclaimeeResourcesByQueue)
-	if !reclaimable {
-		return false
+	reclaimerQueue := queues[reclaimer.Queue]
+	// With steady fair-share reclaim, a reclaimer may pass CanReclaimResources by its steady fair share
+	// alone; the existing strategies then do not apply to it, as they would not have before.
+	if !r.steadyFairShareReclaim || reclaimerFitsFairShare(reclaimerQueue,
+		utils.QuantifyVector(reclaimer.RequiredResources, reclaimer.VectorMap)) {
+		reclaimable, reclaimedQueuesRemainingResources, involvedResources :=
+			r.reclaimResourcesFromReclaimees(queues, reclaimer, reclaimeeResourcesByQueue)
+		if reclaimable && r.reclaimingQueuesRemainWithinBoundaries(queues, reclaimer,
+			reclaimedQueuesRemainingResources, involvedResources,
+			requestedResourceNames(reclaimer), (*rs.QueueAttributes).GetFairShare) {
+			return true
+		}
 	}
-	return r.reclaimingQueuesRemainWithinBoundaries(queues, reclaimer, reclaimedQueuesRemainingResources, involvedResources)
+	return r.reclaimerBelowSteadyFairShare(reclaimerQueue, reclaimer) &&
+		r.reclaimableBySteadyFairShare(queues, reclaimer, reclaimeeResourcesByQueue)
+}
+
+// reclaimableBySteadyFairShare is the steady fair-share path: compared with the reclaimer at the
+// children of their lowest common ancestor, the reclaimer is below its steady fair share and every
+// queue the victims come from is above its own and stays at or above it, and the reclaimer, even
+// above its steady fair share, stays less saturated than them.
+func (r *Reclaimable) reclaimableBySteadyFairShare(
+	queues map[common_info.QueueID]*rs.QueueAttributes,
+	reclaimer *ReclaimerInfo,
+	reclaimeeResourcesByQueue map[common_info.QueueID][]VictimResources,
+) bool {
+	involvedResources := map[rs.ResourceName]any{rs.GpuResource: nil}
+	involvedResourcesByQueue := map[common_info.QueueID]map[rs.ResourceName]any{}
+	remaining := map[common_info.QueueID]queueUsage{}
+	reclaimees := map[common_info.QueueID]*rs.QueueAttributes{}
+	takesRunningPods := map[common_info.QueueID]bool{}
+	for reclaimeeQueueID, batches := range reclaimeeResourcesByQueue {
+		reclaimerQueue, reclaimeeQueue := r.getLeveledQueues(queues, reclaimer.Queue, reclaimeeQueueID)
+		if reclaimerQueue == nil || reclaimeeQueue == nil ||
+			!strategies.ReclaimerBelowSteadyFairShare(reclaimer.RequiredResources, reclaimer.VectorMap, reclaimerQueue) {
+			return false
+		}
+		reclaimees[reclaimeeQueue.UID] = reclaimeeQueue
+		remainingQueueUsage(remaining, reclaimeeQueue)
+		for _, batch := range batches {
+			subtractReclaimedResources(queues, remaining, reclaimeeQueueID, batch, reclaimer.VectorMap)
+			takesRunningPods[reclaimeeQueue.UID] = takesRunningPods[reclaimeeQueue.UID] || batch.NonPipelined != nil
+		}
+		for queue, ok := queues[reclaimeeQueueID]; ok; queue, ok = queues[queue.ParentQueue] {
+			involvedResourcesByQueue[queue.UID] = maps.Clone(involvedResources)
+		}
+	}
+	for _, reclaimeeQueue := range reclaimees {
+		kept := eligibleUsage(remaining[reclaimeeQueue.UID], takesRunningPods[reclaimeeQueue.UID])
+		if !strategies.ReclaimeeKeepsSteadyFairShare(reclaimeeQueue, kept) {
+			log.InfraLogger.V(6).Do(func() {
+				log.InfraLogger.Infof("Steady fair-share reclaim for <%s/%s> would leave queue <%s> with <%s>, "+
+					"below its steady fair share <%s>", reclaimer.Namespace, reclaimer.Name, reclaimeeQueue.Name,
+					kept, reclaimeeQueue.GetSteadyFairShare())
+			})
+			return false
+		}
+	}
+	return r.reclaimingQueuesRemainWithinBoundaries(queues, reclaimer, remaining, involvedResourcesByQueue,
+		involvedResources, (*rs.QueueAttributes).GetSteadyFairShare)
+}
+
+// requestedResourceNames names the resources the reclaimer requests.
+func requestedResourceNames(reclaimer *ReclaimerInfo) map[rs.ResourceName]any {
+	names := map[rs.ResourceName]any{}
+	addInvolvedResources(names, reclaimer.RequiredResources)
+	return names
 }
 
 type queueUsage struct {
@@ -139,21 +224,27 @@ func (r *Reclaimable) canReclaimBatch(
 	usage queueUsage,
 	batch VictimResources,
 ) bool {
-	eligibleUsage := usage.allocated
-	if batch.NonPipelined != nil && usage.pipelined != nil {
-		eligibleUsage = usage.allocated.Clone()
-		eligibleUsage.Sub(usage.pipelined)
-	}
+	eligible := eligibleUsage(usage, batch.NonPipelined != nil)
 	if strategies.FitsReclaimStrategy(reclaimer.RequiredResources, reclaimer.VectorMap, reclaimerQueue, reclaimeeQueue,
-		eligibleUsage, r.queuePriorityInQuotaReclaim) {
+		eligible, r.queuePriorityInQuotaReclaim) {
 		return true
 	}
 
 	log.InfraLogger.V(7).Do(func() {
 		log.InfraLogger.Infof("Queue <%s> cannot be reclaimed: eligible usage <%s>, total usage <%s>, deserved <%s>, fair share <%s>",
-			reclaimeeQueue.Name, eligibleUsage, usage.allocated, reclaimeeQueue.GetDeservedShare(), reclaimeeQueue.GetFairShare())
+			reclaimeeQueue.Name, eligible, usage.allocated, reclaimeeQueue.GetDeservedShare(), reclaimeeQueue.GetFairShare())
 	})
 	return false
+}
+
+// eligibleUsage leaves a queue's pipelined resources out of its usage when running pods are taken from it.
+func eligibleUsage(usage queueUsage, takesRunningPods bool) rs.ResourceQuantities {
+	if !takesRunningPods || usage.pipelined == nil {
+		return usage.allocated
+	}
+	eligible := usage.allocated.Clone()
+	eligible.Sub(usage.pipelined)
+	return eligible
 }
 
 func subtractReclaimedResources(
@@ -185,11 +276,11 @@ func (r *Reclaimable) reclaimingQueuesRemainWithinBoundaries(
 	reclaimer *ReclaimerInfo,
 	remainingResourcesMap map[common_info.QueueID]queueUsage,
 	involvedResourcesByQueue map[common_info.QueueID]map[rs.ResourceName]any,
+	reclaimerInvolvedResources map[rs.ResourceName]any,
+	fairShare func(*rs.QueueAttributes) rs.ResourceQuantities,
 ) bool {
 
 	requestedQuota := utils.QuantifyVector(reclaimer.RequiredResources, reclaimer.VectorMap)
-	reclaimerInvolvedResources := map[rs.ResourceName]any{}
-	addInvolvedResources(reclaimerInvolvedResources, reclaimer.RequiredResources)
 
 	for reclaimingQueue, found := queues[reclaimer.Queue]; found; reclaimingQueue, found = queues[reclaimingQueue.ParentQueue] {
 		remainingResources := remainingResourcesMap[reclaimingQueue.UID].allocated
@@ -210,8 +301,8 @@ func (r *Reclaimable) reclaimingQueuesRemainWithinBoundaries(
 			maps.Copy(involvedResources, reclaimerInvolvedResources)
 			if !r.isFairShareSaturationLowerPerResource(
 				involvedResources,
-				remainingResources, reclaimingQueue.GetFairShare(),
-				siblingQueueRemainingResources, sibling.GetFairShare(),
+				remainingResources, fairShare(reclaimingQueue),
+				siblingQueueRemainingResources, fairShare(sibling),
 			) {
 				log.InfraLogger.V(5).Do(func() {
 					log.InfraLogger.Infof("Failed to reclaim resources for job: <%s/%s>. "+
