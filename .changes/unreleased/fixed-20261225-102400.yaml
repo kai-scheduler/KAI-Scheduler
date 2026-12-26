@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  queue-controller strips managedFields from the objects it caches
+custom:
+  Author: "Amir-Inbar"
+  Issue: "3150"
