@@ -25,6 +25,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_affinity"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
@@ -201,6 +202,158 @@ func TestNodeLocalGreedyFiltersInsufficientAccumulatedScenarios(t *testing.T) {
 	first := requireByNodeScenario(t, generator.Next())
 	require.ElementsMatch(t, podNames(twoGpuTasks), podNames(first.PotentialVictimsTasks()))
 	require.Nil(t, generator.Next())
+}
+
+func TestNodeLocalGreedySkipsNodesThatCannotHostAPendingTask(t *testing.T) {
+	// node-3 is idle, so the accumulated filter passes from the first victim on. Evicting node-1's victim frees one
+	// GPU next to a GPU no victim holds; evicting node-2's victim frees both of its GPUs.
+	ssn := newGeneratorTestSession(t, map[string]int{"node-1": 2, "node-2": 2, "node-3": 2})
+	smallVictim, _ := addGeneratorTestJob(t, ssn, 1, 1, "team-victim", "node-1")
+	addGeneratorTestJob(t, ssn, 1, 2, "team-other", "node-1")
+	largeVictim, largeVictimTasks := addGeneratorTestJob(t, ssn, 2, 3, "team-victim", "node-2")
+	setGeneratorTestMinAvailable(largeVictim, 2)
+	pendingJob := addGeneratorTestPendingJobRequesting(t, ssn, 1, 10, "team-pending", requireGPUs(2))
+
+	generator := NewNodeLocalGreedyGenerator(&SolveContext{
+		Session:              ssn,
+		ActionType:           framework.Reclaim,
+		PartialPendingJob:    pendingJob,
+		GenerateVictimsQueue: generatorTestVictimsQueueFactory(ssn, smallVictim, largeVictim),
+		FeasibleNodes:        ssn.ClusterInfo.Nodes,
+	})
+
+	require.NotNil(t, generator)
+	require.Equal(t, [][]string{podNames(largeVictimTasks)}, drainPotentialVictimNames(t, generator))
+}
+
+func TestNodeLocalGreedyCountsTheNodesFreeGPUs(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		otherGPU      func(t *testing.T, ssn *framework.Session)
+		expectEmitted bool
+	}{
+		{
+			name:          "idle",
+			otherGPU:      func(*testing.T, *framework.Session) {},
+			expectEmitted: true,
+		},
+		{
+			name: "releasing",
+			otherGPU: func(t *testing.T, ssn *framework.Session) {
+				addGeneratorTestReleasingJob(t, ssn, 2, "team-other", "node-1")
+			},
+			expectEmitted: true,
+		},
+		{
+			name: "held by a running pod that is not a victim",
+			otherGPU: func(t *testing.T, ssn *framework.Session) {
+				addGeneratorTestJob(t, ssn, 1, 2, "team-other", "node-1")
+			},
+			expectEmitted: false,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// node-9 is idle, so the accumulated filter passes in every case.
+			ssn := newGeneratorTestSession(t, map[string]int{"node-1": 2, "node-9": 2})
+			victim, victimTasks := addGeneratorTestJob(t, ssn, 1, 1, "team-victim", "node-1")
+			tt.otherGPU(t, ssn)
+			pendingJob := addGeneratorTestPendingJobRequesting(t, ssn, 1, 10, "team-pending", requireGPUs(2))
+
+			generator := NewNodeLocalGreedyGenerator(&SolveContext{
+				Session:              ssn,
+				ActionType:           framework.Reclaim,
+				PartialPendingJob:    pendingJob,
+				GenerateVictimsQueue: generatorTestVictimsQueueFactory(ssn, victim),
+				FeasibleNodes:        ssn.ClusterInfo.Nodes,
+			})
+
+			require.NotNil(t, generator)
+			var expected [][]string
+			if tt.expectEmitted {
+				expected = [][]string{podNames(victimTasks)}
+			}
+			require.Equal(t, expected, drainPotentialVictimNames(t, generator))
+		})
+	}
+}
+
+func TestNodeLocalGreedyCountsRecordedVictimsOnTheNode(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		recordedNode  string
+		expectEmitted bool
+	}{
+		{name: "recorded victim on the same node", recordedNode: "node-1", expectEmitted: true},
+		{name: "recorded victim on another node", recordedNode: "node-2", expectEmitted: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// node-9 is idle, so the accumulated filter passes in every case.
+			ssn := newGeneratorTestSession(t, map[string]int{"node-1": 2, "node-2": 2, "node-9": 2})
+			victim, victimTasks := addGeneratorTestJob(t, ssn, 1, 1, "team-victim", "node-1")
+			recordedJob, recordedTasks := addGeneratorTestJob(t, ssn, 1, 2, "team-recorded", tt.recordedNode)
+			if tt.recordedNode != "node-1" {
+				addGeneratorTestJob(t, ssn, 1, 3, "team-other", "node-1")
+			}
+			pendingJob := addGeneratorTestPendingJobRequesting(t, ssn, 1, 10, "team-pending", requireGPUs(2))
+
+			generator := NewNodeLocalGreedyGenerator(&SolveContext{
+				Session:              ssn,
+				ActionType:           framework.Reclaim,
+				PartialPendingJob:    pendingJob,
+				RecordedVictimsJobs:  []*podgroup_info.PodGroupInfo{recordedJob},
+				RecordedVictimsTasks: recordedTasks,
+				GenerateVictimsQueue: generatorTestVictimsQueueFactory(ssn, victim),
+				FeasibleNodes:        ssn.ClusterInfo.Nodes,
+			})
+
+			require.NotNil(t, generator)
+			// The scenario of the recorded victims alone comes first, as before.
+			expected := [][]string{{}}
+			if tt.expectEmitted {
+				expected = append(expected, podNames(victimTasks))
+			}
+			require.Equal(t, expected, drainPotentialVictimNames(t, generator))
+		})
+	}
+}
+
+func TestNodeLocalGreedyCountsOnlyTheNodesShareOfAVictimBatch(t *testing.T) {
+	// The gang's pod on node-b frees nothing on node-a. node-9 is idle, so the accumulated filter passes.
+	ssn := newGeneratorTestSession(t, map[string]int{"node-a": 2, "node-b": 2, "node-9": 2})
+	gang, gangTasks := addGeneratorTestJob(t, ssn, 2, 1, "team-gang", "node-a", "node-b")
+	setGeneratorTestMinAvailable(gang, 2)
+	addGeneratorTestJob(t, ssn, 1, 5, "team-other", "node-a")
+	single, singleTasks := addGeneratorTestJob(t, ssn, 1, 6, "team-single", "node-b")
+	pendingJob := addGeneratorTestPendingJobRequesting(t, ssn, 1, 10, "team-pending", requireGPUs(2))
+
+	generator := NewNodeLocalGreedyGenerator(&SolveContext{
+		Session:              ssn,
+		ActionType:           framework.Reclaim,
+		PartialPendingJob:    pendingJob,
+		GenerateVictimsQueue: generatorTestVictimsQueueFactory(ssn, gang, single),
+		FeasibleNodes:        ssn.ClusterInfo.Nodes,
+	})
+
+	require.NotNil(t, generator)
+	require.Equal(t, [][]string{podNames(append(gangTasks, singleTasks...))}, drainPotentialVictimNames(t, generator))
+}
+
+func TestNodeLocalGreedyKeepsEveryNodeForPendingTasksWithoutGPUs(t *testing.T) {
+	ssn := newGeneratorTestSession(t, map[string]int{"node-1": 2})
+	victim, victimTasks := addGeneratorTestJob(t, ssn, 1, 1, "team-victim", "node-1")
+	addGeneratorTestJob(t, ssn, 1, 2, "team-other", "node-1")
+	pendingJob := addGeneratorTestPendingJobRequesting(t, ssn, 1, 10, "team-pending", v1.ResourceRequirements{})
+
+	generator := NewNodeLocalGreedyGenerator(&SolveContext{
+		Session:              ssn,
+		ActionType:           framework.Reclaim,
+		PartialPendingJob:    pendingJob,
+		GenerateVictimsQueue: generatorTestVictimsQueueFactory(ssn, victim),
+		FeasibleNodes:        ssn.ClusterInfo.Nodes,
+	})
+
+	require.NotNil(t, generator)
+	require.Equal(t, [][]string{podNames(victimTasks)}, drainPotentialVictimNames(t, generator))
 }
 
 func TestNodeLocalGreedyReturnsNilWhenVictimQueueExhausted(t *testing.T) {
@@ -552,15 +705,56 @@ func requireOneGPU() v1.ResourceRequirements {
 	}
 }
 
+func requireGPUs(gpus int) v1.ResourceRequirements {
+	return v1.ResourceRequirements{
+		Requests: v1.ResourceList{
+			resource_info.GPUResourceName: resource.MustParse(strconv.Itoa(gpus)),
+		},
+	}
+}
+
 func addGeneratorTestPendingJob(
 	t *testing.T, ssn *framework.Session, tasksPerJob int, jobID int, queueName string,
 ) *podgroup_info.PodGroupInfo {
 	t.Helper()
 
-	job, _ := createJobWithTasks(tasksPerJob, jobID, queueName, v1.PodPending, []v1.ResourceRequirements{requireOneGPU()})
+	return addGeneratorTestPendingJobRequesting(t, ssn, tasksPerJob, jobID, queueName, requireOneGPU())
+}
+
+func addGeneratorTestPendingJobRequesting(
+	t *testing.T, ssn *framework.Session, tasksPerJob int, jobID int, queueName string,
+	podResources v1.ResourceRequirements,
+) *podgroup_info.PodGroupInfo {
+	t.Helper()
+
+	job, _ := createJobWithTasks(tasksPerJob, jobID, queueName, v1.PodPending, []v1.ResourceRequirements{podResources})
 	addGeneratorTestQueue(ssn, queueName)
 	ssn.ClusterInfo.PodGroupInfos[job.UID] = job
 	return job
+}
+
+// addGeneratorTestReleasingJob adds a one-pod, one-GPU job whose pod is terminating on nodeName.
+func addGeneratorTestReleasingJob(t *testing.T, ssn *framework.Session, jobID int, queueName, nodeName string) {
+	t.Helper()
+
+	job, tasks := createJobWithTasks(1, jobID, queueName, v1.PodRunning, []v1.ResourceRequirements{requireOneGPU()})
+	addGeneratorTestQueue(ssn, queueName)
+	ssn.ClusterInfo.PodGroupInfos[job.UID] = job
+	tasks[0].Status = pod_status.Releasing
+	tasks[0].NodeName = nodeName
+	tasks[0].Pod.Spec.NodeName = nodeName
+	require.NoError(t, ssn.ClusterInfo.Nodes[nodeName].AddTask(tasks[0]))
+}
+
+// drainPotentialVictimNames returns the sorted potential victim pod names of every scenario the generator emits.
+func drainPotentialVictimNames(t *testing.T, generator framework.ScenarioGenerator) [][]string {
+	t.Helper()
+
+	var victimSets [][]string
+	for next := generator.Next(); next != nil; next = generator.Next() {
+		victimSets = append(victimSets, podNames(requireByNodeScenario(t, next).PotentialVictimsTasks()))
+	}
+	return victimSets
 }
 
 func addGeneratorTestJob(

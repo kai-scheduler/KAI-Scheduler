@@ -796,7 +796,7 @@ func getReclaimTestsMetadata() []integration_tests_utils.TestTopologyMetadata {
 		},
 		{
 			TestTopologyBasic: test_utils.TestTopologyBasic{
-				Name: "2 train job for overquota project 1, 1 job for overquota project with deserved of 0, 1 job recalim from different project - reclaim the job with quota of 0",
+				Name: "2 train job for overquota project 1, 1 job for overquota project with deserved of 0, 1 job reclaim from different project - reclaim the job with quota of 0",
 				Jobs: []*jobs_fake.TestJobBasic{
 					{
 						Name:                "running_job0",
@@ -897,7 +897,7 @@ func getReclaimTestsMetadata() []integration_tests_utils.TestTopologyMetadata {
 		},
 		{
 			TestTopologyBasic: test_utils.TestTopologyBasic{
-				Name: "2 train job for overquota project 1, 1 job for overquota project with deserved of 0, 1 job recalim from different project - reclaim from less prioritized queue",
+				Name: "2 train job for overquota project 1, 1 job for overquota project with deserved of 0, 1 job reclaim from different project - reclaim from less prioritized queue",
 				Jobs: []*jobs_fake.TestJobBasic{
 					{
 						Name:                "running_job0",

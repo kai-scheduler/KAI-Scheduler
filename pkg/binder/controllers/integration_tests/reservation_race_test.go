@@ -6,11 +6,13 @@ package integration_tests
 import (
 	"context"
 	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding/resourcereservation"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common"
 	"github.com/kai-scheduler/api/constants"
 	scheudlingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -33,8 +35,8 @@ import (
 //     reservation pod.
 //
 // This test creates the preconditions (reservation pod + active BindRequest but
-// no labeled fraction pod) and calls SyncForGpuGroup to demonstrate that the
-// reservation pod is deleted.
+// no labeled fraction pod) and checks that SyncForGpuGroup preserves the
+// reservation pod.
 var _ = Describe("Reservation pod race condition", Ordered, func() {
 	const (
 		fracNamespaceName = "frac-test-ns"
@@ -103,7 +105,8 @@ var _ = Describe("Reservation pod race condition", Ordered, func() {
 				// NOTE: No GPU group label - simulates cache lag
 			},
 			Spec: v1.PodSpec{
-				// NOTE: No NodeName - pod not yet bound, simulates in-flight binding
+				// Prevent the reconciler from binding the Pod and writing its group label.
+				NodeName:      fracNodeName,
 				SchedulerName: "kai-scheduler",
 				Containers: []v1.Container{
 					{
@@ -116,7 +119,7 @@ var _ = Describe("Reservation pod race condition", Ordered, func() {
 		Expect(k8sClient.Create(ctx, fractionPod)).To(Succeed())
 
 		// Step 3: Create an active BindRequest for this GPU group.
-		// This represents the in-flight binding that is about to label the pod.
+		// The request still protects the live Pod if the reconciler marks it succeeded.
 		bindReq := &scheudlingv1alpha2.BindRequest{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "frac-bind-request-1",
@@ -132,6 +135,21 @@ var _ = Describe("Reservation pod race condition", Ordered, func() {
 		}
 		Expect(k8sClient.Create(ctx, bindReq)).To(Succeed())
 
+		// Sync must see the reservation and request in its cache before testing protection.
+		Eventually(func(g Gomega) {
+			var pods v1.PodList
+			g.Expect(reservationClient.List(ctx, &pods,
+				client.MatchingFields{resourcereservation.PodGPUGroupIndex: gpuGroup})).To(Succeed())
+			g.Expect(pods.Items).To(HaveLen(1))
+			g.Expect(pods.Items[0].UID).To(Equal(reservationPod.UID))
+
+			var requests scheudlingv1alpha2.BindRequestList
+			g.Expect(reservationClient.List(ctx, &requests,
+				client.MatchingFields{resourcereservation.BindRequestGPUGroupIndex: gpuGroup})).To(Succeed())
+			g.Expect(requests.Items).To(HaveLen(1))
+			g.Expect(requests.Items[0].UID).To(Equal(bindReq.UID))
+		}, 5*time.Second).Should(Succeed())
+
 		// Step 4: Call SyncForGpuGroup - this simulates what happens when
 		// a concurrent binding triggers a sync.
 		err := rrs.SyncForGpuGroup(ctx, gpuGroup)
@@ -144,6 +162,7 @@ var _ = Describe("Reservation pod race condition", Ordered, func() {
 		err = k8sClient.Get(ctx, client.ObjectKeyFromObject(reservationPod), resultPod)
 		Expect(err).NotTo(HaveOccurred(),
 			"Reservation pod should be preserved when an active BindRequest exists")
+		Expect(resultPod.DeletionTimestamp).To(BeNil())
 
 		// Cleanup
 		_ = k8sClient.Delete(ctx, fractionPod)

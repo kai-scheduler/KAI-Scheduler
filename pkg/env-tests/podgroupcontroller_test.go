@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/util/retry"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/binder"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/podgroupcontroller"
@@ -173,12 +174,17 @@ var _ = Describe("PodGroupController", Ordered, func() {
 		It("Should release allocated resources when a pod fails", func(ctx context.Context) {
 			testPod := createBoundPodWithAllocatedGPU(ctx)
 
-			Expect(ctrlClient.Get(ctx, client.ObjectKeyFromObject(testPod), testPod)).To(Succeed(), "Failed to get test pod")
-			testPod.Status.Phase = corev1.PodFailed
-			Expect(ctrlClient.Status().Update(ctx, testPod)).To(Succeed(), "Failed to mark test pod as failed")
+			err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+				if err := ctrlClient.Get(ctx, client.ObjectKeyFromObject(testPod), testPod); err != nil {
+					return err
+				}
+				testPod.Status.Phase = corev1.PodFailed
+				return ctrlClient.Status().Update(ctx, testPod)
+			})
+			Expect(err).To(Succeed(), "Failed to mark test pod as failed")
 
 			var podgroup schedulingv2alpha2.PodGroup
-			err := wait.PollUntilContextTimeout(ctx, interval, defaultTimeout, true, func(ctx context.Context) (bool, error) {
+			err = wait.PollUntilContextTimeout(ctx, interval, defaultTimeout, true, func(ctx context.Context) (bool, error) {
 				err := ctrlClient.Get(ctx, client.ObjectKey{Name: "test-podgroup", Namespace: testNamespace.Name}, &podgroup)
 				if err != nil {
 					return false, err

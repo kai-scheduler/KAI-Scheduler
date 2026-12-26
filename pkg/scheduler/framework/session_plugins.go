@@ -449,7 +449,9 @@ func (ssn *Session) IsNonPreemptibleJobOverQueueQuotaFn(job *podgroup_info.PodGr
 	tasksToAllocate []*pod_info.PodInfo) *api.SchedulableResult {
 
 	for _, fn := range ssn.IsNonPreemptibleJobOverQueueQuotaFns {
-		return fn(job, tasksToAllocate)
+		if result := fn(job, tasksToAllocate); !result.IsSchedulable {
+			return result
+		}
 	}
 
 	return &api.SchedulableResult{
@@ -463,7 +465,9 @@ func (ssn *Session) IsNonPreemptibleJobOverQueueQuotaFn(job *podgroup_info.PodGr
 func (ssn *Session) IsJobOverQueueCapacityFn(job *podgroup_info.PodGroupInfo,
 	tasksToAllocate []*pod_info.PodInfo) *api.SchedulableResult {
 	for _, fn := range ssn.IsJobOverCapacityFns {
-		return fn(job, tasksToAllocate)
+		if result := fn(job, tasksToAllocate); !result.IsSchedulable {
+			return result
+		}
 	}
 
 	return &api.SchedulableResult{
@@ -477,8 +481,9 @@ func (ssn *Session) IsJobOverQueueCapacityFn(job *podgroup_info.PodGroupInfo,
 func (ssn *Session) IsTaskAllocationOnNodeOverCapacityFn(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo,
 	node *node_info.NodeInfo) *api.SchedulableResult {
 	for _, fn := range ssn.IsTaskAllocationOnNodeOverCapacityFns {
-		return fn(task, job, node)
-
+		if result := fn(task, job, node); !result.IsSchedulable {
+			return result
+		}
 	}
 
 	return &api.SchedulableResult{
