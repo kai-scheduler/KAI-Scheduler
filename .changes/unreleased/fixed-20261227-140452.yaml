@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  List pod overhead resources in a fixed order, so that unschedulable messages count each reason once.
+custom:
+  Author: "axm0"
+  Issue: "3166"
