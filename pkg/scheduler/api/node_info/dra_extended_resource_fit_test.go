@@ -97,7 +97,7 @@ func TestRegularPodFitsDRABackedExtendedResources(t *testing.T) {
 			assert.Equal(t, tt.wantIdle, node.IsTaskAllocatable(task), "idle resources")
 			assert.Equal(t, tt.wantReleasing, node.IsTaskAllocatableOnReleasingOrIdle(task), "idle and releasing resources")
 			if tt.wantIdle {
-				assert.Nil(t, node.FittingError(task, false))
+				assert.Nil(t, node.FittingError(task, false, true))
 			}
 		})
 	}

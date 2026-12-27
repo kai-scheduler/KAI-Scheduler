@@ -155,7 +155,7 @@ func TestSharedDRAGPUConsumerFitsWithDRABackedExtendedResource(t *testing.T) {
 	assert.Equal(t, 1.0, task.ResReqVector.Get(resource_info.GPUIndex))
 	assert.True(t, ni.IsTaskAllocatable(task))
 	assert.True(t, ni.IsTaskAllocatableOnReleasingOrIdle(task))
-	assert.Nil(t, ni.FittingError(task, false))
+	assert.Nil(t, ni.FittingError(task, false, true))
 }
 
 func TestExclusiveDRAPipelineKeepsReleasingGPUReserved(t *testing.T) {

@@ -49,6 +49,25 @@ func TestFittingNodeAggregatesCompactReasonCounts(t *testing.T) {
 	require.Equal(t, 2, fitErrors.UniqueReasonCount())
 }
 
+func TestFittingNodeOnFullNodeCostsLessThanDetails(t *testing.T) {
+	ssn, job, task := buildDetailedFitErrorSession(t)
+	node := ssn.ClusterInfo.Nodes["node-a"]
+	node.IdleVector.Set(resource_info.GPUIndex, 0)
+	node.UsedVector.Set(resource_info.GPUIndex, 1)
+
+	calls := 0
+	fittingNode := testing.AllocsPerRun(100, func() {
+		ssn.FittingNode(task, node, false)
+		calls++
+	})
+	details := testing.AllocsPerRun(100, func() { node.FittingError(task, false, true) })
+
+	require.Less(t, fittingNode, details)
+	fitErrors := job.TasksFitErrors[task.UID]
+	require.Equal(t, calls, fitErrors.ReasonCount("node(s) didn't have enough resources: GPUs"))
+	require.Equal(t, 1, fitErrors.UniqueReasonCount())
+}
+
 func TestRecomputeDetailedFitErrorsRunsPredicatesForEveryNode(t *testing.T) {
 	ssn, job, task := buildDetailedFitErrorSession(t)
 	ssn.AddPredicateFn(func(

@@ -279,14 +279,13 @@ func (ni *NodeInfo) isTaskStorageAllocatableOnReleasingOrIdle(task *pod_info.Pod
 	return true, nil
 }
 
-func (ni *NodeInfo) FittingError(task *pod_info.PodInfo, isGangTask bool) *common_info.TasksFitError {
+func (ni *NodeInfo) FittingError(task *pod_info.PodInfo, isGangTask, detailed bool) *common_info.TasksFitError {
 	enoughResources := ni.lessEqualTaskToNodeResources(task, ni.IdleVector)
 	if !enoughResources {
 		totalUsedVector := ni.UsedVector.Clone()
 		totalUsedVector.Set(resource_info.GPUIndex, totalUsedVector.Get(resource_info.GPUIndex)+float64(ni.getNumberOfUsedSharedGPUs()))
-		totalCapabilityVector := ni.AllocatableVector.Clone()
 
-		requestedGpuReq := task.GpuRequirement.Clone()
+		requestedGpuReq := &task.GpuRequirement
 		if requestedGpuReq.GpuMemory() > 0 {
 			// This helps to add an appropriate fit error message in case of a gpu memory request
 			requestedGpuReq = resource_info.NewGpuResourceRequirementWithMultiFraction(
@@ -306,8 +305,8 @@ func (ni *NodeInfo) FittingError(task *pod_info.PodInfo, isGangTask bool) *commo
 		}
 
 		fitError := common_info.NewFitErrorInsufficientResource(
-			task.Name, task.Namespace, ni.Name, requestedGpuReq, task.ResReqVector, totalUsedVector, totalCapabilityVector, ni.VectorMap,
-			ni.MemoryOfEveryGpuOnNode, isGangTask, messageSuffix)
+			task.Name, task.Namespace, ni.Name, requestedGpuReq, task.ResReqVector, totalUsedVector, ni.AllocatableVector, ni.VectorMap,
+			ni.MemoryOfEveryGpuOnNode, isGangTask, messageSuffix, detailed)
 
 		return fitError
 	}

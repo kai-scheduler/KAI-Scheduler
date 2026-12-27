@@ -254,7 +254,7 @@ func (ssn *Session) FittingNode(
 		log.InfraLogger.Infof("Checking if task <%v/%v> is allocatable on node <%v>: <%v> vs. <%v>",
 			task.Namespace, task.Name, node.Name, task.ResReqVector, node.IdleVector)
 	})
-	allocatable, fitError := ssn.isTaskAllocatableOnNode(task, job, node, !isSimulation)
+	allocatable, fitError := ssn.isTaskAllocatableOnNode(task, job, node, !isSimulation, false)
 	if !allocatable {
 		if fitError != nil && !isSimulation {
 			addNodeFitError(task, job, fitError)
@@ -294,9 +294,12 @@ func (ssn *Session) FittingNode(
 }
 
 func addNodeFitError(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo, err error) {
-	fitErrors := common_info.NewFitErrors()
+	fitErrors, found := job.TasksFitErrors[task.UID]
+	if !found {
+		fitErrors = common_info.NewFitErrors()
+		job.AddTaskFitErrors(task, fitErrors)
+	}
 	fitErrors.AddNodeError(err)
-	job.AddTaskFitErrors(task, fitErrors)
 }
 
 func logPredicateFailure(task *pod_info.PodInfo, node *node_info.NodeInfo, err error) {
@@ -360,7 +363,7 @@ func (ssn *Session) scoreNode(node *node_info.NodeInfo, task *pod_info.PodInfo) 
 }
 
 func (ssn *Session) isTaskAllocatableOnNode(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo,
-	node *node_info.NodeInfo, writeFittingDelta bool) (bool, *common_info.TasksFitError) {
+	node *node_info.NodeInfo, writeFittingDelta, detailed bool) (bool, *common_info.TasksFitError) {
 	allocatable := true
 	var fitError *common_info.TasksFitError = nil
 
@@ -373,7 +376,7 @@ func (ssn *Session) isTaskAllocatableOnNode(task *pod_info.PodInfo, job *podgrou
 		})
 		if writeFittingDelta {
 			if taskAllocatable := node.IsTaskAllocatable(task); !taskAllocatable {
-				fitError = node.FittingError(task, len(job.GetAllPodsMap()) > 1)
+				fitError = node.FittingError(task, len(job.GetAllPodsMap()) > 1, detailed)
 			}
 		}
 	}
@@ -389,7 +392,7 @@ func (ssn *Session) RecomputeDetailedFitErrors(
 
 	nodeErrors := make([]*common_info.TasksFitError, 0)
 	for _, node := range ssn.ClusterInfo.Nodes {
-		allocatable, fitError := ssn.isTaskAllocatableOnNode(task, job, node, true)
+		allocatable, fitError := ssn.isTaskAllocatableOnNode(task, job, node, true, true)
 		if !allocatable {
 			if fitError != nil {
 				nodeErrors = append(nodeErrors, fitError)

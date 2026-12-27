@@ -59,7 +59,7 @@ func TestIsTaskAllocatable_Mig(t *testing.T) {
 			runAllocatableTest(
 				t, testData, testName,
 				func(ni *NodeInfo, task *pod_info.PodInfo) (bool, *common_info.TasksFitError) {
-					allocatable, err := ni.IsTaskAllocatable(task), ni.FittingError(task, false)
+					allocatable, err := ni.IsTaskAllocatable(task), ni.FittingError(task, false, true)
 					return allocatable, err
 				},
 			)

@@ -59,12 +59,13 @@ func NewFitErrorByReasons(name, namespace, nodeName string, err error, reasons .
 	return NewFitErrorWithDetailedMessage(name, namespace, nodeName, message)
 }
 
+// NewFitErrorInsufficientResource leaves out the detailed reasons, which are slow to format, unless detailed is set.
 func NewFitErrorInsufficientResource(
 	name, namespace, nodeName string,
 	gpuRequested *resource_info.GpuResourceRequirement,
 	requestedVector, usedVector, capacityVector resource_info.ResourceVector,
 	vectorMap *resource_info.ResourceVectorMap,
-	capacityGpuMemory int64, gangSchedulingJob bool, messageSuffix string,
+	capacityGpuMemory int64, gangSchedulingJob bool, messageSuffix string, detailed bool,
 ) *TasksFitError {
 	availableVector := capacityVector.Clone()
 	availableVector.Sub(usedVector)
@@ -78,12 +79,14 @@ func NewFitErrorInsufficientResource(
 			availableMigProfilesQuant := int64(availableVector.Get(migIdx))
 			capacityMigProfilesQuant := int64(capacityVector.Get(migIdx))
 			if availableMigProfilesQuant < quant {
-				detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceErrorScalarResources(
-					migProfile,
-					quant,
-					int64(usedVector.Get(migIdx)),
-					capacityMigProfilesQuant,
-					gangSchedulingJob))
+				if detailed {
+					detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceErrorScalarResources(
+						migProfile,
+						quant,
+						int64(usedVector.Get(migIdx)),
+						capacityMigProfilesQuant,
+						gangSchedulingJob))
+				}
 				shortMessages = append(shortMessages, fmt.Sprintf("node(s) didn't have enough of mig profile: %s",
 					migProfile))
 			}
@@ -92,18 +95,22 @@ func NewFitErrorInsufficientResource(
 		requestedGPUs := gpuRequested.GPUs()
 		availableGPUs := availableVector.Get(resource_info.GPUIndex)
 		if requestedGPUs > availableGPUs {
-			detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceError(
-				"GPUs",
-				gpuRequested.GpusAsString(),
-				strconv.FormatFloat(usedVector.Get(resource_info.GPUIndex), 'g', 3, 64),
-				strconv.FormatFloat(capacityVector.Get(resource_info.GPUIndex), 'g', 3, 64),
-				gangSchedulingJob))
+			if detailed {
+				detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceError(
+					"GPUs",
+					gpuRequested.GpusAsString(),
+					strconv.FormatFloat(usedVector.Get(resource_info.GPUIndex), 'g', 3, 64),
+					strconv.FormatFloat(capacityVector.Get(resource_info.GPUIndex), 'g', 3, 64),
+					gangSchedulingJob))
+			}
 			shortMessages = append(shortMessages, "node(s) didn't have enough resources: GPUs")
 		}
 
 		if gpuRequested.GpuMemory() > capacityGpuMemory {
-			detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientGpuMemoryCapacity(
-				gpuRequested.GpuMemory(), capacityGpuMemory, gangSchedulingJob))
+			if detailed {
+				detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientGpuMemoryCapacity(
+					gpuRequested.GpuMemory(), capacityGpuMemory, gangSchedulingJob))
+			}
 			shortMessages = append(shortMessages, "node(s) didn't have enough resources: GPU memory")
 		}
 	}
@@ -111,22 +118,26 @@ func NewFitErrorInsufficientResource(
 	requestedCPUs := int64(requestedVector.Get(resource_info.CPUIndex))
 	availableCPUs := int64(availableVector.Get(resource_info.CPUIndex))
 	if requestedCPUs > availableCPUs {
-		detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceError(
-			"CPU cores",
-			humanize.FtoaWithDigits(requestedVector.Get(resource_info.CPUIndex)/resource_info.MilliCPUToCores, 3),
-			humanize.FtoaWithDigits(usedVector.Get(resource_info.CPUIndex)/resource_info.MilliCPUToCores, 3),
-			humanize.FtoaWithDigits(capacityVector.Get(resource_info.CPUIndex)/resource_info.MilliCPUToCores, 3),
-			gangSchedulingJob))
+		if detailed {
+			detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceError(
+				"CPU cores",
+				humanize.FtoaWithDigits(requestedVector.Get(resource_info.CPUIndex)/resource_info.MilliCPUToCores, 3),
+				humanize.FtoaWithDigits(usedVector.Get(resource_info.CPUIndex)/resource_info.MilliCPUToCores, 3),
+				humanize.FtoaWithDigits(capacityVector.Get(resource_info.CPUIndex)/resource_info.MilliCPUToCores, 3),
+				gangSchedulingJob))
+		}
 		shortMessages = append(shortMessages, "node(s) didn't have enough resources: CPU cores")
 	}
 
 	if requestedVector.Get(resource_info.MemoryIndex) > availableVector.Get(resource_info.MemoryIndex) {
-		detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceError(
-			"memory",
-			humanize.FtoaWithDigits(requestedVector.Get(resource_info.MemoryIndex)/resource_info.MemoryToGB, 3),
-			humanize.FtoaWithDigits(usedVector.Get(resource_info.MemoryIndex)/resource_info.MemoryToGB, 3),
-			humanize.FtoaWithDigits(capacityVector.Get(resource_info.MemoryIndex)/resource_info.MemoryToGB, 3),
-			gangSchedulingJob))
+		if detailed {
+			detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceError(
+				"memory",
+				humanize.FtoaWithDigits(requestedVector.Get(resource_info.MemoryIndex)/resource_info.MemoryToGB, 3),
+				humanize.FtoaWithDigits(usedVector.Get(resource_info.MemoryIndex)/resource_info.MemoryToGB, 3),
+				humanize.FtoaWithDigits(capacityVector.Get(resource_info.MemoryIndex)/resource_info.MemoryToGB, 3),
+				gangSchedulingJob))
+		}
 		shortMessages = append(shortMessages, "node(s) didn't have enough resources: memory")
 	}
 
@@ -142,11 +153,13 @@ func NewFitErrorInsufficientResource(
 		availableQuant := int64(availableVector.Get(i))
 		capacityQuant := int64(capacityVector.Get(i))
 		if requestedQuant > 0 && availableQuant < requestedQuant {
-			detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceErrorScalarResources(
-				v1.ResourceName(rName),
-				requestedQuant,
-				int64(usedVector.Get(i)), capacityQuant,
-				gangSchedulingJob))
+			if detailed {
+				detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceErrorScalarResources(
+					v1.ResourceName(rName),
+					requestedQuant,
+					int64(usedVector.Get(i)), capacityQuant,
+					gangSchedulingJob))
+			}
 			shortMessages = append(shortMessages, fmt.Sprintf("node(s) didn't have enough resources: %s",
 				rName))
 		}

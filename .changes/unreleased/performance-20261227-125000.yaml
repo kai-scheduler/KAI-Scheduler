@@ -1,0 +1,6 @@
+kind: Performance
+body: |-
+  Reduced time and memory of the allocate action by leaving out detailed fit errors that were never used
+custom:
+  Author: "axm0"
+  Issue: "3157"
