@@ -26,6 +26,7 @@ import (
 
 	"golang.org/x/exp/maps"
 	"golang.org/x/exp/slices"
+	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
@@ -99,6 +100,8 @@ type PodGroupInfo struct {
 	PodStatusIndex                          map[pod_status.PodStatus]pod_info.PodsMap
 	activeAllocatedCount                    *int
 	aliveTasksRequestedGPUs                 *float64
+	// runningPodCount counts pods in the Running phase.
+	runningPodCount *int
 }
 
 func NewPodGroupInfo(uid common_info.PodGroupID, tasks ...*pod_info.PodInfo) *PodGroupInfo {
@@ -130,6 +133,7 @@ func NewPodGroupInfoWithVectorMap(uid common_info.PodGroupID, vectorMap *resourc
 		LastStartTimestamp:    nil,
 		LastEvictionTimestamp: nil,
 		activeAllocatedCount:  ptr.To(0),
+		runningPodCount:       ptr.To(0),
 	}
 
 	for _, task := range tasks {
@@ -338,6 +342,9 @@ func (pgi *PodGroupInfo) addTaskIndex(ti *pod_info.PodInfo) {
 	if pod_status.IsActiveAllocatedStatus(ti.Status) {
 		pgi.activeAllocatedCount = ptr.To(*pgi.activeAllocatedCount + 1)
 	}
+	if pgi.runningPodCount != nil && isRunningPhase(ti) {
+		pgi.runningPodCount = ptr.To(*pgi.runningPodCount + 1)
+	}
 
 	pgi.invalidateTasksCache()
 }
@@ -384,6 +391,9 @@ func (pgi *PodGroupInfo) deleteTaskIndex(ti *pod_info.PodInfo) {
 		if pod_status.IsActiveAllocatedStatus(ti.Status) {
 			pgi.activeAllocatedCount = ptr.To(*pgi.activeAllocatedCount - 1)
 		}
+		if pgi.runningPodCount != nil && isRunningPhase(ti) {
+			pgi.runningPodCount = ptr.To(*pgi.runningPodCount - 1)
+		}
 
 		if len(tasks) == 0 {
 			delete(pgi.PodStatusIndex, ti.Status)
@@ -411,6 +421,25 @@ func (pgi *PodGroupInfo) GetActiveAllocatedTasksCount() int {
 		pgi.activeAllocatedCount = ptr.To(taskCount)
 	}
 	return *pgi.activeAllocatedCount
+}
+
+// HasRunningPod reports whether any pod of the job has started. It reads the pod
+// phase because reclaim marks victims Releasing while it simulates.
+func (pgi *PodGroupInfo) HasRunningPod() bool {
+	if pgi.runningPodCount == nil {
+		count := 0
+		for _, task := range pgi.GetAllPodsMap() {
+			if isRunningPhase(task) {
+				count++
+			}
+		}
+		pgi.runningPodCount = ptr.To(count)
+	}
+	return *pgi.runningPodCount > 0
+}
+
+func isRunningPhase(task *pod_info.PodInfo) bool {
+	return task.Pod != nil && task.Pod.Status.Phase == v1.PodRunning
 }
 
 func (pgi *PodGroupInfo) GetActivelyRunningTasksCount() int32 {
@@ -617,6 +646,7 @@ func (pgi *PodGroupInfo) CloneWithTasks(tasks []*pod_info.PodInfo) *PodGroupInfo
 		PodStatusIndex:       map[pod_status.PodStatus]pod_info.PodsMap{},
 		InvalidSubGroupTasks: pod_info.PodsMap{},
 		activeAllocatedCount: ptr.To(0),
+		runningPodCount:      ptr.To(0),
 	}
 
 	pgi.CreationTimestamp.DeepCopyInto(&info.CreationTimestamp)
