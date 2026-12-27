@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -54,7 +56,8 @@ func annotationAndLabelsPatchBytes(annotations, labels map[string]interface{}) (
 
 func StringResourceList(resources v1.ResourceList) string {
 	output := ""
-	for name, value := range resources {
+	for _, name := range slices.Sorted(maps.Keys(resources)) {
+		value := resources[name]
 		output += fmt.Sprintf(" %s: %s", name, value.String())
 	}
 
