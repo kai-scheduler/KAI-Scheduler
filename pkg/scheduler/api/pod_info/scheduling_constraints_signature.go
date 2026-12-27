@@ -12,16 +12,24 @@ import (
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	schedutil "k8s.io/kubernetes/pkg/scheduler/util"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/storageclaim_info"
 )
 
-func schedulingConstraintsSignature(pod *v1.Pod, storageClaims map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo) common_info.SchedulingConstraintsSignature {
+func schedulingConstraintsSignature(pi *PodInfo) common_info.SchedulingConstraintsSignature {
+	pod := pi.Pod
 	hash := sha256.New()
 
+	// GPU request, as far as ResReqVector doesn't show it
+	hash.Write([]byte(fmt.Sprintf("%t:%t:%q", pi.RequiresGPUNode(), pi.IsLegacyMIGtask, gpuResourceNames(pod))))
+	if pi.IsSharedGPURequest() {
+		hash.Write([]byte(fmt.Sprintf("%d:%d:%s", pi.GpuRequirement.GetNumOfGpuDevices(), pi.GpuRequirement.GpuMemory(),
+			pi.RequestedGPUComputeSharingMode())))
+	}
+
 	// Storage
-	storageRequirements := getStorageRequirements(pod, storageClaims)
+	storageRequirements := getStorageRequirements(pod, pi.storageClaims)
 	storageRequirementsBytes, _ := json.Marshal(storageRequirements)
 	hash.Write(storageRequirementsBytes)
 
@@ -33,6 +41,10 @@ func schedulingConstraintsSignature(pod *v1.Pod, storageClaims map[storageclaim_
 	// Affinity
 	if pod.Spec.Affinity != nil {
 		hash.Write([]byte(pod.Spec.Affinity.String()))
+		if pod.Spec.Affinity.PodAffinity != nil || pod.Spec.Affinity.PodAntiAffinity != nil {
+			// Terms without namespaces select pods in the pod's own namespace.
+			hash.Write([]byte(pod.Namespace))
+		}
 	}
 
 	// Tolerations
@@ -95,10 +107,8 @@ func schedulingConstraintsSignature(pod *v1.Pod, storageClaims map[storageclaim_
 	}
 
 	// Ports
-	for _, container := range append(pod.Spec.Containers, pod.Spec.InitContainers...) {
-		for _, port := range container.Ports {
-			_ = binary.Write(hash, binary.LittleEndian, port.HostPort)
-		}
+	for _, port := range schedutil.GetHostPorts(pod) {
+		hash.Write([]byte(fmt.Sprintf("%d:%s:%s|", port.HostPort, port.Protocol, port.HostIP)))
 	}
 
 	return common_info.SchedulingConstraintsSignature(fmt.Sprintf("%x", hash.Sum(nil)))

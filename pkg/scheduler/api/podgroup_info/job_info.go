@@ -398,6 +398,7 @@ func (pgi *PodGroupInfo) invalidateTasksCache() {
 	pgi.tasksToAllocateByMode = nil
 	pgi.tasksToAllocateInitResourceVectorByMode = nil
 	pgi.aliveTasksRequestedGPUs = nil
+	pgi.schedulingConstraintsSignature = ""
 }
 
 func (pgi *PodGroupInfo) GetActiveAllocatedTasksCount() int {
@@ -685,6 +686,8 @@ func (pgi *PodGroupInfo) GetSchedulingConstraintsSignature() common_info.Schedul
 
 func (pgi *PodGroupInfo) generateSchedulingConstraintsSignature() common_info.SchedulingConstraintsSignature {
 	hash := sha256.New()
+	// A semi-preemptible job needs non-preemptible quota until its minimum is placed.
+	hash.Write([]byte(fmt.Sprintf("%s:%t", pgi.Preemptibility, pgi.IsSemiPreemptibleJob() && IsMinRequirementSatisfied(pgi))))
 	var signatures []common_info.SchedulingConstraintsSignature
 
 	for _, podSet := range pgi.PodSets {

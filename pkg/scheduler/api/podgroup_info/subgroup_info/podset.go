@@ -183,7 +183,11 @@ func (ps *PodSet) generateSchedulingConstraintsSignature() common_info.Schedulin
 	for parent := ps.GetParent(); parent != nil; parent = parent.GetParent() {
 		hash.Write([]byte("|"))
 		hash.Write([]byte(parent.GetTopologyConstraint().GetSchedulingConstraintsSignature()))
+		hash.Write([]byte(fmt.Sprintf(":%d", parent.GetMinMembersToSatisfy())))
 	}
+
+	// Number of pods that have to be placed together. Pods above the minimum are placed one by one.
+	hash.Write([]byte(fmt.Sprintf("|%d|", max(int(ps.GetMinAvailable())-ps.GetNumActiveAllocatedTasks(), 1))))
 
 	// Pods
 	podSignatures := make([]common_info.SchedulingConstraintsSignature, 0, len(ps.GetPodInfos()))

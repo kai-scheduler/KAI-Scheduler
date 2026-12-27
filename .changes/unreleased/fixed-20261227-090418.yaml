@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Fix preempt, reclaim and consolidation skipping a job that fits after a job with different constraints failed
+custom:
+  Author: "axm0"
+  Issue: "3157"
