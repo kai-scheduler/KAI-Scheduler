@@ -422,8 +422,7 @@ func (pgi *PodGroupInfo) GetActiveAllocatedTasksCount() int {
 	return *pgi.activeAllocatedCount
 }
 
-// HasRunningPod checks the pod phase rather than the task status, because
-// reclaim marks victims as Releasing while it tries out evictions.
+// HasRunningPod uses the pod phase, since reclaim marks victims Releasing while it tries out evictions.
 func (pgi *PodGroupInfo) HasRunningPod() bool {
 	if pgi.runningPodCount == nil {
 		count := 0
