@@ -100,8 +100,7 @@ type PodGroupInfo struct {
 	PodStatusIndex                          map[pod_status.PodStatus]pod_info.PodsMap
 	activeAllocatedCount                    *int
 	aliveTasksRequestedGPUs                 *float64
-	// runningPodCount counts pods in the Running phase.
-	runningPodCount *int
+	runningPodCount                         *int
 }
 
 func NewPodGroupInfo(uid common_info.PodGroupID, tasks ...*pod_info.PodInfo) *PodGroupInfo {
@@ -423,8 +422,8 @@ func (pgi *PodGroupInfo) GetActiveAllocatedTasksCount() int {
 	return *pgi.activeAllocatedCount
 }
 
-// HasRunningPod reports whether any pod of the job has started. It reads the pod
-// phase because reclaim marks victims Releasing while it simulates.
+// HasRunningPod reads the pod phase because reclaim marks victims Releasing
+// while it simulates.
 func (pgi *PodGroupInfo) HasRunningPod() bool {
 	if pgi.runningPodCount == nil {
 		count := 0

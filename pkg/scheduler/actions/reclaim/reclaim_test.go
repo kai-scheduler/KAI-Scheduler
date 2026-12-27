@@ -49,8 +49,6 @@ func runningVictim(name string, ageInMinutes int) *jobs_fake.TestJobBasic {
 	}
 }
 
-// Both victims share queue0 and priority. "waited_long_started_late" was
-// created first but has run for 1 minute, "started_early" for 9 minutes.
 func setVictimStartTimes(ssn *framework.Session) {
 	startedAt := map[string]time.Time{
 		"waited_long_started_late": time.Now().Add(-1 * time.Minute),

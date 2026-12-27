@@ -353,8 +353,6 @@ func (ssn *Session) VictimOrderFn(l, r interface{}) bool {
 	return !jobAgeFallback(l, r)
 }
 
-// jobAgeFallback orders the job that has run longer first; VictimOrderFn
-// inverts it, so the least-run job is evicted first.
 func jobAgeFallback(l, r interface{}) bool {
 	lv := l.(*podgroup_info.PodGroupInfo)
 	rv := r.(*podgroup_info.PodGroupInfo)
@@ -372,8 +370,6 @@ func jobAgeFallback(l, r interface{}) bool {
 	return jobOrderCreationFallback(l, r)
 }
 
-// startedAt uses the creation time when the start time is unknown, which keeps
-// the order consistent.
 func startedAt(job *podgroup_info.PodGroupInfo) time.Time {
 	if job.LastStartTimestamp == nil || job.LastStartTimestamp.IsZero() {
 		return job.CreationTimestamp.Time
