@@ -32,6 +32,10 @@ func (jp *JobOrderPlugin) Name() string {
 	return "joborder"
 }
 
+// OpensLast implements framework.LastOpener. At the default priorities this opens after backgroundpods, so the
+// reported order leaves background pods out.
+func (jp *JobOrderPlugin) OpensLast() {}
+
 func New(_ framework.PluginArguments) framework.Plugin {
 	return &JobOrderPlugin{}
 }

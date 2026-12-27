@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Fix a scheduler crash when the numa plugin is enabled and a background pod is running.
+custom:
+  Author: "axm0"
+  Issue: "3168"

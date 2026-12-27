@@ -54,6 +54,15 @@ type Plugin interface {
 	OnSessionClose(ssn *Session)
 }
 
+// LastOpener is implemented by plugins that need the others to be open: those that change the session with
+// statements when they open and close, and those that read the session as the actions will see it.
+// They open after all other plugins and close before them, whatever the configured order. Among themselves
+// they keep the configured order.
+type LastOpener interface {
+	Plugin
+	OpensLast()
+}
+
 type PluginArguments map[string]string
 
 // GetFloat64 parses a float64 value from plugin arguments.

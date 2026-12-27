@@ -33,6 +33,8 @@ RegisterPluginBuilder("my-plugin", func(args PluginArguments) Plugin {
 
 OnSessionOpen is used to initiate state and register to callback functions. OnSessionClose can be used for cleanup or metrics reporting.
 
+Plugins open in the configured order and close in reverse. A plugin that also implements `LastOpener` opens after all others and closes before them, whatever its priority.
+
 ### 2. Session Extention Points
 
 The session object provides the plugins with multiple extension points that the plugins can register callbacks for. For example:
