@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.18.13] - 2026-12-28
+
+### Fixed
+- Binder CDI auto-detection takes a missing spec.cdi.enabled from the ClusterPolicy CRD default, true from GPU Operator 25.10 [#2641](https://github.com/kai-scheduler/KAI-Scheduler/issues/2641) [blacksoxx](https://github.com/blacksoxx)
+- Pods with equal non-integer task-priority labels now fall back to creation time and UID ordering [#3097](https://github.com/kai-scheduler/KAI-Scheduler/issues/3097) [ducnt3](https://github.com/ducnt3)
+
 ## [v0.18.12] - 2026-12-24
 
 ### Changed
