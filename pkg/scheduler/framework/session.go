@@ -363,7 +363,7 @@ func (ssn *Session) scoreNode(node *node_info.NodeInfo, task *pod_info.PodInfo) 
 }
 
 func (ssn *Session) isTaskAllocatableOnNode(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo,
-	node *node_info.NodeInfo, writeFittingDelta, detailed bool) (bool, *common_info.TasksFitError) {
+	node *node_info.NodeInfo, writeFittingDelta, generateDetailedMessage bool) (bool, *common_info.TasksFitError) {
 	allocatable := true
 	var fitError *common_info.TasksFitError = nil
 
@@ -376,7 +376,7 @@ func (ssn *Session) isTaskAllocatableOnNode(task *pod_info.PodInfo, job *podgrou
 		})
 		if writeFittingDelta {
 			if taskAllocatable := node.IsTaskAllocatable(task); !taskAllocatable {
-				fitError = node.FittingError(task, len(job.GetAllPodsMap()) > 1, detailed)
+				fitError = node.FittingError(task, len(job.GetAllPodsMap()) > 1, generateDetailedMessage)
 			}
 		}
 	}

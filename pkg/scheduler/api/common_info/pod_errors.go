@@ -59,13 +59,12 @@ func NewFitErrorByReasons(name, namespace, nodeName string, err error, reasons .
 	return NewFitErrorWithDetailedMessage(name, namespace, nodeName, message)
 }
 
-// NewFitErrorInsufficientResource leaves out the detailed reasons, which are slow to format, unless detailed is set.
 func NewFitErrorInsufficientResource(
 	name, namespace, nodeName string,
 	gpuRequested *resource_info.GpuResourceRequirement,
 	requestedVector, usedVector, capacityVector resource_info.ResourceVector,
 	vectorMap *resource_info.ResourceVectorMap,
-	capacityGpuMemory int64, gangSchedulingJob bool, messageSuffix string, detailed bool,
+	capacityGpuMemory int64, gangSchedulingJob bool, messageSuffix string, generateDetailedMessage bool,
 ) *TasksFitError {
 	availableVector := capacityVector.Clone()
 	availableVector.Sub(usedVector)
@@ -79,7 +78,7 @@ func NewFitErrorInsufficientResource(
 			availableMigProfilesQuant := int64(availableVector.Get(migIdx))
 			capacityMigProfilesQuant := int64(capacityVector.Get(migIdx))
 			if availableMigProfilesQuant < quant {
-				if detailed {
+				if generateDetailedMessage {
 					detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceErrorScalarResources(
 						migProfile,
 						quant,
@@ -95,7 +94,7 @@ func NewFitErrorInsufficientResource(
 		requestedGPUs := gpuRequested.GPUs()
 		availableGPUs := availableVector.Get(resource_info.GPUIndex)
 		if requestedGPUs > availableGPUs {
-			if detailed {
+			if generateDetailedMessage {
 				detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceError(
 					"GPUs",
 					gpuRequested.GpusAsString(),
@@ -107,7 +106,7 @@ func NewFitErrorInsufficientResource(
 		}
 
 		if gpuRequested.GpuMemory() > capacityGpuMemory {
-			if detailed {
+			if generateDetailedMessage {
 				detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientGpuMemoryCapacity(
 					gpuRequested.GpuMemory(), capacityGpuMemory, gangSchedulingJob))
 			}
@@ -118,7 +117,7 @@ func NewFitErrorInsufficientResource(
 	requestedCPUs := int64(requestedVector.Get(resource_info.CPUIndex))
 	availableCPUs := int64(availableVector.Get(resource_info.CPUIndex))
 	if requestedCPUs > availableCPUs {
-		if detailed {
+		if generateDetailedMessage {
 			detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceError(
 				"CPU cores",
 				humanize.FtoaWithDigits(requestedVector.Get(resource_info.CPUIndex)/resource_info.MilliCPUToCores, 3),
@@ -130,7 +129,7 @@ func NewFitErrorInsufficientResource(
 	}
 
 	if requestedVector.Get(resource_info.MemoryIndex) > availableVector.Get(resource_info.MemoryIndex) {
-		if detailed {
+		if generateDetailedMessage {
 			detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceError(
 				"memory",
 				humanize.FtoaWithDigits(requestedVector.Get(resource_info.MemoryIndex)/resource_info.MemoryToGB, 3),
@@ -153,7 +152,7 @@ func NewFitErrorInsufficientResource(
 		availableQuant := int64(availableVector.Get(i))
 		capacityQuant := int64(capacityVector.Get(i))
 		if requestedQuant > 0 && availableQuant < requestedQuant {
-			if detailed {
+			if generateDetailedMessage {
 				detailedMessages = append(detailedMessages, k8s_internal.NewInsufficientResourceErrorScalarResources(
 					v1.ResourceName(rName),
 					requestedQuant,

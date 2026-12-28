@@ -279,7 +279,7 @@ func (ni *NodeInfo) isTaskStorageAllocatableOnReleasingOrIdle(task *pod_info.Pod
 	return true, nil
 }
 
-func (ni *NodeInfo) FittingError(task *pod_info.PodInfo, isGangTask, detailed bool) *common_info.TasksFitError {
+func (ni *NodeInfo) FittingError(task *pod_info.PodInfo, isGangTask, generateDetailedMessage bool) *common_info.TasksFitError {
 	enoughResources := ni.lessEqualTaskToNodeResources(task, ni.IdleVector)
 	if !enoughResources {
 		totalUsedVector := ni.UsedVector.Clone()
@@ -306,7 +306,7 @@ func (ni *NodeInfo) FittingError(task *pod_info.PodInfo, isGangTask, detailed bo
 
 		fitError := common_info.NewFitErrorInsufficientResource(
 			task.Name, task.Namespace, ni.Name, requestedGpuReq, task.ResReqVector, totalUsedVector, ni.AllocatableVector, ni.VectorMap,
-			ni.MemoryOfEveryGpuOnNode, isGangTask, messageSuffix, detailed)
+			ni.MemoryOfEveryGpuOnNode, isGangTask, messageSuffix, generateDetailedMessage)
 
 		return fitError
 	}
