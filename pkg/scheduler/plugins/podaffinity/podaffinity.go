@@ -42,7 +42,10 @@ func (pp *podAffinityPlugin) OnSessionOpen(ssn *framework.Session) {
 	k8sPluginScoreres := predicates.NewSessionScorePredicates(ssn)
 
 	ssn.AddNodePreOrderFn(pp.nodePreOrderFn(k8sPluginScoreres))
-	ssn.AddNodeOrderFn(pp.nodeOrderFn(k8sPluginScoreres))
+	ssn.AddSharedNodeOrderFn(pp.nodeOrderFn(k8sPluginScoreres), func(task *pod_info.PodInfo) (any, bool) {
+		// Active affinity scores depend on pods on other nodes in the domain.
+		return nil, pp.skipOrderFn.shouldSkip(task.UID)
+	})
 	pp.skipOrderFn = make(skipOrderFn)
 }
 

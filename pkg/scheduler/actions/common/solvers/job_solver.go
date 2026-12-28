@@ -121,6 +121,8 @@ func (s *JobSolver) SolveWithResult(
 		return false, nil, nil, terminalSearchResult(SearchResultNoGenerator, jobBudget.ReducedBudget())
 	}
 
+	endScoreCache := ssn.BeginNodeScoreCache(tasksToAllocate...)
+	defer endScoreCache()
 	s.failedScenarios = sets.New[scenarioFingerprint]()
 
 	var lastVictimTasks []*pod_info.PodInfo
@@ -310,6 +312,10 @@ func (s *JobSolver) probeAtK(
 	availableGenerator framework.ScenarioGeneratorRegistration,
 	generatorBudget *generatorSearchBudget,
 ) *SearchResult {
+	// The first full-size attempt after the partial probes may finish the
+	// solve. Refresh existing shared rows for subsequent replicas, but avoid
+	// creating new rows for pods that may only be scored once.
+	ssn.SetNodeScoreCacheReadOnly(k > 1 && k == len(tasksToAllocate))
 	pendingTasks := tasksToAllocate[:k]
 	partialPendingJob := getPartialJobRepresentative(pendingJob, pendingTasks)
 	return s.solvePartialJob(ssn, state, partialPendingJob, jobBudget, availableGenerator, generatorBudget, k)
@@ -389,6 +395,8 @@ func (s *JobSolver) solvePartialJob(
 			portfolio.ObserveCurrentAttempt(string(SearchResultSolved))
 			return solvedSearchResult(result, jobBudget.ReducedBudget())
 		}
+		// A failed attempt can be followed by many similar scenarios.
+		ssn.SetNodeScoreCacheReadOnly(false)
 		if s.failedScenarios != nil {
 			s.failedScenarios.Insert(fingerprint)
 		}

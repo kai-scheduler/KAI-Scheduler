@@ -542,13 +542,16 @@ func (ssn *Session) GpuOrderFn(task *pod_info.PodInfo, node *node_info.NodeInfo,
 	return score, nil
 }
 
-func (ssn *Session) NodePreOrderFn(task *pod_info.PodInfo, fittingNodes []*node_info.NodeInfo) {
+func (ssn *Session) NodePreOrderFn(task *pod_info.PodInfo, fittingNodes []*node_info.NodeInfo) bool {
+	ok := true
 	for _, nodePreOrderFn := range ssn.NodePreOrderFns {
 		if err := nodePreOrderFn(task, fittingNodes); err != nil {
+			ok = false
 			log.InfraLogger.Errorf(
 				"Failed to run pre-order on task %s: %v", task.Name, err)
 		}
 	}
+	return ok
 }
 
 func (ssn *Session) NodeOrderFn(task *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {

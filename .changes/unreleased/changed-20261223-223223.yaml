@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  The scheduler now sends binding decisions asynchronously to the binder over gRPC and recovers in-flight work after service restarts.
+custom:
+  Author: "davidLif"
+  Issue: "3129"

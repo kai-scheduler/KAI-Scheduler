@@ -161,5 +161,5 @@ func isTerminating(task *pod_info.PodInfo) bool {
 }
 
 func usesDRA(task *pod_info.PodInfo) bool {
-	return len(task.Pod.Spec.ResourceClaims) > 0 || task.ExtendedResourceClaim != nil
+	return task.ExtendedResourceClaim != nil || (task.Pod != nil && len(task.Pod.Spec.ResourceClaims) > 0)
 }

@@ -5,12 +5,63 @@ package scale
 
 import (
 	"testing"
+	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/watch"
+	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/scale/topology"
 )
+
+func TestFillerJobsReady(t *testing.T) {
+	check := fillerJobsReady(2)
+	a := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "a"}}
+	b := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "b"}}
+	observe := func(eventType watch.EventType, job *batchv1.Job, want bool) {
+		t.Helper()
+		got, err := check(watch.Event{Type: eventType, Object: job})
+		if err != nil || got != want {
+			t.Fatalf("after %s for %s, ready = %t, err = %v, want %t", eventType, job.Name, got, err, want)
+		}
+	}
+	a.Status.Ready = ptr.To(int32(1))
+	observe(watch.Added, a, false)
+	observe(watch.Modified, a, false)
+	observe(watch.Added, b, false)
+	a.Status.Ready = ptr.To(int32(0))
+	observe(watch.Modified, a, false)
+	b.Status.Ready = ptr.To(int32(1))
+	observe(watch.Modified, b, false)
+	a.Status.Ready = ptr.To(int32(1))
+	observe(watch.Modified, a, true)
+	observe(watch.Deleted, b, false)
+	now := metav1.Now()
+	b.DeletionTimestamp = &now
+	observe(watch.Added, b, false)
+}
+
+func TestFirstPodCreationTime(t *testing.T) {
+	first := time.Unix(100, 0)
+	pods := []v1.Pod{
+		{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(first.Add(5 * time.Second))}},
+		{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(first)}},
+		{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(first.Add(time.Second))}},
+	}
+	got, err := firstPodCreationTime(pods)
+	if err != nil || !got.Equal(first) {
+		t.Fatalf("firstPodCreationTime() = %v, %v, want %v", got, err, first)
+	}
+	if _, err := firstPodCreationTime(nil); err == nil {
+		t.Fatal("expected an error for an empty batch")
+	}
+	pods[2].CreationTimestamp = metav1.Time{}
+	if _, err := firstPodCreationTime(pods); err == nil {
+		t.Fatal("expected an error for a missing timestamp")
+	}
+}
 
 func TestTopologyNodeCount(t *testing.T) {
 	testCases := []struct {
@@ -160,5 +211,29 @@ func TestDomainPathsForPods(t *testing.T) {
 	}
 	if _, err := domainPathsForPods(pods, nodes, nil); err == nil {
 		t.Fatal("expected missing topology domains to fail")
+	}
+}
+
+func TestCheckFillerLayout(t *testing.T) {
+	build := func(node string) v1.Pod {
+		return v1.Pod{Spec: v1.PodSpec{NodeName: node}, Status: v1.PodStatus{Phase: v1.PodRunning}}
+	}
+	pods := []v1.Pod{build("a"), build("b"), build("a"), build("b")}
+	if err := checkFillerLayout(pods, 2, 2); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*v1.Pod){
+		"scheduled but pending": func(p *v1.Pod) { p.Status.Phase = v1.PodPending },
+		"terminating":           func(p *v1.Pod) { now := metav1.Now(); p.DeletionTimestamp = &now },
+		"uneven":                func(p *v1.Pod) { p.Spec.NodeName = "b" },
+		"wrong node count":      func(p *v1.Pod) { p.Spec.NodeName = "c" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := append([]v1.Pod(nil), pods...)
+			change(&input[0])
+			if err := checkFillerLayout(input, 2, 2); err == nil {
+				t.Fatal("expected an invalid filler layout")
+			}
+		})
 	}
 }

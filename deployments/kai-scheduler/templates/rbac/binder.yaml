@@ -76,6 +76,12 @@ rules:
   - update
   - watch
 - apiGroups:
+  - kai.scheduler
+  resources:
+  - schedulingshards
+  verbs:
+  - list
+- apiGroups:
   - resource.k8s.io
   resources:
   - deviceclasses
@@ -107,34 +113,6 @@ rules:
   - resource.k8s.io
   resources:
   - resourceclaims/status
-  verbs:
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - scheduling.run.ai
-  resources:
-  - bindrequests
-  verbs:
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - scheduling.run.ai
-  resources:
-  - bindrequests/finalizers
-  verbs:
-  - patch
-  - update
-- apiGroups:
-  - scheduling.run.ai
-  resources:
-  - bindrequests/status
   verbs:
   - get
   - list

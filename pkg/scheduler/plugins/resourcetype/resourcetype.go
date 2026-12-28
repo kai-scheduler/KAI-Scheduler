@@ -24,7 +24,7 @@ func (pp *resourceType) Name() string {
 }
 
 func (pp *resourceType) OnSessionOpen(ssn *framework.Session) {
-	ssn.AddNodeOrderFn(pp.nodeOrderFn())
+	ssn.AddSharedNodeOrderFn(pp.nodeOrderFn(), nil)
 }
 
 func (pp *resourceType) nodeOrderFn() api.NodeOrderFn {

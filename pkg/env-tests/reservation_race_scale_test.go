@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common/gpusharingconfigmap"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings/testutil"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/binder"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/env-tests/utils"
 	"github.com/kai-scheduler/api/constants"
@@ -177,7 +178,6 @@ var _ = Describe("Reservation pod race at scale", Ordered, func() {
 			err := utils.DeleteAllInNamespace(ctx, ctrlClient, testNamespace.Name,
 				&corev1.Pod{},
 				&corev1.ConfigMap{},
-				&kaiv1alpha2.BindRequest{},
 			)
 			Expect(err).NotTo(HaveOccurred())
 		}
@@ -249,6 +249,7 @@ var _ = Describe("Reservation pod race at scale", Ordered, func() {
 			Expect(ctrlClient.Create(ctx, directEnvConfigMap)).To(Succeed())
 		}
 
+		wire := testutil.New()
 		// Step 3: Create BindRequests for all fraction pods.
 		// The binder will reconcile these, calling SyncForNode which
 		// triggers the reservation pod cleanup logic.
@@ -270,7 +271,7 @@ var _ = Describe("Reservation pod race at scale", Ordered, func() {
 					},
 				},
 			}
-			Expect(ctrlClient.Create(ctx, g.bindRequest)).To(Succeed())
+			Expect(wire.Submit(g.fractionPod, g.bindRequest)).To(Succeed())
 		}
 
 		// An unassigned, unclaimed reservation can only be swept by global startup sync.
@@ -283,7 +284,8 @@ var _ = Describe("Reservation pod race at scale", Ordered, func() {
 		Expect(ctrlClient.Create(ctx, orphan)).To(Succeed())
 
 		startReservationPodAnnotator(backgroundCtx, ctrlClient)
-		err := binder.RunBinder(cfg, backgroundCtx)
+		go wire.Client.Run(backgroundCtx)
+		err := binder.RunBinder(cfg, backgroundCtx, wire)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(utils.WaitForObjectDeletion(ctx, ctrlClient, orphan, 10*time.Second, 50*time.Millisecond)).To(Succeed(),
 			"Binder startup sync should delete an unclaimed reservation")

@@ -41,7 +41,61 @@ The session object provides the plugins with multiple extension points that the 
 - `AddJobOrderFn`: Define job ordering within a queue - for example, job priority
 - `AddTaskOrderFn`: Define task priority within jobs - for example, attempt to schedule leader pod first
 - `AddQueueOrderFn`: Define queue priority ordering - for example, fair share or strict priority
-- `AddNodeOrderFn`: Score nodes for task placement - for example, binpack, node affinity
+- `AddNodeOrderFn` scores nodes for task placement on every attempt.
+- `AddCacheableNodeOrderFn` lets the solver reuse scores across scenarios for one job.
+
+#### Reusing scores and predicates during simulation
+
+The solver opens a cache for one job and drops it before committing a solution.
+Regular allocation never opens this cache. After partial probes, the first
+full-job attempt can read existing entries and refresh score rows shared by
+multiple pods. It creates no new rows. A failed attempt enables new rows for
+retries.
+
+Statement operations track the active evictions, allocations and pipelined
+placements separately on each node. Undo removes the corresponding operation.
+This lets a replay of the same victims reuse a score, even if their eviction
+order changes. Evicting a different pod changes the node's version even if the
+pods request identical resources. The version holds up to 63 distinct operation
+identities. Additional operations use fresh versions until they roll back.
+Device placements that may vary on replay always use fresh versions.
+
+Use `AddCacheableNodeOrderFn` only for pure scorers. Pre-order hooks still run
+on the full candidate set. Pass `nil` for a scorer that depends only on the pod
+and the candidate node. For shared inputs, return a comparable key and a boolean.
+A changed key (for example a different binpack normalization range) invalidates
+the pod's entire order. Return `false` for dynamic inputs such as active inter-pod
+affinity. An unclassified scorer disables score reuse for the whole solve.
+
+Use `AddReplicaInvariantNodeOrderFn` for a cacheable scorer that ignores the
+identity and metadata of other pods pipelined on the candidate node. If every
+scorer opts in, the first eligible replica of the pending job on each node
+serves as a reference for subsequent pipeline events. Reuse requires the same
+subgroup, scheduling constraints signature and resource requests, with accepted
+resources equal to those requests. With multiple such replicas on the node,
+scoring keeps the exact placement identities. Evictions and predicates always
+use exact identities.
+
+Use `AddSharedNodeOrderFn` for a replica-invariant scorer that can also share
+its result between the pods being scored. Every active scorer must opt in.
+Regular pods with the same scheduling constraints signature, resource index
+mapping, CPU-only status and exact resource request vector share a sorted row,
+even across victim jobs. The plugin key must cover other inputs such as queue
+ownership, nominated node and score normalization. A key change clears the
+row. Special placements such as device claims and shared GPUs keep the usual
+per-pod rules. Predicate results remain keyed by pod identity.
+
+Each row holds at most one score and version per candidate node. On a revisit the
+solver filters out absent or changed nodes, scores and sorts only the misses,
+then merges both lists using the same score and node-name ordering. A single
+candidate bypasses score caching.
+
+Use `CachedNodePredicate` once per plugin for pure node-local checks. It stores
+one result per pod and node, including ordinary fit rejections. Unexpected
+errors are retried. Keep prefilters, queue capacity checks, placement side
+effects, and filters that depend on other nodes outside the callback. The
+built-in predicates plugin always reruns affinity between pods, topology
+spread and volume binding when required.
 
 #### Victim Selection
 - `AddReclaimVictimFilterFn`: Filter the jobs that reclaim may evict for a pending job - for example, min-runtime protection

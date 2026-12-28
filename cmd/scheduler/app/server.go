@@ -98,6 +98,8 @@ func BuildSchedulerParams(opt *options.ServerOption) *conf.SchedulerParams {
 	}
 
 	params := &conf.SchedulerParams{
+		BinderAddress:                     opt.BinderAddress,
+		BindingCertDir:                    opt.BindingCertDir,
 		SchedulerName:                     opt.SchedulerName,
 		RestrictSchedulingNodes:           opt.RestrictSchedulingNodes,
 		PartitionParams:                   schedulingPartitionParams,

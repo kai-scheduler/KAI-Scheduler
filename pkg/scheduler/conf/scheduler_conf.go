@@ -26,12 +26,17 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	usagedbapi "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
 )
 
 type SchedulerParams struct {
+	BindingClient  *bindings.Client `json:"-"`
+	BinderAddress  string           `json:"binderAddress,omitempty"`
+	BindingCertDir string           `json:"bindingCertDir,omitempty"`
+
 	SchedulerName                     string                      `json:"schedulerName,omitempty"`
 	RestrictSchedulingNodes           bool                        `json:"restrictSchedulingNodes,omitempty"`
 	PartitionParams                   *SchedulingNodePoolParams   `json:"partitionParams,omitempty"`

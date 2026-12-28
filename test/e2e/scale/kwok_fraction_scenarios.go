@@ -24,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	runtimeClient "sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	schedulerconfig "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/configurations"
 	"github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/constant"
 	testcontext "github.com/kai-scheduler/KAI-scheduler/test/e2e/modules/context"
@@ -33,7 +34,6 @@ import (
 	"github.com/kai-scheduler/api/constants"
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 	"github.com/kai-scheduler/api/kai/v1/common"
-	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	v2 "github.com/kai-scheduler/api/scheduling/v2"
 )
 
@@ -60,7 +60,7 @@ type fractionTier struct {
 	fractionsPerGPU int
 }
 
-// allocatedFractionPod is a pod the scheduler allocated, with the creation time of its BindRequest.
+// allocatedFractionPod is a pod the scheduler allocated, with the scheduler decision time.
 type allocatedFractionPod struct {
 	pod             v1.Pod
 	fractionsPerGPU int
@@ -298,17 +298,16 @@ func reservationPodCount(ctx context.Context, testCtx *testcontext.TestContext) 
 	return len(pods.Items)
 }
 
-// bindRequestCreationTimes maps pod name to the creation time of its BindRequest, which is when the scheduler decided
-// the allocation. Only metadata is fetched to keep the poll cheap at tens of thousands of pods.
-func bindRequestCreationTimes(
-	ctx context.Context, g Gomega, testCtx *testcontext.TestContext, namespace string,
-) map[string]time.Time {
-	bindRequests := &metav1.PartialObjectMetadataList{}
-	bindRequests.SetGroupVersionKind(schedulingv1alpha2.GroupVersion.WithKind("BindRequestList"))
-	g.Expect(testCtx.ControllerClient.List(ctx, bindRequests, runtimeClient.InNamespace(namespace))).To(Succeed())
-	times := make(map[string]time.Time, len(bindRequests.Items))
-	for i := range bindRequests.Items {
-		times[bindRequests.Items[i].Name] = bindRequests.Items[i].CreationTimestamp.Time
+// The binder carries the original scheduling decision time through pods/binding.
+// The PodScheduled condition still measures when Kubernetes committed it.
+func allocationTimes(g Gomega, pods []v1.Pod) map[string]time.Time {
+	times := make(map[string]time.Time, len(pods))
+	for _, pod := range pods {
+		if stamp, ok := pod.Annotations[bindings.AllocatedAt]; ok {
+			t, err := time.Parse(time.RFC3339Nano, stamp)
+			g.Expect(err).NotTo(HaveOccurred())
+			times[pod.Name] = t
+		}
 	}
 	return times
 }
@@ -344,10 +343,10 @@ func fractionsSaturation(
 			pods := &v1.PodList{}
 			g.Expect(testCtx.ControllerClient.List(ctx, pods, runtimeClient.InNamespace(namespace),
 				runtimeClient.MatchingLabels{testconfig.GetConfig().QueueLabelKey: tier.queue.Name})).To(Succeed())
-			allocatedAt := bindRequestCreationTimes(ctx, g, testCtx, namespace)
+			allocatedAt := allocationTimes(g, pods.Items)
 			total += len(pods.Items)
 			for _, pod := range pods.Items {
-				if createdAt, hasBindRequest := allocatedAt[pod.Name]; hasBindRequest {
+				if createdAt, hasDecision := allocatedAt[pod.Name]; hasDecision {
 					allocated = append(allocated, allocatedFractionPod{pod, tier.fractionsPerGPU, createdAt})
 					if !rd.IsPodScheduled(&pod) {
 						unbound++
@@ -377,7 +376,7 @@ func fractionsSaturation(
 		if scheduledAt.After(lastScheduledAt) {
 			lastScheduledAt = scheduledAt
 		}
-		// BindRequest and condition timestamps have 1s resolution, so lag can read slightly off.
+		// Allocation and condition timestamps have 1s resolution, so lag can read slightly off.
 		bindLags = append(bindLags, math.Max(scheduledAt.Sub(allocated[i].allocatedAt).Seconds(), 0))
 		allocatedGPUs += 1 / float64(allocated[i].fractionsPerGPU)
 		boundPods = append(boundPods, allocated[i].pod)

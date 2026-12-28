@@ -15,37 +15,61 @@ Traditional Kubernetes schedulers handle both node selection and binding within 
 
 By separating the binding logic into its own controller, the scheduler can quickly move on to schedule other pods while the binder handles the potentially slow or error-prone binding process asynchronously.
 
-### Communication via BindRequest API
+### Asynchronous binding over gRPC
 
-The scheduler and binder communicate through a custom resource called `BindRequest`. When the scheduler decides where a pod should run, it creates a BindRequest object that contains:
+The scheduler and binder run in separate Deployments. Each active scheduler shard opens
+one bidirectional stream to the binder Service on port 9443. The operator creates
+the `kai-binding-tls` Secret and projects each role's private key, certificate and
+peer certificate into `/etc/kai/binding`. Both peers authenticate with mTLS.
+The scheduler accepts `--binder-address`, the binder accepts `--binding-address`,
+and both accept `--binding-cert-dir`.
 
-- The pod to be scheduled
-- The selected node
-- Information about resource allocations (including GPU resources)
-- DRA (Dynamic Resource Allocation) binding information
-- Retry settings
+1. The scheduler records a deep copy of the placement in memory and returns to the
+   scheduling cycle. This includes the Pod UID, target node, GPU groups, DRA claims,
+   NUMA predictions and plugin annotations. The next snapshot accounts for this
+   placement immediately. A full queue or invalid submission returns an error locally.
+2. A background sender coalesces unsent changes per Pod UID. The protocol uses
+   `kai.binding.v1.Binder/Sync` with protobuf `BytesValue` messages containing JSON.
+   The shared `v1alpha2.BindRequest` type is the in-memory payload. The scheduler
+   does not create a Kubernetes object for the request.
+3. The binder indexes the placement by Pod UID and GPU group. Workers run in parallel
+   across Pods. Each worker checks the current Pod UID, scheduler name and target
+   against the API server, runs the binding plugins and calls `pods/binding` with
+   UID and resource version preconditions. Kubernetes commits the selected node
+   and the original scheduler timestamp in `kai.scheduler/allocated-at` together.
+4. Status travels back on the same stream. Failed attempts use the request's backoff
+   policy. A terminal failure releases the scheduler's assumption for another cycle.
+   Success stays accounted for until the Pod watch catches up. Fractional GPU and
+   DRA decisions remain available for dependent informers until the Pod terminates.
 
-The BindRequest API serves as a clear contract between the scheduler and binder, allowing them to operate independently.
+#### Replacements and failure handling
 
-### Binding Process
+A changed decision for a pending Pod gets a new operation ID and a higher generation.
+A duplicate submission keeps its identity. The binder cancels a superseded attempt
+and serializes its rollback with the next attempt for that UID. Replies and retirement
+messages are conditional on the operation ID. Removing a target node before binding
+allows the scheduler to choose another node. A committed Pod cannot be moved by a
+later decision. The Pod's actual node wins if the old bind commits during replacement.
 
-1. The scheduler creates a BindRequest for each pod that needs to be bound
-2. The binder controller watches for BindRequest objects
-3. When a new BindRequest is detected, the binder:
-   - Attempts to bind the pod to the specified node
-   - Handles any DRA or Persistent Volume allocations
-   - Updates the BindRequest status to reflect success or failure
-   - Retries failed bindings according to the backoff policy
-4. Until the pod is bound, the scheduler considers the bind request status as the expected scheduling result for this pod and it's dependencies.
+A lost binding response triggers an uncached read. A matching Pod on the chosen node
+confirms success. If the Pod is still unbound at the submitted resource version, the
+binder invalidates that version before rollback. An inconclusive read or write keeps
+the allocation and retries. A new Pod with the same name has a different UID.
 
-### Error Handling
+#### Recovery and rollout
 
-Binding can fail for various reasons:
-- The node may no longer have sufficient resources
-- API server connectivity issues
-- Intermittent issues with dependencies
+| Event | Recovery |
+| --- | --- |
+| Scheduler restarts | Accepted work continues in the binder. The new scheduler imports that shard's requests before scheduling. An unsent decision can be recomputed from the pending Pod. |
+| Binder restarts | The scheduler replays its pending requests and outstanding removals. The binder waits for replay from the configured active shards before reservation cleanup and binding. A missing shard delays that startup step. |
+| Stream disconnects | The scheduler pauses new snapshots while disconnected. Reconnection exchanges both snapshots before resuming ordered updates. |
+| Both copies disappear | Kubernetes retains committed bindings. Pending Pods can be scheduled again. In-flight decisions and retry counters can be lost. |
 
-The binder tracks failed attempts and can retry up to a configurable limit (BackoffLimit). If binding ultimately fails, the BindRequest is marked as failed, allowing the scheduler to potentially reschedule the pod.
+No durable request log is maintained. Plugin side effects can be replayed after an
+interruption, so plugins must tolerate repeated attempts. During an upgrade from
+the CR-based transport, pause new scheduling and let the old binder finish outstanding
+requests before switching the two workloads. The gRPC binder does not watch old
+BindRequest objects.
 
 ## Extending the binder
 

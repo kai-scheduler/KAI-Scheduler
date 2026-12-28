@@ -45,6 +45,8 @@ func TestAddFlags(t *testing.T) {
 
 	// This is a snapshot of expected options parsed by args.
 	expected := &ServerOption{
+		BinderAddress:                     "binder:9443",
+		BindingCertDir:                    "/etc/kai/binding",
 		SchedulerName:                     constants.DefaultSchedulerName,
 		Namspace:                          constants.DefaultKAINamespace,
 		MetricsNamespace:                  constants.DefaultMetricsNamespace,
