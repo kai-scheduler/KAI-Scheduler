@@ -139,6 +139,23 @@ var _ = Describe("Admission", func() {
 				Expect(getMutatingWebhook(updatedObjects).Labels).To(HaveKeyWithValue("foo", "bar"))
 			})
 
+			It("should adopt webhook configurations owned by a previous Config with the same name", func() {
+				mutatingWebhook := getMutatingWebhook(objects)
+				previousOwner := kaiConfigOwnerRef(kaiConfig)
+				previousOwner.UID = "deleted-config-uid"
+				mutatingWebhook.SetOwnerReferences([]metav1.OwnerReference{previousOwner})
+				Expect(fakeKubeClient.Create(ctx, mutatingWebhook)).To(Succeed())
+
+				validatingWebhook := getValidatingWebhook(objects)
+				validatingWebhook.SetOwnerReferences([]metav1.OwnerReference{previousOwner})
+				Expect(fakeKubeClient.Create(ctx, validatingWebhook)).To(Succeed())
+
+				updatedObjects, err := a.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(getMutatingWebhook(updatedObjects).Name).To(Equal(mutatingWebhook.Name))
+				Expect(getValidatingWebhook(updatedObjects).Name).To(Equal(validatingWebhook.Name))
+			})
+
 			It("should not overwrite webhook configurations owned by another application", func() {
 				kaiConfig.Spec.Admission.MutatingWebhookConfigurationName = ptr.To("foreign-mutating-webhook")
 				Expect(fakeKubeClient.Create(ctx, &admissionv1.MutatingWebhookConfiguration{

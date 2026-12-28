@@ -140,8 +140,10 @@ func ObjectForKAIConfig(
 }
 
 // EnsureExistingObjectOwnedByKAIConfig ignores a NotFound Get error so callers can
-// create the object. If the object already exists, it must be controlled by kaiConfig;
-// otherwise a collision error is returned so we do not overwrite another app's resource.
+// create the object. If the object already exists, it must be controlled by a Config
+// with the same API version, kind, and name as kaiConfig, so a recreated Config can
+// adopt leftover resources (see #2372). Otherwise a collision error is returned so we
+// do not overwrite another app's resource.
 func EnsureExistingObjectOwnedByKAIConfig(err error, obj client.Object, kaiConfig *kaiv1.Config) error {
 	if errors.IsNotFound(err) {
 		return nil
@@ -182,9 +184,6 @@ func isOwnedByKAIConfig(obj client.Object, kaiConfig *kaiv1.Config) bool {
 		return false
 	}
 	if kaiConfig.Name != "" && owner.Name != kaiConfig.Name {
-		return false
-	}
-	if kaiConfig.UID != "" && owner.UID != kaiConfig.UID {
 		return false
 	}
 	return true

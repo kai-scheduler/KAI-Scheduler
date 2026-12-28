@@ -184,6 +184,23 @@ var _ = Describe("PodGrouper", func() {
 				Expect(validatingWebhookConfiguration.Labels).To(HaveKeyWithValue("foo", "bar"))
 			})
 
+			It("should adopt validating webhooks owned by a previous Config with the same name", func(ctx context.Context) {
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				validatingWebhookConfigurations := test_utils.FindTypesInObjects[*v1.ValidatingWebhookConfiguration](objects)
+				Expect(len(validatingWebhookConfigurations)).To(BeNumerically(">", 0))
+
+				validatingWebhookConfiguration := validatingWebhookConfigurations[0]
+				previousOwner := kaiConfigOwnerRef(kaiConfig)
+				previousOwner.UID = "deleted-config-uid"
+				validatingWebhookConfiguration.SetOwnerReferences([]metav1.OwnerReference{previousOwner})
+				Expect(fakeKubeClient.Create(ctx, validatingWebhookConfiguration)).To(Succeed())
+
+				_, err = pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+			})
+
 			It("should not overwrite validating webhooks owned by another application", func(ctx context.Context) {
 				kaiConfig.Spec.PodGroupController.Webhooks.WebhookConfigurationNamePrefix = ptr.To("foreign-podgroup-")
 				foreignName := "foreign-podgroup-" + constants.PodGroupValidatedVersions()[0]

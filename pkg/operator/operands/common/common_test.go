@@ -749,6 +749,39 @@ var _ = Describe("EnsureExistingObjectOwnedByKAIConfig", func() {
 		Expect(EnsureExistingObjectOwnedByKAIConfig(nil, obj, kaiConfig)).To(Succeed())
 	})
 
+	It("allows objects controlled by a previous Config with the same name", func() {
+		obj := &v1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "cm",
+				OwnerReferences: []metav1.OwnerReference{{
+					APIVersion: kaiv1.GroupVersion.String(),
+					Kind:       "Config",
+					Name:       kaiConfig.Name,
+					UID:        "deleted-config-uid",
+					Controller: ptr.To(true),
+				}},
+			},
+		}
+		Expect(EnsureExistingObjectOwnedByKAIConfig(nil, obj, kaiConfig)).To(Succeed())
+	})
+
+	It("rejects objects controlled by a Config with a different name", func() {
+		obj := &v1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "cm",
+				OwnerReferences: []metav1.OwnerReference{{
+					APIVersion: kaiv1.GroupVersion.String(),
+					Kind:       "Config",
+					Name:       "other-config",
+					UID:        "other-config-uid",
+					Controller: ptr.To(true),
+				}},
+			},
+		}
+		err := EnsureExistingObjectOwnedByKAIConfig(nil, obj, kaiConfig)
+		Expect(err).To(MatchError(ContainSubstring("owned by Config/other-config")))
+	})
+
 	It("rejects unowned existing objects", func() {
 		obj := &v1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cm"}}
 		err := EnsureExistingObjectOwnedByKAIConfig(nil, obj, kaiConfig)
