@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
@@ -16,6 +17,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants"
@@ -529,4 +531,144 @@ func TestByPodSolverHigherOrderedVictimBeforePreemptor(t *testing.T) {
 
 		require.False(t, result.solved)
 	})
+}
+
+func TestByPodSolverRollsBackPartialSubgroup(t *testing.T) {
+	ssn := newGeneratorTestSession(t, map[string]int{"a": 1, "b": 1, "c": 1})
+	require.NoError(t, ssn.InitNodeScoringPool())
+	job, tasks := addGeneratorTestJob(t, ssn, 3, 20, "team", "a", "b", "c")
+	// The running sibling satisfies the root even if only one worker survives.
+	root := subgroup_info.NewSubGroupSet("root", nil)
+	root.SetMinSubGroup(ptr.To(int32(1)))
+	workers := subgroup_info.NewPodSet("workers", 2, nil)
+	sibling := subgroup_info.NewPodSet("sibling", 1, nil)
+	root.AddPodSet(workers)
+	root.AddPodSet(sibling)
+	job.RootSubGroupSet = root
+	job.PodSets = root.GetDescendantPodSets()
+	for i, task := range tasks {
+		task.SubGroupName = "workers"
+		if i == 2 {
+			task.SubGroupName = "sibling"
+		}
+		job.PodSets[task.SubGroupName].AssignTask(task)
+	}
+	pending := addGeneratorTestPendingJob(t, ssn, 1, 10, "team")
+	addExplicitJobOrder(ssn, pending, job)
+	ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
+		if (task.Job == pending.UID || task == tasks[0]) && node.Name != "a" {
+			return fmt.Errorf("pinned to a")
+		}
+		return nil
+	})
+	pendingTasks := podgroup_info.GetTasksToAllocate(pending, ssn.SubGroupOrderFn, ssn.TaskOrderFn, podgroup_info.SimulatedTaskAllocation)
+	sn := scenario.NewByNodeScenario(ssn, pending, pendingTasks, tasks[:2], nil)
+	result := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Preempt).solve(ssn, sn)
+	require.True(t, result.solved)
+	require.NotNil(t, result.statement)
+	defer result.statement.Discard()
+	require.True(t, root.IsMinRequirementSatisfied())
+	require.Equal(t, pod_status.Running, tasks[2].Status)
+	require.Equal(t, pod_status.Releasing, tasks[0].Status)
+	require.Equal(t, pod_status.Releasing, tasks[1].Status)
+	require.ElementsMatch(t, tasks[:2], result.victimsTasks)
+}
+
+func TestByPodSolverRollsBackPartialSubgroupWhenAllocateJobSucceeds(t *testing.T) {
+	ssn := newGeneratorTestSession(t, map[string]int{"a": 1, "b": 1, "c": 1, "d": 1})
+	require.NoError(t, ssn.InitNodeScoringPool())
+	job, tasks := addGeneratorTestJob(t, ssn, 3, 20, "team", "a", "b", "c")
+	root := subgroup_info.NewSubGroupSet("root", nil)
+	root.SetMinSubGroup(ptr.To(int32(1)))
+	workers := subgroup_info.NewPodSet("workers", 2, nil)
+	sibling := subgroup_info.NewPodSet("sibling", 1, nil)
+	root.AddPodSet(workers)
+	root.AddPodSet(sibling)
+	job.RootSubGroupSet = root
+	job.PodSets = root.GetDescendantPodSets()
+	for i, task := range tasks {
+		task.SubGroupName = "workers"
+		if i == 2 {
+			task.SubGroupName = "sibling"
+		}
+		job.PodSets[task.SubGroupName].AssignTask(task)
+	}
+	pending := addGeneratorTestPendingJob(t, ssn, 1, 10, "team")
+	addExplicitJobOrder(ssn, pending, job)
+	ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
+		if (task.Job == pending.UID || task == tasks[0]) && node.Name != "a" {
+			return fmt.Errorf("pinned to a")
+		}
+		if task == tasks[2] && node.Name == "c" {
+			return fmt.Errorf("cannot restore on c")
+		}
+		return nil
+	})
+	ssn.AddNodeOrderFn(func(_ *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {
+		if node.Name == "d" {
+			return 100, nil
+		}
+		return 0, nil
+	})
+	pendingTasks := podgroup_info.GetTasksToAllocate(pending, ssn.SubGroupOrderFn, ssn.TaskOrderFn, podgroup_info.SimulatedTaskAllocation)
+	sn := scenario.NewByNodeScenario(ssn, pending, pendingTasks, tasks, nil)
+	result := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Preempt).solve(ssn, sn)
+	require.True(t, result.solved)
+	require.NotNil(t, result.statement)
+	defer result.statement.Discard()
+	require.True(t, root.IsMinRequirementSatisfied())
+	require.Equal(t, pod_status.Pipelined, tasks[2].Status)
+	require.Equal(t, "d", tasks[2].NodeName)
+	require.Equal(t, pod_status.Releasing, tasks[0].Status)
+	require.Equal(t, pod_status.Releasing, tasks[1].Status)
+	require.ElementsMatch(t, tasks, result.victimsTasks)
+}
+
+func TestByPodSolverRollsBackWhenRestoredPodSetAncestorUnsatisfied(t *testing.T) {
+	ssn := newGeneratorTestSession(t, map[string]int{"a": 1, "b": 1, "c": 1})
+	require.NoError(t, ssn.InitNodeScoringPool())
+	job, tasks := addGeneratorTestJob(t, ssn, 3, 20, "team", "a", "b", "c")
+	root := subgroup_info.NewSubGroupSet("root", nil)
+	root.SetMinSubGroup(ptr.To(int32(1)))
+	branch := subgroup_info.NewSubGroupSet("branch", nil)
+	branch.SetMinSubGroup(ptr.To(int32(2)))
+	ps1 := subgroup_info.NewPodSet("ps1", 1, nil)
+	ps2 := subgroup_info.NewPodSet("ps2", 1, nil)
+	sibling := subgroup_info.NewPodSet("sibling", 1, nil)
+	branch.AddPodSet(ps1)
+	branch.AddPodSet(ps2)
+	root.AddSubGroup(branch)
+	root.AddPodSet(sibling)
+	job.RootSubGroupSet = root
+	job.PodSets = root.GetDescendantPodSets()
+	for i, task := range tasks {
+		switch i {
+		case 0:
+			task.SubGroupName = "ps1"
+		case 1:
+			task.SubGroupName = "ps2"
+		case 2:
+			task.SubGroupName = "sibling"
+		}
+		job.PodSets[task.SubGroupName].AssignTask(task)
+	}
+	pending := addGeneratorTestPendingJob(t, ssn, 1, 10, "team")
+	addExplicitJobOrder(ssn, pending, job)
+	ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
+		if (task.Job == pending.UID || task == tasks[0]) && node.Name != "a" {
+			return fmt.Errorf("pinned to a")
+		}
+		return nil
+	})
+	pendingTasks := podgroup_info.GetTasksToAllocate(pending, ssn.SubGroupOrderFn, ssn.TaskOrderFn, podgroup_info.SimulatedTaskAllocation)
+	sn := scenario.NewByNodeScenario(ssn, pending, pendingTasks, tasks[:2], nil)
+	result := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Preempt).solve(ssn, sn)
+	require.True(t, result.solved)
+	require.NotNil(t, result.statement)
+	defer result.statement.Discard()
+	require.True(t, root.IsMinRequirementSatisfied())
+	require.Equal(t, pod_status.Running, tasks[2].Status)
+	require.Equal(t, pod_status.Releasing, tasks[0].Status)
+	require.Equal(t, pod_status.Releasing, tasks[1].Status)
+	require.ElementsMatch(t, tasks[:2], result.victimsTasks)
 }

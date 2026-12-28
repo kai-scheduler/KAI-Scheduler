@@ -4,6 +4,7 @@
 package common
 
 import (
+	"cmp"
 	"fmt"
 
 	"k8s.io/apimachinery/pkg/types"
@@ -15,6 +16,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/scheduler_util"
@@ -83,120 +85,81 @@ func TryToVirtuallyAllocatePreemptor(
 	preemptorAllocationMode podgroup_info.TaskAllocationMode,
 	restoreVictimsOnOwnNodes bool,
 ) bool {
-	if restoreVictimsOnOwnNodes {
-		return allocatePreemptorThenRestoreVictims(
-			ssn, stmt, nodes, preemptor, jobsToAllocate, preempteeTasks, preemptorAllocationMode)
-	}
-	preemptorAllocated := false
-
-	potentialVictimsMap := make(map[common_info.PodGroupID]*podgroup_info.PodGroupInfo)
+	victimTasks := make(map[common_info.PodGroupID][]*pod_info.PodInfo)
 	for _, task := range preempteeTasks {
-		job := ssn.ClusterInfo.PodGroupInfos[task.Job]
-		potentialVictimsMap[job.UID] = job
+		victimTasks[task.Job] = append(victimTasks[task.Job], task)
 	}
 
-	for !jobsToAllocate.IsEmpty() {
-		jobToAllocate := jobsToAllocate.PopNextJob()
-		if _, exists := potentialVictimsMap[jobToAllocate.UID]; !exists && jobToAllocate.UID != preemptor.UID {
-			continue
-		}
-		allocationMode := taskAllocationModeForPipelining(jobToAllocate, preemptor, preemptorAllocationMode)
-
-		resReq := podgroup_info.GetTasksToAllocateInitResourceVector(
-			jobToAllocate, ssn.SubGroupOrderFn, ssn.TaskOrderFn, allocationMode, ssn.ClusterInfo.MinNodeGPUMemoryMiB)
-		log.InfraLogger.V(6).Do(func() {
-			log.InfraLogger.Infof("Trying to pipeline job: <%s/%s>. resources required: %v",
-				jobToAllocate.Namespace, jobToAllocate.Name, resReq)
-		})
-
-		allocated := AllocateJob(ssn, stmt, nodes, jobToAllocate, allocationMode)
-		if jobToAllocate.UID != preemptor.UID {
-			continue
-		}
-		if !allocated {
-			return false
-		}
-		preemptorAllocated = true
-	}
-
-	return preemptorAllocated
-}
-
-// allocatePreemptorThenRestoreVictims follows the job order like the loop above, but once the preemptor
-// is placed it first puts back every remaining victim task that still fits on its own node with its
-// original placement, and only then re-places the rest anywhere. This keeps a victim that has to move
-// from taking the place of a victim that could have stayed. Victim jobs ordered before the preemptor
-// are re-placed as before, so the simulation still mirrors the allocate order for them.
-func allocatePreemptorThenRestoreVictims(
-	ssn *framework.Session, stmt *framework.Statement,
-	nodes []*node_info.NodeInfo,
-	preemptor *podgroup_info.PodGroupInfo,
-	jobsToAllocate *utils.JobsOrderByQueues,
-	preempteeTasks []*pod_info.PodInfo,
-	preemptorAllocationMode podgroup_info.TaskAllocationMode,
-) bool {
-	victimTasksByJob := make(map[common_info.PodGroupID][]*pod_info.PodInfo)
-	for _, task := range preempteeTasks {
-		victimTasksByJob[task.Job] = append(victimTasksByJob[task.Job], task)
-	}
-
-	reallocateVictimJob := func(job *podgroup_info.PodGroupInfo) bool {
-		if !podgroup_info.HasTasksToAllocate(job, podgroup_info.VictimReallocation) {
-			return true
-		}
-		return AllocateJob(ssn, stmt, nodes, job, podgroup_info.VictimReallocation)
-	}
-
-	var victimJobsAfterPreemptor []*podgroup_info.PodGroupInfo
 	preemptorAllocated := false
+	var deferred []*podgroup_info.PodGroupInfo
 	for !jobsToAllocate.IsEmpty() {
 		job := jobsToAllocate.PopNextJob()
-		if job.UID == preemptor.UID {
-			if !AllocateJob(ssn, stmt, nodes, preemptor, preemptorAllocationMode) {
+		isPreemptor := job.UID == preemptor.UID
+		if !isPreemptor {
+			if len(victimTasks[job.UID]) == 0 {
+				continue
+			}
+			// Higher-ordered victims must compete for placement before the preemptor.
+			if restoreVictimsOnOwnNodes && preemptorAllocated {
+				deferred = append(deferred, job)
+				continue
+			}
+		}
+		mode := taskAllocationModeForPipelining(job, preemptor, preemptorAllocationMode)
+		log.InfraLogger.V(6).Do(func() {
+			resReq := podgroup_info.GetTasksToAllocateInitResourceVector(
+				job, ssn.SubGroupOrderFn, ssn.TaskOrderFn, mode, ssn.ClusterInfo.MinNodeGPUMemoryMiB)
+			log.InfraLogger.Infof("Trying to pipeline job: <%s/%s>. resources required: %v",
+				job.Namespace, job.Name, resReq)
+		})
+		allocated := AllocateJob(ssn, stmt, nodes, job, mode)
+		if isPreemptor {
+			if !allocated {
 				return false
 			}
 			preemptorAllocated = true
-			continue
 		}
-		if _, isVictim := victimTasksByJob[job.UID]; !isVictim {
-			continue
-		}
-		if preemptorAllocated {
-			victimJobsAfterPreemptor = append(victimJobsAfterPreemptor, job)
-			continue
-		}
-		reallocateVictimJob(job)
 	}
-	if !preemptorAllocated {
-		return false
+	if len(deferred) == 0 {
+		return preemptorAllocated
 	}
+	return restoreAndReallocateVictims(ssn, stmt, nodes, deferred, victimTasks)
+}
 
-	nodesByName := make(map[string]*node_info.NodeInfo, len(nodes))
-	for _, node := range nodes {
-		nodesByName[node.Name] = node
-	}
-
+// restoreAndReallocateVictims gives all deferred victims a chance to stay on their own nodes with
+// their original placement before a displaced task can take another victim's spot.
+func restoreAndReallocateVictims(
+	ssn *framework.Session, stmt *framework.Statement,
+	nodes []*node_info.NodeInfo,
+	jobs []*podgroup_info.PodGroupInfo,
+	victimTasks map[common_info.PodGroupID][]*pod_info.PodInfo,
+) bool {
 	// A gang whose remaining tasks cannot be re-placed must be fully evicted. If such a gang had
 	// tasks restored on their own nodes, roll back to here and retry without restoring that gang.
-	afterPreemptor := stmt.Checkpoint()
-	noRestore := map[common_info.PodGroupID]bool{}
+	cp := stmt.Checkpoint()
 	for {
-		restored := map[common_info.PodGroupID]bool{}
-		for _, job := range victimJobsAfterPreemptor {
-			if noRestore[job.UID] {
+		restored := make(map[*subgroup_info.PodSet]bool)
+		for _, job := range jobs {
+			tasks := victimTasks[job.UID]
+			if len(tasks) == 0 {
 				continue
 			}
 			ssn.PreJobAllocation(job)
-			for _, task := range victimTasksByJob[job.UID] {
-				if restoreVictimTaskOnOwnNode(ssn, stmt, nodesByName, job, task) {
-					restored[job.UID] = true
+			for _, task := range tasks {
+				if restoreVictimTaskOnOwnNode(ssn, stmt, job, task) {
+					if ps := job.PodSets[cmp.Or(task.SubGroupName, podgroup_info.DefaultSubGroup)]; ps != nil {
+						restored[ps] = true
+					}
 				}
 			}
 		}
 
 		var brokenGang *podgroup_info.PodGroupInfo
-		for _, job := range victimJobsAfterPreemptor {
-			if !reallocateVictimJob(job) && restored[job.UID] && !job.RootSubGroupSet.IsMinRequirementSatisfied() {
+		for _, job := range jobs {
+			if podgroup_info.HasTasksToAllocate(job, podgroup_info.VictimReallocation) {
+				AllocateJob(ssn, stmt, nodes, job, podgroup_info.VictimReallocation)
+			}
+			if !restoredGroupsSatisfied(job, restored) {
 				brokenGang = job
 				break
 			}
@@ -204,25 +167,47 @@ func allocatePreemptorThenRestoreVictims(
 		if brokenGang == nil {
 			return true
 		}
-		noRestore[brokenGang.UID] = true
-		if err := stmt.Rollback(afterPreemptor); err != nil {
+		// Retry this job through ordinary gang allocation only. Each retry excludes one more job.
+		delete(victimTasks, brokenGang.UID)
+		if err := stmt.Rollback(cp); err != nil {
 			log.InfraLogger.Errorf("Failed to rollback statement in session %v, err: %v", ssn.ID, err)
 			return false
 		}
 	}
 }
 
+// restoredGroupsSatisfied checks that every PodSet with restored tasks, along with all of its
+// ancestor SubGroupSets, meets its minimum requirement. A satisfied root can hide a partially
+// restored child even when AllocateJob succeeds on another child.
+func restoredGroupsSatisfied(job *podgroup_info.PodGroupInfo, restored map[*subgroup_info.PodSet]bool) bool {
+	for _, ps := range job.PodSets {
+		if !restored[ps] {
+			continue
+		}
+		if ps.GetNumActiveAllocatedTasks() < int(ps.GetMinAvailable()) {
+			return false
+		}
+		for parent := ps.GetParent(); parent != nil; parent = parent.GetParent() {
+			if !parent.IsMinRequirementSatisfied() {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // restoreVictimTaskOnOwnNode puts a virtually evicted task back on its node with the same GPU group and
 // NUMA placement. It does not place the task on any other node.
 func restoreVictimTaskOnOwnNode(
-	ssn *framework.Session, stmt *framework.Statement, nodesByName map[string]*node_info.NodeInfo,
+	ssn *framework.Session, stmt *framework.Statement,
 	job *podgroup_info.PodGroupInfo, task *pod_info.PodInfo,
 ) bool {
 	if task.Status != pod_status.Releasing || !task.IsVirtualStatus {
 		return false
 	}
-	node, found := nodesByName[task.NodeName]
-	if !found {
+	// The solver includes every victim's original node in the feasible set.
+	node := ssn.ClusterInfo.Nodes[task.NodeName]
+	if node == nil {
 		return false
 	}
 	if !ssn.IsJobOverQueueCapacityFn(job, []*pod_info.PodInfo{task}).IsSchedulable {
