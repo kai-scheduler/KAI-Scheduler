@@ -58,7 +58,7 @@ func TestTaskOrderNonIntegerPriority(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{
 				Labels: map[string]string{"kai.scheduler/task-priority": priority},
 			},
-		}, resource_info.NewResourceVectorMap())
+		}, nil, resource_info.NewResourceVectorMap())
 	}
 
 	assert.Equal(t, TaskOrderFn(newTask("high"), newTask("high")), 0)
