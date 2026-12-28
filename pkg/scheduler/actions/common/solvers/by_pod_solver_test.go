@@ -41,6 +41,7 @@ func TestByPodSolverPrefersVictimOriginalNode(t *testing.T) {
 		{name: "preempt prefers original node", preferredNode: "node-c", victimCanStayOnOriginalNode: true, action: framework.Preempt},
 		{name: "reclaim places victims ordered before preemptor without original-node preference", preferredNode: "node-c", victimCanStayOnOriginalNode: true, allocateVictimsBeforePreemptor: true, action: framework.Reclaim},
 		{name: "consolidation places victims before preemptor", preferredNode: "node-c", victimCanStayOnOriginalNode: true, allocateVictimsBeforePreemptor: true, action: framework.Consolidation},
+		{name: "consolidation does not restore victim on original node after preemptor", preferredNode: "node-c", victimCanStayOnOriginalNode: true, allocateVictimsBeforePreemptor: false, action: framework.Consolidation},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,7 +96,7 @@ func TestByPodSolverPrefersVictimOriginalNode(t *testing.T) {
 			t.Logf("preferred=%s: victim originally on B now has simulated node=%s, status=%v; eviction candidates=%d",
 				tt.preferredNode, victimTasks[1].NodeName, victimTasks[1].Status, len(result.victimsTasks))
 			require.Contains(t, result.victimsTasks, victimTasks[0])
-			expectStaysOnOriginal := tt.victimCanStayOnOriginalNode && !tt.allocateVictimsBeforePreemptor
+			expectStaysOnOriginal := tt.victimCanStayOnOriginalNode && !tt.allocateVictimsBeforePreemptor && tt.action != framework.Consolidation
 			if expectStaysOnOriginal {
 				require.Equal(t, "node-b", victimTasks[1].NodeName)
 				require.Equal(t, pod_status.Running, victimTasks[1].Status)
@@ -671,4 +672,95 @@ func TestByPodSolverRollsBackWhenRestoredPodSetAncestorUnsatisfied(t *testing.T)
 	require.Equal(t, pod_status.Releasing, tasks[0].Status)
 	require.Equal(t, pod_status.Releasing, tasks[1].Status)
 	require.ElementsMatch(t, tasks[:2], result.victimsTasks)
+}
+
+func TestByPodSolverBrokenGangRollbackFreesNodeForOtherVictim(t *testing.T) {
+	ssn := newGeneratorTestSession(t, map[string]int{"node-a": 2, "node-b": 1})
+	require.NoError(t, ssn.InitNodeScoringPool())
+	gangJob, gangTasks := addGeneratorTestJob(t, ssn, 2, 20, "team-victim", "node-a", "node-b")
+	setGeneratorTestMinAvailable(gangJob, 2)
+	otherJob, otherTasks := addGeneratorTestJob(t, ssn, 1, 30, "team-victim", "node-a")
+	pendingJob := addGeneratorTestPendingJob(t, ssn, 2, 10, "team-pending")
+	setGeneratorTestMinAvailable(pendingJob, 2)
+
+	addExplicitJobOrder(ssn, pendingJob, gangJob, otherJob)
+	ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
+		if (task.Job == pendingJob.UID || task.UID == gangTasks[0].UID) && node.Name != "node-a" {
+			return fmt.Errorf("task is pinned to node-a")
+		}
+		return nil
+	})
+
+	victims := make([]*pod_info.PodInfo, 0, len(gangTasks)+len(otherTasks))
+	victims = append(victims, gangTasks...)
+	victims = append(victims, otherTasks...)
+
+	pendingTasks := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
+		podgroup_info.SimulatedTaskAllocation)
+	sn := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, victims, nil)
+	solver := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Preempt)
+	result := solver.solve(ssn, sn)
+
+	require.True(t, result.solved)
+	require.NotNil(t, result.statement)
+	defer result.statement.Discard()
+
+	require.Equal(t, pod_status.Releasing, gangTasks[0].Status)
+	require.Equal(t, pod_status.Releasing, gangTasks[1].Status)
+	require.Equal(t, pod_status.Pipelined, otherTasks[0].Status)
+	require.Equal(t, "node-b", otherTasks[0].NodeName)
+	require.ElementsMatch(t, victims, result.victimsTasks)
+}
+
+func TestByPodSolverBrokenGangRollsBackAndReallocatesTogether(t *testing.T) {
+	ssn := newGeneratorTestSession(t, map[string]int{"node-a": 1, "node-b": 1, "node-c": 2})
+	require.NoError(t, ssn.InitNodeScoringPool())
+	gangJob, gangTasks := addGeneratorTestJob(t, ssn, 2, 20, "team-victim", "node-a", "node-b")
+	setGeneratorTestMinAvailable(gangJob, 2)
+	pendingJob := addGeneratorTestPendingJob(t, ssn, 1, 10, "team-pending")
+
+	addExplicitJobOrder(ssn, pendingJob, gangJob)
+	ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
+		if task.Job == pendingJob.UID && node.Name != "node-a" {
+			return fmt.Errorf("preemptor is pinned to node-a")
+		}
+		return nil
+	})
+	ssn.AddSubsetNodesFn(func(podGroup *podgroup_info.PodGroupInfo, _ *subgroup_info.SubGroupInfo,
+		_ map[string]*subgroup_info.PodSet, _ []*pod_info.PodInfo, nodeSet node_info.NodeSet,
+	) ([]node_info.NodeSet, error) {
+		if podGroup.UID != gangJob.UID {
+			return []node_info.NodeSet{nodeSet}, nil
+		}
+		target := "node-c"
+		if gangTasks[1].Status == pod_status.Running {
+			target = "node-b"
+		}
+		var filtered node_info.NodeSet
+		for _, node := range nodeSet {
+			if node.Name == target {
+				filtered = append(filtered, node)
+			}
+		}
+		if len(filtered) == 0 {
+			return nil, nil
+		}
+		return []node_info.NodeSet{filtered}, nil
+	})
+
+	pendingTasks := podgroup_info.GetTasksToAllocate(pendingJob, ssn.SubGroupOrderFn, ssn.TaskOrderFn,
+		podgroup_info.SimulatedTaskAllocation)
+	sn := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, gangTasks, nil)
+	solver := newByPodSolver(ssn.ClusterInfo.Nodes, nil, false, framework.Preempt)
+	result := solver.solve(ssn, sn)
+
+	require.True(t, result.solved)
+	require.NotNil(t, result.statement)
+	defer result.statement.Discard()
+
+	require.Equal(t, pod_status.Pipelined, gangTasks[0].Status)
+	require.Equal(t, "node-c", gangTasks[0].NodeName)
+	require.Equal(t, pod_status.Pipelined, gangTasks[1].Status)
+	require.Equal(t, "node-c", gangTasks[1].NodeName)
+	require.ElementsMatch(t, gangTasks, result.victimsTasks)
 }
