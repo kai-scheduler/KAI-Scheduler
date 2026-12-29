@@ -105,6 +105,7 @@ func BuildSchedulerParams(opt *options.ServerOption) *conf.SchedulerParams {
 		ScheduleCSIStorage:                opt.ScheduleCSIStorage,
 		UseSchedulingSignatures:           opt.UseSchedulingSignatures,
 		DeferredResizePreemption:          opt.DeferredResizePreemption,
+		PersistentPipelines:               opt.PersistentPipelines,
 		FullHierarchyFairness:             opt.FullHierarchyFairness,
 		AllowConsolidatingReclaim:         opt.AllowConsolidatingReclaim,
 		NumOfStatusRecordingWorkers:       opt.NumOfStatusRecordingWorkers,

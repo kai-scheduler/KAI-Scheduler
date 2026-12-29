@@ -103,6 +103,7 @@ func NewScheduler(
 		DiscoveryClient:             discoveryClient,
 		EvictionActionNames:         evictionActionNames,
 		NoActions:                   schedulerConf.NoActions(),
+		PersistentPipelines:         schedulerParams.PersistentPipelines,
 	}
 
 	schedulerCache, err := schedcache.New(schedulerCacheParams)

@@ -178,6 +178,8 @@ type SchedulerCacheParams struct {
 	EvictionActionNames         []string
 
 	NoActions bool
+	// PersistentPipelines requires the PipelineRequest CRD: the cache does not sync without it.
+	PersistentPipelines bool
 }
 
 type SchedulerCache struct {
@@ -203,7 +205,8 @@ type SchedulerCache struct {
 	fullHierarchyFairness     bool
 	stuckInReleasingThreshold time.Duration
 
-	noActions bool
+	noActions           bool
+	persistentPipelines bool
 
 	internalPlugins *k8splugins.K8sPlugins
 
@@ -222,6 +225,7 @@ func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) (*SchedulerCa
 		kubeAiSchedulerClient:     schedulerCacheParams.KAISchedulerClient,
 	}
 	sc.noActions = schedulerCacheParams.NoActions
+	sc.persistentPipelines = schedulerCacheParams.PersistentPipelines
 
 	schedulerName := schedulerCacheParams.SchedulerName
 
@@ -254,6 +258,10 @@ func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) (*SchedulerCa
 		return nil, fmt.Errorf("failed to set scheduler configmap transform: %w", err)
 	}
 	sc.kubeAiSchedulerInformerFactory = kubeaischedulerinfo.NewSharedInformerFactory(sc.kubeAiSchedulerClient, 0)
+	if sc.persistentPipelines {
+		// Register the informer before the factory starts.
+		sc.kubeAiSchedulerInformerFactory.Scheduling().V1alpha2().PipelineRequests().Informer()
+	}
 	partitionSelector, err := sc.schedulingNodePoolParams.GetLabelSelector()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create scheduling partition selector: %w", err)
@@ -306,6 +314,12 @@ func (sc *SchedulerCache) Snapshot() (*api.ClusterInfo, error) {
 	if err != nil {
 		log.InfraLogger.Errorf("Error during snapshot: %v", err)
 		return nil, err
+	}
+
+	if sc.persistentPipelines {
+		if snapshot.PipelineRequests, err = sc.snapshotPipelineRequests(); err != nil {
+			return nil, err
+		}
 	}
 
 	// Deleting stale BindRequests is a cluster write, which a NoActions scheduler must not do.

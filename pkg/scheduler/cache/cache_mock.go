@@ -19,6 +19,7 @@ import (
 	podgroup_info "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	data_lister "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/cluster_info/data_lister"
 	plugins "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/k8s_internal/plugins"
+	v1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	gomock "go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
 	informers "k8s.io/client-go/informers"
@@ -62,6 +63,20 @@ func (m *MockCache) Bind(podInfo *pod_info.PodInfo, hostname string, bindRequest
 func (mr *MockCacheMockRecorder) Bind(podInfo, hostname, bindRequestAnnotations, numa any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Bind", reflect.TypeOf((*MockCache)(nil).Bind), podInfo, hostname, bindRequestAnnotations, numa)
+}
+
+// DeletePipelineRequest mocks base method.
+func (m *MockCache) DeletePipelineRequest(request *v1alpha2.PipelineRequest) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeletePipelineRequest", request)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeletePipelineRequest indicates an expected call of DeletePipelineRequest.
+func (mr *MockCacheMockRecorder) DeletePipelineRequest(request any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeletePipelineRequest", reflect.TypeOf((*MockCache)(nil).DeletePipelineRequest), request)
 }
 
 // Evict mocks base method.
@@ -170,6 +185,21 @@ func (m *MockCache) Run(stopCh <-chan struct{}) {
 func (mr *MockCacheMockRecorder) Run(stopCh any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Run", reflect.TypeOf((*MockCache)(nil).Run), stopCh)
+}
+
+// SavePipelineRequest mocks base method.
+func (m *MockCache) SavePipelineRequest(task *pod_info.PodInfo, spec v1alpha2.PipelineRequestSpec) (*v1alpha2.PipelineRequest, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SavePipelineRequest", task, spec)
+	ret0, _ := ret[0].(*v1alpha2.PipelineRequest)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SavePipelineRequest indicates an expected call of SavePipelineRequest.
+func (mr *MockCacheMockRecorder) SavePipelineRequest(task, spec any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SavePipelineRequest", reflect.TypeOf((*MockCache)(nil).SavePipelineRequest), task, spec)
 }
 
 // Snapshot mocks base method.
