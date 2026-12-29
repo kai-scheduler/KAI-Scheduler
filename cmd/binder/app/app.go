@@ -5,7 +5,10 @@ package app
 
 import (
 	"context"
+	"net"
 	"time"
+
+	"google.golang.org/grpc"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -22,7 +25,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
+	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	draversionawareclient "github.com/kai-scheduler/api/utilities/resources/dra_version_aware_client"
 
@@ -42,10 +47,13 @@ func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
 	utilruntime.Must(schedulingv1alpha2.AddToScheme(scheme))
+	utilruntime.Must(kaiv1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
 type App struct {
+	Bindings         *bindings.Server
+	ServeBindings    func(context.Context, *bindings.Server) error
 	K8sInterface     kubernetes.Interface
 	Client           client.WithWatch
 	InformerFactory  informers.SharedInformerFactory
@@ -87,7 +95,7 @@ func New(options *Options, config *rest.Config) (*App, error) {
 		return nil, err
 	}
 
-	if err := resourcereservation.RegisterIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
+	if err := resourcereservation.RegisterPodIndexes(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return nil, err
 	}
 
@@ -119,6 +127,22 @@ func New(options *Options, config *rest.Config) (*App, error) {
 		options.ResourceReservationContainerSecurityContext.Value,
 		options.FIPSOnly)
 
+	shards := &kaiv1.SchedulingShardList{}
+	if err := mgr.GetAPIReader().List(context.Background(), shards); err != nil {
+		return nil, err
+	}
+	var partitions []string
+	for _, shard := range shards.Items {
+		shard.Spec.SetDefaultsWhereNeeded()
+		for _, action := range shard.Spec.Actions {
+			if action.Enabled == nil || *action.Enabled {
+				partitions = append(partitions, shard.Spec.PartitionLabelValue)
+				break
+			}
+		}
+	}
+	server := bindings.NewServer(partitions...)
+	rrs.UseBindings(server)
 	reconcilerParams := &controllers.ReconcilerParams{
 		MaxConcurrentReconciles:     options.MaxConcurrentReconciles,
 		RateLimiterBaseDelaySeconds: options.RateLimiterBaseDelaySeconds,
@@ -126,6 +150,18 @@ func New(options *Options, config *rest.Config) (*App, error) {
 	}
 
 	app := &App{
+		Bindings: server,
+		ServeBindings: func(ctx context.Context, server *bindings.Server) error {
+			creds, err := bindings.Credentials(options.BindingCertDir, true)
+			if err != nil {
+				return err
+			}
+			l, err := net.Listen("tcp", options.BindingAddress)
+			if err != nil {
+				return err
+			}
+			return server.Serve(ctx, l, grpc.Creds(creds))
+		},
 		K8sInterface:     kubeClient,
 		Client:           clientWithWatch,
 		InformerFactory:  informerFactory,
@@ -141,22 +177,12 @@ func (app *App) RegisterPlugins(plugins *plugins.BinderPlugins) {
 	app.plugins = plugins
 }
 
+// +kubebuilder:rbac:groups=kai.scheduler,resources=schedulingshards,verbs=list
 // +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
 
 func (app *App) Run(ctx context.Context) error {
 	var err error
-	go func() {
-		if !app.manager.GetCache().WaitForCacheSync(ctx) {
-			return
-		}
-		setupLog.Info("syncing resource reservation")
-		if err := app.rrs.Sync(ctx); err != nil && ctx.Err() == nil {
-			setupLog.Error(err, "unable to sync resource reservation")
-			panic(err)
-		}
-	}()
-
 	if err = (&controllers.PodReconciler{
 		Client:              app.manager.GetClient(),
 		Scheme:              app.manager.GetScheme(),
@@ -173,10 +199,34 @@ func (app *App) Run(ctx context.Context) error {
 	app.InformerFactory.WaitForCacheSync(ctx.Done())
 
 	reconciler := controllers.NewBindRequestReconciler(
-		app.manager.GetClient(), app.manager.GetScheme(), app.manager.GetEventRecorderFor("binder"), app.reconcilerParams,
-		binder, app.rrs)
-	if err = reconciler.SetupWithManager(app.manager); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "BindRequest")
+		app.manager.GetClient(), app.manager.GetEventRecorderFor("binder"), binder)
+	// Only the elected manager serves requests. Its workers belong to the
+	// manager lifetime, never to a scheduler connection.
+	if err = app.manager.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		return app.ServeBindings(ctx, app.Bindings)
+	})); err != nil {
+		return err
+	}
+	if err = app.manager.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-app.Bindings.Restored():
+		}
+		if !app.manager.GetCache().WaitForCacheSync(ctx) {
+			return nil
+		}
+		if err := app.rrs.Sync(ctx); err != nil && ctx.Err() == nil {
+			return err
+		}
+		go app.Bindings.RunCleanup(ctx, app.rrs.SyncForGpuGroup)
+		process := reconciler.Process(app.manager.GetAPIReader(), app.Options.SchedulerName)
+		for i := 1; i < app.reconcilerParams.MaxConcurrentReconciles; i++ {
+			go app.Bindings.Run(ctx, process)
+		}
+		app.Bindings.Run(ctx, process)
+		return nil
+	})); err != nil {
 		return err
 	}
 	// +kubebuilder:scaffold:builder

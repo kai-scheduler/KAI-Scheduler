@@ -9,6 +9,7 @@ import (
 
 	"github.com/kai-scheduler/KAI-scheduler/cmd/scheduler/app"
 	"github.com/kai-scheduler/KAI-scheduler/cmd/scheduler/app/options"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
@@ -19,7 +20,7 @@ import (
 
 var loggerInitiated = false
 
-func RunScheduler(cfg *rest.Config, schedulerConf *conf.SchedulerConfiguration, stopCh chan struct{}) error {
+func RunScheduler(cfg *rest.Config, schedulerConf *conf.SchedulerConfiguration, stopCh chan struct{}, client *bindings.Client) error {
 	if !loggerInitiated {
 		err := log.InitLoggers(0, false)
 		if err != nil {
@@ -44,6 +45,7 @@ func RunScheduler(cfg *rest.Config, schedulerConf *conf.SchedulerConfiguration, 
 	opt.ListenAddress = ":8085"
 
 	params := app.BuildSchedulerParams(opt)
+	params.BindingClient = client
 
 	actions.InitDefaultActions()
 	plugins.InitDefaultPlugins()

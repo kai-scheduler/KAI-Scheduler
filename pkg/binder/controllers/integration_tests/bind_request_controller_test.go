@@ -6,12 +6,15 @@ package integration_tests
 import (
 	"context"
 	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/common"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/common/bindings"
+	"github.com/kai-scheduler/api/constants"
 	scheudlingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 
 	v1 "k8s.io/api/core/v1"
@@ -75,19 +78,63 @@ var _ = Describe("BindRequestReconciler", Ordered, func() {
 		})
 
 		It("Binds a cpu only pod with bind request", func() {
-			Expect(k8sClient.Create(context.Background(), pod.DeepCopy())).To(Succeed())
-			Expect(k8sClient.Create(context.Background(), bindRequest.DeepCopy())).To(Succeed())
+			Expect(k8sClient.Create(context.Background(), pod)).To(Succeed())
+			Expect(wire.Submit(pod, bindRequest.DeepCopy())).To(Succeed())
 
 			Eventually(func(g Gomega) {
-				updatedBindRequest := &scheudlingv1alpha2.BindRequest{}
-				g.Expect(k8sClient.Get(context.Background(), client.ObjectKeyFromObject(bindRequest), updatedBindRequest)).To(Succeed())
+				updatedBindRequest, err := wire.Match(pod)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(updatedBindRequest.Spec).To(Equal(bindRequest.Spec))
 				g.Expect(updatedBindRequest.Status.Phase).To(Equal(scheudlingv1alpha2.BindRequestPhaseSucceeded))
 
 				updatedPod := &v1.Pod{}
 				g.Expect(k8sClient.Get(context.Background(), client.ObjectKeyFromObject(pod), updatedPod)).To(Succeed())
 				g.Expect(updatedPod.Spec.NodeName).To(Equal(node.Name))
+				g.Expect(updatedPod.Annotations[constants.ReceivedResourceType]).To(Equal(bindRequest.Spec.ReceivedResourceType))
+				g.Expect(updatedPod.Annotations[bindings.AllocatedAt]).To(Equal(updatedBindRequest.CreationTimestamp.UTC().Format(time.RFC3339Nano)))
 
 			}, "3s", "20ms").Should(Succeed())
+		})
+
+		It("rejects a stale Pod UID, reports failure and accepts a new decision for the live Pod", func() {
+			ctx := context.Background()
+			live := pod.DeepCopy()
+			live.ResourceVersion, live.UID, live.Name = "", "", "retry-pod"
+			Expect(k8sClient.Create(ctx, live)).To(Succeed())
+			stale := live.DeepCopy()
+			stale.UID = "old-uid"
+			request := bindRequest.DeepCopy()
+			request.Spec.PodName = live.Name
+			Expect(wire.Submit(stale, request)).To(Succeed())
+			Eventually(func(g Gomega) {
+				result, err := wire.Match(stale)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(result.Status.Phase).To(Equal(scheudlingv1alpha2.BindRequestPhaseFailed))
+				g.Expect(result.Status.Reason).To(ContainSubstring("no longer applies"))
+			}, "3s").Should(Succeed())
+
+			request.Spec.SelectedNode = "missing-node"
+			Expect(wire.Submit(live, request)).To(Succeed())
+			Eventually(func(g Gomega) {
+				result, err := wire.Match(live)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(result.Status.Phase).To(Equal(scheudlingv1alpha2.BindRequestPhaseFailed))
+				g.Expect(result.Status.Reason).To(ContainSubstring("missing-node"))
+			}, "3s").Should(Succeed())
+			current := &v1.Pod{}
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(live), current)).To(Succeed())
+			Expect(current.Spec.NodeName).To(BeEmpty())
+			request.Spec.SelectedNode = node.Name
+			Expect(wire.Submit(live, request)).To(Succeed())
+			Eventually(func(g Gomega) {
+				result, err := wire.Match(live)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(result.Generation).To(Equal(int64(2)))
+				g.Expect(result.Spec).To(Equal(request.Spec))
+				g.Expect(result.Status.Phase).To(Equal(scheudlingv1alpha2.BindRequestPhaseSucceeded))
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(live), current)).To(Succeed())
+				g.Expect(current.Spec.NodeName).To(Equal(node.Name))
+			}, "3s").Should(Succeed())
 		})
 
 		It("Binds multiple pods with bind request", func() {
@@ -97,6 +144,8 @@ var _ = Describe("BindRequestReconciler", Ordered, func() {
 
 			for i := 0; i < numberOfPods; i++ {
 				newPod := pod.DeepCopy()
+				newPod.ResourceVersion = ""
+				newPod.UID = ""
 				newPod.Name = fmt.Sprintf("%s-%d", pod.Name, i)
 				pods[i] = newPod
 				Expect(k8sClient.Create(context.Background(), newPod)).To(Succeed())
@@ -108,13 +157,14 @@ var _ = Describe("BindRequestReconciler", Ordered, func() {
 			}
 
 			for i := 0; i < numberOfPods; i++ {
-				Expect(k8sClient.Create(context.Background(), bindRequests[i])).To(Succeed())
+				Expect(wire.Submit(pods[i], bindRequests[i])).To(Succeed())
 			}
 
 			Eventually(func(g Gomega) {
 				for i := 0; i < numberOfPods; i++ {
-					updatedBindRequest := &scheudlingv1alpha2.BindRequest{}
-					g.Expect(k8sClient.Get(context.Background(), client.ObjectKeyFromObject(bindRequests[i]), updatedBindRequest)).To(Succeed())
+					updatedBindRequest, err := wire.Match(pods[i])
+					g.Expect(err).NotTo(HaveOccurred())
+					g.Expect(updatedBindRequest.Spec).To(Equal(bindRequests[i].Spec))
 					g.Expect(updatedBindRequest.Status.Phase).To(Equal(scheudlingv1alpha2.BindRequestPhaseSucceeded))
 
 					updatedPod := &v1.Pod{}
@@ -125,10 +175,7 @@ var _ = Describe("BindRequestReconciler", Ordered, func() {
 		})
 
 		AfterAll(func() {
-			Expect(k8sClient.DeleteAllOf(
-				context.Background(),
-				&scheudlingv1alpha2.BindRequest{},
-				client.InNamespace(namespaceName))).To(Succeed())
+
 			Expect(k8sClient.Delete(context.Background(), pod)).To(Succeed())
 			Expect(k8sClient.Delete(context.Background(), node)).To(Succeed())
 		})

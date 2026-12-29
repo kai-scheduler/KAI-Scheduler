@@ -98,11 +98,8 @@ rules:
 - apiGroups:
   - scheduling.run.ai
   resources:
-  - bindrequests
-  - podgroups/status
+  - podgroups
   verbs:
-  - create
-  - delete
   - get
   - list
   - patch
@@ -111,8 +108,10 @@ rules:
 - apiGroups:
   - scheduling.run.ai
   resources:
-  - podgroups
+  - podgroups/status
   verbs:
+  - create
+  - delete
   - get
   - list
   - patch
