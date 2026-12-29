@@ -27,32 +27,10 @@ jobs:
           persist-credentials: false
 
       - name: Test release selection
-        run: python3 -m unittest discover -s hack -p '*_test.py' -v
-
-      - name: Expire LTS lines before selecting patch branches
-        id: expire
-        run: python3 hack/update_support_matrix.py expire-lts "$(date -u +%F)"
+        run: python3 -m unittest discover -s hack -p 'weekly_patch_release_test.py' -v
 
       - name: Dispatch changelog preparation for changed branches
         env:
           GH_TOKEN: ${{ secrets.KAIBOT_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: python3 hack/weekly_patch_release.py
-
-      - name: Propose expired LTS rows for review
-        if: "!cancelled() && steps.expire.outcome == 'success' && github.ref == 'refs/heads/main'"
-        env:
-          GH_TOKEN: ${{ secrets.KAIBOT_TOKEN }}
-        run: |
-          set -euo pipefail
-          git diff --quiet -- SUPPORT.md && exit 0
-          pending=$(gh pr list --base main --state open --limit 1000 \
-            --json headRefName,isCrossRepository,url \
-            --jq '.[] | select(.isCrossRepository == false and (.headRefName | startswith("docs/expire-lts-"))) | .url')
-          [[ -n "$pending" ]] && exit 0
-          branch="docs/expire-lts-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          title="docs(release): mark expired LTS lines as end of life"
-          git -c user.name=kai-release-bot -c user.email=action@github.com commit -s -m "$title" -- SUPPORT.md
-          git -c 'credential.helper=!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
-          gh pr create --base main --head "$branch" --label skip-changelog --title "$title" \
-            --body "These LTS lines have reached their listed end-of-support month."

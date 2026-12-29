@@ -10,13 +10,13 @@ Starting with **v0.12**, we adopt the following release cadence:
 * **LTS Versions (Even numbers, e.g., v0.12):** Long Term Support versions.
 
 ### Support Duration
-**LTS Versions** receive 12 months of support starting with the release month. During this window, they receive:
+**LTS Versions** are supported publicly for **1 Year** from their release date. During this window, they receive:
 * Security Patches (CVEs)
 * Critical Bug Fixes
 
 ## Support Matrix
 
-Versions marked **Active** or **Maintenance** receive patches.
+The following versions are currently supported.
 
 | Version | Type | Release Date | End of Support | Status |
 | :--- | :--- | :--- | :--- | :--- |
@@ -41,15 +41,14 @@ Versions marked **Active** or **Maintenance** receive patches.
 
 Every Thursday at 09:00 Europe/Berlin (CET/CEST), `release-weekly.yaml` reads this
 Support Matrix and checks the `vX.Y` branch for each **Active** or **Maintenance**
-version. Before selecting branches, the workflow marks LTS lines **End of Life**
-starting in the listed **End of Support** month. It skips those branches
-immediately and opens a PR to update this table.
+version. These statuses are the source of truth for automation.
 
 Preparing a stable `vX.Y.0` release from `main` updates this matrix in the
 changelog PR. It adds the new line as **Active**, moves the previous **Active** LTS line to **Maintenance**,
 or marks the previous **Active** standard line **End of Life**. Review the
-transition and confirm the release branch exists before merging. New releases
-also apply the LTS expiration check. Kubernetes compatibility is maintained separately.
+transition and confirm the release branch exists before merging. The same PR marks
+LTS lines **End of Life** if their listed end month has arrived or passed.
+Kubernetes compatibility is maintained separately.
 
 If a branch has commits since its highest reachable stable `vX.Y.Z` tag and no open
 `release/prepare-*` PR, the workflow dispatches `release-prepare.yaml` on that branch
@@ -57,8 +56,7 @@ for `vX.Y.(Z+1)`. Prerelease tags are ignored. Missing stable tags, missing bran
 or conflicting tags fail that branch's check while the other branches continue.
 The existing release process still requires a maintainer to review and merge the
 changelog PR before tagging and publication. The weekly workflow can also be run
-manually. `KAIBOT_TOKEN` must allow pushing branches, reading and creating PRs,
-applying labels, and dispatching Actions workflows.
+manually. `KAIBOT_TOKEN` must allow reading PRs and dispatching Actions workflows.
 
 ## Kubernetes Compatibility Matrix
 
