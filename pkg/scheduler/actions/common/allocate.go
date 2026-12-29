@@ -160,6 +160,15 @@ func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*no
 		log.InfraLogger.Errorf("Failed to find job <%s> in session <%s>", task.Job, ssn.ID)
 		return false
 	}
+	// DRA prefilter may replace a pending task's claim map for this attempt.
+	// Failed fits have no placement operation for the statement to undo.
+	if previous := task.ResourceClaimInfo; len(previous) > 0 {
+		defer func() {
+			if !success {
+				task.ResourceClaimInfo = previous
+			}
+		}()
+	}
 	err := ssn.PrePredicateFn(task, job)
 	if err != nil {
 		log.InfraLogger.V(6).Do(func() {

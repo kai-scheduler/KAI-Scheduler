@@ -6,6 +6,7 @@ package dynamicresources
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	v1 "k8s.io/api/core/v1"
@@ -23,6 +24,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/k8s_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
@@ -243,6 +245,11 @@ func (drap *draPlugin) preFilter(task *pod_info.PodInfo, job *podgroup_info.PodG
 			task.Namespace, task.Name)
 	}
 
+	// A simulated eviction or its rollback can change which device the
+	// claim owns. Refresh pending sharers before fit, leaving bind requests
+	// and eviction snapshots alone. Copy only the entries that change.
+	refresh := task.Status == pod_status.Pending && task.BindRequest == nil
+	copied := false
 	for _, podClaim := range pod.Spec.ResourceClaims {
 		claimName, err := resources.GetResourceClaimName(pod, &podClaim)
 		if err != nil {
@@ -262,6 +269,19 @@ func (drap *draPlugin) preFilter(task *pod_info.PodInfo, job *podgroup_info.PodG
 
 		if err := drap.validateSharedGpuClaimQueueLabel(job, &podClaim, claim); err != nil {
 			return fmt.Errorf("pod %s/%s cannot be scheduled: %v", task.Namespace, task.Name, err)
+		}
+
+		if refresh && podClaim.ResourceClaimName != nil {
+			info := task.ResourceClaimInfo[podClaim.Name]
+			if info != nil && info.Allocation != claim.Status.Allocation {
+				if !copied {
+					task.ResourceClaimInfo = maps.Clone(task.ResourceClaimInfo)
+					copied = true
+				}
+				current := *info
+				current.Allocation = claim.Status.Allocation
+				task.ResourceClaimInfo[podClaim.Name] = &current
+			}
 		}
 
 		if claim.Status.Allocation != nil {

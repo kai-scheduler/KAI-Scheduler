@@ -4,22 +4,27 @@
 package dynamicresources_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	. "go.uber.org/mock/gomock"
 	"gopkg.in/h2non/gock.v1"
 	resourceapi "k8s.io/api/resource/v1"
 
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
@@ -916,5 +921,71 @@ func assertClaimAllocationsExist(t *testing.T, task *pod_info.PodInfo) {
 			assert.NotEmpty(t, deviceResult.Device, "Claim %s device name should not be empty", claimName)
 			assert.NotEmpty(t, deviceResult.Driver, "Claim %s driver should not be empty", claimName)
 		}
+	}
+}
+
+// Reject the fit both before and after the first pod is pipelined. A
+// retry must still be able to use the holder's restored shared claim.
+func TestRejectedPlacementKeepsSharedClaim(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	for _, reject := range []string{"waiting-0", "waiting-1"} {
+		t.Run(reject, func(t *testing.T) {
+			controller := NewController(t)
+			defer controller.Finish()
+			defer gock.Off()
+			job := func(name string, status pod_status.PodStatus, node string) *jobs_fake.TestJobBasic {
+				return &jobs_fake.TestJobBasic{Name: name, Namespace: "test", QueueName: "q", Tasks: []*tasks_fake.TestTaskBasic{
+					{State: status, NodeName: node, ResourceClaimNames: []string{"shared"}},
+				}}
+			}
+			incoming := job("waiting", pod_status.Pending, "")
+			first := 1
+			incoming.Tasks[0].Priority = &first
+			incoming.Tasks = append(incoming.Tasks, &tasks_fake.TestTaskBasic{State: pod_status.Pending})
+			ssn := setupTestSession(t, test_utils.TestTopologyBasic{
+				Queues: []test_utils.TestQueueBasic{{Name: "q", DeservedGPUs: 1, GPUOverQuotaWeight: 1}},
+				Jobs:   []*jobs_fake.TestJobBasic{job("holder", pod_status.Running, "node-a"), incoming},
+				Nodes:  map[string]nodes_fake.TestNodeBasic{"node-a": {}},
+				TestDRAObjects: dra_fake.TestDRAObjects{
+					DeviceClasses:  []string{"nvidia.com/gpu"},
+					ResourceSlices: []*dra_fake.TestResourceSlice{{Name: "node-a-gpu", DeviceClassName: "nvidia.com/gpu", NodeName: "node-a", Count: 1}},
+					ResourceClaims: []*dra_fake.TestResourceClaim{dra_fake.NewTestResourceClaim("shared", "test", "q").WithAllocation("node-a", "0", "holder-0")},
+				},
+			}, controller)
+			holder := ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("test", "holder")].GetAllPodsMap()["holder-0"]
+			waiting := ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("test", "waiting")]
+			pending := waiting.GetAllPodsMap()["waiting-0"]
+			node := ssn.ClusterInfo.Nodes["node-a"]
+			require.True(t, node.IsTaskAllocatable(pending))
+			stmt := ssn.Statement()
+			require.NoError(t, stmt.Evict(holder, "test", eviction_info.EvictionMetadata{}))
+			checked := false
+			ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, _ *node_info.NodeInfo) error {
+				if checked || task.Name != reject {
+					return nil
+				}
+				checked = true
+				if task == pending {
+					require.Nil(t, task.ResourceClaimInfo["shared"].Allocation)
+				} else {
+					require.Equal(t, pod_status.Pipelined, pending.Status)
+				}
+				return errors.New("reject the simulated placement")
+			})
+			nodes := []*node_info.NodeInfo{node}
+			require.False(t, common.AllocateJob(ssn, stmt, nodes, waiting, podgroup_info.SimulatedTaskAllocation))
+			require.True(t, checked)
+			require.NoError(t, stmt.Rollback(0))
+			require.Equal(t, pod_status.Running, holder.Status)
+			require.Equal(t, pod_status.Pending, pending.Status)
+			if reject == "waiting-0" {
+				// There was no placement to undo, so the original view must survive.
+				require.True(t, node.IsTaskAllocatable(pending))
+			}
+			require.True(t, common.AllocateJob(ssn, ssn.Statement(), nodes, waiting, podgroup_info.RealTaskAllocation))
+			require.Equal(t, pod_status.Allocated, pending.Status)
+			require.Equal(t, 0.0, node.IdleVector.Get(resource_info.GPUIndex))
+			require.Equal(t, "0", pending.ResourceClaimInfo["shared"].Allocation.Devices.Results[0].Device)
+		})
 	}
 }
