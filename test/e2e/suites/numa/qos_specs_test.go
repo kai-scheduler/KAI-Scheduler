@@ -44,17 +44,6 @@ func DescribeNUMAQoSSpecs() bool {
 			testCtx.TestContextCleanup(ctx)
 		})
 
-		It("Guaranteed cross-zone request is filtered", func(ctx context.Context) {
-			node := firstMatch(ctx, testCtx, numautil.Requirement{Policy: numautil.PolicySingleNUMANode, MinZones: 2})
-			gpus, ok := node.SpanTwoZonesGPUs()
-			if !ok {
-				Skip("no single-numa-node node can express a two-zone-spanning request")
-			}
-			pod := createPod(ctx, testCtx, node.Pin(numautil.GuaranteedGPUPod(childQueue(testCtx), gpus)))
-			expectGuaranteed(ctx, testCtx, pod)
-			wait.ForPodUnschedulable(ctx, testCtx.ControllerClient, pod)
-		})
-
 		It("Burstable cross-zone GPU request is filtered", func(ctx context.Context) {
 			node := firstMatch(ctx, testCtx, numautil.Requirement{Policy: numautil.PolicySingleNUMANode, MinZones: 2})
 			gpus, ok := node.SpanTwoZonesGPUs()

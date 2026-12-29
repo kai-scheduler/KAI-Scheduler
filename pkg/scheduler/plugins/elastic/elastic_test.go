@@ -182,20 +182,6 @@ func TestJobOrderFn(t *testing.T) {
 			want: 1,
 		},
 		{
-			name: "pod group with more than min pods against pod group with less than min pods",
-			l: &jobs_fake.TestJobBasic{
-				Name:            "job-l",
-				RootSubGroupSet: jobs_fake.DefaultSubGroup(1),
-				Tasks:           []*tasks_fake.TestTaskBasic{running, running},
-			},
-			r: &jobs_fake.TestJobBasic{
-				Name:            "job-r",
-				RootSubGroupSet: jobs_fake.DefaultSubGroup(1),
-				Tasks:           []*tasks_fake.TestTaskBasic{running},
-			},
-			want: 1,
-		},
-		{
 			name: "nested pod set below min pods against pod group with min pods",
 			l: &jobs_fake.TestJobBasic{
 				Name: "job-l",

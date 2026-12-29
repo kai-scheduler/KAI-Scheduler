@@ -139,13 +139,11 @@ var _ = Describe("Status Controller", func() {
 		},
 			Entry("kai config - no errors, all set", func() objectWithConditions { return &KAIConfigWithStatusWrapper{Config: kaiConfig} }, false, true, false, true),
 			Entry("kai config - no errors, deployed not avaialbe", func() objectWithConditions { return &KAIConfigWithStatusWrapper{Config: kaiConfig} }, false, true, false, false),
-			Entry("kai config - no errors, not deployed not avaialbe", func() objectWithConditions { return &KAIConfigWithStatusWrapper{Config: kaiConfig} }, false, true, false, false),
 			Entry("kai config - error isDeployed", func() objectWithConditions { return &KAIConfigWithStatusWrapper{Config: kaiConfig} }, true, false, false, false),
 			Entry("kai config - error isAvailable", func() objectWithConditions { return &KAIConfigWithStatusWrapper{Config: kaiConfig} }, false, false, true, false),
 
 			Entry("scheduling shard - no errors, all set", func() objectWithConditions { return &SchedulingShardWithStatusWrapper{SchedulingShard: shard} }, false, true, false, true),
 			Entry("scheduling shard - no errors, deployed not avaialbe", func() objectWithConditions { return &SchedulingShardWithStatusWrapper{SchedulingShard: shard} }, false, true, false, false),
-			Entry("scheduling shard - no errors, not deployed not avaialbe", func() objectWithConditions { return &SchedulingShardWithStatusWrapper{SchedulingShard: shard} }, false, true, false, false),
 			Entry("scheduling shard - error isDeployed", func() objectWithConditions { return &SchedulingShardWithStatusWrapper{SchedulingShard: shard} }, true, false, false, false),
 			Entry("scheduling shard - error isAvailable", func() objectWithConditions { return &SchedulingShardWithStatusWrapper{SchedulingShard: shard} }, false, false, true, false),
 		)

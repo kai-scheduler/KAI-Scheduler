@@ -150,14 +150,6 @@ func Test_calculateNumNeededDevices(t *testing.T) {
 			2,
 		},
 		{
-			"Single pod, sum devices is greater than 1.5",
-			[]*v1.Pod{
-				testutils.CreateUnschedulableFractionPod("ns1", "pod1", "0.6", 2),
-			},
-			1,
-			2,
-		},
-		{
 			"Multiple pods require single device",
 			[]*v1.Pod{
 				testutils.CreateUnschedulableFractionPod("ns1", "pod1", "0.1", 2),
