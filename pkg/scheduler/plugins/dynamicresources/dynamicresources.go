@@ -124,6 +124,7 @@ func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 
 	ssn.AddPrePredicateFn(drap.preFilter)
 	ssn.AddPredicateFn(drap.filter)
+	ssn.AddRecordedDevicesFitFn(drap.recordedDevicesFit)
 }
 
 func (drap *draPlugin) assumePendingClaims(ssn *framework.Session) {
