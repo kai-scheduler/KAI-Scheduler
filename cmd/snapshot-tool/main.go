@@ -220,8 +220,11 @@ func newSchedulerCache(snapshot *snapshot.Snapshot) (cache.Cache, error) {
 		AllowConsolidatingReclaim:   snapshot.SchedulerParams.AllowConsolidatingReclaim,
 		NumOfStatusRecordingWorkers: snapshot.SchedulerParams.NumOfStatusRecordingWorkers,
 		StuckInReleasingThreshold:   snapshot.SchedulerParams.StuckInReleasingThreshold,
-		SnapshotTime:                snapshot.CaptureTime,
 		DiscoveryClient:             kubeClient.Discovery(),
+	}
+	// Older snapshots have no capture time, and are replayed as of the current time.
+	if !snapshot.CaptureTime.IsZero() {
+		schedulerCacheParams.ReplayTime = &snapshot.CaptureTime
 	}
 
 	return cache.New(schedulerCacheParams)

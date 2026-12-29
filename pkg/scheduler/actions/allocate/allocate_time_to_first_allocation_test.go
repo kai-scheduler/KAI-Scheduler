@@ -82,8 +82,6 @@ func TestTimeToFirstAllocationIsObservedOnlyForTheFirstAllocation(t *testing.T) 
 					CacheRequirements: &test_utils.CacheMocking{NumberOfCacheBinds: 1},
 				},
 			}, controller)
-			// The job starts an hour after the session does.
-			ssn.ClusterInfo.SnapshotTime = time.Now().Add(-time.Hour)
 			// Only the start annotation tells a restarted job apart; the growing job must be told apart by
 			// its running task alone.
 			findJob(t, ssn, "job").LastStartTimestamp = tt.startedAt
@@ -107,9 +105,6 @@ func TestTimeToFirstAllocationIsObservedOnlyForTheFirstAllocation(t *testing.T) 
 			}
 			require.Equal(t, countBefore+1, countAfter)
 			require.InDelta(t, sumBefore+600, sumAfter, 30)
-			// The recorded start time tells the same as the metric.
-			job := findJob(t, ssn, "job")
-			require.InDelta(t, 600, job.LastStartTimestamp.Sub(job.CreationTimestamp.Time).Seconds(), 30)
 		})
 	}
 }

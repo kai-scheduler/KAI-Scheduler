@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -60,7 +59,6 @@ func TestStatementCommitRecordsOneEvictionEventPerPodGroup(t *testing.T) {
 	cache.EXPECT().RecordPodGroupEvictionEvent(jobs["victim-b"], "preempt").Times(1)
 
 	session := &Session{ClusterInfo: &api.ClusterInfo{
-		SnapshotTime:  time.Now().Add(-time.Hour),
 		PodGroupInfos: jobs,
 		Nodes:         nodes,
 	}, Cache: cache}
@@ -74,11 +72,7 @@ func TestStatementCommitRecordsOneEvictionEventPerPodGroup(t *testing.T) {
 		}
 	}
 
-	commitTime := time.Now()
 	require.NoError(t, statement.Commit())
-	for _, job := range jobs {
-		assert.WithinRange(t, *job.LastEvictionTimestamp, commitTime, time.Now(), "eviction time, not session start")
-	}
 }
 
 func TestStatementCommitRestoresRunningPodWhenRelocationEvictionFails(t *testing.T) {

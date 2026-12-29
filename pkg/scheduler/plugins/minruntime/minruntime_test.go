@@ -87,7 +87,7 @@ var _ = Describe("MinRuntime Plugin", func() {
 		// Initialize the plugin
 		plugin = &minruntimePlugin{
 			queues:                   queues,
-			snapshotTime:             time.Now(),
+			now:                      time.Now,
 			defaultPreemptMinRuntime: defaultPreemptDuration,
 			defaultReclaimMinRuntime: defaultReclaimDuration,
 			reclaimResolveMethod:     resolveMethodLCA,
@@ -105,11 +105,8 @@ var _ = Describe("MinRuntime Plugin", func() {
 				arguments[defaultConsolidationMinRuntimeConfig] = consolidationRuntime
 			}
 			plugin := New(arguments)
-			// By the current time, every job here has run for long enough.
-			snapshotTime := time.Now().Add(-2 * time.Hour)
 			ssn := &framework.Session{ClusterInfo: &api.ClusterInfo{
-				SnapshotTime: snapshotTime,
-				Queues:       map[common_info.QueueID]*queue_info.QueueInfo{"queue": {UID: "queue"}},
+				Queues: map[common_info.QueueID]*queue_info.QueueInfo{"queue": {UID: "queue"}},
 			}}
 			plugin.OnSessionOpen(ssn)
 			defer plugin.OnSessionClose(ssn)
@@ -117,7 +114,7 @@ var _ = Describe("MinRuntime Plugin", func() {
 			pendingJob := createPodGroup("pending", "queue", nil, 1, 1)
 			var start *time.Time
 			if startAge != nil {
-				timestamp := snapshotTime.Add(-*startAge)
+				timestamp := time.Now().Add(-*startAge)
 				start = &timestamp
 			}
 			victim := createPodGroup("victim", "queue", start, minAvailable, podsCount)
@@ -142,7 +139,7 @@ var _ = Describe("MinRuntime Plugin", func() {
 				"leaf":    {UID: "leaf", ParentQueue: "parent", ConsolidationMinRuntime: leafRuntime},
 				"pending": {UID: "pending", ConsolidationMinRuntime: &metav1.Duration{Duration: time.Hour}},
 			}
-			ssn := &framework.Session{ClusterInfo: &api.ClusterInfo{SnapshotTime: time.Now(), Queues: queues}}
+			ssn := &framework.Session{ClusterInfo: &api.ClusterInfo{Queues: queues}}
 			plugin.OnSessionOpen(ssn)
 			defer plugin.OnSessionClose(ssn)
 			pendingJob := createPodGroup("pending", "pending", nil, 1, 1)
@@ -160,6 +157,19 @@ var _ = Describe("MinRuntime Plugin", func() {
 		Entry("uses scheduler default", (*metav1.Duration)(nil), (*metav1.Duration)(nil), common_info.QueueID("leaf"), false),
 		Entry("missing queue uses scheduler default", (*metav1.Duration)(nil), (*metav1.Duration)(nil), common_info.QueueID("missing"), false),
 	)
+
+	It("measures the runtime at the replay time", func() {
+		// By the local clock, the victim started two hours ago and is not protected anymore.
+		replayTime := time.Now().Add(-2 * time.Hour)
+		plugin.OnSessionOpen(&framework.Session{ClusterInfo: &api.ClusterInfo{ReplayTime: &replayTime, Queues: queues}})
+		pendingJob := createPodGroup("pending-job", "dev-team1", nil, 1, 1)
+		start := replayTime.Add(-time.Second)
+		victim := createPodGroup("victim-job", "prod-team2", &start, 1, 1)
+
+		Expect(plugin.preemptFilterFn(pendingJob, victim)).To(BeFalse())
+		Expect(plugin.reclaimFilterFn(pendingJob, victim)).To(BeFalse())
+		Expect(plugin.consolidationFilterFn(pendingJob, victim)).To(BeFalse())
+	})
 
 	Describe("preemptFilterFn", func() {
 		Context("when victim is protected by min-runtime", func() {
@@ -228,8 +238,7 @@ var _ = Describe("MinRuntime Plugin", func() {
 
 				// Create a victim job from prod-team2 queue that started recently
 				// Using prod-team2 with reclaim min runtime of 35s
-				now := time.Now().Add(-2 * time.Hour)
-				plugin.snapshotTime = now
+				now := time.Now()
 				recentStart := now.Add(-20 * time.Second) // Started 20 seconds ago
 				victim := createPodGroup("victim-job", "prod-team2", &recentStart, 1, 1)
 

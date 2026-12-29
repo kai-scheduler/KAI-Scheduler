@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	clientcache "k8s.io/client-go/tools/cache"
 	resourcehelpers "k8s.io/component-helpers/resource"
+	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -131,7 +132,7 @@ type TaskInfoOptions struct {
 	BindRequest               *bindrequest_info.BindRequestInfo
 	DraPodClaims              []*resourceapi.ResourceClaim
 	StuckInReleasingThreshold time.Duration
-	Now                       time.Time // Time the pod status is evaluated at. Defaults to the current time.
+	ReplayTime                *time.Time // Set only by snapshot-tool, see api.ClusterInfo.
 }
 
 func (pi *PodInfo) GetAllStorageClaims() map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo {
@@ -193,9 +194,6 @@ func (pi *PodInfo) UpsertStorageClaim(claimInfo *storageclaim_info.StorageClaimI
 func NewTaskInfo(pod *v1.Pod, vectorMap *resource_info.ResourceVectorMap, opts ...TaskInfoOptions) *PodInfo {
 	options := TaskInfoOptions{StuckInReleasingThreshold: commonconstants.DefaultStuckInReleasingThreshold}
 	options.ApplyOptions(opts...)
-	if options.Now.IsZero() {
-		options.Now = time.Now()
-	}
 
 	initResreq := getPodResourceRequest(pod)
 
@@ -216,7 +214,7 @@ func NewTaskInfo(pod *v1.Pod, vectorMap *resource_info.ResourceVectorMap, opts .
 		Namespace:                      pod.Namespace,
 		SubGroupName:                   pod.Labels[commonconstants.SubGroupLabelKey],
 		NodeName:                       nodeName,
-		Status:                         getTaskStatus(pod, options.BindRequest, options.StuckInReleasingThreshold, options.Now),
+		Status:                         getTaskStatus(pod, options.BindRequest, options.StuckInReleasingThreshold, options.ReplayTime),
 		IsVirtualStatus:                false,
 		IsLegacyMIGtask:                false,
 		Pod:                            pod,
@@ -483,11 +481,12 @@ func getPodResourceRequest(pod *v1.Pod) *resource_info.ResourceRequirements {
 }
 
 func getTaskStatus(
-	pod *v1.Pod, bindRequest *bindrequest_info.BindRequestInfo, stuckInReleasingThreshold time.Duration, now time.Time,
+	pod *v1.Pod, bindRequest *bindrequest_info.BindRequestInfo, stuckInReleasingThreshold time.Duration, replayTime *time.Time,
 ) pod_status.PodStatus {
 	switch pod.Status.Phase {
 	case v1.PodRunning:
 		if pod.DeletionTimestamp != nil {
+			now := ptr.Deref(replayTime, time.Now())
 			if now.Sub(pod.DeletionTimestamp.Time) > stuckInReleasingThreshold {
 				return pod_status.StuckInReleasing
 			}
@@ -629,7 +628,7 @@ func (o *TaskInfoOptions) ApplyToList(inputOptions TaskInfoOptions) {
 	if inputOptions.StuckInReleasingThreshold > 0 {
 		o.StuckInReleasingThreshold = inputOptions.StuckInReleasingThreshold
 	}
-	if !inputOptions.Now.IsZero() {
-		o.Now = inputOptions.Now
+	if inputOptions.ReplayTime != nil {
+		o.ReplayTime = inputOptions.ReplayTime
 	}
 }

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	v1 "k8s.io/api/core/v1"
+	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -43,12 +44,6 @@ import (
 
 // ClusterInfo is a snapshot of cluster by cache.
 type ClusterInfo struct {
-	// SnapshotTime is the time the snapshot was taken. Scheduling rules compare object timestamps with it instead of
-	// the wall clock, so a session sees one point in time and a replay sees the time of the capture.
-	SnapshotTime time.Time
-	// FixedTime is set when a snapshot is replayed as of its capture time. Time then stands still at SnapshotTime.
-	FixedTime bool
-
 	Pods                       []*v1.Pod
 	PodGroupInfos              map[common_info.PodGroupID]*podgroup_info.PodGroupInfo
 	Nodes                      map[string]*node_info.NodeInfo
@@ -76,6 +71,9 @@ type ClusterInfo struct {
 	// DeviceClassByResource resolves an extended resource name to the DeviceClass that backs it.
 	// Built each scheduling session from the DeviceClasses snapshot.
 	DeviceClassByResource *extendedresourcecache.ExtendedResourceCache
+
+	// ReplayTime is set only by snapshot-tool, to the time the replayed cluster was captured. It is nil in the scheduler.
+	ReplayTime *time.Time
 }
 
 func NewClusterInfo() *ClusterInfo {
@@ -94,14 +92,10 @@ func NewClusterInfo() *ClusterInfo {
 	}
 }
 
-// EventTime returns the time to record for an event of the session, such as an allocation or an eviction. It is the
-// current time, unless the time is fixed: the local clock can be behind the capture that is replayed, and a job started
-// in the session would look like one that has been running for a while.
-func (ci *ClusterInfo) EventTime() time.Time {
-	if ci.FixedTime {
-		return ci.SnapshotTime
-	}
-	return time.Now()
+// Now returns the current time, or ReplayTime if it is set. Scheduling decisions use it instead of time.Now, both to
+// compare timestamps and to record them, so that a replay does not depend on the local clock.
+func (ci *ClusterInfo) Now() time.Time {
+	return ptr.Deref(ci.ReplayTime, time.Now())
 }
 
 func (ci ClusterInfo) String() string {

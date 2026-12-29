@@ -125,6 +125,6 @@ func observeTimeToFirstAllocation(ssn *framework.Session, job *podgroup_info.Pod
 }
 
 func setLastStartTimestamp(ssn *framework.Session, job *podgroup_info.PodGroupInfo) {
-	timeNow := ssn.ClusterInfo.EventTime()
+	timeNow := ssn.ClusterInfo.Now()
 	job.LastStartTimestamp = &timeNow
 }

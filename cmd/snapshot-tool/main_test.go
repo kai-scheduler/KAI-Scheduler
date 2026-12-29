@@ -89,7 +89,15 @@ var (
 		pod: "running", applies: "Running", over: "Releasing",
 	}
 
-	// The last two rules start during the session, at a time that is not part of the snapshot.
+	// The last three rules start during the session, at a time that is not part of the snapshot.
+	stalenessGracePeriodOfNewlyStaleJob = timeRule{
+		name: "staleness grace period of a job found stale in the session",
+		set: func(cluster *testCluster, _ metav1.Time, duration time.Duration) {
+			cluster.runningGroup.Spec.MinMember = ptr.To(int32(2))
+			cluster.runningGroup.Spec.StalenessGracePeriod = &metav1.Duration{Duration: duration}
+		},
+		pod: "running", applies: "Running", over: "Releasing",
+	}
 	minRuntimeOfStartedJob = timeRule{
 		name: "min runtime of a job started in the session",
 		set: func(cluster *testCluster, _ metav1.Time, duration time.Duration) {
@@ -134,7 +142,7 @@ func TestReplayDecidesAtCaptureTime(t *testing.T) {
 			assert.Equal(t, rule.over, replay(t, rule, shortRule, &inAnHour), "the rule should be over")
 		})
 	}
-	for _, rule := range []timeRule{minRuntimeOfStartedJob, preemptionDelayOfEvictedJob} {
+	for _, rule := range []timeRule{stalenessGracePeriodOfNewlyStaleJob, minRuntimeOfStartedJob, preemptionDelayOfEvictedJob} {
 		t.Run(rule.name, func(t *testing.T) {
 			// By the local clock, the rule would start an hour before the capture and be over at once.
 			inAnHour := time.Now().Add(time.Hour)
@@ -148,7 +156,7 @@ func TestReplayDecidesAtCaptureTime(t *testing.T) {
 func TestReplayWithoutCaptureTime(t *testing.T) {
 	require.NoError(t, initScheduler())
 
-	// Without a session time, pod statuses would still use the current time, but the preemption delay would never be over.
+	// The first rule applies before the session opens, and the second one in the session. They read the time separately.
 	for _, rule := range []timeRule{stuckInReleasing, preemptionDelay} {
 		t.Run(rule.name, func(t *testing.T) {
 			assert.Equal(t, rule.applies, replay(t, rule, longRule, nil), "the rule should still apply")

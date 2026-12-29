@@ -142,7 +142,7 @@ func (s *Statement) commitEvict(reclaimee *pod_info.PodInfo, evictOp evictOperat
 	}
 	reclaimee.IsVirtualStatus = false
 
-	evictionTime := s.ssn.ClusterInfo.EventTime()
+	evictionTime := s.ssn.ClusterInfo.Now()
 	reclaimeePodGroup.LastEvictionTimestamp = &evictionTime
 
 	return nil
