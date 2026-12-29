@@ -20,6 +20,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
+	corev1helpers "k8s.io/component-helpers/scheduling/corev1"
+	"k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	karpenterv1 "sigs.k8s.io/karpenter/pkg/apis/v1"
@@ -492,7 +495,7 @@ func (rsc *service) createGPUReservationPod(
 	fractionalGpuGroup schedulingv1alpha2.FractionalGpuGroup,
 ) (*v1.Pod, error) {
 	logger := log.FromContext(ctx)
-	if rsc.isScalingUp(ctx) {
+	if rsc.isScalingUpForNode(ctx, nodeName) {
 		return nil, fmt.Errorf("cluster is scaling up, could not create reservation pod")
 	}
 
@@ -668,7 +671,9 @@ func (rsc *service) createResourceReservationPod(
 	return podSpec, rsc.kubeClient.Create(context.Background(), podSpec)
 }
 
-func (rsc *service) isScalingUp(ctx context.Context) bool {
+// isScalingUpForNode reports whether an unscheduled scaling pod may still be placed on the node. A scaling pod that
+// cannot run there, or that is being deleted, must not block GPU reservations on it.
+func (rsc *service) isScalingUpForNode(ctx context.Context, nodeName string) bool {
 	logger := log.FromContext(ctx)
 	pods := &v1.PodList{}
 	err := rsc.kubeClient.List(ctx, pods,
@@ -679,17 +684,52 @@ func (rsc *service) isScalingUp(ctx context.Context) bool {
 		return false
 	}
 
-	for _, pod := range pods.Items {
-		podStatus := pod.Status
-		for _, condition := range podStatus.Conditions {
-			if condition.Type == v1.PodScheduled && condition.Status != v1.ConditionTrue {
-				logger.Error(fmt.Errorf("not found"),
-					"Unscheduled scaling pod was found", "name", pod.Name)
+	var node *v1.Node
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		if pod.DeletionTimestamp != nil || !isUnscheduled(pod) {
+			continue
+		}
+		if node == nil {
+			node = &v1.Node{}
+			if err := rsc.kubeClient.Get(ctx, client.ObjectKey{Name: nodeName}, node); err != nil {
+				logger.Error(err, "Could not get node to check scaling pods", "node", nodeName)
 				return true
 			}
 		}
+		if canRunOnNode(pod, node) {
+			logger.Info("Unscheduled scaling pod may use the node", "name", pod.Name, "node", nodeName)
+			return true
+		}
 	}
 	return false
+}
+
+func isUnscheduled(pod *v1.Pod) bool {
+	for _, condition := range pod.Status.Conditions {
+		if condition.Type == v1.PodScheduled {
+			return condition.Status != v1.ConditionTrue
+		}
+	}
+	return false
+}
+
+// canRunOnNode checks only properties that do not change when other pods finish. Free resources are ignored on purpose.
+func canRunOnNode(pod *v1.Pod, node *v1.Node) bool {
+	for _, container := range pod.Spec.Containers {
+		for name, request := range container.Resources.Requests {
+			if allocatable, found := node.Status.Allocatable[name]; found && request.Cmp(allocatable) > 0 {
+				return false
+			}
+		}
+	}
+	matches, err := nodeaffinity.GetRequiredNodeAffinity(pod).Match(node)
+	if err != nil {
+		return true
+	}
+	_, untolerated := corev1helpers.FindMatchingUntoleratedTaint(klog.Background(), node.Spec.Taints, pod.Spec.Tolerations,
+		func(taint *v1.Taint) bool { return taint.Effect != v1.TaintEffectPreferNoSchedule }, false)
+	return matches && !untolerated
 }
 
 // IsReservationPod reports whether the pod is a GPU reservation pod: it lives in
