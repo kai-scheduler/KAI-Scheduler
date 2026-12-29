@@ -95,6 +95,15 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 		}
 		schedulerconfig.EnableScheduler(ctx, testCtx)
 
+		if os.Getenv("KAI_SCALE_JOB_CONTROLLER") != "native" {
+			run := utils.GenerateRandomK8sName(12)
+			stop, err := startScaleJobController(ctx, testCtx.KubeConfig, run)
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(stop)
+			testCtx.ControllerClient = scaleJobClient{WithWatch: testCtx.ControllerClient, run: run}
+			GinkgoLogr.Info("Started scale Job controller", "run", run)
+		}
+
 		parentQueue = queue.CreateQueueObject("parent-"+utils.GenerateRandomK8sName(10), "")
 		fillerQueue = queue.CreateQueueObject("filler-"+utils.GenerateRandomK8sName(10), parentQueue.Name)
 		sanityTestQueue = queue.CreateQueueObject("sanity-"+utils.GenerateRandomK8sName(10), parentQueue.Name)
