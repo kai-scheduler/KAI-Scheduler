@@ -52,7 +52,7 @@ This option is disabled by default.
 | predicates | 1900 | Node filtering |
 | proportion | 1800 | Fair-share quota allocation |
 | priority | 1700 | Job priority scoring |
-| nodeavailability | 1600 | Node availability filtering |
+| [nodeavailability](../plugins/nodeavailability.md) | 1600 | Node availability scoring |
 | resourcetype | 1500 | Resource type matching |
 | podaffinity | 1400 | Pod affinity/anti-affinity |
 | elastic | 1300 | Elastic job support |
@@ -60,7 +60,7 @@ This option is disabled by default.
 | ray | 1100 | Ray job support |
 | subgrouporder | 1000 | Subgroup ordering |
 | taskorder | 900 | Task ordering |
-| nominatednode | 800 | Nominated node preference |
+| [nominatednode](../plugins/nominatednode.md) | 800 | Nominated node preference |
 | dynamicresources | 700 | DRA resource handling |
 | minruntime | 600 | Minimum runtime protection |
 | topology | 500 | Topology-aware placement |
@@ -76,6 +76,7 @@ These plugins are off by default. Turn one on by adding it under `spec.plugins`.
 | Plugin | Description |
 |--------|-------------|
 | tainttoleration | Scores nodes lower when they have `PreferNoSchedule` taints the pod does not tolerate. Having any such taint outweighs GPU sharing, node availability and packing. Each extra taint adds a smaller penalty, up to a cap. Topology, pod affinity and node assignment still outweigh it. |
+| [nodeassignment](../plugins/nodeassignment.md) | Assigns nodes to leaf queues with a node label. Pods prefer nodes of their own queue, then unassigned nodes, then nodes of other queues. Non-preemptible pods of other queues can't use assigned nodes. |
 
 ```yaml
 spec:
