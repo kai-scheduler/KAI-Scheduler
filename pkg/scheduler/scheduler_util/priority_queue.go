@@ -50,7 +50,7 @@ func NewPriorityQueue(lessFn common_info.LessFn, maxQueueSize int) *PriorityQueu
 func (q *PriorityQueue) Push(it interface{}) {
 	heap.Push(&q.queue, it)
 	if q.maxQueueSize != QueueCapacityInfinite && q.queue.Len() > q.maxQueueSize {
-		heap.Remove(&q.queue, q.maxQueueSize)
+		heap.Remove(&q.queue, q.queue.lowestPriorityIndex())
 	}
 }
 
@@ -115,4 +115,16 @@ func (pq *priorityQueue) Peek() interface{} {
 	}
 
 	return pq.items[0]
+}
+
+// lowestPriorityIndex returns the index of the item that would be popped last. In a heap it is always a leaf,
+// but not necessarily the last one.
+func (pq *priorityQueue) lowestPriorityIndex() int {
+	lowest := pq.Len() / 2
+	for i := lowest + 1; i < pq.Len(); i++ {
+		if pq.Less(lowest, i) {
+			lowest = i
+		}
+	}
+	return lowest
 }
