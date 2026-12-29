@@ -16,7 +16,7 @@ Starting with **v0.12**, we adopt the following release cadence:
 
 ## Support Matrix
 
-Versions marked **Active** or **Maintenance** receive patches.
+The following versions are currently supported.
 
 | Version | Type | Release Date | End of Support | Status |
 | :--- | :--- | :--- | :--- | :--- |
@@ -28,6 +28,7 @@ Versions marked **Active** or **Maintenance** receive patches.
 | **v0.15** | Standard | Jun 2026 | *Until v0.16* | **End of Life** |
 | **v0.14** | **LTS** | Mar 2026 | Mar 2027 | **Maintenance** |
 | **v0.13** | Standard | Mar 2026 | *Until v0.14* | **End of Life** |
+| **v0.12** | **LTS** | Dec 2025 | Dec 2026 | **End of Life** |
 | **v0.10** | Standard | Dec 2025 | *Until v0.12* | **End of Life** |
 | **v0.9** | **LTS** | Sep 2025 | **Sep 2026** | **End of Life** |
 | **v0.6** | **LTS** | Jun 2025 | **Jun 2026** | **End of Life** |
