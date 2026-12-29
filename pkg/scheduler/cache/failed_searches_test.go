@@ -100,7 +100,7 @@ func TestFailedSearchesMark(t *testing.T) {
 	})
 
 	changes := map[string]*podgroup_info.PodGroupInfo{
-		"another pending pod":                testJob("job", "queue", "1", "1"),
+		"a pending pod of another shape":     testJob("job", "queue", "1", "2"),
 		"a pending pod with another request": testJob("job", "queue", "2"),
 		"another queue":                      testJob("job", "other-queue", "1"),
 	}
@@ -124,11 +124,27 @@ func TestFailedSearchesMark(t *testing.T) {
 		})
 	}
 
+	// A Deployment's replicas come and go while it waits: one more pod like the others is the same search.
+	t.Run("a job with one more pending pod like its others keeps its backoff", func(t *testing.T) {
+		now = time.Unix(1000, 0)
+		fs := newFailedSearches(clock)
+		fs.record(reclaim, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
+		fs.record(reclaim, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
+
+		if got := snapshotJob(fs, testJob("job", "queue", "1", "1")).SearchBackoffUntil[reclaim]; !got.Equal(now.Add(20 * time.Second)) {
+			t.Errorf("backoff until %v, want %v", got, now.Add(20*time.Second))
+		}
+		fs.record(reclaim, testJob("job", "queue", "1", "1"), 10*time.Second, time.Minute)
+		if got := snapshotJob(fs, testJob("job", "queue", "1", "1")).SearchBackoffUntil[reclaim]; !got.Equal(now.Add(40 * time.Second)) {
+			t.Errorf("backoff until %v, want it doubled to %v", got, now.Add(40*time.Second))
+		}
+	})
+
 	t.Run("a failed search for a changed job starts over without a snapshot in between", func(t *testing.T) {
 		now = time.Unix(1000, 0)
 		fs := newFailedSearches(clock)
-		fs.record(reclaim, testJob("job", "queue", "1", "1"), 10*time.Second, time.Minute)
-		fs.record(reclaim, testJob("job", "queue", "1", "1"), 10*time.Second, time.Minute)
+		fs.record(reclaim, testJob("job", "queue", "1", "2"), 10*time.Second, time.Minute)
+		fs.record(reclaim, testJob("job", "queue", "1", "2"), 10*time.Second, time.Minute)
 
 		fs.record(reclaim, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
 		if got := snapshotJob(fs, testJob("job", "queue", "1")).SearchBackoffUntil[reclaim]; !got.Equal(now.Add(10 * time.Second)) {

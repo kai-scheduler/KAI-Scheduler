@@ -689,9 +689,11 @@ func (pgi *PodGroupInfo) GetSchedulingConstraintsSignature() common_info.Schedul
 }
 
 // GetSearchShapeKey identifies what a scenario search depends on in the job itself: its PodGroup and
-// queue, and the constraints and resource requests of its pods that the API shows waiting for a node:
-// pending, unbound, ungated and not being deleted. It ignores the session's own placements, so it
-// does not change within a session, and resource vector layouts, which every snapshot rebuilds.
+// queue, the constraints and resource requests of its pods that the API shows waiting for a node
+// (pending, unbound, ungated and not being deleted), and how many pods a search places at once in each
+// PodSet. Identical waiting pods count once, so a workload whose replicas come and go keeps its key.
+// It ignores the session's own placements, so it does not change within a session, and resource
+// vector layouts, which every snapshot rebuilds.
 func (pgi *PodGroupInfo) GetSearchShapeKey() string {
 	var pendingPods []string
 	for _, task := range pgi.GetAllPodsMap() {
@@ -704,11 +706,32 @@ func (pgi *PodGroupInfo) GetSearchShapeKey() string {
 			fmt.Sprint(task.GetSchedulingConstraintsSignature(), requestedResources(task), task.GpuRequirement))
 	}
 	slices.Sort(pendingPods)
+	pendingPods = slices.Compact(pendingPods)
+	var batches []string
+	for name, podSet := range pgi.PodSets {
+		batches = append(batches, fmt.Sprintf("%s:%d", name, searchBatchSize(podSet)))
+	}
+	slices.Sort(batches)
 	var generation int64
 	if pgi.PodGroup != nil {
 		generation = pgi.PodGroup.Generation
 	}
-	return fmt.Sprintf("%s|%d|%s|%v", pgi.PodGroupUID, generation, pgi.Queue, pendingPods)
+	return fmt.Sprintf("%s|%d|%s|%v|%v", pgi.PodGroupUID, generation, pgi.Queue, pendingPods, batches)
+}
+
+// searchBatchSize is how many of the PodSet's pods a search places at once: the members it lacks to
+// reach its minimum, or one more pod once it has them. It counts the members the API shows bound or
+// running and not being deleted, as the session counts Bound and Running pods.
+func searchBatchSize(podSet *subgroup_info.PodSet) int {
+	bound := 0
+	for _, task := range podSet.GetPodInfos() {
+		pod := task.Pod
+		if pod.Spec.NodeName != "" && pod.DeletionTimestamp == nil &&
+			(pod.Status.Phase == v1.PodPending || pod.Status.Phase == v1.PodRunning) {
+			bound++
+		}
+	}
+	return max(int(podSet.GetMinAvailable())-bound, 1)
 }
 
 // requestedResources names the task's non-zero resource requests. A resource's position in the
