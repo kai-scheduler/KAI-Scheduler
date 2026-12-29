@@ -57,6 +57,9 @@ type cluster struct {
 	beforeActions func(ssn *framework.Session)
 	beforeSession func()
 
+	// received is the type, count and portion of the GPUs that the binder is told each bound pod receives.
+	received map[common_info.PodID]string
+
 	// Counters of scheduler writes over all cycles.
 	evictions, saves, pipelineEvents int
 }
@@ -68,6 +71,7 @@ func newCluster(t testing.TB, persistent bool, topology test_utils.TestTopologyB
 		t: t, controller: gomock.NewController(t), topology: topology, persistent: persistent,
 		minAvailable: map[string]int32{},
 		requests:     map[common_info.PodID]*schedulingv1alpha2.PipelineRequest{},
+		received:     map[common_info.PodID]string{},
 	}
 }
 
@@ -112,6 +116,8 @@ func (c *cluster) task(uid common_info.PodID) *tasks_fake.TestTaskBasic {
 func (r *cacheRecorder) Bind(task *pod_info.PodInfo, node string, _ map[string]string, _ cache.NUMAPrediction) error {
 	pod := r.cluster.task(task.UID)
 	require.Equal(r.cluster.t, pod_status.Pending, pod.State, "bound pod %s is not pending", task.Name)
+	r.cluster.received[task.UID] = fmt.Sprintf("%s %d x %s", task.ResourceReceivedType,
+		task.AcceptedGpuRequirement.GetNumOfGpuDevices(), fmt.Sprintf("%.2f", task.AcceptedGpuRequirement.GpuFractionalPortion()))
 	pod.State, pod.NodeName, pod.GPUGroups = pod_status.Running, node, task.GPUGroupIDs()
 	for _, name := range pod.ResourceClaimTemplates {
 		r.cluster.setClaim(name, &resourceapi.ResourceClaimStatus{

@@ -131,6 +131,52 @@ func TestPodWithSeveralSharedGPUs(t *testing.T) {
 	require.Contains(t, c.task("requester-0").GPUGroups, "gpu-a")
 }
 
+// Assumption (b): the received GPUs are not saved. They are computed again, and match what a pod gets today.
+func TestReceivedGPUsAreRecomputed(t *testing.T) {
+	mig := map[v1.ResourceName]int{"nvidia.com/mig-1g.10gb": 1}
+	jobsOf := func(set func(j *jobs_fake.TestJobBasic)) []*jobs_fake.TestJobBasic {
+		result := []*jobs_fake.TestJobBasic{job("victim", "a", low, 0, "node0"), job("requester", "a", high, 0, "")}
+		for _, j := range result {
+			set(j)
+		}
+		return result
+	}
+	gpuNode := nodes_fake.TestNodeBasic{GPUs: 1}
+	for name, test := range map[string]struct {
+		node nodes_fake.TestNodeBasic
+		jobs []*jobs_fake.TestJobBasic
+		want string
+	}{
+		"whole GPU": {gpuNode, jobsOf(func(j *jobs_fake.TestJobBasic) { j.RequiredGPUsPerTask = 1 }), "Regular 1 x 1.00"},
+		"fraction":  {gpuNode, jobsOf(func(j *jobs_fake.TestJobBasic) { j.RequiredGPUsPerTask = 0.6 }), "Fraction 1 x 0.60"},
+		"GPU memory": {gpuNode, []*jobs_fake.TestJobBasic{job("victim", "a", low, 1, "node0"),
+			{Name: "requester", QueueName: "a", Priority: high, RequiredGpuMemory: 60,
+				Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}}}, "Fraction 1 x 0.60"},
+		"MIG": {nodes_fake.TestNodeBasic{GPUs: 1, MigStrategy: node_info.MigStrategyMixed, MigInstances: mig},
+			jobsOf(func(j *jobs_fake.TestJobBasic) { j.Tasks[0].RequiredMigInstances = mig }), "MigInstance 0 x 0.00"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCluster(t, true, test_utils.TestTopologyBasic{
+				Nodes: map[string]nodes_fake.TestNodeBasic{"node0": test.node}, Queues: oneQueue(8), Jobs: test.jobs})
+			for range 2 {
+				c.cycle()
+			}
+			c.expect("waiting", states{"requester-0": "saved@node0", "victim-0": "terminating@node0"})
+			c.finish("victim-0")
+			c.cycle()
+			c.expect("bound", states{"requester-0": "running@node0"})
+			require.Equal(t, test.want, c.received["requester-0"])
+
+			// The same pod placed by allocate, without a saved placement.
+			c.task("requester-0").State, c.task("requester-0").NodeName, c.task("requester-0").GPUGroups =
+				pod_status.Pending, "", nil
+			c.persistent = false
+			c.cycle()
+			require.Equal(t, test.want, c.received["requester-0"])
+		})
+	}
+}
+
 func draCluster(t testing.TB, devices int, jobs ...*jobs_fake.TestJobBasic) *cluster {
 	featuregates.SetDynamicResourcesEnabledForTest(true)
 	t.Cleanup(func() { featuregates.SetDynamicResourcesEnabledForTest(false) })
