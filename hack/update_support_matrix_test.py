@@ -35,14 +35,10 @@ class UpdateSupportMatrixTest(unittest.TestCase):
         self.assertEqual(update_support_matrix(updated, "v0.22.0", published), updated)
         self.assertEqual(update_support_matrix(updated, "v0.20.0", published), updated)
 
-    def test_odd_minor_leaves_active_lts_unchanged(self):
+    def test_standard_release_moves_previous_lts_to_maintenance(self):
         lts = update_support_matrix(POLICY, "v0.22.0", date(2026, 12, 22))
-        self.assertEqual(update_support_matrix(lts, "v0.23.0", date(2027, 1, 2)), lts)
-
-    def test_next_even_minor_moves_previous_lts_to_maintenance(self):
-        lts = update_support_matrix(POLICY, "v0.22.0", date(2026, 12, 22))
-        updated = update_support_matrix(lts, "v0.24.0", date(2027, 3, 2))
-        self.assertIn("| **v0.24** | **LTS** | Mar 2027 | Mar 2028 | **Active** |", updated)
+        updated = update_support_matrix(lts, "v0.23.0", date(2027, 1, 2))
+        self.assertIn("| **v0.23** | Standard | Jan 2027 | *Until v0.24* | **Active** |", updated)
         self.assertIn("| **v0.22** | **LTS** | Dec 2026 | Dec 2027 | **Maintenance** |", updated)
 
     def test_patch_and_prerelease_do_not_change_policy(self):

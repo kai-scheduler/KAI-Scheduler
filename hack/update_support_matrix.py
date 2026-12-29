@@ -19,8 +19,6 @@ def update_support_matrix(document, tag, release_date):
     if not release:
         return document
     version = tuple(map(int, release.groups()))
-    if version[1] % 2:
-        return document
     line = tag[:-2]
     before, heading, rest = document.partition("## Support Matrix\n")
     matrix, separator, after = rest.partition("\n## ")
@@ -36,7 +34,9 @@ def update_support_matrix(document, tag, release_date):
         return document
 
     month = MONTHS[release_date.month - 1]
-    end = f"{month} {release_date.year + 1}"
+    lts = version[1] % 2 == 0
+    kind = "**LTS**" if lts else "Standard"
+    end = f"{month} {release_date.year + 1}" if lts else f"*Until v{version[0]}.{version[1] + 1}*"
     for index, _ in versions:
         if not rows[index].rstrip().endswith("| **Active** |"):
             continue
@@ -52,7 +52,7 @@ def update_support_matrix(document, tag, release_date):
 
     rows.insert(
         versions[0][0],
-        f"| **{line}** | **LTS** | {month} {release_date.year} | {end} | **Active** |\n",
+        f"| **{line}** | {kind} | {month} {release_date.year} | {end} | **Active** |\n",
     )
     return before + heading + "".join(rows) + separator + after
 
