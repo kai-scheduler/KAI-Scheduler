@@ -52,6 +52,14 @@ func TestConsolidationMarksOnlyPendingPodsPipelined(t *testing.T) {
 	}
 
 	session := test_utils.BuildSession(fixture, gomock.NewController(t))
+	scheduled := v1.PodCondition{Type: v1.PodScheduled, Status: v1.ConditionTrue}
+	for _, job := range session.ClusterInfo.PodGroupInfos {
+		for _, task := range job.GetAllPodsMap() {
+			if task.Status == pod_status.Running {
+				task.Pod.Status.Conditions = []v1.PodCondition{scheduled}
+			}
+		}
+	}
 
 	statusUpdater := status_updater.New(
 		fake.NewSimpleClientset(), kaifake.NewSimpleClientset(), record.NewFakeRecorder(100), 1, false, "")
@@ -82,10 +90,8 @@ func TestConsolidationMarksOnlyPendingPodsPipelined(t *testing.T) {
 	require.Len(t, bound, 1, "consolidation should pipeline the relocated running victim")
 
 	assert.Equal(t, status_updater.PodReasonPipelined, podScheduledReason(pending[0]))
-	for _, condition := range bound[0].Status.Conditions {
-		assert.NotEqual(t, v1.PodScheduled, condition.Type,
-			"relocated victim %s must keep its PodScheduled condition", bound[0].Name)
-	}
+	assert.Equal(t, []v1.PodCondition{scheduled}, bound[0].Status.Conditions,
+		"relocated victim %s must keep its PodScheduled condition", bound[0].Name)
 }
 
 func podScheduledReason(pod *v1.Pod) string {
