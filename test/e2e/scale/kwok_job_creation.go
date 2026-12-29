@@ -6,6 +6,7 @@ package scale
 import (
 	"context"
 	"maps"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	v1 "k8s.io/api/core/v1"
@@ -37,6 +38,9 @@ func createDistributedJobForKwok(
 ) (*rd.JobResult, error) {
 	return rd.CreateDistributedBatchJob(ctx, testCtx.ControllerClient, jobQueue,
 		rd.DistributedBatchJobOptions{
+			// After a full cluster fill, the Job controller can take over a minute
+			// to create the first pod. The podgrouper cannot start before then.
+			WaitTimeout:        5 * time.Minute,
 			Parallelism:        ptr.To(int32(numberOfTasks)),
 			Resources:          resourcesPerPod,
 			ExtraLabels:        extraLabels,
