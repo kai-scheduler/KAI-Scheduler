@@ -41,6 +41,11 @@ func PlaceTaskOnRecordedDevices(ssn *framework.Session, stmt *framework.Statemen
 	return success
 }
 
+// PlaceTaskOnNode places the task on the node and picks its devices, like an ordinary allocation.
+func PlaceTaskOnNode(ssn *framework.Session, stmt *framework.Statement, task *pod_info.PodInfo, node *node_info.NodeInfo) bool {
+	return allocateTask(ssn, stmt, []*node_info.NodeInfo{node}, task, false)
+}
+
 func placeOnRecordedDevices(ssn *framework.Session, stmt *framework.Statement, task *pod_info.PodInfo,
 	node *node_info.NodeInfo, mustPipeline bool) bool {
 	if len(task.FractionalGpuGroups) == 0 {

@@ -115,18 +115,11 @@ func restoreJob(ssn *framework.Session, saved *savedJob) {
 
 	var placed []placedPod
 	for _, pod := range saved.pods {
-		checkpoint := stmt.Checkpoint()
 		original := takeRecord(pod.task)
-		applyRequest(pod.task, pod.request)
-		if common.PlaceTaskOnRecordedDevices(ssn, stmt, job, pod.task, ssn.ClusterInfo.Nodes[pod.request.Spec.SelectedNode]) {
+		if placeSavedPod(ssn, stmt, job, pod, original) {
 			placed = append(placed, placedPod{task: pod.task, original: original})
 			continue
 		}
-		if err := stmt.Rollback(checkpoint); err != nil {
-			log.InfraLogger.Errorf("Failed to roll back the saved placement of task <%s/%s>: %v",
-				pod.task.Namespace, pod.task.Name, err)
-		}
-		original.restore(pod.task)
 		drop(ssn, pod.task, "it does not fit anymore")
 	}
 	if len(placed) == 0 {
@@ -158,6 +151,37 @@ func restoreJob(ssn *framework.Session, saved *savedJob) {
 	if startsNow {
 		common.RecordJobStart(ssn, job)
 	}
+}
+
+// placeSavedPod places the pod on its saved node, on its saved devices if they still fit. Other pods may have taken
+// them, while the node still has room on other devices.
+func placeSavedPod(ssn *framework.Session, stmt *framework.Statement, job *podgroup_info.PodGroupInfo,
+	pod savedPod, original taskRecord) bool {
+	node := ssn.ClusterInfo.Nodes[pod.request.Spec.SelectedNode]
+	attempt := func(place func() bool) bool {
+		checkpoint := stmt.Checkpoint()
+		if place() {
+			return true
+		}
+		if err := stmt.Rollback(checkpoint); err != nil {
+			log.InfraLogger.Errorf("Failed to roll back the saved placement of task <%s/%s>: %v",
+				pod.task.Namespace, pod.task.Name, err)
+		}
+		original.restore(pod.task)
+		return false
+	}
+
+	applyRequest(pod.task, pod.request)
+	if attempt(func() bool { return common.PlaceTaskOnRecordedDevices(ssn, stmt, job, pod.task, node) }) {
+		return true
+	}
+	return hasRecordedDevices(pod.request) &&
+		attempt(func() bool { return common.PlaceTaskOnNode(ssn, stmt, pod.task, node) })
+}
+
+func hasRecordedDevices(request *schedulingv1alpha2.PipelineRequest) bool {
+	return len(request.Spec.SelectedFractionalGpuGroups) > 0 || len(request.Spec.ResourceClaimAllocations) > 0 ||
+		request.Spec.ExtendedResourceClaimAllocation != nil
 }
 
 func brokenGroupReason(ssn *framework.Session, job *podgroup_info.PodGroupInfo) string {
