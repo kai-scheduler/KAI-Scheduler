@@ -53,7 +53,7 @@ This option is disabled by default.
 | proportion | 1800 | Fair-share quota allocation |
 | priority | 1700 | Job priority scoring |
 | nodeavailability | 1600 | Node availability filtering |
-| resourcetype | 1500 | Resource type matching |
+| [resourcetype](../plugins/resourcetype.md) | 1500 | Resource type matching |
 | podaffinity | 1400 | Pod affinity/anti-affinity |
 | elastic | 1300 | Elastic job support |
 | kubeflow | 1200 | Kubeflow job support |
