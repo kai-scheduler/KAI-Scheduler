@@ -29,6 +29,7 @@ RegisterPluginBuilder("my-plugin", func(args PluginArguments) Plugin {
 ### 1. Session Lifecycle Hooks
 
 - **OnSessionOpen**: Called when a scheduling session starts
+- **AfterSessionOpen**: During `OnSessionOpen`, use `ssn.AfterSessionOpen(fn)` to defer work that depends on callbacks registered by later plugins. The framework runs these functions once in registration order after all tiers open, before the first action. Register task comparators with `AddTaskOrderFn` during `OnSessionOpen`. Keep their ordering stable for the session so deferred work and actions see the same order.
 - **OnSessionClose**: Called when a scheduling session ends
 
 OnSessionOpen is used to initiate state and register to callback functions. OnSessionClose can be used for cleanup or metrics reporting.

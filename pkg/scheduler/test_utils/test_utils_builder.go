@@ -108,6 +108,8 @@ func CreateFakeSession(schedulerConfig *TestSessionConfig,
 		numa.New(framework.PluginArguments{}).OnSessionOpen(&ssn)
 	}
 
+	ssn.RunAfterSessionOpen()
+
 	// Some plugins are using informers wrappers (such as the DRA manager) which require a moment to sync
 	// without this some tests might have flaky results.
 	time.Sleep(time.Millisecond)

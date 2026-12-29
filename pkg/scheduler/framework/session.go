@@ -106,6 +106,8 @@ type Session struct {
 	PreJobAllocationFns                   []api.PreJobAllocationFn
 	ScenarioGeneratorRegistrations        []ScenarioGeneratorRegistration
 
+	afterSessionOpen []func()
+
 	Config  *conf.SchedulerConfiguration
 	plugins map[string]Plugin
 	// pluginsInOrder records the order plugins were opened in, so they can be closed in reverse.
