@@ -27,10 +27,47 @@ jobs:
           persist-credentials: false
 
       - name: Test release selection
-        run: python3 -m unittest discover -s hack -p 'weekly_patch_release_test.py' -v
+        run: |
+          python3 -m unittest discover -s hack -p 'update_support_matrix_test.py' -v
+          python3 -m unittest discover -s hack -p 'weekly_patch_release_test.py' -v
+
+      - name: Expire LTS lines before selecting patch branches
+        id: expire
+        run: |
+          python3 hack/update_support_matrix.py expire-lts "$(date -u +%F)"
+          if ! git diff --quiet -- SUPPORT.md; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Dispatch changelog preparation for changed branches
         env:
           GH_TOKEN: ${{ secrets.KAIBOT_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: python3 hack/weekly_patch_release.py
+
+      - name: Propose expired LTS rows for review
+        if: >-
+          !cancelled() && steps.expire.outputs.changed == 'true' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          GH_TOKEN: ${{ secrets.KAIBOT_TOKEN }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          # Keep this separate from release/prepare-* PRs, which trigger publishing.
+          pending=$(gh pr list --base "$BASE" --state open --limit 1000 \
+            --json headRefName,isCrossRepository,url \
+            --jq '.[] | select(.isCrossRepository == false and (.headRefName | startswith("docs/expire-lts-"))) | .url')
+          if [[ -n "$pending" ]]; then
+            echo "Support matrix PR already open: $pending"
+            exit 0
+          fi
+          branch="docs/expire-lts-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git config user.name "kai-release-bot"
+          git config user.email "action@github.com"
+          git switch -c "$branch"
+          git commit -s -m "docs(release): mark expired LTS lines as end of life" -- SUPPORT.md
+          git -c 'credential.helper=!gh auth git-credential' push origin "$branch"
+          gh pr create --base "$BASE" --head "$branch" --label skip-changelog \
+            --title "docs(release): mark expired LTS lines as end of life" \
+            --body "These LTS lines reached their first release anniversary. Review the dates in CHANGELOG.md before merging."
