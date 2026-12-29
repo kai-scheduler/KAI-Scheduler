@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/uuid"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/safe_to_disrupt"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
@@ -232,7 +233,11 @@ func generateTasks(
 			vectorMap.AddResourceList(container.Resources.Requests)
 		}
 
-		taskInfo := pod_info.NewTaskInfo(podOfTask, vectorMap, pod_info.TaskInfoOptions{DraPodClaims: draPodClaims})
+		options := pod_info.TaskInfoOptions{DraPodClaims: draPodClaims}
+		if task.BindRequest != nil {
+			options.BindRequest = bindrequest_info.NewBindRequestInfo(task.BindRequest.DeepCopy())
+		}
+		taskInfo := pod_info.NewTaskInfo(podOfTask, vectorMap, options)
 		taskInfo.Status = task.State
 		taskInfo.SetGPUGroupIDs(gpuGroups)
 		taskInfo.SubGroupName = task.SubGroupName

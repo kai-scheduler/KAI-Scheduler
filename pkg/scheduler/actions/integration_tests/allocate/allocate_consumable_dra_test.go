@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
-	v1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
@@ -29,6 +28,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
 
 func TestAllocateDRAConsumableCapacityWithAllocatedClaim(t *testing.T) {
@@ -121,39 +121,54 @@ func testAllocateDRAConsumableCapacity(t *testing.T, explicitGate, rollback bool
 	}
 
 	holderShareID := holder.ClaimStatus.Allocation.Devices.Results[0].ShareID
-	var pendingAllocation *resourceapi.ResourceClaimStatus
 	if rollback {
-		pendingAllocation = holder.ClaimStatus.DeepCopy()
+		holderTask := metadata.Jobs[0].Tasks[0]
+		holderTask.State = pod_status.Binding
+		holderTask.BindRequest = &schedulingv1alpha2.BindRequest{
+			Spec: schedulingv1alpha2.BindRequestSpec{
+				SelectedNode: "node0",
+				ResourceClaimAllocations: []schedulingv1alpha2.ResourceClaimAllocation{{
+					Name:       "holder-claim",
+					Allocation: holder.ClaimStatus.Allocation.DeepCopy(),
+				}},
+			},
+		}
+		// The binder has not persisted the allocation yet. Session opening must
+		// restore it from the BindRequest through the real plugin lifecycle.
 		holder.ClaimStatus = nil
 	}
 	ssn := test_utils.BuildSession(metadata, gomock.NewController(t))
 	if rollback {
 		tracker := ssn.InternalK8sPlugins().SessionDRAManager.ResourceClaims()
-		cached, err := tracker.Get("test", "holder-claim")
-		require.NoError(t, err)
-		inFlight := cached.DeepCopy()
-		inFlight.Status = *pendingAllocation
-		// OnSessionOpen restores an outstanding BindRequest's allocation in flight
-		// while its ResourceClaim is still unallocated in the session snapshot.
-		require.NoError(t, tracker.SignalClaimPendingAllocation(inFlight.UID, inFlight))
+		device := structured.MakeDeviceID(deviceClass, "node0", "shared-0")
+		assertCapacity := func(stage string, allocated bool) {
+			t.Helper()
+			state, err := tracker.GatherAllocatedState()
+			require.NoError(t, err)
+			assert.Empty(t, state.AllocatedDevices, stage)
+			if !allocated {
+				assert.Empty(t, state.AllocatedSharedDeviceIDs, stage)
+				assert.Empty(t, state.AggregatedCapacity[device], stage)
+				return
+			}
+			assert.Len(t, state.AllocatedSharedDeviceIDs, 1, stage)
+			consumed := state.AggregatedCapacity[device]["memory"]
+			if assert.NotNil(t, consumed, stage) {
+				assert.Equal(t, "4Gi", consumed.String(), stage)
+			}
+		}
 		holderJob := ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("test", "holder")]
 		holderTask := holderJob.GetAllPodsMap()[common_info.PodID("holder-0")]
-		holderTask.Pod.Status.Phase = v1.PodPending
-		require.NoError(t, holderJob.UpdateTaskStatus(holderTask, pod_status.Binding))
-		holderTask.ResourceClaimInfo["holder-claim"].Allocation = pendingAllocation.Allocation.DeepCopy()
+		require.NotNil(t, holderTask.BindRequest)
+		require.Equal(t, pod_status.Binding, holderTask.Status)
+		assertCapacity("pending BindRequest restored at session opening", true)
 
 		stmt := ssn.Statement()
 		checkpoint := stmt.Checkpoint()
 		require.NoError(t, stmt.Evict(holderTask, "speculative reclaim", eviction_info.EvictionMetadata{}))
+		assertCapacity("speculative eviction releases the allocation", false)
 		require.NoError(t, stmt.Rollback(checkpoint))
-
-		state, err := tracker.GatherAllocatedState()
-		require.NoError(t, err)
-		require.Len(t, state.AllocatedSharedDeviceIDs, 1)
-		device := structured.MakeDeviceID(deviceClass, "node0", "shared-0")
-		consumed := state.AggregatedCapacity[device]["memory"]
-		require.NotNil(t, consumed)
-		assert.Equal(t, "4Gi", consumed.String(), "rollback must count the cached and in-flight copies of a share only once")
+		assertCapacity("rollback restores the allocation exactly once", true)
 	}
 
 	allocateaction.New().Execute(ssn)
