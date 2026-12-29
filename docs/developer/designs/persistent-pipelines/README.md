@@ -39,14 +39,13 @@ type PipelineRequestSpec struct {
 	SelectedFractionalGpuGroups     []FractionalGpuGroup
 	ResourceClaimAllocations        []ResourceClaimAllocation
 	ExtendedResourceClaimAllocation *ExtendedResourceClaimAllocation
-	PredictedNUMAZones              []NUMAZonePlacement
-	PredictedNUMAMemoryGroups       []NUMAMemoryGroupPlacement
 }
 ```
 
 Like a `BindRequest`, it is owned by the pod, so it is removed when the pod
 is deleted. It also gets the same node pool labels, so that each scheduler
-shard reads only its own requests.
+shard reads only its own requests. NUMA zones are not recorded, because
+they are predicted again every cycle.
 
 A new `restore` step reapplies saved placements at the start of every
 cycle, before any configured action, so that every action accounts for
@@ -73,16 +72,22 @@ because it must always run first.
 
 ### Restore
 
-For each `PodGroup` with saved placements:
+For each `PodGroup` with saved placements, by priority and then by oldest
+request, so that the first ones keep the room if it shrank:
 
 1. **Validate.** Ignore requests whose pod (matched by UID) no longer
-   exists. Delete requests whose node is gone or whose pod already has a
-   `BindRequest`. Then run the same checks as `allocate` on each recorded
-   placement, and delete requests that would not fit even after terminating
-   pods leave. If the group's bound pods and remaining saved pods cannot
-   meet the gang requirements together, delete its other requests too, so
-   that `allocate` can place those pods together. Bound pods are not
-   affected.
+   exists. Delete requests whose node is gone or whose pod is no longer
+   pending. Then check each recorded placement, and delete requests that
+   would not fit even after terminating pods leave:
+   - The pod must pass the same pod, node and queue checks as in `allocate`.
+   - The recorded devices must still exist, and be free or held by
+     terminating pods. A pod waits for its recorded devices, even if others
+     on the node are free.
+
+   If the group's bound pods and remaining saved pods cannot meet the gang
+   and required topology constraints together, delete its other requests
+   too, so that `allocate` can place those pods together. Bound pods are
+   not affected.
 2. **Bind or wait.** If the pods that can start now meet the gang
    requirements, bind them and delete their requests. Pipeline all other
    pods on their recorded placement. This repeats every cycle until they
@@ -92,7 +97,9 @@ For each `PodGroup` with saved placements:
 
 - Preemption, reclaim and consolidation can evict a saved pipeline, under
   their usual rules.
-- Evicting a pipeline deletes its request, and the pod stays pending.
+- Evicting a pipeline deletes its request, and the pod stays pending. It
+  is not reported as an eviction. If the request cannot be deleted, the
+  eviction fails.
 
 ## Alternatives
 
