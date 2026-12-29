@@ -38,7 +38,9 @@ type SessionClaimTracker struct {
 	claimDevices map[holderKey][]structured.DeviceID
 	// shared are the devices that had more than one holder: the only ones the upstream set can drop.
 	shared sets.Set[structured.DeviceID]
-
+	// generation is bumped by every mutating call, even a failed one, so callers can reuse what
+	// they derived from an unchanged state.
+	generation uint64
 	// inFlight are the claims signalled as pending allocation, by claim UID.
 	inFlight map[types.UID]*resourceapi.ResourceClaim
 	// consumableCapacity is set when the session allocator has ConsumableCapacity on. The
@@ -73,11 +75,19 @@ func newSessionDRAManager(manager ksf.SharedDRAManager) ksf.SharedDRAManager {
 	return &sessionDRAManager{SharedDRAManager: manager, claims: tracker}
 }
 
+// Generation identifies the tracker's allocated state: equal values mean the state is unchanged.
+func (t *SessionClaimTracker) Generation() uint64 {
+	return t.generation
+}
+
 // SetConsumableCapacity tells the manager's claim tracker whether the session allocator has
 // ConsumableCapacity on, so the allocated state it gathers matches what the allocator expects.
 func SetConsumableCapacity(manager ksf.SharedDRAManager, enabled bool) {
 	if m, ok := manager.(*sessionDRAManager); ok {
-		m.claims.consumableCapacity = enabled
+		if m.claims.consumableCapacity != enabled {
+			m.claims.consumableCapacity = enabled
+			m.claims.generation++
+		}
 	}
 }
 
@@ -160,6 +170,7 @@ func (t *SessionClaimTracker) insertHeldSharedDevices(devices sets.Set[structure
 }
 
 func (t *SessionClaimTracker) AssumeClaimAfterAPICall(claim *resourceapi.ResourceClaim) error {
+	t.generation++
 	if err := t.ResourceClaimTracker.AssumeClaimAfterAPICall(claim); err != nil {
 		return err
 	}
@@ -168,6 +179,7 @@ func (t *SessionClaimTracker) AssumeClaimAfterAPICall(claim *resourceapi.Resourc
 }
 
 func (t *SessionClaimTracker) AssumedClaimRestore(namespace, claimName string) {
+	t.generation++
 	t.ResourceClaimTracker.AssumedClaimRestore(namespace, claimName)
 	claim, err := t.Get(namespace, claimName)
 	if err != nil {
@@ -179,6 +191,7 @@ func (t *SessionClaimTracker) AssumedClaimRestore(namespace, claimName string) {
 func (t *SessionClaimTracker) SignalClaimPendingAllocation(
 	claimUID types.UID, allocatedClaim *resourceapi.ResourceClaim,
 ) error {
+	t.generation++
 	if err := t.ResourceClaimTracker.SignalClaimPendingAllocation(claimUID, allocatedClaim); err != nil {
 		return err
 	}
@@ -188,6 +201,7 @@ func (t *SessionClaimTracker) SignalClaimPendingAllocation(
 }
 
 func (t *SessionClaimTracker) RemoveClaimPendingAllocation(claimUID types.UID) bool {
+	t.generation++
 	deleted := t.ResourceClaimTracker.RemoveClaimPendingAllocation(claimUID)
 	delete(t.inFlight, claimUID)
 	t.indexClaim(inFlightKey(claimUID), nil)
