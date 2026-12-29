@@ -26,6 +26,7 @@ import (
 
 	"golang.org/x/exp/maps"
 	"golang.org/x/exp/slices"
+	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
@@ -99,6 +100,7 @@ type PodGroupInfo struct {
 	PodStatusIndex                          map[pod_status.PodStatus]pod_info.PodsMap
 	activeAllocatedCount                    *int
 	aliveTasksRequestedGPUs                 *float64
+	hasRunningPod                           *bool
 }
 
 func NewPodGroupInfo(uid common_info.PodGroupID, tasks ...*pod_info.PodInfo) *PodGroupInfo {
@@ -130,6 +132,7 @@ func NewPodGroupInfoWithVectorMap(uid common_info.PodGroupID, vectorMap *resourc
 		LastStartTimestamp:    nil,
 		LastEvictionTimestamp: nil,
 		activeAllocatedCount:  ptr.To(0),
+		hasRunningPod:         ptr.To(false),
 	}
 
 	for _, task := range tasks {
@@ -338,6 +341,9 @@ func (pgi *PodGroupInfo) addTaskIndex(ti *pod_info.PodInfo) {
 	if pod_status.IsActiveAllocatedStatus(ti.Status) {
 		pgi.activeAllocatedCount = ptr.To(*pgi.activeAllocatedCount + 1)
 	}
+	if isRunningPhase(ti) {
+		pgi.hasRunningPod = ptr.To(true)
+	}
 
 	pgi.invalidateTasksCache()
 }
@@ -411,6 +417,24 @@ func (pgi *PodGroupInfo) GetActiveAllocatedTasksCount() int {
 		pgi.activeAllocatedCount = ptr.To(taskCount)
 	}
 	return *pgi.activeAllocatedCount
+}
+
+// HasRunningPod uses the pod phase, since reclaim marks victims Releasing while it tries out evictions.
+func (pgi *PodGroupInfo) HasRunningPod() bool {
+	if pgi.hasRunningPod == nil {
+		pgi.hasRunningPod = ptr.To(false)
+		for _, task := range pgi.GetAllPodsMap() {
+			if isRunningPhase(task) {
+				pgi.hasRunningPod = ptr.To(true)
+				break
+			}
+		}
+	}
+	return *pgi.hasRunningPod
+}
+
+func isRunningPhase(task *pod_info.PodInfo) bool {
+	return task.Pod != nil && task.Pod.Status.Phase == v1.PodRunning
 }
 
 func (pgi *PodGroupInfo) GetActivelyRunningTasksCount() int32 {
@@ -617,9 +641,13 @@ func (pgi *PodGroupInfo) CloneWithTasks(tasks []*pod_info.PodInfo) *PodGroupInfo
 		PodStatusIndex:       map[pod_status.PodStatus]pod_info.PodsMap{},
 		InvalidSubGroupTasks: pod_info.PodsMap{},
 		activeAllocatedCount: ptr.To(0),
+		hasRunningPod:        ptr.To(false),
 	}
 
 	pgi.CreationTimestamp.DeepCopyInto(&info.CreationTimestamp)
+	if pgi.LastStartTimestamp != nil {
+		info.LastStartTimestamp = ptr.To(*pgi.LastStartTimestamp)
+	}
 
 	info.RootSubGroupSet = pgi.RootSubGroupSet.Clone()
 	info.PodSets = info.RootSubGroupSet.GetDescendantPodSets()
