@@ -54,7 +54,7 @@ This option is disabled by default.
 | priority | 1700 | Job priority scoring |
 | nodeavailability | 1600 | Node availability filtering |
 | resourcetype | 1500 | Resource type matching |
-| podaffinity | 1400 | Pod affinity/anti-affinity |
+| [podaffinity](../plugins/podaffinity.md) | 1400 | Preferred pod affinity/anti-affinity scoring |
 | elastic | 1300 | Elastic job support |
 | kubeflow | 1200 | Kubeflow job support |
 | ray | 1100 | Ray job support |
@@ -65,6 +65,8 @@ This option is disabled by default.
 | minruntime | 600 | Minimum runtime protection |
 | topology | 500 | Topology-aware placement |
 | snapshot | 400 | Cluster state snapshot |
+| [sg-nodelocalgreedy](../plugins/nodelocalgreedy.md) | 360 | Scenario generator for reclaim, preempt and consolidation: victims from one node at a time |
+| [sg-multinodegang](../plugins/multinodegang.md) | 350 | Scenario generator for reclaim, preempt and consolidation: victim sets that span several nodes |
 | gpupack / gpuspread | 300 | GPU device packing or spreading (based on `placementStrategy.gpu`) |
 | nodeplacement | 200 | Node-level placement strategy |
 | gpusharingorder | 100 | GPU sharing order (binpack only) |
