@@ -10,7 +10,7 @@ Starting with **v0.12**, we adopt the following release cadence:
 * **LTS Versions (Even numbers, e.g., v0.12):** Long Term Support versions.
 
 ### Support Duration
-**LTS Versions** are supported publicly for **1 Year** from their release date. During this window, they receive:
+**LTS Versions** receive 12 months of support starting with the release month. During this window, they receive:
 * Security Patches (CVEs)
 * Critical Bug Fixes
 
@@ -42,16 +42,14 @@ Versions marked **Active** or **Maintenance** receive patches.
 Every Thursday at 09:00 Europe/Berlin (CET/CEST), `release-weekly.yaml` reads this
 Support Matrix and checks the `vX.Y` branch for each **Active** or **Maintenance**
 version. Before selecting branches, the workflow marks LTS lines **End of Life**
-on or after the first anniversary of their `vX.Y.0` date in `CHANGELOG.md`.
-It skips those branches immediately and opens a PR to record the change in
-`SUPPORT.md`. Merging that PR does not publish a release.
+starting in the listed **End of Support** month. It skips those branches
+immediately and opens a PR to update this table.
 
 Preparing a stable `vX.Y.0` release from `main` updates this matrix in the
 changelog PR. It adds the new line as **Active**, moves the previous **Active** LTS line to **Maintenance**,
 or marks the previous **Active** standard line **End of Life**. Review the
-transition and confirm the release branch exists before merging. The same
-anniversary check runs in this PR. Kubernetes compatibility is maintained
-separately.
+transition and confirm the release branch exists before merging. New releases
+also apply the LTS expiration check. Kubernetes compatibility is maintained separately.
 
 If a branch has commits since its highest reachable stable `vX.Y.Z` tag and no open
 `release/prepare-*` PR, the workflow dispatches `release-prepare.yaml` on that branch
