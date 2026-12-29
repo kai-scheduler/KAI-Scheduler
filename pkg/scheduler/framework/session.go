@@ -103,6 +103,7 @@ type Session struct {
 	PredicateFns                          []api.PredicateFn
 	BindRequestMutateFns                  []api.BindRequestMutateFn
 	NumaPlacementFn                       api.NumaPlacementFn
+	RecordedDevicesFitFns                 []api.PredicateFn
 	PreJobAllocationFns                   []api.PreJobAllocationFn
 	ScenarioGeneratorRegistrations        []ScenarioGeneratorRegistration
 
@@ -167,10 +168,12 @@ func (ssn *Session) Evict(pod *pod_info.PodInfo, message string, evictionMetadat
 	}
 	previousStatus := pod.Status
 	// A pipelined pod only holds a placement and never ran, so there is no pod to delete.
-	if previousStatus != pod_status.Pipelined {
-		if err := ssn.Cache.Evict(pod.Pod, podGroup, evictionMetadata, message); err != nil {
+	if previousStatus == pod_status.Pipelined {
+		if err := ssn.DeletePipelineRequest(pod.UID); err != nil {
 			return err
 		}
+	} else if err := ssn.Cache.Evict(pod.Pod, podGroup, evictionMetadata, message); err != nil {
+		return err
 	}
 	if err := ssn.updatePodOnSession(pod, pod_status.Releasing); err != nil {
 		return err
@@ -498,6 +501,7 @@ func (ssn *Session) clear() {
 	ssn.IsTaskAllocationOnNodeOverCapacityFns = nil
 	ssn.SubsetNodesFns = nil
 	ssn.PrePredicateFns = nil
+	ssn.RecordedDevicesFitFns = nil
 	ssn.VictimInvariantPrePredicateFns = nil
 	ssn.PredicateFns = nil
 	ssn.BindRequestMutateFns = nil
