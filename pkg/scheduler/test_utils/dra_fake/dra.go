@@ -18,6 +18,8 @@ type TestDRAObjects struct {
 	DeviceClasses  []string
 	ResourceSlices []*TestResourceSlice
 	ResourceClaims []*TestResourceClaim
+	// ExtendedResources maps an extended resource to the device class that provides it.
+	ExtendedResources map[v1.ResourceName]string
 }
 
 type TestResourceSlice struct {
@@ -106,6 +108,8 @@ type TestResourceClaim struct {
 	Finalizers []string
 	// OwnerPodName makes the claim one generated for that pod, whose fake UID is its name.
 	OwnerPodName string
+	// ForExtendedResource marks the claim as the implicit one of its owner's extended resources.
+	ForExtendedResource bool
 }
 
 func RandomReservedForReferences(numReferences int) []resourceapi.ResourceClaimConsumerReference {

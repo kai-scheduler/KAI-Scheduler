@@ -4,6 +4,7 @@
 package persistent_pipelines
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -130,7 +131,7 @@ func TestPodWithSeveralSharedGPUs(t *testing.T) {
 	require.Contains(t, c.task("requester-0").GPUGroups, "gpu-a")
 }
 
-func draCluster(t *testing.T, devices int, jobs ...*jobs_fake.TestJobBasic) *cluster {
+func draCluster(t testing.TB, devices int, jobs ...*jobs_fake.TestJobBasic) *cluster {
 	featuregates.SetDynamicResourcesEnabledForTest(true)
 	t.Cleanup(func() { featuregates.SetDynamicResourcesEnabledForTest(false) })
 	topology := test_utils.TestTopologyBasic{
@@ -230,6 +231,40 @@ func TestDRAClaimWhoseDeviceIsLost(t *testing.T) {
 	c.finish("neighbor-0")
 	c.cycle()
 	c.expect("bound", states{"requester-0": "running@node0"})
+}
+
+// GPUs requested as nvidia.com/gpu, on a node that only offers them through DRA.
+func TestExtendedResourcesWaitForTheirDevices(t *testing.T) {
+	victim, neighbor := job("victim", "a", low, 1, "node0"), job("neighbor", "a", high, 1, "node0")
+	requester := job("requester", "a", high, 1, "")
+	c := draCluster(t, 2, victim, neighbor, requester)
+	c.topology.ExtendedResources = map[v1.ResourceName]string{"nvidia.com/gpu": "nvidia.com/gpu"}
+	for i, name := range []string{"victim", "neighbor"} {
+		claim := dra_fake.NewTestResourceClaim(name+"-claim", "", "a").GeneratedFor(name+"-0").
+			WithAllocation("node0", strconv.Itoa(i), name+"-0")
+		claim.ForExtendedResource = true
+		c.topology.ResourceClaims = append(c.topology.ResourceClaims, claim)
+	}
+	savedDevice := func() string {
+		extended := c.requests["requester-0"].Spec.ExtendedResourceClaimAllocation
+		require.NotNil(t, extended)
+		return extended.Allocation.Devices.Results[0].Device
+	}
+	for range 3 {
+		c.cycle()
+	}
+	c.expect("waiting", states{"requester-0": "saved@node0", "victim-0": "terminating@node0"})
+	require.Equal(t, "0", savedDevice())
+	require.Equal(t, 1, c.saves)
+
+	c.finish("victim-0")
+	c.topology.Jobs = append(c.topology.Jobs, job("other", "a", low, 1, ""))
+	c.cycle()
+	c.expect("bound", states{"requester-0": "running@node0", "other-0": "pending"})
+	require.Equal(t, 1, c.evictions)
+	claim := c.topology.ResourceClaims[len(c.topology.ResourceClaims)-1]
+	require.Equal(t, "requester-0", claim.OwnerPodName)
+	require.Equal(t, "0", claim.ClaimStatus.Allocation.Devices.Results[0].Device)
 }
 
 func TestNUMAZonesArePredictedAgain(t *testing.T) {

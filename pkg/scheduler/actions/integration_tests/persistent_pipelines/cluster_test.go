@@ -6,6 +6,7 @@ package persistent_pipelines
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -13,6 +14,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/allocate"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/consolidation"
@@ -29,6 +31,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/constants"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/dra_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -52,6 +55,7 @@ type cluster struct {
 	saveErr       error
 	deleteErr     error
 	beforeActions func(ssn *framework.Session)
+	beforeSession func()
 
 	// Counters of scheduler writes over all cycles.
 	evictions, saves, pipelineEvents int
@@ -115,6 +119,12 @@ func (r *cacheRecorder) Bind(task *pod_info.PodInfo, node string, _ map[string]s
 			ReservedFor: []resourceapi.ResourceClaimConsumerReference{{Resource: "pods", Name: task.Name, UID: task.Pod.UID}},
 		})
 	}
+	if extended := task.ExtendedResourceClaimAllocation(); extended != nil {
+		claim := dra_fake.NewTestResourceClaim(task.Name+"-extended", task.Namespace, "").GeneratedFor(task.Name)
+		claim.ForExtendedResource = true
+		claim.ClaimStatus = &resourceapi.ResourceClaimStatus{Allocation: extended.Allocation.DeepCopy()}
+		r.cluster.topology.ResourceClaims = append(r.cluster.topology.ResourceClaims, claim)
+	}
 	return nil
 }
 
@@ -150,11 +160,21 @@ func (r *cacheRecorder) DeletePipelineRequest(request *schedulingv1alpha2.Pipeli
 	return nil
 }
 
+func (c *cluster) saveOn(uid, node string) {
+	c.requests[common_info.PodID(uid)] = &schedulingv1alpha2.PipelineRequest{
+		ObjectMeta: metav1.ObjectMeta{Name: uid},
+		Spec:       schedulingv1alpha2.PipelineRequestSpec{PodName: uid, PodUID: types.UID(uid), SelectedNode: node},
+	}
+}
+
 func (c *cluster) openSession() *framework.Session {
 	for _, j := range c.topology.Jobs {
 		if minAvailable, found := c.minAvailable[j.Name]; found {
 			j.RootSubGroupSet = jobs_fake.DefaultSubGroup(minAvailable)
 		}
+	}
+	if c.beforeSession != nil {
+		c.beforeSession()
 	}
 	ssn := test_utils.BuildSession(c.topology, c.controller)
 	ssn.Cache = &cacheRecorder{Cache: ssn.Cache, cluster: c}
@@ -189,6 +209,9 @@ func (c *cluster) finish(uids ...common_info.PodID) {
 		for _, name := range task.ResourceClaimTemplates {
 			c.setClaim(name, nil)
 		}
+		c.topology.ResourceClaims = slices.DeleteFunc(c.topology.ResourceClaims, func(claim *dra_fake.TestResourceClaim) bool {
+			return claim.ForExtendedResource && claim.OwnerPodName == string(uid)
+		})
 	}
 	var jobs []*jobs_fake.TestJobBasic
 	for _, j := range c.topology.Jobs {
