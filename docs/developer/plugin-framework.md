@@ -31,7 +31,7 @@ RegisterPluginBuilder("my-plugin", func(args PluginArguments) Plugin {
 - **OnSessionOpen**: Initialize state and register callbacks, in configured plugin order.
 - **AfterSessionOpen** (optional): Run after all plugins have initialized and the session configuration has been validated, before scheduling actions.
 - **BeforeSessionClose** (optional): Run after scheduling actions, before any plugin starts cleanup.
-- **OnSessionClose**: Clean up state or report metrics, in reverse configured plugin order.
+- **OnSessionClose**: Clean up state or report metrics, in reverse configured plugin order. Runs after the job statuses are recorded, which can call the predicates again, so changes to jobs or pods belong in `BeforeSessionClose`.
 
 Plugins opt into the additional phases by implementing `framework.AfterSessionOpenPlugin` or
 `framework.BeforeSessionClosePlugin`. All callbacks and session state must remain usable throughout

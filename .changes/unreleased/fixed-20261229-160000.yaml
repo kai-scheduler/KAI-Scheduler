@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Fix a scheduler crash with the numa plugin and detailed fit errors, and nodes missing from them with nodeassignment.
+custom:
+  Author: "axm0"
+  Issue: "3195"

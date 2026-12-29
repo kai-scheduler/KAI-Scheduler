@@ -63,7 +63,7 @@ type AfterSessionOpenPlugin interface {
 
 // BeforeSessionClosePlugin runs before any plugin begins cleanup.
 // Hooks run in reverse configured plugin order; all plugin callbacks must remain usable until
-// every BeforeSessionClose hook has finished.
+// OnSessionClose, because recording the job statuses in between can run the predicates again.
 type BeforeSessionClosePlugin interface {
 	Plugin
 	BeforeSessionClose(ssn *Session)

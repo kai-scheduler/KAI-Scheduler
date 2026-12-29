@@ -90,8 +90,6 @@ func CloseSession(ssn *Session) {
 		}
 	}
 
-	ssn.closePlugins()
-
 	closeSession(ssn)
 }
 

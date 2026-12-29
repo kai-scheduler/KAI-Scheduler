@@ -11,6 +11,8 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
 )
@@ -48,9 +50,14 @@ func TestSessionLifecycleHooks(t *testing.T) {
 		t.Cleanup(func() { delete(pluginBuilders, plugin.Name()) })
 	}
 	schedulerCache := cache.NewMockCache(gomock.NewController(t))
-	schedulerCache.EXPECT().Snapshot().Return(&api.ClusterInfo{}, nil)
+	schedulerCache.EXPECT().Snapshot().Return(&api.ClusterInfo{
+		PodGroupInfos: map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{"job": {Name: "job"}},
+	}, nil)
+	schedulerCache.EXPECT().RecordJobStatusEvent(gomock.Any(), gomock.Any()).Do(func(any, any) {
+		events = append(events, "record-status")
+	})
 	schedulerCache.EXPECT().WaitForWorkers(gomock.Any())
-	config := &conf.SchedulerConfiguration{Tiers: []conf.Tier{
+	config := &conf.SchedulerConfiguration{Actions: "allocate", Tiers: []conf.Tier{
 		{Plugins: []conf.PluginOption{{Name: "first"}, {Name: "legacy"}}},
 		{Plugins: []conf.PluginOption{{Name: "last"}}},
 	}}
@@ -64,6 +71,7 @@ func TestSessionLifecycleHooks(t *testing.T) {
 		"first:after-open", "last:after-open",
 		"actions",
 		"last:before-close", "first:before-close",
+		"record-status",
 		"last:close", "legacy:close", "first:close",
 	}, events)
 	require.Nil(t, ssn.ClusterInfo)
