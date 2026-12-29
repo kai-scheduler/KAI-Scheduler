@@ -138,6 +138,12 @@ func (s *Statement) commitEvict(reclaimee *pod_info.PodInfo, evictOp evictOperat
 			reclaimee.Namespace, reclaimee.Name, reclaimee.Job)
 	}
 
+	if evictOp.previousStatus == pod_status.Pipelined {
+		// The victim only held a placement and never ran, so there is no pod to delete.
+		reclaimee.IsVirtualStatus = false
+		return nil
+	}
+
 	if err := s.ssn.Cache.Evict(reclaimee.Pod, reclaimeePodGroup, evictOp.evictionMetadata, evictOp.message); err != nil {
 		return err
 	}
@@ -612,7 +618,7 @@ func (s *Statement) Commit() error {
 				if err := s.rollbackFailedEviction(i, evictOp); err != nil {
 					return errors.Join(commitErr, err)
 				}
-			} else {
+			} else if evictOp.previousStatus != pod_status.Pipelined {
 				key := evictionEventKey{podGroup: taskInfo.Job, action: evictOp.evictionMetadata.Action}
 				committedEvictions[key] = s.ssn.ClusterInfo.PodGroupInfos[taskInfo.Job]
 			}
