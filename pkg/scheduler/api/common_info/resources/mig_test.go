@@ -43,3 +43,10 @@ func TestExtractGpuAndMemoryFromMigDeviceNameUnknownAttribute(t *testing.T) {
 	_, _, err := ExtractGpuAndMemoryFromMigResourceName(migResourcePrefix + "2g.48gb.foo")
 	assert.NotNil(t, err)
 }
+
+func TestExtractGpuAndMemoryFromMigDeviceNameDoesNotRecompilePattern(t *testing.T) {
+	allocs := testing.AllocsPerRun(100, func() {
+		_, _, _ = ExtractGpuAndMemoryFromMigResourceName(migResourcePrefix + "1g.5gb")
+	})
+	assert.Less(t, allocs, 10.0)
+}
