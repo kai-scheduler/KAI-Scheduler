@@ -34,9 +34,12 @@ Related issues: [#NNNN](https://github.com/kai-scheduler/KAI-Scheduler/issues/NN
   - [API](#api)
   - [Semantics](#semantics)
   - [Component Changes](#component-changes)
-  - [Observability](#observability)
 - [Examples](#examples)
 - [Backward Compatibility and Migration](#backward-compatibility-and-migration)
+- [Production Readiness](#production-readiness)
+  - [Feature Enablement and Rollback](#feature-enablement-and-rollback)
+  - [Scalability](#scalability)
+  - [Observability](#observability)
 - [Alternatives Considered](#alternatives-considered)
 - [Risks and Known Limitations](#risks-and-known-limitations)
 - [Test Plan](#test-plan)
@@ -131,10 +134,6 @@ What changes in each affected component: scheduler (plugins, actions, cache, ses
 For scheduler work, say which extension points or plugin hooks are used and where the logic runs in the session lifecycle.
 -->
 
-### Observability
-
-<!-- Optional. Metrics, events, conditions, and logs a user or operator will use to understand what happened. -->
-
 ## Examples
 
 <!--
@@ -147,9 +146,33 @@ YAML manifests, before/after cluster states, or small tables all work.
 
 <!--
 What happens to existing workloads, queues, and configurations on upgrade and on downgrade.
-Is the feature opt-in, behind a feature gate, or on by default?
 Call out anything that is a breaking change.
 -->
+
+## Production Readiness
+
+<!--
+What an operator needs to run the feature safely at scale.
+Modeled on the upstream Kubernetes KEP production readiness review: https://github.com/kubernetes/enhancements/tree/master/keps/NNNN-kep-template#production-readiness-review-questionnaire
+-->
+
+### Feature Enablement and Rollback
+
+<!--
+Is the feature opt-in, behind a feature gate, or on by default?
+How is it enabled (operator config, Helm value, scheduler flag, per-queue or per-workload field), and what happens when it is disabled again with workloads already using it?
+-->
+
+### Scalability
+
+<!--
+Expected impact on scheduling cycle time, memory, and API server load, and how it grows with nodes, pods, queues, and podgroups.
+Point to benchmark or scale-test results where they exist.
+-->
+
+### Observability
+
+<!-- Metrics, events, conditions, and logs a user or operator will use to understand what happened and whether the feature is healthy. -->
 
 ## Alternatives Considered
 
@@ -161,7 +184,7 @@ Some designs list these as "Design Decisions" with the reasoning for each choice
 
 ## Risks and Known Limitations
 
-<!-- Failure modes, known gaps, performance or scale concerns, and how each is mitigated or why it is accepted. -->
+<!-- Failure modes and known gaps, and how each is mitigated or why it is accepted. -->
 
 ## Test Plan
 
