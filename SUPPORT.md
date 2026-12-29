@@ -41,7 +41,14 @@ The following versions are currently supported.
 
 Every Thursday at 09:00 Europe/Berlin (CET/CEST), `release-weekly.yaml` reads this
 Support Matrix and checks the `vX.Y` branch for each **Active** or **Maintenance**
-version. Keep these statuses current; they are the source of truth for automation.
+version. These statuses are the source of truth for automation.
+
+Preparing a stable `vX.Y.0` release from `main` updates this matrix in the
+changelog PR. It adds the new line as **Active**, moves the previous **Active** LTS line to **Maintenance**,
+or marks the previous **Active** standard line **End of Life**. Review the
+transition and confirm the release branch exists before merging. Kubernetes
+compatibility and the end of maintenance for older LTS lines are maintained
+separately.
 
 If a branch has commits since its highest reachable stable `vX.Y.Z` tag and no open
 `release/prepare-*` PR, the workflow dispatches `release-prepare.yaml` on that branch
