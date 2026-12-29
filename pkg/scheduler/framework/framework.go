@@ -66,12 +66,29 @@ func OpenSession(cache cache.Cache, config *conf.SchedulerConfiguration,
 		return nil, err
 	}
 
+	for _, plugin := range ssn.pluginsInOrder {
+		if hook, ok := plugin.(AfterSessionOpenPlugin); ok {
+			start := time.Now()
+			hook.AfterSessionOpen(ssn)
+			metrics.UpdatePluginDuration(plugin.Name(), metrics.AfterSessionOpen, metrics.Duration(start))
+		}
+	}
+
 	return ssn, nil
 }
 
 func CloseSession(ssn *Session) {
 	closeSessionStart := time.Now()
 	defer metrics.UpdateCloseSessionDuration(closeSessionStart)
+
+	for i := len(ssn.pluginsInOrder) - 1; i >= 0; i-- {
+		plugin := ssn.pluginsInOrder[i]
+		if hook, ok := plugin.(BeforeSessionClosePlugin); ok {
+			start := time.Now()
+			hook.BeforeSessionClose(ssn)
+			metrics.UpdatePluginDuration(plugin.Name(), metrics.BeforeSessionClose, metrics.Duration(start))
+		}
+	}
 
 	ssn.closePlugins()
 

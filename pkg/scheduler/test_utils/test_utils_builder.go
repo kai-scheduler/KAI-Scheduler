@@ -92,6 +92,7 @@ func CreateFakeSession(schedulerConfig *TestSessionConfig,
 		ssn.Cache = GetTestCacheMock(controller, testMetadata.Mocks, getDRAObjects(testMetadata), clusterPodAffinityInfo)
 	}
 
+	var openedPlugins []framework.Plugin
 	if schedulerConfig != nil {
 		if schedulerConfig.Config != nil {
 			ssn.Config = schedulerConfig.Config
@@ -99,13 +100,19 @@ func CreateFakeSession(schedulerConfig *TestSessionConfig,
 		if schedulerConfig.ScenarioSearchBudgets != nil {
 			ssn.Config.ScenarioSearchBudgets = schedulerConfig.ScenarioSearchBudgets
 		}
-		addSessionPlugins(&ssn, schedulerConfig.Plugins, createCacheMockIfNotExists, schedulerConfig.CachePlugins)
+		openedPlugins = addSessionPlugins(&ssn, schedulerConfig.Plugins, createCacheMockIfNotExists, schedulerConfig.CachePlugins)
 	}
 
 	// The numa plugin isn't in the default test config; enable it whenever a node carries a
 	// NumaTopology so NUMA scenarios are driven purely by node/job metadata. Inert otherwise.
 	if anyNodeHasNumaTopology(nodesInfoMap) {
 		numa.New(framework.PluginArguments{}).OnSessionOpen(&ssn)
+	}
+
+	for _, plugin := range openedPlugins {
+		if hook, ok := plugin.(framework.AfterSessionOpenPlugin); ok {
+			hook.AfterSessionOpen(&ssn)
+		}
 	}
 
 	// Some plugins are using informers wrappers (such as the DRA manager) which require a moment to sync
@@ -337,8 +344,9 @@ func mergeQueues(queuesMaps ...map[common_info.QueueID]*queue_info.QueueInfo) ma
 	return mergedQueues
 }
 
-func addSessionPlugins(ssn *framework.Session, tiers []conf.Tier, cacheMockExists bool, cacheMockPlugins map[string]bool) {
+func addSessionPlugins(ssn *framework.Session, tiers []conf.Tier, cacheMockExists bool, cacheMockPlugins map[string]bool) []framework.Plugin {
 	ssn.Config.Tiers = tiers
+	var openedPlugins []framework.Plugin
 
 	for _, tier := range tiers {
 		for _, plugin := range tier.Plugins {
@@ -356,8 +364,10 @@ func addSessionPlugins(ssn *framework.Session, tiers []conf.Tier, cacheMockExist
 
 			pluginObj := pb(plugin.Arguments)
 			pluginObj.OnSessionOpen(ssn)
+			openedPlugins = append(openedPlugins, pluginObj)
 		}
 	}
+	return openedPlugins
 }
 
 func computeMinNodeGPUMemory(nodes map[string]*node_info.NodeInfo) *int64 {

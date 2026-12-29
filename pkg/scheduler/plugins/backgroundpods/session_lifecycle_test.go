@@ -21,6 +21,8 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/backgroundpods"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/numa"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/reflectjoborder"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/api/constants"
@@ -66,6 +68,10 @@ func TestBackgroundPodsWithNuma(t *testing.T) {
 					opened, err := framework.OpenSession(schedulerCache, config, &conf.SchedulerParams{}, t.Name(), http.NewServeMux())
 					require.NoError(t, err)
 					require.Equal(t, pod_status.Releasing, podByName(t, opened, "background-job-0").Status)
+					if topology {
+						require.Equal(t, 4.0, node.NumaTopology.Zones[0].Available.Get(resource_info.GPUIndex),
+							"the background pod's NUMA zone must be available to scheduling actions")
+					}
 					allocate.New().Execute(opened)
 					framework.CloseSession(opened)
 
@@ -80,4 +86,46 @@ func TestBackgroundPodsWithNuma(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestJobOrderReflectsBackgroundEviction(t *testing.T) {
+	jobs := []*jobs_fake.TestJobBasic{
+		backgroundJob("background-job", 3),
+		userJob("running-b", 1, pod_status.Running),
+		pendingUserJob("pending-a", 1, nil),
+		pendingUserJob("pending-b", 1, nil),
+	}
+	for i, queue := range []string{"queue-a", "queue-b", "queue-a", "queue-b"} {
+		jobs[i].QueueName = queue
+	}
+	test_utils.InitTestingInfrastructure()
+	ssn := test_utils.BuildSession(test_utils.TestTopologyBasic{
+		Name: t.Name(), Jobs: jobs,
+		Nodes: map[string]nodes_fake.TestNodeBasic{nodeName: nodeInZone(nodeName)},
+		Queues: []test_utils.TestQueueBasic{
+			{Name: "queue-a", DeservedGPUs: 4, GPUOverQuotaWeight: 1},
+			{Name: "queue-b", DeservedGPUs: 4, GPUOverQuotaWeight: 1},
+		},
+	}, gomock.NewController(t))
+	podByName(t, ssn, "background-job-0").Pod.Labels[backgroundLabel] = "true"
+
+	reflected := reflectjoborder.New(nil).(*reflectjoborder.JobOrderPlugin)
+	original, found := framework.GetPluginBuilder("reflectjoborder")
+	require.True(t, found)
+	framework.RegisterPluginBuilder("reflectjoborder", func(framework.PluginArguments) framework.Plugin { return reflected })
+	t.Cleanup(func() { framework.RegisterPluginBuilder("reflectjoborder", original) })
+	schedulerCache := cache.NewMockCache(gomock.NewController(t))
+	schedulerCache.EXPECT().Snapshot().Return(ssn.ClusterInfo, nil)
+	schedulerCache.EXPECT().WaitForWorkers(gomock.Any())
+	config := &conf.SchedulerConfiguration{Tiers: []conf.Tier{{
+		Plugins: []conf.PluginOption{{Name: "proportion"}, {Name: backgroundpods.Name}, {Name: "reflectjoborder"}},
+	}}}
+	opened, err := framework.OpenSession(schedulerCache, config, &conf.SchedulerParams{}, t.Name(), http.NewServeMux())
+	require.NoError(t, err)
+	defer framework.CloseSession(opened)
+
+	order := reflected.ReflectJobOrder.GlobalOrder
+	require.Len(t, order, 2)
+	require.Contains(t, string(order[0].ID), "pending-a",
+		"background usage must not push queue-a behind queue-b")
 }
