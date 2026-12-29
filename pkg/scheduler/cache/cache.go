@@ -67,6 +67,7 @@ import (
 	kubeaischedulerschema "github.com/kai-scheduler/api/client/clientset/versioned/scheme"
 	kubeaischedulerinfo "github.com/kai-scheduler/api/client/informers/externalversions"
 	enginelisters "github.com/kai-scheduler/api/client/listers/scheduling/v2alpha2"
+	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 	draversionawareclient "github.com/kai-scheduler/api/utilities/resources/dra_version_aware_client"
@@ -174,6 +175,7 @@ type SchedulerCacheParams struct {
 	NumOfStatusRecordingWorkers int
 	UpdatePodEvictionCondition  bool
 	StuckInReleasingThreshold   time.Duration
+	GpuSharingMode              *kaiv1common.GpuSharingMode
 	DiscoveryClient             discovery.DiscoveryInterface
 	EvictionActionNames         []string
 
@@ -290,7 +292,8 @@ func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) (*SchedulerCa
 	}
 
 	clusterInfo, err := cluster_info.New(sc.informerFactory, sc.kubeAiSchedulerInformerFactory, sc.nrtInformerFactory, sc.usageLister, sc.schedulingNodePoolParams,
-		sc.restrictNodeScheduling, &sc.K8sClusterPodAffinityInfo, sc.scheduleCSIStorage, sc.fullHierarchyFairness, sc.StatusUpdater, sc.stuckInReleasingThreshold)
+		sc.restrictNodeScheduling, &sc.K8sClusterPodAffinityInfo, sc.scheduleCSIStorage, sc.fullHierarchyFairness, sc.StatusUpdater, sc.stuckInReleasingThreshold,
+		schedulerCacheParams.GpuSharingMode)
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cluster info object: %w", err)

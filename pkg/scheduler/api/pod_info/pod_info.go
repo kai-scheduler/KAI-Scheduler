@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	clientcache "k8s.io/client-go/tools/cache"
 	resourcehelpers "k8s.io/component-helpers/resource"
+	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -39,6 +40,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/storageclaim_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 	commonconstants "github.com/kai-scheduler/api/constants"
+	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	"github.com/kai-scheduler/api/utilities/resources"
 )
@@ -109,6 +111,9 @@ type PodInfo struct {
 	IsResizeStandIn bool
 	// HasDRAGPUClaim marks a pod that references a GPU ResourceClaim, admin access claims included.
 	HasDRAGPUClaim bool
+	// HasExactGpuMemory marks a pod whose GPU memory request the binder keeps as is, instead of
+	// rounding it up to a whole percentage of the device.
+	HasExactGpuMemory bool
 
 	BindRequest *bindrequest_info.BindRequestInfo
 
@@ -131,6 +136,7 @@ type TaskInfoOptions struct {
 	BindRequest               *bindrequest_info.BindRequestInfo
 	DraPodClaims              []*resourceapi.ResourceClaim
 	StuckInReleasingThreshold time.Duration
+	GpuSharingMode            *kaiv1common.GpuSharingMode
 }
 
 func (pi *PodInfo) GetAllStorageClaims() map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo {
@@ -223,6 +229,7 @@ func NewTaskInfo(pod *v1.Pod, vectorMap *resource_info.ResourceVectorMap, opts .
 		VectorMap:                      vectorMap,
 		ResourceRequestType:            RequestTypeRegular,
 		ResourceReceivedType:           ReceivedTypeNone,
+		HasExactGpuMemory:              hasExactGpuMemory(pod, options.GpuSharingMode),
 		BindRequest:                    options.BindRequest,
 		ResourceClaimInfo:              resourceClaimInfo,
 		schedulingConstraintsSignature: "",
@@ -319,6 +326,7 @@ func (pi *PodInfo) Clone() *PodInfo {
 		IsLegacyMIGtask:        pi.IsLegacyMIGtask,
 		IsResizeStandIn:        pi.IsResizeStandIn,
 		HasDRAGPUClaim:         pi.HasDRAGPUClaim,
+		HasExactGpuMemory:      pi.HasExactGpuMemory,
 		storageClaims:          pi.storageClaims,
 		ownedStorageClaims:     pi.ownedStorageClaims,
 	}
@@ -573,6 +581,20 @@ func (pi *PodInfo) updatePodAdditionalFields(bindRequest *bindrequest_info.BindR
 	pi.rebuildResReqVector()
 }
 
+// hasExactGpuMemory mirrors the NvFractions binder plugin: it keeps a container's memory request and derives
+// a missing one from the rounded GPU portion. In every other mode the container is given the rounded portion.
+func hasExactGpuMemory(pod *v1.Pod, gpuSharingMode *kaiv1common.GpuSharingMode) bool {
+	if ptr.Deref(gpuSharingMode, "") != kaiv1common.GpuSharingModeNvFractions {
+		return false
+	}
+	containerName, found, err := resources.GetNvFractionsContainerName(pod.Annotations)
+	if err != nil || !found {
+		return false
+	}
+	_, found = pod.Annotations[resources.CalcGpuFractionAnnotationForContainer(containerName)]
+	return found
+}
+
 // updateLegacyMigResourceRequestFromAnnotations updates the mig resource request of legacy MIG pods
 func (pi *PodInfo) updateLegacyMigResourceRequestFromAnnotations() {
 	for annotationName, annotationValue := range pi.Pod.Annotations {
@@ -622,5 +644,8 @@ func (o *TaskInfoOptions) ApplyToList(inputOptions TaskInfoOptions) {
 	}
 	if inputOptions.StuckInReleasingThreshold > 0 {
 		o.StuckInReleasingThreshold = inputOptions.StuckInReleasingThreshold
+	}
+	if inputOptions.GpuSharingMode != nil {
+		o.GpuSharingMode = inputOptions.GpuSharingMode
 	}
 }

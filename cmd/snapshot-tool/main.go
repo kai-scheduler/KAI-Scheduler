@@ -90,6 +90,7 @@ func main() {
 		AllowConsolidatingReclaim:   snapshot.SchedulerParams.AllowConsolidatingReclaim,
 		NumOfStatusRecordingWorkers: snapshot.SchedulerParams.NumOfStatusRecordingWorkers,
 		StuckInReleasingThreshold:   snapshot.SchedulerParams.StuckInReleasingThreshold,
+		GpuSharingMode:              snapshot.SchedulerParams.GpuSharingMode,
 		DiscoveryClient:             kubeClient.Discovery(),
 	}
 

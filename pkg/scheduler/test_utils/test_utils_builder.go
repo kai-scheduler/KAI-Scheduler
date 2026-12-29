@@ -24,6 +24,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
@@ -77,7 +78,8 @@ func CreateFakeSession(schedulerConfig *TestSessionConfig,
 			ResourceVectorMap:   vectorMap,
 		},
 		SchedulerParams: conf.SchedulerParams{
-			QueueLabelKey: constants.DefaultQueueLabel,
+			QueueLabelKey:  constants.DefaultQueueLabel,
+			GpuSharingMode: testMetadata.GpuSharingMode,
 		},
 	}
 	if err := ssn.InitNodeScoringPool(); err != nil {
@@ -308,7 +310,8 @@ func BuildSession(testMetadata TestTopologyBasic, controller *Controller) *frame
 	addDefaultDepartmentIfNeeded(&testMetadata)
 
 	vectorMap := resource_info.NewResourceVectorMap()
-	jobsInfoMap, tasksToNodeMap, _ := jobs_fake.BuildJobsAndTasksMaps(testMetadata.Jobs, vectorMap, getDRAObjects(testMetadata)...)
+	jobsInfoMap, tasksToNodeMap, _ := jobs_fake.BuildJobsAndTasksMapsWithOptions(testMetadata.Jobs, vectorMap,
+		pod_info.TaskInfoOptions{GpuSharingMode: testMetadata.GpuSharingMode}, getDRAObjects(testMetadata)...)
 
 	clusterPodAffinityInfo := cache.NewK8sClusterPodAffinityInfo()
 	nodesInfoMap := nodes_fake.BuildNodesInfoMap(testMetadata.Nodes, tasksToNodeMap, clusterPodAffinityInfo, vectorMap, getDRAObjects(testMetadata)...)

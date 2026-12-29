@@ -42,13 +42,17 @@ import (
 	"k8s.io/utils/ptr"
 
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
 	kubeaischedulerfake "github.com/kai-scheduler/api/client/clientset/versioned/fake"
 	fakeschedulingv1alpha2 "github.com/kai-scheduler/api/client/clientset/versioned/typed/scheduling/v1alpha2/fake"
+	"github.com/kai-scheduler/api/constants"
+	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	"github.com/kai-scheduler/api/utilities/resources"
 )
 
 func TestCache(t *testing.T) {
@@ -323,6 +327,47 @@ var _ = Describe("Cache", func() {
 			})
 		})
 	})
+
+	Describe("Snapshot", func() {
+		It("accounts running pods according to the GPU sharing mode", func() {
+			kubeClient := fake.NewSimpleClientset(
+				&v1.Node{ObjectMeta: metav1.ObjectMeta{
+					Name:   "node-1",
+					Labels: map[string]string{node_info.GpuMemoryLabel: "81920"},
+				}},
+				&v1.Pod{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:        "running",
+						Namespace:   "ns",
+						UID:         types.UID("running"),
+						Labels:      map[string]string{constants.GPUGroup: "group"},
+						Annotations: map[string]string{resources.CalcGpuFractionAnnotationForContainer("main"): "45000Mi"},
+					},
+					Spec:   v1.PodSpec{NodeName: "node-1", Containers: []v1.Container{{Name: "main"}}},
+					Status: v1.PodStatus{Phase: v1.PodRunning},
+				},
+			)
+			cache, err := New(&SchedulerCacheParams{
+				KubeClient:         kubeClient,
+				KAISchedulerClient: kubeaischedulerfake.NewSimpleClientset(),
+				NodePoolParams:     &conf.SchedulingNodePoolParams{},
+				DiscoveryClient:    kubeClient.Discovery(),
+				GpuSharingMode:     ptr.To(kaiv1common.GpuSharingModeNvFractions),
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			stopCh := make(chan struct{})
+			defer close(stopCh)
+			cache.Run(stopCh)
+			cache.WaitForCacheSync(stopCh)
+
+			snapshot, err := cache.Snapshot()
+			Expect(err).NotTo(HaveOccurred())
+			// Without the mode, the pod would hold 45056 MiB (55%).
+			Expect(snapshot.Nodes["node-1"].UsedSharedGPUsMemory).To(HaveKeyWithValue("group", int64(45000)))
+		})
+	})
+
 	Describe("Bind", func() {
 		It("persists zones and memory groups and exposes the request before the informer watch", func() {
 			cache, stopCh := setupCacheWithObjects(true, nil, &schedulingv1alpha2.BindRequest{})

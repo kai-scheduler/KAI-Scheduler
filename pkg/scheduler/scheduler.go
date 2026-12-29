@@ -100,6 +100,7 @@ func NewScheduler(
 		NumOfStatusRecordingWorkers: schedulerParams.NumOfStatusRecordingWorkers,
 		UpdatePodEvictionCondition:  schedulerParams.UpdatePodEvictionCondition,
 		StuckInReleasingThreshold:   schedulerParams.StuckInReleasingThreshold,
+		GpuSharingMode:              schedulerParams.GpuSharingMode,
 		DiscoveryClient:             discoveryClient,
 		EvictionActionNames:         evictionActionNames,
 		NoActions:                   schedulerConf.NoActions(),
