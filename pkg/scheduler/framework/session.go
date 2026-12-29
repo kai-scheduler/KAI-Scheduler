@@ -103,7 +103,6 @@ type Session struct {
 	PredicateFns                          []api.PredicateFn
 	BindRequestMutateFns                  []api.BindRequestMutateFn
 	NumaPlacementFn                       api.NumaPlacementFn
-	RecordedDevicesFitFns                 []api.PredicateFn
 	PreJobAllocationFns                   []api.PreJobAllocationFn
 	ScenarioGeneratorRegistrations        []ScenarioGeneratorRegistration
 
@@ -501,7 +500,6 @@ func (ssn *Session) clear() {
 	ssn.IsTaskAllocationOnNodeOverCapacityFns = nil
 	ssn.SubsetNodesFns = nil
 	ssn.PrePredicateFns = nil
-	ssn.RecordedDevicesFitFns = nil
 	ssn.VictimInvariantPrePredicateFns = nil
 	ssn.PredicateFns = nil
 	ssn.BindRequestMutateFns = nil

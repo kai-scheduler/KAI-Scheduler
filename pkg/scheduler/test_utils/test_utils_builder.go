@@ -4,6 +4,7 @@
 package test_utils
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"time"
@@ -452,6 +453,13 @@ func getResourceClaims(testMetadata TestTopologyBasic) []*resourceapi.ResourceCl
 				},
 			},
 		}
+		if resourceClaim.Model != "" {
+			resourceClaimObject.Spec.Devices.Requests[0].Exactly.Selectors = []resourceapi.DeviceSelector{{
+				CEL: &resourceapi.CELDeviceSelector{
+					Expression: fmt.Sprintf(`device.attributes["nvidia.com/gpu"].model == %q`, resourceClaim.Model),
+				},
+			}}
+		}
 		if resourceClaim.ClaimStatus != nil {
 			resourceClaimObject.Status = *resourceClaim.ClaimStatus
 		}
@@ -515,6 +523,11 @@ func getResourceSlices(testMetadata TestTopologyBasic) []*resourceapi.ResourceSl
 				"gpu": {
 					Value: resource.MustParse("1"),
 				},
+			}
+			if i < len(resourceSlice.Models) {
+				devices[i].Attributes = map[resourceapi.QualifiedName]resourceapi.DeviceAttribute{
+					"model": {StringValue: ptr.To(resourceSlice.Models[i])},
+				}
 			}
 		}
 		resourceSliceObject.Spec.Devices = devices

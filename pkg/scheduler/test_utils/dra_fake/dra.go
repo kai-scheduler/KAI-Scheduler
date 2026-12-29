@@ -62,6 +62,8 @@ type TestResourceSlice struct {
 	AllNodes bool `json:"allNodes,omitempty" protobuf:"bytes,5,opt,name=allNodes"`
 
 	Count int
+	// Models are the "model" attributes of the first devices, for nodes with different kinds of devices.
+	Models []string
 }
 
 type TestResourceClaim struct {
@@ -108,6 +110,8 @@ type TestResourceClaim struct {
 	Finalizers []string
 	// OwnerPodName makes the claim one generated for that pod, whose fake UID is its name.
 	OwnerPodName string
+	// Model restricts the claim to devices with this "model" attribute.
+	Model string
 	// ForExtendedResource marks the claim as the implicit one of its owner's extended resources.
 	ForExtendedResource bool
 }

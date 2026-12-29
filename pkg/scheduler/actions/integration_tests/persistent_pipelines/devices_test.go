@@ -27,14 +27,6 @@ func onGroups(j *jobs_fake.TestJobBasic, groups ...string) *jobs_fake.TestJobBas
 	return j
 }
 
-func savedGroups(c *cluster, uid string) []string {
-	var groups []string
-	for _, group := range c.requests[common_info.PodID(uid)].Spec.SelectedFractionalGpuGroups {
-		groups = append(groups, group.ID)
-	}
-	return groups
-}
-
 func TestSharedGPUWaitsForItsGroup(t *testing.T) {
 	c := newCluster(t, true, test_utils.TestTopologyBasic{
 		Nodes:  nodes(map[string]int{"node0": 1}),
@@ -46,11 +38,12 @@ func TestSharedGPUWaitsForItsGroup(t *testing.T) {
 		},
 	})
 	c.cycle()
-	require.Equal(t, []string{"gpu-a"}, savedGroups(c, "requester-0"))
 	c.topology.Jobs = append(c.topology.Jobs, job("other", "a", low, 0.5, ""))
 	for range 2 {
-		c.cycle()
+		ssn := c.cycle()
+		require.Equal(t, []string{"gpu-a"}, inSession(ssn, "requester", "requester-0").GPUGroupIDs())
 	}
+	require.Equal(t, 1, c.saves)
 	c.expect("waiting", states{"requester-0": "saved@node0", "neighbor-0": "running@node0"})
 	c.finish("victim-0")
 	c.cycle()
@@ -91,11 +84,16 @@ func TestSharedGPUsMadeFromWholeGPUs(t *testing.T) {
 			job("victim-a", "a", low, 1, "node0"), job("victim-b", "a", low, 1, "node0"), halves,
 		},
 	})
+	groups := map[string]bool{}
 	for range 3 {
-		c.cycle()
+		ssn := c.cycle()
+		for _, task := range ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("", "halves")].GetAllPodsMap() {
+			groups[task.GPUGroupIDs()[0]] = true
+		}
 	}
 	require.Len(t, c.requests, 4, "two GPUs hold the gang")
-	require.Equal(t, 4, c.saves)
+	require.Len(t, groups, 6, "the two new GPU groups get new IDs in every cycle")
+	require.Equal(t, 4, c.saves, "but the placements are not saved again")
 	c.finish("victim-a-0", "victim-b-0")
 	c.cycle()
 	used := map[string]int{}
@@ -120,10 +118,12 @@ func TestPodWithSeveralSharedGPUs(t *testing.T) {
 		},
 	})
 	for range 3 {
-		c.cycle()
+		ssn := c.cycle()
+		groups := inSession(ssn, "requester", "requester-0").GPUGroupIDs()
+		require.Len(t, groups, 2)
+		require.Contains(t, groups, "gpu-a")
 	}
 	c.expect("waiting", states{"requester-0": "saved@node0", "victim-0": "terminating@node0"})
-	require.Len(t, savedGroups(c, "requester-0"), 2)
 	require.Equal(t, 1, c.saves)
 	c.finish("victim-0")
 	c.cycle()
@@ -218,10 +218,6 @@ func (c *cluster) device(name string) string {
 	return ""
 }
 
-func (c *cluster) savedDevice(uid string) string {
-	return c.requests[common_info.PodID(uid)].Spec.ResourceClaimAllocations[0].Allocation.Devices.Results[0].Device
-}
-
 func TestDRAClaimsWaitForTheirDevices(t *testing.T) {
 	c := draCluster(t, 2)
 	c.addDRAJob("victim-a", low, "0")
@@ -229,10 +225,11 @@ func TestDRAClaimsWaitForTheirDevices(t *testing.T) {
 	c.addDRAJob("first", high, "")
 	c.addDRAJob("second", high, "")
 	for range 3 {
-		c.cycle()
+		ssn := c.cycle()
+		require.ElementsMatch(t, []string{"0", "1"}, []string{heldDevice(ssn, "first"), heldDevice(ssn, "second")})
 	}
 	c.expect("waiting", states{"first-0": "saved@node0", "second-0": "saved@node0"})
-	require.ElementsMatch(t, []string{"0", "1"}, []string{c.savedDevice("first-0"), c.savedDevice("second-0")})
+	require.Equal(t, 2, c.saves)
 
 	c.addDRAJob("other", low, "")
 	c.finish("victim-a-0", "victim-b-0")
@@ -242,38 +239,36 @@ func TestDRAClaimsWaitForTheirDevices(t *testing.T) {
 	require.Equal(t, 2, c.evictions)
 }
 
-// A saved device is strict: the pod waits for it even if another device on the node is idle. Without a saved placement,
-// allocate would start the pod here.
-func TestDRAClaimDoesNotTakeAnIdleDevice(t *testing.T) {
+// Only the node is saved, so the pod starts on any device of it that becomes free.
+func TestDRAClaimTakesAnIdleDevice(t *testing.T) {
 	c := draCluster(t, 2)
 	c.addDRAJob("victim", low, "0")
 	c.addDRAJob("neighbor", high, "1")
 	c.addDRAJob("requester", high, "")
-	c.cycle()
-	require.Equal(t, "0", c.savedDevice("requester-0"))
+	ssn := c.cycle()
+	require.Equal(t, "0", heldDevice(ssn, "requester"))
 	c.finish("neighbor-0")
 	c.cycle()
-	c.expect("waits next to the idle device", states{"requester-0": "saved@node0", "victim-0": "terminating@node0"})
-
-	c.persistent = false
-	c.cycle()
+	c.expect("starts on the idle device", states{"requester-0": "running@node0", "victim-0": "terminating@node0"})
 	require.Equal(t, "1", c.device("requester"))
+	require.Empty(t, c.requests)
 }
 
-// The saved device is taken by a pod that does not go through KAI, while another victim's device becomes free.
+// The device the pod waits for is taken by a pod that does not go through KAI, while another device becomes free.
 func TestDRAClaimWhoseDeviceIsLost(t *testing.T) {
 	c := draCluster(t, 2)
 	c.addDRAJob("neighbor", high, "0")
 	c.addDRAJob("victim", low, "1")
 	c.addDRAJob("requester", high, "")
-	c.cycle()
-	require.Equal(t, "1", c.savedDevice("requester-0"))
+	ssn := c.cycle()
+	require.Equal(t, "1", heldDevice(ssn, "requester"))
 	c.finish("victim-0")
 	c.addDRAJob("static", high, "1")
 	c.task("neighbor-0").State = pod_status.Releasing
-	c.cycle()
+	ssn = c.cycle()
 	c.expect("the node still has room once the neighbor leaves", states{"requester-0": "saved@node0"})
-	require.Equal(t, "0", c.savedDevice("requester-0"))
+	require.Equal(t, "0", heldDevice(ssn, "requester"))
+	require.Equal(t, 1, c.saves)
 	c.finish("neighbor-0")
 	c.cycle()
 	c.expect("bound", states{"requester-0": "running@node0"})
@@ -291,16 +286,13 @@ func TestExtendedResourcesWaitForTheirDevices(t *testing.T) {
 		claim.ForExtendedResource = true
 		c.topology.ResourceClaims = append(c.topology.ResourceClaims, claim)
 	}
-	savedDevice := func() string {
-		extended := c.requests["requester-0"].Spec.ExtendedResourceClaimAllocation
-		require.NotNil(t, extended)
-		return extended.Allocation.Devices.Results[0].Device
-	}
 	for range 3 {
-		c.cycle()
+		ssn := c.cycle()
+		extended := inSession(ssn, "requester", "requester-0").ExtendedResourceClaimAllocation()
+		require.NotNil(t, extended)
+		require.Equal(t, "0", extended.Allocation.Devices.Results[0].Device)
 	}
 	c.expect("waiting", states{"requester-0": "saved@node0", "victim-0": "terminating@node0"})
-	require.Equal(t, "0", savedDevice())
 	require.Equal(t, 1, c.saves)
 
 	c.finish("victim-0")
@@ -341,9 +333,9 @@ func TestNUMAZonesArePredictedAgain(t *testing.T) {
 			numaJob("victim", low-1, "zone-0"), numaJob("neighbor", low, "zone-1"), numaJob("requester", high, ""),
 		},
 	})
-	c.cycle()
+	ssn := c.cycle()
 	c.expect("saved", states{"victim-0": "terminating@node0", "requester-0": "saved@node0"})
-	require.Equal(t, "zone-0", c.requests["requester-0"].Spec.PredictedNUMAZones[0].Zone)
+	require.Zero(t, inSession(ssn, "requester", "requester-0").NUMAPlacement.Zones[0].ZoneIndex)
 	c.cycle()
 	c.expect("waiting", states{"requester-0": "saved@node0"})
 

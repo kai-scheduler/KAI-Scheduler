@@ -18,35 +18,6 @@ type PipelineRequestSpec struct {
 
 	// SelectedNode is the name of the node the pod waits for
 	SelectedNode string `json:"selectedNode,omitempty"`
-
-	// SelectedFractionalGpuGroups is the selected GPU groups for fractional GPU resources.
-	SelectedFractionalGpuGroups []FractionalGpuGroup `json:"selectedFractionalGpuGroups,omitempty"`
-
-	// ResourceClaimAllocations is the list of resource claim allocations chosen for the pod
-	ResourceClaimAllocations []ResourceClaimAllocation `json:"resourceClaimAllocations,omitempty"`
-
-	// ExtendedResourceClaimAllocation holds the allocation for the synthetic DRA claim
-	// created to satisfy extended resource requests backed by a DeviceClass.
-	ExtendedResourceClaimAllocation *ExtendedResourceClaimAllocation `json:"extendedResourceClaimAllocation,omitempty"`
-
-	// PredictedNUMAZones is the scheduler's predicted NUMA placement of the pod's resources on the
-	// selected node.
-	PredictedNUMAZones []NUMAZonePlacement `json:"predictedNUMAZones,omitempty"`
-
-	// PredictedNUMAMemoryGroups is the scheduler's predicted Memory Manager groups on the selected node.
-	PredictedNUMAMemoryGroups []NUMAMemoryGroupPlacement `json:"predictedNUMAMemoryGroups,omitempty"`
-}
-
-// SelectedFractionalGpuGroupsOrDefault returns the selected GPU groups with an explicit compute sharing mode.
-func (spec *PipelineRequestSpec) SelectedFractionalGpuGroupsOrDefault() []FractionalGpuGroup {
-	if len(spec.SelectedFractionalGpuGroups) == 0 {
-		return nil
-	}
-	groups := make([]FractionalGpuGroup, 0, len(spec.SelectedFractionalGpuGroups))
-	for _, group := range spec.SelectedFractionalGpuGroups {
-		groups = append(groups, group.WithDefaults())
-	}
-	return groups
 }
 
 // +genclient

@@ -279,6 +279,12 @@ func inSession(ssn *framework.Session, jobName string, uid common_info.PodID) *p
 	return ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("", jobName)].GetAllPodsMap()[uid]
 }
 
+// heldDevice is the DRA device that the only pod of the job holds in the session.
+func heldDevice(ssn *framework.Session, jobName string) string {
+	task := ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("test", jobName)].GetAllPodsMap()[common_info.PodID(jobName+"-0")]
+	return task.ResourceClaimInfo["gpu"].Allocation.Devices.Results[0].Device
+}
+
 type states = map[common_info.PodID]string
 
 var errAPI = errors.New("the API server is unavailable")

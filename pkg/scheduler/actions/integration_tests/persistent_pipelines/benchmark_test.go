@@ -13,7 +13,6 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/dra_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
-	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 )
 
 // waitingCluster has full nodes of 8 GPUs. Every GPU is held by a terminating pod that a saved pod waits for.
@@ -79,9 +78,6 @@ func BenchmarkRestoreDRA(b *testing.B) {
 					claims := c.topology.ResourceClaims
 					claims[len(claims)-2].WithAllocation(node, fmt.Sprint(g), victim+"-0")
 					c.saveOn(waiting+"-0", node)
-					c.requests[common_info.PodID(waiting+"-0")].Spec.ResourceClaimAllocations =
-						[]schedulingv1alpha2.ResourceClaimAllocation{{
-							Name: "gpu", Allocation: claims[len(claims)-2].ClaimStatus.Allocation.DeepCopy()}}
 				}
 			}
 			for b.Loop() {

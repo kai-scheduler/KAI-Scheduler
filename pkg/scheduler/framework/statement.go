@@ -482,9 +482,7 @@ func (s *Statement) commitPipeline(task *pod_info.PodInfo, message string, save 
 		return
 	}
 	s.ssn.Cache.TaskPipelined(task, message)
-	// A saved placement that changed is always saved again. Restore changes it when the saved devices are lost.
-	_, wasSaved := s.ssn.ClusterInfo.PipelineRequests[task.UID]
-	if (save || wasSaved) && s.isPendingPod(task) {
+	if save && s.isPendingPod(task) {
 		s.ssn.savePipelineRequest(task)
 	}
 }

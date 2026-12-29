@@ -12,7 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
@@ -113,11 +113,13 @@ func restoreJob(ssn *framework.Session, saved *savedJob) {
 	alreadyAllocated := job.GetNumAllocatedTasks() > 0
 	stmt := ssn.Statement()
 
-	var placed []placedPod
+	var placed []*pod_info.PodInfo
+	// Undoing a placement leaves its devices in ExtendedResourceClaim, and the next placement would take them unchecked.
+	extendedClaims := map[common_info.PodID]*pod_info.ExtendedResourceClaim{}
 	for _, pod := range saved.pods {
-		original := takeRecord(pod.task)
-		if placeSavedPod(ssn, stmt, job, pod, original) {
-			placed = append(placed, placedPod{task: pod.task, original: original})
+		extendedClaims[pod.task.UID] = pod.task.ExtendedResourceClaim
+		if common.PlaceTaskOnNode(ssn, stmt, pod.task, ssn.ClusterInfo.Nodes[pod.request.Spec.SelectedNode]) {
+			placed = append(placed, pod.task)
 			continue
 		}
 		drop(ssn, pod.task, "it does not fit anymore")
@@ -128,9 +130,9 @@ func restoreJob(ssn *framework.Session, saved *savedJob) {
 
 	if reason := brokenGroupReason(ssn, job); reason != "" {
 		stmt.Discard()
-		for _, pod := range placed {
-			pod.original.restore(pod.task)
-			drop(ssn, pod.task, reason)
+		for _, task := range placed {
+			task.ExtendedResourceClaim = extendedClaims[task.UID]
+			drop(ssn, task, reason)
 		}
 		return
 	}
@@ -153,37 +155,6 @@ func restoreJob(ssn *framework.Session, saved *savedJob) {
 	}
 }
 
-// placeSavedPod places the pod on its saved node, on its saved devices if they still fit. Other pods may have taken
-// them, while the node still has room on other devices.
-func placeSavedPod(ssn *framework.Session, stmt *framework.Statement, job *podgroup_info.PodGroupInfo,
-	pod savedPod, original taskRecord) bool {
-	node := ssn.ClusterInfo.Nodes[pod.request.Spec.SelectedNode]
-	attempt := func(place func() bool) bool {
-		checkpoint := stmt.Checkpoint()
-		if place() {
-			return true
-		}
-		if err := stmt.Rollback(checkpoint); err != nil {
-			log.InfraLogger.Errorf("Failed to roll back the saved placement of task <%s/%s>: %v",
-				pod.task.Namespace, pod.task.Name, err)
-		}
-		original.restore(pod.task)
-		return false
-	}
-
-	applyRequest(pod.task, pod.request)
-	if attempt(func() bool { return common.PlaceTaskOnRecordedDevices(ssn, stmt, job, pod.task, node) }) {
-		return true
-	}
-	return hasRecordedDevices(pod.request) &&
-		attempt(func() bool { return common.PlaceTaskOnNode(ssn, stmt, pod.task, node) })
-}
-
-func hasRecordedDevices(request *schedulingv1alpha2.PipelineRequest) bool {
-	return len(request.Spec.SelectedFractionalGpuGroups) > 0 || len(request.Spec.ResourceClaimAllocations) > 0 ||
-		request.Spec.ExtendedResourceClaimAllocation != nil
-}
-
 func brokenGroupReason(ssn *framework.Session, job *podgroup_info.PodGroupInfo) string {
 	if !podgroup_info.IsMinRequirementSatisfied(job) {
 		return "the rest of its gang has no placement"
@@ -198,49 +169,5 @@ func drop(ssn *framework.Session, task *pod_info.PodInfo, reason string) {
 	log.InfraLogger.V(3).Infof("Dropping the saved placement of task <%s/%s>: %s", task.Namespace, task.Name, reason)
 	if err := ssn.DeletePipelineRequest(task.UID); err != nil {
 		log.InfraLogger.Errorf("Failed to delete the saved placement of task <%s/%s>: %v", task.Namespace, task.Name, err)
-	}
-}
-
-// taskRecord is the placement state of a task that the DRA and GPU sharing code would reuse on another node.
-type taskRecord struct {
-	resourceClaims bindrequest_info.ResourceClaimInfo
-	extendedClaim  *pod_info.ExtendedResourceClaim
-	gpuGroups      []schedulingv1alpha2.FractionalGpuGroup
-	numa           pod_info.NUMAPlacement
-}
-
-type placedPod struct {
-	task     *pod_info.PodInfo
-	original taskRecord
-}
-
-func takeRecord(task *pod_info.PodInfo) taskRecord {
-	return taskRecord{
-		resourceClaims: task.ResourceClaimInfo.Clone(),
-		extendedClaim:  task.ExtendedResourceClaim,
-		gpuGroups:      task.FractionalGpuGroups,
-		numa:           task.NUMAPlacement.Clone(),
-	}
-}
-
-func (r taskRecord) restore(task *pod_info.PodInfo) {
-	task.ResourceClaimInfo = r.resourceClaims.Clone()
-	task.ExtendedResourceClaim = r.extendedClaim
-	task.FractionalGpuGroups = r.gpuGroups
-	task.NUMAPlacement = r.numa.Clone()
-}
-
-// applyRequest records the saved devices on the task. NUMA zones are predicted again: the kubelet picks them when the
-// pod starts, from what is free then.
-func applyRequest(task *pod_info.PodInfo, request *schedulingv1alpha2.PipelineRequest) {
-	task.SetFractionalGpuGroups(request.Spec.SelectedFractionalGpuGroupsOrDefault())
-	for _, claim := range request.Spec.ResourceClaimAllocations {
-		// A shared claim that is already allocated keeps its allocation.
-		if info := task.ResourceClaimInfo[claim.Name]; info != nil && info.Allocation == nil {
-			task.ResourceClaimInfo[claim.Name] = claim.DeepCopy()
-		}
-	}
-	if extended := request.Spec.ExtendedResourceClaimAllocation; extended != nil && task.ExtendedResourceClaim == nil {
-		task.ExtendedResourceClaim = &pod_info.ExtendedResourceClaim{Allocation: extended.DeepCopy()}
 	}
 }

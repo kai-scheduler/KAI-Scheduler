@@ -28,7 +28,7 @@ func oneQueue(gpus float64) []test_utils.TestQueueBasic {
 	return []test_utils.TestQueueBasic{{Name: "a", DeservedGPUs: gpus, GPUOverQuotaWeight: 1}}
 }
 
-// The case of issue #2828: another queue, which allocate serves first, takes the room preemption made.
+// Another queue, which allocate serves first, takes the room preemption made.
 func TestPreemptionKeepsItsRoom(t *testing.T) {
 	for _, persistent := range []bool{false, true} {
 		t.Run(fmt.Sprintf("persistent=%v", persistent), func(t *testing.T) {
@@ -74,7 +74,7 @@ func TestPreemptionKeepsItsRoom(t *testing.T) {
 	}
 }
 
-// The reproduction in issue #2828: the victim's queue wins the tie in allocation order after the reclaim.
+// The victim's queue wins the tie in allocation order after the reclaim.
 func TestReclaimKeepsItsRoom(t *testing.T) {
 	for _, persistent := range []bool{false, true} {
 		t.Run(fmt.Sprintf("persistent=%v", persistent), func(t *testing.T) {
