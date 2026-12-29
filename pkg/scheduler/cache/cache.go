@@ -530,11 +530,7 @@ func (sc *SchedulerCache) RecordJobStatusEvent(
 }
 
 func (sc *SchedulerCache) TaskPipelined(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo, message string) {
-	var podGroup *enginev2alpha2.PodGroup
-	if job != nil {
-		podGroup = job.PodGroup
-	}
-	sc.StatusUpdater.Pipelined(task.Pod, podGroup, message)
+	sc.StatusUpdater.Pipelined(task.Pod, job.PodGroup, message)
 }
 
 // +kubebuilder:rbac:groups="scheduling.run.ai",resources=bindrequests,verbs=delete

@@ -24,8 +24,7 @@ import (
 
 const pipelinedMessage = "Pod ns/pod was pipelined to node node-a"
 
-// newQueueOnlyStatusUpdater returns a status updater whose update queue is buffered and never
-// drained, so a test can inspect what would have been written without running workers.
+// newQueueOnlyStatusUpdater returns a status updater with no workers, so queued patches can be inspected
 func newQueueOnlyStatusUpdater() (*defaultStatusUpdater, *record.FakeRecorder) {
 	recorder := record.NewFakeRecorder(100)
 	return &defaultStatusUpdater{
@@ -45,8 +44,6 @@ func podScheduledCondition(t *testing.T, pod *v1.Pod) v1.PodCondition {
 	return v1.PodCondition{}
 }
 
-// queuedPodStatusPatch returns the PodScheduled condition in the pod status patch queued for the
-// pod, or nil when none is queued.
 func queuedPodStatusPatch(t *testing.T, su *defaultStatusUpdater, pod *v1.Pod) *v1.PodCondition {
 	t.Helper()
 	value, found := su.inFlightPods.Load(su.keyForPodStatusPayload(pod.Name, pod.Namespace, pod.UID))
@@ -91,7 +88,6 @@ func TestPipelinedSetsPodScheduledReason(t *testing.T) {
 		name              string
 		conditions        []v1.PodCondition
 		markUnschedulable *bool
-		nilPodGroup       bool
 		expectedReason    string
 		expectedMessage   string
 		expectPatch       bool
@@ -124,13 +120,6 @@ func TestPipelinedSetsPodScheduledReason(t *testing.T) {
 			expectPatch:     true,
 		},
 		{
-			name:            "missing pod group uses the MarkUnschedulable default",
-			nilPodGroup:     true,
-			expectedReason:  PodReasonPipelined,
-			expectedMessage: pipelinedMessage,
-			expectPatch:     true,
-		},
-		{
 			name:              "pod group that opts out of MarkUnschedulable keeps its condition",
 			conditions:        []v1.PodCondition{unschedulable},
 			markUnschedulable: ptr.To(false),
@@ -142,11 +131,8 @@ func TestPipelinedSetsPodScheduledReason(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			su, recorder := newQueueOnlyStatusUpdater()
 			pod := newPendingPod(test.conditions...)
-			var podGroup *enginev2alpha2.PodGroup
-			if !test.nilPodGroup {
-				podGroup = &enginev2alpha2.PodGroup{
-					Spec: enginev2alpha2.PodGroupSpec{MarkUnschedulable: test.markUnschedulable},
-				}
+			podGroup := &enginev2alpha2.PodGroup{
+				Spec: enginev2alpha2.PodGroupSpec{MarkUnschedulable: test.markUnschedulable},
 			}
 
 			su.Pipelined(pod, podGroup, pipelinedMessage)
@@ -173,8 +159,6 @@ func TestPipelinedSetsPodScheduledReason(t *testing.T) {
 	}
 }
 
-// Consolidation, preempt and reclaim pipeline a relocated victim to its new node, but the victim
-// is a bound pod that is evicted and replaced, so its PodScheduled condition must not change.
 func TestPipelinedLeavesBoundPodCondition(t *testing.T) {
 	su, recorder := newQueueOnlyStatusUpdater()
 	scheduled := v1.PodCondition{Type: v1.PodScheduled, Status: v1.ConditionTrue}
@@ -208,8 +192,6 @@ func TestPipelinedPodReturnsToUnschedulable(t *testing.T) {
 	assert.Equal(t, v1.PodReasonUnschedulable, patched.Reason)
 }
 
-// A task pipelined in a session is no longer Pending when the session records job statuses, so
-// marking the job's pending tasks unschedulable must leave its Pipelined reason in place.
 func TestRecordJobStatusEventKeepsPipelinedReason(t *testing.T) {
 	jobs, _, _ := jobs_fake.BuildJobsAndTasksMaps([]*jobs_fake.TestJobBasic{{
 		Name:      "job",
@@ -234,7 +216,7 @@ func TestRecordJobStatusEventKeepsPipelinedReason(t *testing.T) {
 	}
 	require.NotNil(t, pipelinedPod)
 	require.NotNil(t, pendingPod)
-	// The fake sets spec.nodeName from the task's node; a pipelined pod is not bound yet.
+	// The fake binds pods to the task's node
 	pipelinedPod.Spec.NodeName = ""
 
 	su, _ := newQueueOnlyStatusUpdater()

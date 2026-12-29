@@ -46,9 +46,7 @@ const (
 	evictorPodGroupNamespaceAnnotations = "evictor-pod-group-namespace"
 	evictorActionType                   = "evictor-action-type"
 
-	// PodReasonPipelined is the PodScheduled reason for a pod the scheduler has placed on a node
-	// that is still being freed by terminating pods. The pod is expected to bind once they finish,
-	// so it is reported apart from Unschedulable, which means no placement was found.
+	// PodReasonPipelined is the PodScheduled reason for a pod waiting for resources being freed on a node
 	PodReasonPipelined = "Pipelined"
 )
 
@@ -184,26 +182,11 @@ func (su *defaultStatusUpdater) PreBind(pod *v1.Pod) {
 func (su *defaultStatusUpdater) Pipelined(pod *v1.Pod, podGroup *enginev2alpha2.PodGroup, message string) {
 	su.recorder.Eventf(pod, v1.EventTypeNormal, PodReasonPipelined, message)
 
-	// Only an unbound pod waits to bind to the node it was pipelined to. A bound pod is pipelined
-	// when consolidation, preempt or reclaim relocate a victim: it is evicted and replaced, never
-	// bound to the new node, so its PodScheduled condition must stay as it is.
-	if pod.Spec.NodeName != "" {
+	// Bound pods are pipelined only as relocated victims, which are evicted rather than bound again
+	if pod.Spec.NodeName != "" || !utils.GetMarkUnschedulableValue(podGroup.Spec.MarkUnschedulable) {
 		return
 	}
 
-	// Pod groups that opt out of MarkUnschedulable get no PodScheduled updates from the scheduler,
-	// so it must not write one here either: nothing would set it back if the pipeline is dropped.
-	var markUnschedulable *bool
-	if podGroup != nil {
-		markUnschedulable = podGroup.Spec.MarkUnschedulable
-	}
-	if !utils.GetMarkUnschedulableValue(markUnschedulable) {
-		return
-	}
-
-	// The condition is cleared the same way as Unschedulable: the pod binds, or a later session
-	// no longer pipelines it and marks it Unschedulable again. A pod pipelined to the same node in
-	// every session keeps the same condition, so it is not patched again.
 	if err := su.updatePodCondition(pod, &v1.PodCondition{
 		Type:    v1.PodScheduled,
 		Status:  v1.ConditionFalse,

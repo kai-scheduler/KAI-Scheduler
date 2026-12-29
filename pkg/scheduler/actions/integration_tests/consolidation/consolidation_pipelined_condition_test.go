@@ -25,12 +25,8 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 	kaifake "github.com/kai-scheduler/api/client/clientset/versioned/fake"
-	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
-// Consolidation pipelines both the pending pod and the running victim it relocates. Only the
-// pending pod waits to bind, so only it may be marked Pipelined; the victim is evicted and
-// replaced and must keep its PodScheduled condition.
 func TestConsolidationMarksOnlyPendingPodsPipelined(t *testing.T) {
 	test_utils.InitTestingInfrastructure()
 
@@ -67,11 +63,7 @@ func TestConsolidationMarksOnlyPendingPodsPipelined(t *testing.T) {
 	mockCache := session.Cache.(*cache.MockCache)
 	mockCache.EXPECT().TaskPipelined(gomock.Any(), gomock.Any(), gomock.Any()).
 		Do(func(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo, message string) {
-			var podGroup *enginev2alpha2.PodGroup
-			if job != nil {
-				podGroup = job.PodGroup
-			}
-			statusUpdater.Pipelined(task.Pod, podGroup, message)
+			statusUpdater.Pipelined(task.Pod, job.PodGroup, message)
 			pipelinedPods = append(pipelinedPods, task.Pod)
 		}).AnyTimes()
 	mockCache.EXPECT().Evict(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
