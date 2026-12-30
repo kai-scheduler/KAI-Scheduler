@@ -28,7 +28,7 @@ The following versions are currently supported.
 | **v0.15** | Standard | Jun 2026 | *Until v0.16* | **End of Life** |
 | **v0.14** | **LTS** | Mar 2026 | Mar 2027 | **Maintenance** |
 | **v0.13** | Standard | Mar 2026 | *Until v0.14* | **End of Life** |
-| **v0.12** | **LTS** | Dec 2025 | Dec 2026 | **Maintenance** |
+| **v0.12** | **LTS** | Dec 2025 | Dec 2026 | **End of Life** |
 | **v0.10** | Standard | Dec 2025 | *Until v0.12* | **End of Life** |
 | **v0.9** | **LTS** | Sep 2025 | **Sep 2026** | **End of Life** |
 | **v0.6** | **LTS** | Jun 2025 | **Jun 2026** | **End of Life** |
@@ -46,9 +46,9 @@ version. These statuses are the source of truth for automation.
 Preparing a stable `vX.Y.0` release from `main` updates this matrix in the
 changelog PR. It adds the new line as **Active**, moves the previous **Active** LTS line to **Maintenance**,
 or marks the previous **Active** standard line **End of Life**. Review the
-transition and confirm the release branch exists before merging. Kubernetes
-compatibility and the end of maintenance for older LTS lines are maintained
-separately.
+transition and confirm the release branch exists before merging. The same PR marks
+LTS lines **End of Life** if their listed end month has arrived or passed.
+Kubernetes compatibility is maintained separately.
 
 If a branch has commits since its highest reachable stable `vX.Y.Z` tag and no open
 `release/prepare-*` PR, the workflow dispatches `release-prepare.yaml` on that branch

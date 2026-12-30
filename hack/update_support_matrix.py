@@ -38,14 +38,16 @@ def update_support_matrix(document, tag, release_date):
     kind = "**LTS**" if lts else "Standard"
     end = f"{month} {release_date.year + 1}" if lts else f"*Until v{version[0]}.{version[1] + 1}*"
     for index, _ in versions:
-        if not rows[index].rstrip().endswith("| **Active** |"):
+        if not rows[index].rstrip().endswith(("| **Active** |", "| **Maintenance** |")):
             continue
         _, name, kind_cell, released, end_cell, _, _ = rows[index].split("|")
         if kind_cell.strip() == "Standard":
             end_cell = f" *Until {line}* "
             status = "End of Life"
         elif kind_cell.strip() in {"LTS", "**LTS**"}:
-            status = "Maintenance"
+            end_month, end_year = end_cell.strip(" *").split()
+            expires = date(int(end_year), MONTHS.index(end_month) + 1, 1)
+            status = "End of Life" if release_date >= expires else "Maintenance"
         else:
             raise ValueError(f"Unknown support type for {name.strip()}")
         rows[index] = f"|{name}|{kind_cell}|{released}|{end_cell}| **{status}** |\n"

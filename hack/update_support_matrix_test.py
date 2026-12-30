@@ -41,6 +41,13 @@ class UpdateSupportMatrixTest(unittest.TestCase):
         self.assertIn("| **v0.23** | Standard | Jan 2027 | *Until v0.24* | **Active** |", updated)
         self.assertIn("| **v0.22** | **LTS** | Dec 2026 | Dec 2027 | **Maintenance** |", updated)
 
+    def test_lts_expires_in_its_end_month(self):
+        row = "| **v0.18** | **LTS** | Sep 2026 | Sep 2027 |"
+        before = update_support_matrix(POLICY, "v0.22.0", date(2027, 8, 31))
+        updated = update_support_matrix(before, "v0.23.0", date(2027, 9, 1))
+        self.assertIn(f"{row} **Maintenance** |", before)
+        self.assertIn(f"{row} **End of Life** |", updated)
+
     def test_patch_and_prerelease_do_not_change_policy(self):
         for tag in ("v0.19.5", "v0.22.0-rc1", "v0.22.0-rc.0"):
             with self.subTest(tag=tag):
