@@ -83,7 +83,12 @@ def config(repository, support, branches, linter=None):
                 "groupName": GO_GROUP,
             },
         ]
+    # Only KRM checks third-party attribution against its declared modules.
+    # Allow the fixed generator on trusted release branches, once per PR.
+    krm = repository == "kai-scheduler/kai-resource-management"
+    commands = ["go mod download", "python3 -I hack/gen-notice.py"] if krm else []
     return {
+        "allowedCommands": ["^" + cmd.replace(".", r"\.") + "$" for cmd in commands],
         "repositories": [repository],
         "baseBranchPatterns": ["main", *releases],
         "onboarding": False,
@@ -92,7 +97,15 @@ def config(repository, support, branches, linter=None):
         "draftPR": True,
         "automerge": False,
         "dependencyDashboard": {"enabled": False},
-        "vulnerabilityAlerts": {"enabled": False},
+        "osvVulnerabilityAlerts": True,
+        "vulnerabilityAlerts": {
+            "labels": ["dependencies", "security"],
+            "vulnerabilityFixStrategy": "lowest",
+            # Keep each family of interdependent security fixes on one branch per release.
+            "branchTopic": ("{{#if (equals groupSlug 'golang-x-security')}}{{{groupSlug}}}"
+                            "{{else}}{{#if (equals groupSlug 'otel-security')}}{{{groupSlug}}}"
+                            "{{else}}{{{datasource}}}-{{{depNameSanitized}}}-vulnerability{{/if}}{{/if}}"),
+        },
         # A single weekly run must be able to open patches for every supported branch.
         "prHourlyLimit": 0,
         "labels": ["dependencies"],
@@ -119,8 +132,46 @@ def config(repository, support, branches, linter=None):
             *(make_tool(name, repo) for name, repo in TOOLS.items()),
         ],
         "packageRules": [
-            # Only the Go directive and toolchain, never routine library upgrades.
+            # Dependabot owns library security PRs on main. On releases let
+            # Renovate check both direct and indirect requirements against OSV.
             {"matchManagers": ["gomod"], "enabled": False},
+            {
+                "matchBaseBranches": ["!main"],
+                "matchManagers": ["gomod"],
+                "matchDatasources": ["go"],
+                "matchDepTypes": ["require", "indirect"],
+                "enabled": True,
+                "constraintsFiltering": "strict",
+                "postUpdateOptions": ["gomodTidy"],
+                **({"postUpgradeTasks": {
+                    "commands": commands,
+                    "executionMode": "branch",
+                    "fileFilters": ["NOTICE"],
+                }} if krm else {}),
+            },
+            {
+                "matchManagers": ["gomod"],
+                "matchPackageNames": ["golang.org/x/**"],
+                "matchJsonata": ["isVulnerabilityAlert = true"],
+                "groupSlug": "golang-x-security",
+                "commitMessageTopic": "golang.org/x security fixes",
+            },
+            {
+                "matchManagers": ["gomod"],
+                "matchPackageNames": ["go.opentelemetry.io/**"],
+                "matchJsonata": ["isVulnerabilityAlert = true"],
+                "groupSlug": "otel-security",
+                "commitMessageTopic": "OpenTelemetry security fixes",
+            },
+            # Apply these filters after lookup, when security status is known.
+            {
+                "matchDatasources": ["go"],
+                "matchUpdateTypes": ["minor", "patch", "pin", "digest", "pinDigest",
+                                     "lockFileMaintenance", "rollback", "replacement"],
+                "matchJsonata": ["$not(isVulnerabilityAlert = true)"],
+                "enabled": False,
+            },
+            {"matchDatasources": ["go"], "matchUpdateTypes": ["major"], "enabled": False},
             {
                 "matchDatasources": ["golang-version"],
                 "enabled": True,

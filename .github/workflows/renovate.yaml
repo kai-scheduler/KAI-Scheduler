@@ -116,6 +116,10 @@ jobs:
           fi
           set -o pipefail
           npx --yes "renovate@$RENOVATE_VERSION" "${args[@]}" | tee "$RUNNER_TEMP/renovate.log"
+          if grep -q 'Unable to read vulnerability information' "$RUNNER_TEMP/renovate.log"; then
+            echo "::error::OSV scan failed."
+            exit 1
+          fi
           if ! grep -Eq '"result":[[:space:]]*"done"' "$RUNNER_TEMP/renovate.log"; then
             echo "::error::Renovate did not finish the repository scan."
             exit 1

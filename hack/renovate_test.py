@@ -34,7 +34,7 @@ class RenovateTargetsTest(unittest.TestCase):
         self.assertTrue(policy["draftPR"])
         self.assertFalse(policy["automerge"])
         self.assertFalse(policy["dependencyDashboard"]["enabled"])
-        self.assertFalse(policy["vulnerabilityAlerts"]["enabled"])
+        self.assertTrue(policy["osvVulnerabilityAlerts"])
         self.assertEqual(policy["enabledManagers"], ["gomod", "custom.regex"])
 
     def test_main_only_when_caller_has_no_releases(self):
@@ -79,3 +79,51 @@ class GoLinterTest(unittest.TestCase):
         self.assertEqual(lint["allowedVersions"], "2.17.1")
         tools = next(rule for rule in rules if rule.get("groupName") == "Build tools")
         self.assertIn(f"!{LINTER}", tools["matchPackageNames"])
+
+
+class GoSecurityTest(unittest.TestCase):
+    def test_only_krm_release_modules_regenerate_notice(self):
+        for repo in ("kai-scheduler/kai-resource-management", "owner/fork"):
+            policy = config(repo, SUPPORT, ["main", "v0.18"])
+            rules = [r for r in policy["packageRules"] if "postUpgradeTasks" in r]
+            if repo == "owner/fork":
+                self.assertEqual(policy["allowedCommands"], [])
+                self.assertEqual(rules, [])
+                continue
+            rule, = rules
+            self.assertEqual(rule["matchBaseBranches"], ["!main"])
+            self.assertEqual(rule["matchDatasources"], ["go"])
+            tasks = rule["postUpgradeTasks"]
+            self.assertEqual(tasks["fileFilters"], ["NOTICE"])
+            self.assertEqual(tasks["executionMode"], "branch")
+            self.assertEqual(tasks["commands"], ["go mod download", "python3 -I hack/gen-notice.py"])
+            self.assertEqual(policy["allowedCommands"], ["^go mod download$", r"^python3 -I hack/gen-notice\.py$"])
+
+    def test_release_security_policy(self):
+        policy = config("owner/fork", SUPPORT, ["main", "v0.16", "v0.17"])
+        self.assertEqual(policy["baseBranchPatterns"], ["main", "v0.16"])
+        self.assertTrue(policy["osvVulnerabilityAlerts"])
+        self.assertTrue(policy["draftPR"])
+        self.assertFalse(policy["automerge"])
+        rules = [r for r in policy["packageRules"] if r.get("matchDatasources") == ["go"]]
+        lookup, = [r for r in rules if r["enabled"]]
+        self.assertEqual(lookup["matchBaseBranches"], ["!main"])
+        self.assertEqual(lookup["matchDepTypes"], ["require", "indirect"])
+        self.assertEqual(lookup["constraintsFiltering"], "strict")
+        for kind in ("minor", "patch"):
+            rule, = [r for r in rules if kind in r.get("matchUpdateTypes", [])]
+            self.assertFalse(rule["enabled"])
+            self.assertEqual(rule["matchJsonata"], ["$not(isVulnerabilityAlert = true)"])
+        self.assertIn({"matchDatasources": ["go"], "matchUpdateTypes": ["major"],
+                       "enabled": False}, rules)
+
+    def test_related_go_security_fixes_share_a_branch(self):
+        policy = config("owner/fork", SUPPORT, ["main", "v0.16"])
+        groups = {r["groupSlug"]: r for r in policy["packageRules"] if "groupSlug" in r}
+        self.assertEqual(set(groups), {"golang-x-security", "otel-security"})
+        for slug, packages in (("golang-x-security", "golang.org/x/**"),
+                               ("otel-security", "go.opentelemetry.io/**")):
+            rule = groups[slug]
+            self.assertEqual(rule["matchPackageNames"], [packages])
+            self.assertEqual(rule["matchJsonata"], ["isVulnerabilityAlert = true"])
+            self.assertIn(slug, policy["vulnerabilityAlerts"]["branchTopic"])

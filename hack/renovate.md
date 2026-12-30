@@ -26,9 +26,17 @@ the selected branches and proposed PRs in the logs.
 * Active and maintenance branches that exist in the target repository get
   Go patch updates on their own Go minor line. Renovate builds each PR from
   the target branch. Skip manual cherry-picks for updates already covered.
-* Dependabot continues to handle Actions and npm. The policy excludes Go
-  library updates. Keep the existing vulnerability checks and backport
-  process for fixes outside these rules.
+* Dependabot handles Actions, npm and Go library security PRs on main.
+  Renovate checks supported releases against OSV, including explicit
+  indirect requirements in go.mod. It proposes the lowest compatible
+  non-major security fix. Each release gets one PR for related `golang.org/x`
+  fixes and another for related OpenTelemetry fixes when applicable.
+  On KRM, Renovate regenerates `NOTICE` once per release dependency PR using the
+  target branch’s trusted `hack/gen-notice.py`. Only `NOTICE` is collected
+  from that step. Review the resulting module graph and CI.
+  The workflow reports a failure if Renovate cannot fetch OSV data.
+  A missing patch, major migration or incompatible Go requirement can
+  still require a manual fix. Keep the existing vulnerability scans.
 
 Run the branch selection tests locally with
 `python3 -m unittest discover -s hack -p 'renovate_test.py'`.
