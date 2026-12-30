@@ -18,6 +18,8 @@ import sys
 
 UNLIMITED = -1.0
 GPU_KEY = "nvidia.com/gpu"
+QUEUE_LABEL = "kai.scheduler/queue"
+POD_GROUP_ANNOTATION = "pod-group-name"
 # Typed PodGroup reasons that mean "the queue's own settings block it", not capacity held by others.
 OWN_SETTINGS = {"NonPreemptibleOverQuota", "OverLimit", "QueueDoesNotExist"}
 # Fit-error text KAI puts in PodSchedulingErrors (pkg/scheduler/api/common_info/pod_errors.go).
@@ -110,8 +112,132 @@ def verdicts(podgroups):
     return out
 
 
+class Unsupported(Exception):
+    """A placement rule the helper does not evaluate; the pair then stays unconfirmed."""
+
+
+def pod_gpus(pod):
+    total = 0.0
+    for c in (pod.get("spec") or {}).get("containers") or []:
+        res = c.get("resources") or {}
+        total += gpu(res.get("requests")) or gpu(res.get("limits")) or 0.0
+    return total
+
+
+def pod_queue(pod, podgroup_queue):
+    meta = pod.get("metadata") or {}
+    group = (meta.get("annotations") or {}).get(POD_GROUP_ANNOTATION)
+    return podgroup_queue.get((meta.get("namespace", ""), group)) or (meta.get("labels") or {}).get(QUEUE_LABEL)
+
+
+def expression_matches(labels, e):
+    key, op, values = e.get("key"), e.get("operator"), e.get("values") or []
+    if op == "In":
+        return key in labels and labels[key] in values
+    if op == "NotIn":
+        return key not in labels or labels[key] not in values
+    if op == "Exists":
+        return key in labels
+    if op == "DoesNotExist":
+        return key not in labels
+    raise Unsupported(f"node affinity operator {op}")
+
+
+def affinity_allows(pod_spec, labels):
+    """nodeSelector plus required node affinity. Terms are ORed, expressions inside a term ANDed."""
+    if any(labels.get(k) != v for k, v in (pod_spec.get("nodeSelector") or {}).items()):
+        return False
+    required = ((pod_spec.get("affinity") or {}).get("nodeAffinity") or {}).get(
+        "requiredDuringSchedulingIgnoredDuringExecution") or {}
+    matched = not required.get("nodeSelectorTerms")
+    for term in required.get("nodeSelectorTerms") or []:
+        if term.get("matchFields"):
+            raise Unsupported("node affinity matchFields")
+        if all(expression_matches(labels, e) for e in term.get("matchExpressions") or []):
+            matched = True
+    return matched
+
+
+def tolerated(taint, tolerations):
+    for t in tolerations:
+        if t.get("effect") and t["effect"] != taint.get("effect"):
+            continue
+        exists = t.get("operator", "Equal") == "Exists"
+        if not t.get("key"):
+            if exists:
+                return True
+            continue
+        if t["key"] == taint.get("key") and (exists or t.get("value", "") == taint.get("value", "")):
+            return True
+    return False
+
+
+def usable_nodes(pod, nodes):
+    """Names of nodes the pending pod could be placed on if the GPUs there were free."""
+    spec, need = pod.get("spec") or {}, pod_gpus(pod)
+    out = set()
+    for n in nodes:
+        nspec = n.get("spec") or {}
+        allocatable = gpu((n.get("status") or {}).get("allocatable"))
+        if nspec.get("unschedulable") or allocatable is None or allocatable < need:
+            continue
+        if any(t.get("effect") in ("NoSchedule", "NoExecute") and not tolerated(t, spec.get("tolerations") or [])
+               for t in nspec.get("taints") or []):
+            continue
+        if affinity_allows(spec, (n.get("metadata") or {}).get("labels") or {}):
+            out.add(n["metadata"]["name"])
+    return out
+
+
+def pending_pod(pods, queue_name, podgroup_queue):
+    """The starved queue's largest pending GPU pod: the one whose placement rules decide the question."""
+    pending = [p for p in pods if pod_queue(p, podgroup_queue) == queue_name and not (p.get("spec") or {}).get("nodeName")
+               and (p.get("status") or {}).get("phase") == "Pending" and pod_gpus(p) > 0]
+    return max(pending, key=lambda p: (pod_gpus(p), p["metadata"]["name"]), default=None)
+
+
+def held_gpus(pods, queue_name, podgroup_queue, nodes_allowed):
+    """node -> GPUs the queue's running pods hold there, restricted to nodes the pending pod may use."""
+    held = {}
+    for p in pods:
+        node_name = (p.get("spec") or {}).get("nodeName")
+        if (node_name in nodes_allowed and (p.get("status") or {}).get("phase") == "Running"
+                and pod_queue(p, podgroup_queue) == queue_name and pod_gpus(p) > 0):
+            held[node_name] = held.get(node_name, 0.0) + pod_gpus(p)
+    return held
+
+
+def placement_for(pods, nodes, starved_queue, podgroup_queue):
+    """(pending pod, nodes it may use, why not) for a starved queue; why not is set when unanswerable."""
+    pod = pending_pod(pods, starved_queue, podgroup_queue)
+    if pod is None:
+        return None, set(), f"no pending GPU pod found for {starved_queue} in the pods input"
+    try:
+        return pod, usable_nodes(pod, nodes), None
+    except Unsupported as e:
+        return pod, set(), f"cannot evaluate the pending pod's placement rules ({e})"
+
+
+def placement_verdict(pending, pods, borrower, ancestor, podgroup_queue, state, why):
+    """Promote a pair to confirmed only on evidence: the borrower runs GPUs on a node the pod may use."""
+    pod, allowed, unanswerable = pending
+    if unanswerable:
+        return state, f"{unanswerable}; {why}"
+    ref = f"{pod['metadata'].get('namespace', '')}/{pod['metadata']['name']}"
+    held = held_gpus(pods, borrower, podgroup_queue, allowed)
+    if not held:
+        return state, f"{borrower}'s GPUs are not on nodes {ref} can use; {why}"
+    where = ", ".join(f"{n} ({v:g} GPU)" for n, v in sorted(held.items()))
+    if ancestor is None:
+        return state, f"{borrower} holds GPUs {ref} could use ({where}), but the queues share no root, so reclaim cannot move them; {why}"
+    return "confirmed", f"{borrower} runs GPUs on nodes {ref} can use: {where}"
+
+
 def confirm(per_podgroup):
-    """Return (state, why). state: blocked | unconfirmed. Never "confirmed" from a verdict alone.
+    """Return (state, why, shortage). state: blocked | unconfirmed. Never "confirmed" from a verdict alone.
+
+    shortage is True when the verdict shows GPUs are short on the nodes the pod may use; only then can
+    pod placement (audit(placement=...)) promote a pair to confirmed.
 
     A PodGroup verdict can show that the queue is blocked by something other than another queue (own
     settings, node fit, node affinity). It cannot show that a specific borrower holds the GPUs the
@@ -123,7 +249,7 @@ def confirm(per_podgroup):
     before capacity matters. All reasons seen are listed in `why`.
     """
     if not per_podgroup:
-        return "unconfirmed", "no PodGroup verdict available"
+        return "unconfirmed", "no PodGroup verdict available", False
     capacity, mixed, blocked, seen = False, False, [], set()
     for reasons in per_podgroup:
         names = {r for r, _ in reasons}
@@ -144,16 +270,16 @@ def confirm(per_podgroup):
     reasons_seen = ", ".join(sorted(seen)) or "none"
     if capacity:
         return "unconfirmed", ("PodGroup verdict: GPUs are short, not which queue holds them "
-                               f"(reasons seen: {reasons_seen})")
+                               f"(reasons seen: {reasons_seen})"), True
     if mixed:
         return "unconfirmed", ("PodGroup verdict: node affinity/selector excludes some nodes and GPUs are short on "
-                               f"the rest, so a borrower may not hold GPUs this pod can use (reasons seen: {reasons_seen})")
+                               f"the rest, so a borrower may not hold GPUs this pod can use (reasons seen: {reasons_seen})"), True
     if blocked:
-        return "blocked", f"PodGroup verdict: {', '.join(sorted(set(blocked)))} (reasons seen: {reasons_seen})"
-    return "unconfirmed", "no pending verdict reason found"
+        return "blocked", f"PodGroup verdict: {', '.join(sorted(set(blocked)))} (reasons seen: {reasons_seen})", False
+    return "unconfirmed", "no pending verdict reason found", False
 
 
-def audit(queues, podgroups=None, usage=None, fair=None, usage_in_gpus=False):
+def audit(queues, podgroups=None, usage=None, fair=None, usage_in_gpus=False, placement=None):
     """usage is only read as GPUs when the caller says it is: queue_gpu_usage may be in cost units."""
     usage_given = bool(usage)
     usage = (usage or {}) if usage_in_gpus else {}
@@ -163,6 +289,10 @@ def audit(queues, podgroups=None, usage=None, fair=None, usage_in_gpus=False):
     for n in sorted(orphans):
         r["hierarchy"].append(f"orphan: {n} -> missing parent '{queues[n]['parent']}'")
     verdict_by_queue = verdicts(podgroups) if podgroups is not None else {}
+    podgroup_queue = {(pg["metadata"].get("namespace", ""), pg["metadata"]["name"]): (pg.get("spec") or {}).get("queue")
+                      for pg in podgroups or []}
+    pods, nodes = (placement or {}).get("pods", []), (placement or {}).get("nodes", [])
+    pending_cache = {}
 
     for q in (q for q in queues.values() if not q["children"] and q["name"] not in orphans):
         n = q["name"]
@@ -191,8 +321,8 @@ def audit(queues, podgroups=None, usage=None, fair=None, usage_in_gpus=False):
 
     # Starved queues blocked by their own settings or by node fit are not fairness problems.
     for s in r["starved"]:
-        s["confirmation"], s["why"] = confirm(verdict_by_queue.get(s["queue"])) if podgroups is not None else (
-            "unconfirmed", "podgroups not read")
+        s["confirmation"], s["why"], s["shortage"] = confirm(verdict_by_queue.get(s["queue"])) if podgroups is not None else (
+            "unconfirmed", "podgroups not read", False)
     pairable = [s for s in r["starved"] if s["confirmation"] != "blocked"]
     left = {b["queue"]: b["delta"] for b in r["borrowing"]}
     for s in sorted(pairable, key=lambda x: -x["delta"]):
@@ -204,13 +334,19 @@ def audit(queues, podgroups=None, usage=None, fair=None, usage_in_gpus=False):
                 break
             d = min(need, left[b])
             anc = common_ancestor(queues, s["queue"], b)
+            state, why = s["confirmation"], s["why"]
+            if placement is not None and s["shortage"]:
+                if s["queue"] not in pending_cache:
+                    pending_cache[s["queue"]] = placement_for(pods, nodes, s["queue"], podgroup_queue)
+                state, why = placement_verdict(pending_cache[s["queue"]], pods, b, anc, podgroup_queue, state, why)
             r["pairs"].append({"starved": s["queue"], "borrowing": b, "shared_ancestor": anc,
-                               "delta": d, "tier": s["tier"], "confirmation": s["confirmation"], "why": s["why"]})
+                               "delta": d, "tier": s["tier"], "confirmation": state, "why": why})
             need -= d
             left[b] -= d
         s["unpaired"] = need
     r["borrowing_unpaired"] = {b: v for b, v in left.items() if v > 0}
     r["podgroups_checked"] = podgroups is not None
+    r["placement_checked"] = placement is not None
     r["usage_ignored"] = usage_given and not usage_in_gpus
 
     for q in queues.values():
@@ -258,6 +394,8 @@ def render(r):
     for x in r["pairs"]:
         anc = x["shared_ancestor"] or "none (different roots)"
         p(f"  {x['starved']} <- {x['borrowing']}  via {anc}  {x['delta']:g} GPU  [{x['tier']}, {x['confirmation']}: {x['why']}]")
+    if not r["placement_checked"] and any(x["confirmation"] == "unconfirmed" for x in r["pairs"]):
+        p("  (pairs stay unconfirmed: pass --pods and --nodes, or --placement, to check where the borrower's pods run)")
     for s in r["starved"]:
         if s["confirmation"] == "blocked":
             p(f"  not a fairness problem: {s['queue']} short {s['delta']:g} ({s['why']})")
@@ -300,6 +438,9 @@ def main():
     ap.add_argument("--queues", help="queues JSON (default: kubectl get queues)")
     ap.add_argument("--podgroups", help="podgroups JSON (default: kubectl get podgroups -A; skipped if unreadable)")
     ap.add_argument("--no-podgroups", action="store_true", help="skip PodGroup checks")
+    ap.add_argument("--pods", help="pods JSON (kubectl get pods -A -o json); with --nodes, lets a pair be confirmed")
+    ap.add_argument("--nodes", help="nodes JSON (kubectl get nodes -o json); goes with --pods")
+    ap.add_argument("--placement", action="store_true", help="read pods and nodes live via kubectl instead of --pods/--nodes")
     ap.add_argument("--usage", help='JSON {"queue": usage over a window}; read as GPUs only with --usage-in-gpus')
     ap.add_argument("--usage-in-gpus", action="store_true",
                     help="declare that --usage is in GPU device counts (queue_gpu_usage can be cost units); "
@@ -318,8 +459,18 @@ def main():
             podgroups = read_items(a.podgroups) if a.podgroups else kubectl_items("podgroups", "-A")
         except (subprocess.CalledProcessError, FileNotFoundError, OSError):
             print("note: podgroups unreadable, pair confirmation and hierarchy job checks skipped", file=sys.stderr)
+    placement = None
+    if bool(a.pods) != bool(a.nodes):
+        sys.exit("--pods and --nodes go together: a pod's placement means nothing without the nodes' labels and taints")
+    try:
+        if a.pods:
+            placement = {"pods": read_items(a.pods), "nodes": read_items(a.nodes)}
+        elif a.placement:
+            placement = {"pods": kubectl_items("pods", "-A"), "nodes": kubectl_items("nodes")}
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError) as e:
+        print(f"note: pods/nodes unreadable ({e}), pairs stay unconfirmed", file=sys.stderr)
     load = lambda path: json.load(open(path)) if path else None
-    result = audit(queues, podgroups, load(a.usage), load(a.fair), a.usage_in_gpus)
+    result = audit(queues, podgroups, load(a.usage), load(a.fair), a.usage_in_gpus, placement)
     result["queues"] = {n: {k: q[k] for k in ("parent", "quota", "limit", "limit_unset", "alloc", "req")} for n, q in queues.items()}
     if a.json:
         print(json.dumps(result, indent=1))

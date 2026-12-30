@@ -76,6 +76,20 @@ Compare each queue name against the Queue list from section 1: has children (via
 Needs cluster-wide `get podgroups`. If denied, skip the check and say so. Do not use queue
 `.status.requested` for this: a parent's value mixes its own jobs with its children's.
 
+## 1c. Pods and nodes (optional, to confirm a pair)
+
+```bash
+kubectl get pods -A -o json > pods.json      # cluster-wide; large on a big cluster
+kubectl get nodes -o json > nodes.json
+```
+
+Used only to answer: does the borrower run GPUs on a node the starved queue's pending pod may use?
+A pod's queue is its PodGroup's `.spec.queue` (via the `pod-group-name` annotation), else its
+`kai.scheduler/queue` label. From the pods: phase, `spec.nodeName`, GPU requests, `nodeSelector`,
+required node affinity, tolerations. From the nodes: labels, taints, `spec.unschedulable`,
+`status.allocatable`. Pass both (`--pods`/`--nodes`) or neither. Needs cluster-wide `get pods`
+and `get nodes`; say so if it cannot run, and leave pairs unconfirmed.
+
 ## 2. Metrics (optional, richer)
 
 The queue metrics come from **two different components**. Do not scrape one endpoint and expect
@@ -183,3 +197,4 @@ Lacking one: report which source is unreadable and which findings are therefore 
 | Unbounded queue (`-1`) | quota, limit | yes |
 | Idle-quota candidate | quota, allocated, usage over a window | partly: instant `allocated/quota` only; real utilisation needs `queue_gpu_usage` |
 | Fair-share gap | fair share | no: metrics or scheduler log |
+| Confirmed pair | PodGroup verdict, pods, nodes | no: needs cluster-wide `get pods` and `get nodes` |

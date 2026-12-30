@@ -45,8 +45,8 @@ AFFINITY_AND_GPU = ("PodSchedulingErrors", "no nodes with enough resources were 
                     "affinity/selector. \n2 node(s) didn't have enough resources: GPUs.")
 
 
-def run(items, podgroups=None, usage=None, fair=None, usage_in_gpus=False):
-    return audit.audit(audit.build(items), podgroups, usage, fair, usage_in_gpus)
+def run(items, podgroups=None, usage=None, fair=None, usage_in_gpus=False, placement=None):
+    return audit.audit(audit.build(items), podgroups, usage, fair, usage_in_gpus, placement)
 
 
 class QuantityTests(unittest.TestCase):
@@ -289,6 +289,157 @@ class IssueExampleTest(unittest.TestCase):
         (idle,) = r["idle"]
         self.assertEqual(idle["queue"], "archive")
         self.assertLess(idle["utilisation"], 0.05)
+
+
+def node(name, labels=None, gpus=8, taints=None, unschedulable=False):
+    spec = {"unschedulable": unschedulable}
+    if taints:
+        spec["taints"] = taints
+    return {"metadata": {"name": name, "labels": labels or {}}, "spec": spec,
+            "status": {"allocatable": {GPU: str(gpus)}}}
+
+
+def pod(name, queue_name, node_name=None, gpus=1, phase="Running", selector=None, required=None,
+        tolerations=None, podgroup_name=None, label=True):
+    meta = {"namespace": "ns", "name": name, "labels": {"kai.scheduler/queue": queue_name} if label else {}}
+    if podgroup_name:
+        meta["annotations"] = {"pod-group-name": podgroup_name}
+    spec = {"containers": [{"resources": {"requests": {GPU: str(gpus)}}}]}
+    if node_name:
+        spec["nodeName"] = node_name
+    if selector:
+        spec["nodeSelector"] = selector
+    if required:
+        spec["affinity"] = {"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": required}}}
+    if tolerations:
+        spec["tolerations"] = tolerations
+    return {"metadata": meta, "spec": spec, "status": {"phase": phase}}
+
+
+def terms(*exprs):
+    return [{"matchExpressions": [{"key": k, "operator": op, "values": v} for k, op, v in exprs]}]
+
+
+class PlacementTests(unittest.TestCase):
+    """A pair is confirmed only when the borrower runs GPUs on a node the pending pod may use."""
+
+    def items(self):
+        return [queue("org", quota=40, alloc=32, req=40),
+                queue("borrower", "org", quota=2, alloc=32, req=32),
+                queue("starved", "org", quota=20, alloc=0, req=8)]
+
+    def pair(self, placement, verdict=CAPACITY, items=None, podgroups="default"):
+        pgs = [podgroup("p", "starved", verdict)] if podgroups == "default" else podgroups
+        r = run(items or self.items(), pgs, placement=placement)
+        (pair,) = r["pairs"]
+        return pair
+
+    def test_confirmed_when_borrower_holds_gpus_on_a_node_the_pod_may_use(self):
+        placement = {"nodes": [node("node-a", {"pool": "a100"}), node("node-b", {"pool": "t4"})],
+                     "pods": [pod("pending", "starved", phase="Pending", gpus=2, selector={"pool": "a100"}),
+                              pod("run-1", "borrower", "node-a", gpus=4),
+                              pod("run-2", "borrower", "node-b", gpus=4)]}
+        p = self.pair(placement)
+        self.assertEqual(p["confirmation"], "confirmed")
+        self.assertIn("node-a", p["why"])
+        self.assertNotIn("node-b", p["why"])
+
+    def test_not_confirmed_when_borrower_gpus_are_on_nodes_the_pod_cannot_use(self):
+        placement = {"nodes": [node("node-a", {"pool": "a100"}), node("node-b", {"pool": "t4"})],
+                     "pods": [pod("pending", "starved", phase="Pending", selector={"pool": "a100"}),
+                              pod("run", "borrower", "node-b", gpus=8)]}
+        p = self.pair(placement)
+        self.assertEqual(p["confirmation"], "unconfirmed")
+        self.assertIn("not on nodes", p["why"])
+
+    def test_mixed_affinity_and_shortage_verdict_can_be_confirmed(self):
+        placement = {"nodes": [node("node-a", {"pool": "a100"})],
+                     "pods": [pod("pending", "starved", phase="Pending", selector={"pool": "a100"}),
+                              pod("run", "borrower", "node-a", gpus=8)]}
+        self.assertEqual(self.pair(placement, AFFINITY_AND_GPU)["confirmation"], "confirmed")
+
+    def test_affinity_only_verdict_stays_blocked_even_with_placement(self):
+        placement = {"nodes": [node("node-a")],
+                     "pods": [pod("pending", "starved", phase="Pending"), pod("run", "borrower", "node-a", gpus=8)]}
+        r = run(self.items(), [podgroup("p", "starved", AFFINITY)], placement=placement)
+        self.assertEqual(r["pairs"], [])
+        self.assertEqual(r["starved"][0]["confirmation"], "blocked")
+
+    def test_placement_alone_is_not_enough_without_a_verdict(self):
+        placement = {"nodes": [node("node-a")],
+                     "pods": [pod("pending", "starved", phase="Pending"), pod("run", "borrower", "node-a", gpus=8)]}
+        self.assertEqual(self.pair(placement, podgroups=None)["confirmation"], "unconfirmed")
+
+    def test_different_roots_are_never_confirmed(self):
+        items = [queue("borrower", quota=2, alloc=10, req=10), queue("starved", quota=4, alloc=0, req=6)]
+        placement = {"nodes": [node("node-a")],
+                     "pods": [pod("pending", "starved", phase="Pending"), pod("run", "borrower", "node-a", gpus=8)]}
+        p = self.pair(placement, items=items)
+        self.assertIsNone(p["shared_ancestor"])
+        self.assertEqual(p["confirmation"], "unconfirmed")
+        self.assertIn("share no", p["why"])
+
+    def test_no_pending_pod_for_the_starved_queue_stays_unconfirmed(self):
+        placement = {"nodes": [node("node-a")], "pods": [pod("run", "borrower", "node-a", gpus=8)]}
+        p = self.pair(placement)
+        self.assertEqual(p["confirmation"], "unconfirmed")
+        self.assertIn("no pending GPU pod", p["why"])
+
+    def test_unsupported_affinity_operator_is_not_guessed(self):
+        placement = {"nodes": [node("node-a", {"gen": "5"})],
+                     "pods": [pod("pending", "starved", phase="Pending", required=terms(("gen", "Gt", ["3"]))),
+                              pod("run", "borrower", "node-a", gpus=8)]}
+        p = self.pair(placement)
+        self.assertEqual(p["confirmation"], "unconfirmed")
+        self.assertIn("cannot evaluate", p["why"])
+
+    def test_required_node_affinity_operators(self):
+        nodes = [node("gpu-a", {"pool": "a100"}), node("gpu-t", {"pool": "t4", "spot": "true"})]
+        borrower = [pod("run-a", "borrower", "gpu-a", gpus=4), pod("run-t", "borrower", "gpu-t", gpus=4)]
+        for expr, expected in ((("pool", "In", ["a100"]), "gpu-a"), (("pool", "NotIn", ["a100"]), "gpu-t"),
+                               (("spot", "Exists", []), "gpu-t"), (("spot", "DoesNotExist", []), "gpu-a")):
+            placement = {"nodes": nodes, "pods": [pod("pending", "starved", phase="Pending", required=terms(expr))] + borrower}
+            p = self.pair(placement)
+            self.assertEqual(p["confirmation"], "confirmed", expr)
+            self.assertIn(expected, p["why"], expr)
+            self.assertEqual(p["why"].count("gpu-"), 1, expr)
+
+    def test_untolerated_taint_makes_a_node_unusable(self):
+        taint = {"key": "dedicated", "value": "ml", "effect": "NoSchedule"}
+        nodes = [node("node-a", taints=[taint])]
+        base = [pod("run", "borrower", "node-a", gpus=8)]
+        plain = {"nodes": nodes, "pods": [pod("pending", "starved", phase="Pending")] + base}
+        self.assertEqual(self.pair(plain)["confirmation"], "unconfirmed")
+        tol = [{"key": "dedicated", "operator": "Equal", "value": "ml", "effect": "NoSchedule"}]
+        tolerant = {"nodes": nodes, "pods": [pod("pending", "starved", phase="Pending", tolerations=tol)] + base}
+        self.assertEqual(self.pair(tolerant)["confirmation"], "confirmed")
+
+    def test_cordoned_or_too_small_node_is_not_usable(self):
+        base = [pod("run", "borrower", "node-a", gpus=2)]
+        cordoned = {"nodes": [node("node-a", unschedulable=True)], "pods": [pod("pending", "starved", phase="Pending")] + base}
+        self.assertEqual(self.pair(cordoned)["confirmation"], "unconfirmed")
+        small = {"nodes": [node("node-a", gpus=2)], "pods": [pod("pending", "starved", phase="Pending", gpus=4)] + base}
+        self.assertEqual(self.pair(small)["confirmation"], "unconfirmed")
+
+    def test_only_running_pods_with_gpus_count_as_held(self):
+        placement = {"nodes": [node("node-a")],
+                     "pods": [pod("pending", "starved", phase="Pending"),
+                              pod("not-running", "borrower", "node-a", gpus=4, phase="Pending"),
+                              pod("cpu-only", "borrower", "node-a", gpus=0)]}
+        self.assertEqual(self.pair(placement)["confirmation"], "unconfirmed")
+
+    def test_queue_comes_from_the_podgroup_when_the_pod_has_no_label(self):
+        pgs = [podgroup("p", "starved", CAPACITY),
+               {"metadata": {"namespace": "ns", "name": "borrower-pg"}, "spec": {"queue": "borrower"}, "status": {}}]
+        placement = {"nodes": [node("node-a")],
+                     "pods": [pod("pending", "starved", phase="Pending"),
+                              pod("run", "x", "node-a", gpus=4, podgroup_name="borrower-pg", label=False)]}
+        self.assertEqual(self.pair(placement, podgroups=pgs)["confirmation"], "confirmed")
+
+    def test_without_placement_nothing_is_confirmed_and_it_is_reported(self):
+        r = run(self.items(), [podgroup("p", "starved", CAPACITY)])
+        self.assertEqual(r["pairs"][0]["confirmation"], "unconfirmed")
+        self.assertFalse(r["placement_checked"])
 
 
 if __name__ == "__main__":

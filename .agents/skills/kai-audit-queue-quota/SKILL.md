@@ -45,6 +45,9 @@ Traps, all detailed in sources/classify:
   historical usage, not current allocation, and may be in cost units rather than GPUs. Pass it to
   the script only when you know it is in device counts (`--usage-in-gpus`).
 - PodGroups (optional) find jobs sitting on a non-leaf or missing queue -> sources section 1b.
+- Pods and nodes (optional) let a pair be **confirmed**: they show where the borrower's pods run
+  and which nodes the pending pod may use -> sources section 1c. Without them every pair stays
+  unconfirmed.
 
 When to read them: skip fair share for a plain "who is over/under quota" answer (quota-based
 findings are enough). Read it when the admin asks why a queue gets less than expected, or when a
@@ -62,6 +65,8 @@ containing this file), or give `scripts/audit.py` by absolute path:
 python3 scripts/audit.py                       # live cluster
 python3 scripts/audit.py --usage usage.json --usage-in-gpus --fair fair.json   # {"<queue>": GPUs}
 python3 scripts/audit.py --queues q.json --podgroups pg.json   # from saved `kubectl get ... -o json`
+python3 scripts/audit.py --pods pods.json --nodes nodes.json    # confirm pairs from pod placement
+python3 scripts/audit.py --placement                            # same, reading pods and nodes live
 ```
 
 Prefer it over computing by hand. Its text output starts with a per-queue table (quota, limit,

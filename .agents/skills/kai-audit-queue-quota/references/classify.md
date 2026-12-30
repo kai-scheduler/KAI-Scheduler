@@ -97,8 +97,17 @@ For each starved queue, read the scheduling verdict of its largest pending PodGr
 
 **Confirm a borrower only with evidence that it holds GPUs the pending workload could use**: the
 borrower's pods run on nodes that the pending pod's `nodeSelector`/affinity allows and that the pod
-would fit on once those GPUs are freed. A PodGroup verdict alone never shows this, so the script
-reports every capacity pair as unconfirmed; promote one by hand only after checking pod placement.
+would fit on once those GPUs are freed. A PodGroup verdict alone never shows this, so without
+pod placement the script reports every capacity pair as unconfirmed.
+
+With `--pods` and `--nodes` (or `--placement`) the script checks it: it takes the starved queue's
+largest pending GPU pod, finds the nodes that pod could use (right `nodeSelector` and required node
+affinity, no taint it does not tolerate, not cordoned, enough GPUs), and confirms the pair only if
+the borrower has running GPU pods on one of them. Otherwise it stays unconfirmed and says why: the
+borrower's GPUs are elsewhere, no pending pod was found, or a placement rule could not be
+evaluated (`matchFields`, `Gt`/`Lt` operators; it does not guess). A pair across different roots is
+never confirmed. Preemptibility and `reclaimMinRuntime` are not checked, so "confirmed" means the
+borrower holds usable GPUs, not that reclaim will succeed.
 
 A PodGroup can carry several reasons at once (e.g. `NonPreemptibleOverQuota` plus a node-fit
 `PodSchedulingErrors`). A typed queue-settings reason wins: the queue rule stops the job before
