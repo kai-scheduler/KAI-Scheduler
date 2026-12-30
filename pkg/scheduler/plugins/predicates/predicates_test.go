@@ -405,6 +405,22 @@ func TestPredicatesPluginCachedSkipStatusUpdatesSkipPredicates(t *testing.T) {
 	}
 }
 
+func TestPredicatesPluginForgetsSkipWhenPreFilterStopsSkipping(t *testing.T) {
+	task := &pod_info.PodInfo{UID: "pod-1", Pod: &v1.Pod{}}
+	pp := &predicatesPlugin{skipPredicates: SkipPredicates{}}
+	for _, code := range []ksf.Code{ksf.Skip, ksf.Success, ksf.Skip, ksf.Unschedulable} {
+		pp.evaluateSinglePrePredicate(task, predicates.PodAffinity, k8s_internal.SessionPredicate{
+			IsPreFilterRequired: func(_ *v1.Pod) bool { return true },
+			PreFilter: func(_ *v1.Pod) (sets.Set[string], *ksf.Status) {
+				return nil, ksf.NewStatus(code)
+			},
+		})
+		if got, want := pp.skipPredicates.ShouldSKip(task.UID, predicates.PodAffinity), code == ksf.Skip; got != want {
+			t.Fatalf("ShouldSKip() after PreFilter() returned %v = %v, want %v", code, got, want)
+		}
+	}
+}
+
 func TestPredicatesPluginDoesNotCacheNonCandidatePrePredicates(t *testing.T) {
 	task := &pod_info.PodInfo{
 		UID:       common_info.PodID(types.UID("pod-1")),
