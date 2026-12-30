@@ -62,7 +62,8 @@ func TestVictimTaskOrderIgnoresTasksCachedBeforePreemptorPlacement(t *testing.T)
 	require.Equal(t, []string{"target", "target"}, []string{cached[0].NodeName, cached[1].NodeName})
 
 	require.True(t, common.TryToVirtuallyAllocatePreemptor(ssn, stmt, maps.Values(ssn.ClusterInfo.Nodes), pending,
-		common.GetJobsToAllocate(ssn, victims, pending), victims, podgroup_info.PartialTaskAllocation))
+		common.GetJobsToAllocate(ssn, victims, pending), victims, podgroup_info.PartialTaskAllocation,
+		framework.Preempt))
 
 	kept := 0
 	for _, task := range victims {
