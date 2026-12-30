@@ -155,6 +155,9 @@ func (c *scaleJobController) deletePod(obj any) {
 	if owner == nil || owner.Kind != "Job" || owner.APIVersion != "batch/v1" {
 		return
 	}
+	if trace := currentReclaim.Load(); trace != nil {
+		trace.observe("controller_deleted", time.Now())
+	}
 	suffix, found := strings.CutPrefix(pod.Name, owner.Name+"-")
 	if !found {
 		return
@@ -206,6 +209,9 @@ func (c *scaleJobController) ensurePod(ctx context.Context, slot podSlot) error 
 	}
 	pods := c.client.CoreV1().Pods(job.Namespace)
 	_, err = pods.Create(ctx, pod, metav1.CreateOptions{})
+	if trace := currentReclaim.Load(); trace != nil && err == nil {
+		trace.observe("controller_created", time.Now())
+	}
 	if apierrors.IsAlreadyExists(err) {
 		current, getErr := pods.Get(ctx, pod.Name, metav1.GetOptions{})
 		if getErr != nil {

@@ -199,6 +199,11 @@ func distributedJobsScaleTestInternal(
 	Expect(creationError).NotTo(HaveOccurred(), "Failed to create some distributed jobs")
 	waitForDistributedJobsForKwok(ctx, testCtx, jobs)
 
+	var trace *reclaimTrace
+	if testName == "Multi Node Reclaim for distributed jobs" {
+		trace = startReclaimTrace(testQueue.Name)
+		defer currentReclaim.CompareAndSwap(trace, nil)
+	}
 	startTime := time.Now()
 	schedulerconfig.EnableScheduler(ctx, testCtx)
 	schedulerReadyAt := time.Now()
@@ -223,6 +228,9 @@ func distributedJobsScaleTestInternal(
 			ctx, testCtx, testQueue, numberOfDistributedJobs, referenceFixed(startTime),
 			runtimeClient.MatchingLabels(batchLabels),
 		))
+		if trace != nil {
+			details["reclaim_trace"] = trace.details(ctx, testCtx)
+		}
 	}
 	Expect(writeTestResults(testName, true, details)).To(Succeed())
 }
