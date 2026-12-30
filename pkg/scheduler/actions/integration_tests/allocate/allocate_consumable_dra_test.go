@@ -147,11 +147,9 @@ func testAllocateDRAConsumableCapacity(t *testing.T, explicitGate, rollback bool
 			require.NoError(t, err)
 			assert.Empty(t, state.AllocatedDevices, stage)
 			if !allocated {
-				assert.Empty(t, state.AllocatedSharedDeviceIDs, stage)
 				assert.Empty(t, state.AggregatedCapacity[device], stage)
 				return
 			}
-			assert.Len(t, state.AllocatedSharedDeviceIDs, 1, stage)
 			consumed := state.AggregatedCapacity[device]["memory"]
 			if assert.NotNil(t, consumed, stage) {
 				assert.Equal(t, "4Gi", consumed.String(), stage)

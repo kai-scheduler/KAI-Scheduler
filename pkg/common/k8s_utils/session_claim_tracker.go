@@ -7,10 +7,8 @@ import (
 	resourceapi "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/dynamic-resource-allocation/structured"
 	ksf "k8s.io/kube-scheduler/framework"
-	kubefeatures "k8s.io/kubernetes/pkg/features"
 	"k8s.io/utils/ptr"
 )
 
@@ -76,25 +74,6 @@ func (t *SessionClaimTracker) GatherAllocatedState() (*structured.AllocatedState
 	state, err := t.ResourceClaimTracker.GatherAllocatedState()
 	if err != nil {
 		return nil, err
-	}
-	if feature.DefaultFeatureGate.Enabled(kubefeatures.DRAConsumableCapacity) {
-		// Kubernetes v1.35.4 returns cached capacity totals but only in-flight
-		// share IDs. Complete the IDs without duplicating upstream capacity sums.
-		claims, err := t.List()
-		if err != nil {
-			return nil, err
-		}
-		for _, claim := range claims {
-			if claim.Status.Allocation == nil {
-				continue
-			}
-			for _, result := range claim.Status.Allocation.Devices.Results {
-				if result.ShareID != nil && !ptr.Deref(result.AdminAccess, false) {
-					device := structured.MakeDeviceID(result.Driver, result.Pool, result.Device)
-					state.AllocatedSharedDeviceIDs.Insert(structured.MakeSharedDeviceID(device, result.ShareID))
-				}
-			}
-		}
 	}
 	t.insertHeldSharedDevices(state.AllocatedDevices)
 	return state, nil

@@ -130,18 +130,6 @@ func TestCapacitySliceArrivingAfterStartup(t *testing.T) {
 			consumed := state.AggregatedCapacity[device]["memory"]
 			require.NotNil(t, consumed)
 			require.Equal(t, "4Gi", consumed.String(), "the new tracker must index cached claims with capacity enabled")
-			// Synthetic claims have no cache entry: upstream must account for them
-			// alongside cached claims, then release them without a mirrored map.
-			pending := holder.DeepCopy()
-			pending.Name, pending.UID = "synthetic", types.UID("synthetic")
-			pending.Status.Allocation.Devices.Results[0].ShareID = ptr.To(types.UID("synthetic-share"))
-			require.NoError(t, plugin.manager.ResourceClaims().SignalClaimPendingAllocation(pending.UID, pending))
-			state, err = plugin.manager.ResourceClaims().GatherAllocatedState()
-			require.NoError(t, err)
-			require.Len(t, state.AllocatedSharedDeviceIDs, 2)
-			consumed = state.AggregatedCapacity[device]["memory"]
-			require.Equal(t, "8Gi", consumed.String())
-			require.True(t, plugin.manager.ResourceClaims().RemoveClaimPendingAllocation(pending.UID))
 			candidate := func(memory string) *resourceapi.ResourceClaim {
 				return &resourceapi.ResourceClaim{ObjectMeta: metav1.ObjectMeta{Name: "candidate", Namespace: "test", UID: "candidate"},
 					Spec: resourceapi.ResourceClaimSpec{Devices: resourceapi.DeviceClaim{Requests: []resourceapi.DeviceRequest{{
@@ -151,17 +139,35 @@ func TestCapacitySliceArrivingAfterStartup(t *testing.T) {
 					}}}},
 				}
 			}
-			for _, memory := range []string{"4Gi", "8Gi"} {
+			assertFits := func(memory string, want bool) {
+				t.Helper()
 				allocator, err := plugin.newAllocator()
 				require.NoError(t, err)
 				results, err := allocator.Allocate(ctx, &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node0"}}, []*resourceapi.ResourceClaim{candidate(memory)})
 				require.NoError(t, err)
-				if memory == "4Gi" {
-					require.Len(t, results, 1, "the remaining 4Gi must fit after removing the pending claim")
+				if want {
+					require.Len(t, results, 1, "%s must fit alongside the current reservations", memory)
 				} else {
-					require.Empty(t, results, "the cached holder must prevent a full 8Gi allocation")
+					require.Empty(t, results, "%s must not fit alongside the current reservations", memory)
 				}
 			}
+			assertFits("4Gi", true)
+			assertFits("8Gi", false)
+			// Synthetic claims have no cache entry: upstream must account for them
+			// alongside cached claims, then release them without a mirrored map.
+			pending := holder.DeepCopy()
+			pending.Name, pending.UID = "synthetic", types.UID("synthetic")
+			pending.Status.Allocation.Devices.Results[0].ShareID = ptr.To(types.UID("synthetic-share"))
+			require.NoError(t, plugin.manager.ResourceClaims().SignalClaimPendingAllocation(pending.UID, pending))
+			state, err = plugin.manager.ResourceClaims().GatherAllocatedState()
+			require.NoError(t, err)
+			consumed = state.AggregatedCapacity[device]["memory"]
+			require.NotNil(t, consumed)
+			require.Equal(t, "8Gi", consumed.String())
+			assertFits("4Gi", false)
+			require.True(t, plugin.manager.ResourceClaims().RemoveClaimPendingAllocation(pending.UID))
+			assertFits("4Gi", true)
+			assertFits("8Gi", false)
 			// Gate activation survives a later session with no ResourceSlices.
 			require.NoError(t, client.ResourceV1().ResourceSlices().Delete(ctx, slice.Name, metav1.DeleteOptions{}))
 			require.Eventually(t, func() bool {

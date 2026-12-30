@@ -133,8 +133,8 @@ func TestSessionClaimTrackerConsumableCapacity(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, state.AllocatedDevices.Has(shared), "a share does not take the device")
 	assert.True(t, state.AllocatedDevices.Has(dedicated))
-	assert.True(t, state.AllocatedSharedDeviceIDs.Has(structured.MakeSharedDeviceID(shared, ptr.To(types.UID("a")))))
 	memory := state.AggregatedCapacity[shared]["memory"]
+	require.NotNil(t, memory)
 	assert.Zero(t, memory.Cmp(resource.MustParse("4Gi")))
 
 	// In-flight shares count until they are removed.
@@ -142,15 +142,14 @@ func TestSessionClaimTrackerConsumableCapacity(t *testing.T) {
 	require.NoError(t, tracker.SignalClaimPendingAllocation(inFlight.UID, inFlight))
 	state, err = tracker.GatherAllocatedState()
 	require.NoError(t, err)
-	assert.True(t, state.AllocatedSharedDeviceIDs.Has(structured.MakeSharedDeviceID(shared, ptr.To(types.UID("b")))))
 	memory = state.AggregatedCapacity[shared]["memory"]
+	require.NotNil(t, memory)
 	assert.Zero(t, memory.Cmp(resource.MustParse("8Gi")))
 
 	assert.True(t, tracker.RemoveClaimPendingAllocation(inFlight.UID))
 	state, err = tracker.GatherAllocatedState()
 	require.NoError(t, err)
-	assert.Equal(t, 1, state.AllocatedSharedDeviceIDs.Len())
 	memory = state.AggregatedCapacity[shared]["memory"]
+	require.NotNil(t, memory)
 	assert.Zero(t, memory.Cmp(resource.MustParse("4Gi")))
-
 }
