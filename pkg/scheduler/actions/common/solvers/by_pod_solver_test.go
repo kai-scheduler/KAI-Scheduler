@@ -52,21 +52,11 @@ func TestByPodSolverPrefersVictimOriginalNode(t *testing.T) {
 			victimTasks = append(victimTasks, extraVictims...)
 			originalPod := victimTasks[1].Pod
 			pendingJob := addGeneratorTestPendingJob(t, ssn, 1, 10, "team-pending")
+			// Test both sides of the preemptor independently of the default job age ordering.
 			if tt.allocateVictimsBeforePreemptor {
-				ssn.AddJobOrderFn(func(l, r interface{}) int {
-					lJob := l.(*podgroup_info.PodGroupInfo)
-					rJob := r.(*podgroup_info.PodGroupInfo)
-					if lJob.UID == rJob.UID {
-						return 0
-					}
-					if lJob.UID == extraVictimJob.UID {
-						return -1
-					}
-					if rJob.UID == extraVictimJob.UID {
-						return 1
-					}
-					return 0
-				})
+				addExplicitJobOrder(ssn, extraVictimJob, pendingJob)
+			} else {
+				addExplicitJobOrder(ssn, pendingJob, extraVictimJob)
 			}
 			ssn.AddPredicateFn(func(task *pod_info.PodInfo, _ *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
 				if (task.Job == pendingJob.UID || task.UID == victimTasks[0].UID) && node.Name != "node-a" {
