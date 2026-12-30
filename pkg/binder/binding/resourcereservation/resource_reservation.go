@@ -20,6 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
+	resourcehelpers "k8s.io/component-helpers/resource"
 	corev1helpers "k8s.io/component-helpers/scheduling/corev1"
 	"k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
 	"k8s.io/klog/v2"
@@ -716,11 +717,9 @@ func isUnscheduled(pod *v1.Pod) bool {
 
 // canRunOnNode checks only properties that do not change when other pods finish. Free resources are ignored on purpose.
 func canRunOnNode(pod *v1.Pod, node *v1.Node) bool {
-	for _, container := range pod.Spec.Containers {
-		for name, request := range container.Resources.Requests {
-			if allocatable, found := node.Status.Allocatable[name]; found && request.Cmp(allocatable) > 0 {
-				return false
-			}
+	for name, request := range resourcehelpers.PodRequests(pod, resourcehelpers.PodResourcesOptions{}) {
+		if request.Cmp(node.Status.Allocatable[name]) > 0 {
+			return false
 		}
 	}
 	matches, err := nodeaffinity.GetRequiredNodeAffinity(pod).Match(node)
