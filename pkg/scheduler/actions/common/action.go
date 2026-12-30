@@ -80,6 +80,7 @@ func TryToVirtuallyAllocatePreemptor(
 	jobsToAllocate *utils.JobsOrderByQueues,
 	preempteeTasks []*pod_info.PodInfo,
 	preemptorAllocationMode podgroup_info.TaskAllocationMode,
+	actionType framework.ActionType,
 ) bool {
 	preemptorAllocated := false
 	defer func() { ssn.PreferVictimsOwnNodes = false }()
@@ -112,7 +113,8 @@ func TryToVirtuallyAllocatePreemptor(
 			return false
 		}
 		preemptorAllocated = true
-		ssn.PreferVictimsOwnNodes = true
+		// Consolidation moves victims to defragment nodes, so it keeps the regular node order.
+		ssn.PreferVictimsOwnNodes = actionType == framework.Preempt || actionType == framework.Reclaim
 	}
 
 	return preemptorAllocated
