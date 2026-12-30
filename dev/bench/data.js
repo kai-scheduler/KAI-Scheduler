@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798670884528,
+  "lastUpdate": 1798674589522,
   "repoUrl": "https://github.com/kai-scheduler/KAI-Scheduler",
   "entries": {
     "KAI Scheduler": [
@@ -1051738,6 +1051738,8706 @@ window.BENCHMARK_DATA = {
             "value": 0,
             "unit": "allocs/op",
             "extra": "3143197 times\n4 procs"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "enoodle@gmail.com",
+            "name": "Erez Freiberger",
+            "username": "enoodle"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "67087781e015a2518f6533425efde44df0b6eb6e",
+          "message": "ci: run topology subset nodes benchmark (#3213)\n\nSigned-off-by: Erez Freiberger <enoodle@gmail.com>",
+          "timestamp": "2026-12-30T23:11:22Z",
+          "tree_id": "4513e256eb8f35b6ff1e7fe6e14c81b174080bb0",
+          "url": "https://github.com/kai-scheduler/KAI-Scheduler/commit/67087781e015a2518f6533425efde44df0b6eb6e"
+        },
+        "date": 1798674579407,
+        "tool": "go",
+        "benches": [
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 105008792,
+            "unit": "ns/op\t 2025113 B/op\t   20083 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 105008792,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 2025113,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 20083,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 104976097,
+            "unit": "ns/op\t 2027541 B/op\t   20081 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 104976097,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 2027541,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 20081,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 105286002,
+            "unit": "ns/op\t 2028767 B/op\t   20081 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 105286002,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 2028767,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 20081,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 105075842,
+            "unit": "ns/op\t 2027679 B/op\t   20081 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 105075842,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 2027679,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 20081,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 105193365,
+            "unit": "ns/op\t 2029152 B/op\t   20081 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 105193365,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 2029152,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 20081,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 104916605,
+            "unit": "ns/op\t 2027408 B/op\t   20079 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 104916605,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 2027408,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 20079,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 115435885,
+            "unit": "ns/op\t 7679274 B/op\t   72035 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 115435885,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 7679274,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 72035,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 115800150,
+            "unit": "ns/op\t 7682507 B/op\t   72039 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 115800150,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 7682507,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 72039,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 114959424,
+            "unit": "ns/op\t 7679760 B/op\t   72038 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 114959424,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 7679760,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 72038,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 115273410,
+            "unit": "ns/op\t 7679520 B/op\t   72037 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 115273410,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 7679520,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 72037,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 115272697,
+            "unit": "ns/op\t 7691749 B/op\t   72038 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 115272697,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 7691749,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 72038,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 115725328,
+            "unit": "ns/op\t 7702019 B/op\t   72034 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 115725328,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 7702019,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 72034,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 144403977,
+            "unit": "ns/op\t19594883 B/op\t  174108 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 144403977,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 19594883,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 174108,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 144423442,
+            "unit": "ns/op\t19603899 B/op\t  174106 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 144423442,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 19603899,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 174106,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 144339226,
+            "unit": "ns/op\t19595269 B/op\t  174108 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 144339226,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 19595269,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 174108,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 143323789,
+            "unit": "ns/op\t19595091 B/op\t  174109 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 143323789,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 19595091,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 174109,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 144996863,
+            "unit": "ns/op\t19597971 B/op\t  174102 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 144996863,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 19597971,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 174102,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 143184372,
+            "unit": "ns/op\t19594204 B/op\t  174104 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 143184372,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 19594204,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkAllocateAction_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 174104,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 102813162,
+            "unit": "ns/op\t  984450 B/op\t    8503 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 102813162,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 984450,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 8503,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 103045450,
+            "unit": "ns/op\t  989433 B/op\t    8507 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 103045450,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 989433,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 8507,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 103151800,
+            "unit": "ns/op\t  989044 B/op\t    8504 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 103151800,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 989044,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 8504,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 103101366,
+            "unit": "ns/op\t  993015 B/op\t    8506 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 103101366,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 993015,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 8506,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 103215807,
+            "unit": "ns/op\t  998514 B/op\t    8507 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 103215807,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 998514,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 8507,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 103400360,
+            "unit": "ns/op\t  985744 B/op\t    8506 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 103400360,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 985744,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 8506,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 105380820,
+            "unit": "ns/op\t 3300148 B/op\t   26121 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 105380820,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 3300148,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 26121,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 105271206,
+            "unit": "ns/op\t 3303896 B/op\t   26120 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 105271206,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 3303896,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 26120,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 106341238,
+            "unit": "ns/op\t 3300492 B/op\t   26120 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 106341238,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 3300492,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 26120,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 105940253,
+            "unit": "ns/op\t 3300548 B/op\t   26120 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 105940253,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 3300548,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 26120,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 105357836,
+            "unit": "ns/op\t 3292775 B/op\t   26118 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 105357836,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 3292775,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 26118,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 105417985,
+            "unit": "ns/op\t 3299759 B/op\t   26119 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 105417985,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 3299759,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 26119,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 104299179,
+            "unit": "ns/op\t 1467913 B/op\t   14984 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 104299179,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 1467913,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 14984,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 104029563,
+            "unit": "ns/op\t 1471773 B/op\t   14983 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 104029563,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 1471773,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 14983,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 104079562,
+            "unit": "ns/op\t 1471890 B/op\t   14985 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 104079562,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 1471890,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 14985,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 103974417,
+            "unit": "ns/op\t 1478606 B/op\t   14986 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 103974417,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 1478606,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 14986,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 104281886,
+            "unit": "ns/op\t 1464224 B/op\t   14983 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 104281886,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 1464224,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 14983,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 104111377,
+            "unit": "ns/op\t 1472200 B/op\t   14985 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 104111377,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 1472200,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 14985,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 111206098,
+            "unit": "ns/op\t 6450980 B/op\t   53858 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 111206098,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 6450980,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 53858,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 110649131,
+            "unit": "ns/op\t 6447160 B/op\t   53856 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 110649131,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 6447160,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 53856,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 111597529,
+            "unit": "ns/op\t 6446789 B/op\t   53854 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 111597529,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 6446789,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 53854,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 110485237,
+            "unit": "ns/op\t 6443088 B/op\t   53854 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 110485237,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 6443088,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 53854,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 110413763,
+            "unit": "ns/op\t 6446579 B/op\t   53854 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 110413763,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 6446579,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 53854,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 111654875,
+            "unit": "ns/op\t 6450462 B/op\t   53854 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 111654875,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 6450462,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkPreemptAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 53854,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 108558331,
+            "unit": "ns/op\t 4699769 B/op\t   44158 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 108558331,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 4699769,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 44158,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 108664877,
+            "unit": "ns/op\t 4714500 B/op\t   44176 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 108664877,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 4714500,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 44176,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 107962246,
+            "unit": "ns/op\t 4701400 B/op\t   44173 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 107962246,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 4701400,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 44173,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 108401905,
+            "unit": "ns/op\t 4701635 B/op\t   44149 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 108401905,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 4701635,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 44149,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 108173389,
+            "unit": "ns/op\t 4701044 B/op\t   44141 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 108173389,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 4701044,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 44141,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 108400155,
+            "unit": "ns/op\t 4689306 B/op\t   44168 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 108400155,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 4689306,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 44168,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 144835122,
+            "unit": "ns/op\t33801943 B/op\t  270070 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 144835122,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 33801943,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 270070,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 147073405,
+            "unit": "ns/op\t33791459 B/op\t  269980 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 147073405,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 33791459,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 269980,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 148787269,
+            "unit": "ns/op\t33792993 B/op\t  270000 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 148787269,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 33792993,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 270000,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 147001309,
+            "unit": "ns/op\t33795813 B/op\t  270019 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 147001309,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 33795813,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 270019,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 147255666,
+            "unit": "ns/op\t33800547 B/op\t  270060 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 147255666,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 33800547,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 270060,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 147541524,
+            "unit": "ns/op\t33800529 B/op\t  270054 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 147541524,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 33800529,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkConsolidationAction_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 270054,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 104679132,
+            "unit": "ns/op\t 1413591 B/op\t   13586 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 104679132,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 1413591,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 13586,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 104564145,
+            "unit": "ns/op\t 1413559 B/op\t   13587 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 104564145,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 1413559,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 13587,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 104713953,
+            "unit": "ns/op\t 1413410 B/op\t   13586 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 104713953,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 1413410,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 13586,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 104788108,
+            "unit": "ns/op\t 1407611 B/op\t   13586 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 104788108,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 1407611,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 13586,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 104804285,
+            "unit": "ns/op\t 1414381 B/op\t   13587 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 104804285,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 1414381,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 13587,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 105040248,
+            "unit": "ns/op\t 1405608 B/op\t   13585 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 105040248,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 1405608,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_SmallCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 13585,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 110695971,
+            "unit": "ns/op\t 5106432 B/op\t   46103 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 110695971,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 5106432,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 46103,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 110333921,
+            "unit": "ns/op\t 5109928 B/op\t   46102 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 110333921,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 5109928,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 46102,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 110343241,
+            "unit": "ns/op\t 5095056 B/op\t   46101 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 110343241,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 5095056,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 46101,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 110205608,
+            "unit": "ns/op\t 5109890 B/op\t   46103 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 110205608,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 5109890,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 46103,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 110376127,
+            "unit": "ns/op\t 5095164 B/op\t   46102 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 110376127,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 5095164,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 46102,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 110113980,
+            "unit": "ns/op\t 5106418 B/op\t   46103 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 110113980,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 5106418,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 46103,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 132698673,
+            "unit": "ns/op\t12684542 B/op\t  109251 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 132698673,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 12684542,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 109251,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 127671280,
+            "unit": "ns/op\t12684980 B/op\t  109252 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 127671280,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 12684980,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 109252,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 128172594,
+            "unit": "ns/op\t12684888 B/op\t  109252 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 128172594,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 12684888,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 109252,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 127403176,
+            "unit": "ns/op\t12684606 B/op\t  109250 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 127403176,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 12684606,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 109250,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 127070077,
+            "unit": "ns/op\t12684776 B/op\t  109251 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 127070077,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 12684776,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 109251,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 126882996,
+            "unit": "ns/op\t12685580 B/op\t  109254 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 126882996,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 12685580,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkFullSchedulingCycle_LargeCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 109254,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 118365281,
+            "unit": "ns/op\t11076739 B/op\t  100393 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 118365281,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 11076739,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 100393,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 118031187,
+            "unit": "ns/op\t11072695 B/op\t  100366 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 118031187,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 11072695,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 100366,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 117659286,
+            "unit": "ns/op\t11073765 B/op\t  100373 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 117659286,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 11073765,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 100373,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 119372731,
+            "unit": "ns/op\t11082200 B/op\t  100372 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 119372731,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 11082200,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 100372,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 120310936,
+            "unit": "ns/op\t11091411 B/op\t  100380 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 120310936,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 11091411,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 100380,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 119952077,
+            "unit": "ns/op\t11075852 B/op\t  100388 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 119952077,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 11075852,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkManyQueues_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 100388,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 122413877,
+            "unit": "ns/op\t10359568 B/op\t   96087 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 122413877,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 10359568,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 96087,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 122927704,
+            "unit": "ns/op\t10375970 B/op\t   96087 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 122927704,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 10375970,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 96087,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 122571357,
+            "unit": "ns/op\t10359290 B/op\t   96085 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 122571357,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 10359290,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 96085,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 122608004,
+            "unit": "ns/op\t10359034 B/op\t   96085 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 122608004,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 10359034,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 96085,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 124424519,
+            "unit": "ns/op\t10359160 B/op\t   96084 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 124424519,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 10359160,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 96084,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions)",
+            "value": 122370393,
+            "unit": "ns/op\t10359159 B/op\t   96085 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - ns/op",
+            "value": 122370393,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - B/op",
+            "value": 10359159,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGangScheduling_MediumCluster (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions) - allocs/op",
+            "value": 96085,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 322,
+            "unit": "ns/op\t     256 B/op\t       1 allocs/op",
+            "extra": "3687730 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 322,
+            "unit": "ns/op",
+            "extra": "3687730 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 256,
+            "unit": "B/op",
+            "extra": "3687730 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "3687730 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 322.2,
+            "unit": "ns/op\t     256 B/op\t       1 allocs/op",
+            "extra": "3698809 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 322.2,
+            "unit": "ns/op",
+            "extra": "3698809 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 256,
+            "unit": "B/op",
+            "extra": "3698809 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "3698809 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 321.8,
+            "unit": "ns/op\t     256 B/op\t       1 allocs/op",
+            "extra": "3704929 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 321.8,
+            "unit": "ns/op",
+            "extra": "3704929 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 256,
+            "unit": "B/op",
+            "extra": "3704929 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "3704929 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 327.3,
+            "unit": "ns/op\t     256 B/op\t       1 allocs/op",
+            "extra": "3681817 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 327.3,
+            "unit": "ns/op",
+            "extra": "3681817 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 256,
+            "unit": "B/op",
+            "extra": "3681817 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "3681817 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 322.1,
+            "unit": "ns/op\t     256 B/op\t       1 allocs/op",
+            "extra": "3699590 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 322.1,
+            "unit": "ns/op",
+            "extra": "3699590 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 256,
+            "unit": "B/op",
+            "extra": "3699590 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "3699590 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 319.6,
+            "unit": "ns/op\t     256 B/op\t       1 allocs/op",
+            "extra": "3608826 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 319.6,
+            "unit": "ns/op",
+            "extra": "3608826 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 256,
+            "unit": "B/op",
+            "extra": "3608826 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "3608826 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.853,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "423703356 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.853,
+            "unit": "ns/op",
+            "extra": "423703356 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "423703356 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "423703356 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.809,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "425957136 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.809,
+            "unit": "ns/op",
+            "extra": "425957136 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "425957136 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "425957136 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.852,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "427383201 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.852,
+            "unit": "ns/op",
+            "extra": "427383201 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "427383201 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "427383201 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.834,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "420061600 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.834,
+            "unit": "ns/op",
+            "extra": "420061600 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "420061600 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "420061600 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.832,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "420484426 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.832,
+            "unit": "ns/op",
+            "extra": "420484426 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "420484426 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "420484426 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.838,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "422315491 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.838,
+            "unit": "ns/op",
+            "extra": "422315491 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "422315491 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/32 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "422315491 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 18851,
+            "unit": "ns/op\t    2048 B/op\t       1 allocs/op",
+            "extra": "62024 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 18851,
+            "unit": "ns/op",
+            "extra": "62024 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 2048,
+            "unit": "B/op",
+            "extra": "62024 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "62024 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 18872,
+            "unit": "ns/op\t    2048 B/op\t       1 allocs/op",
+            "extra": "62370 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 18872,
+            "unit": "ns/op",
+            "extra": "62370 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 2048,
+            "unit": "B/op",
+            "extra": "62370 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "62370 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 18966,
+            "unit": "ns/op\t    2048 B/op\t       1 allocs/op",
+            "extra": "62133 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 18966,
+            "unit": "ns/op",
+            "extra": "62133 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 2048,
+            "unit": "B/op",
+            "extra": "62133 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "62133 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 18709,
+            "unit": "ns/op\t    2048 B/op\t       1 allocs/op",
+            "extra": "61856 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 18709,
+            "unit": "ns/op",
+            "extra": "61856 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 2048,
+            "unit": "B/op",
+            "extra": "61856 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "61856 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 18515,
+            "unit": "ns/op\t    2048 B/op\t       1 allocs/op",
+            "extra": "63336 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 18515,
+            "unit": "ns/op",
+            "extra": "63336 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 2048,
+            "unit": "B/op",
+            "extra": "63336 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "63336 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 18740,
+            "unit": "ns/op\t    2048 B/op\t       1 allocs/op",
+            "extra": "62428 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 18740,
+            "unit": "ns/op",
+            "extra": "62428 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 2048,
+            "unit": "B/op",
+            "extra": "62428 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "62428 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.8,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "394221661 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.8,
+            "unit": "ns/op",
+            "extra": "394221661 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "394221661 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "394221661 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.944,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "416737892 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.944,
+            "unit": "ns/op",
+            "extra": "416737892 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "416737892 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "416737892 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.737,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "438994084 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.737,
+            "unit": "ns/op",
+            "extra": "438994084 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "438994084 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "438994084 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.893,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "413124162 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.893,
+            "unit": "ns/op",
+            "extra": "413124162 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "413124162 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "413124162 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.84,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "439073062 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.84,
+            "unit": "ns/op",
+            "extra": "439073062 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "439073062 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "439073062 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.853,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "418893249 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.853,
+            "unit": "ns/op",
+            "extra": "418893249 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "418893249 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/256 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "418893249 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 989540,
+            "unit": "ns/op\t   16384 B/op\t       1 allocs/op",
+            "extra": "1206 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 989540,
+            "unit": "ns/op",
+            "extra": "1206 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 16384,
+            "unit": "B/op",
+            "extra": "1206 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "1206 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 983127,
+            "unit": "ns/op\t   16384 B/op\t       1 allocs/op",
+            "extra": "1266 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 983127,
+            "unit": "ns/op",
+            "extra": "1266 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 16384,
+            "unit": "B/op",
+            "extra": "1266 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "1266 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 952119,
+            "unit": "ns/op\t   16384 B/op\t       1 allocs/op",
+            "extra": "1202 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 952119,
+            "unit": "ns/op",
+            "extra": "1202 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 16384,
+            "unit": "B/op",
+            "extra": "1202 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "1202 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 963119,
+            "unit": "ns/op\t   16384 B/op\t       1 allocs/op",
+            "extra": "1248 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 963119,
+            "unit": "ns/op",
+            "extra": "1248 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 16384,
+            "unit": "B/op",
+            "extra": "1248 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "1248 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 961682,
+            "unit": "ns/op\t   16384 B/op\t       1 allocs/op",
+            "extra": "1219 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 961682,
+            "unit": "ns/op",
+            "extra": "1219 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 16384,
+            "unit": "B/op",
+            "extra": "1219 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "1219 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 970173,
+            "unit": "ns/op\t   16384 B/op\t       1 allocs/op",
+            "extra": "1254 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 970173,
+            "unit": "ns/op",
+            "extra": "1254 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 16384,
+            "unit": "B/op",
+            "extra": "1254 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/Linear/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "1254 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.943,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "410766610 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.943,
+            "unit": "ns/op",
+            "extra": "410766610 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "410766610 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "410766610 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.78,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "432113572 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.78,
+            "unit": "ns/op",
+            "extra": "432113572 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "432113572 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "432113572 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.83,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "433173914 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.83,
+            "unit": "ns/op",
+            "extra": "433173914 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "433173914 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "433173914 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.855,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "380679584 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.855,
+            "unit": "ns/op",
+            "extra": "380679584 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "380679584 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "380679584 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.894,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "417144406 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.894,
+            "unit": "ns/op",
+            "extra": "417144406 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "417144406 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "417144406 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus)",
+            "value": 2.835,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "424449168 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - ns/op",
+            "value": 2.835,
+            "unit": "ns/op",
+            "extra": "424449168 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "424449168 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkGreedyMatchRequirements/SegmentTree/Triangular/2000 (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/accumulated_scenario_filters/idle_gpus) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "424449168 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 108782655,
+            "unit": "ns/op\t 4894514 B/op\t   55595 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 108782655,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 4894514,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 55595,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 109328510,
+            "unit": "ns/op\t 4842899 B/op\t   55030 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 109328510,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 4842899,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 55030,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 109602394,
+            "unit": "ns/op\t 4824610 B/op\t   55032 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 109602394,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 4824610,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 55032,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 109410326,
+            "unit": "ns/op\t 4802520 B/op\t   55026 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 109410326,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 4802520,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 55026,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 109010177,
+            "unit": "ns/op\t 4830830 B/op\t   55027 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 109010177,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 4830830,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 55027,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 109022861,
+            "unit": "ns/op\t 4824404 B/op\t   55025 allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 109022861,
+            "unit": "ns/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 4824404,
+            "unit": "B/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 55025,
+            "unit": "allocs/op",
+            "extra": "10 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 142262054,
+            "unit": "ns/op\t26365523 B/op\t  294142 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 142262054,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 26365523,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 294142,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 142657645,
+            "unit": "ns/op\t26344441 B/op\t  294122 allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 142657645,
+            "unit": "ns/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 26344441,
+            "unit": "B/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 294122,
+            "unit": "allocs/op",
+            "extra": "8 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 143070594,
+            "unit": "ns/op\t26318378 B/op\t  294123 allocs/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 143070594,
+            "unit": "ns/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 26318378,
+            "unit": "B/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 294123,
+            "unit": "allocs/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 144007016,
+            "unit": "ns/op\t26309779 B/op\t  294116 allocs/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 144007016,
+            "unit": "ns/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 26309779,
+            "unit": "B/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 294116,
+            "unit": "allocs/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 144154847,
+            "unit": "ns/op\t26312581 B/op\t  294117 allocs/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 144154847,
+            "unit": "ns/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 26312581,
+            "unit": "B/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 294117,
+            "unit": "allocs/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 146003920,
+            "unit": "ns/op\t26310828 B/op\t  294111 allocs/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 146003920,
+            "unit": "ns/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 26310828,
+            "unit": "B/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 294111,
+            "unit": "allocs/op",
+            "extra": "7 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 214836100,
+            "unit": "ns/op\t58162867 B/op\t  628892 allocs/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 214836100,
+            "unit": "ns/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 58162867,
+            "unit": "B/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 628892,
+            "unit": "allocs/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 216031819,
+            "unit": "ns/op\t58116947 B/op\t  628876 allocs/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 216031819,
+            "unit": "ns/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 58116947,
+            "unit": "B/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 628876,
+            "unit": "allocs/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 214897368,
+            "unit": "ns/op\t58131164 B/op\t  628869 allocs/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 214897368,
+            "unit": "ns/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 58131164,
+            "unit": "B/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 628869,
+            "unit": "allocs/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 214344472,
+            "unit": "ns/op\t58057036 B/op\t  628865 allocs/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 214344472,
+            "unit": "ns/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 58057036,
+            "unit": "B/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 628865,
+            "unit": "allocs/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 213195388,
+            "unit": "ns/op\t58085609 B/op\t  628858 allocs/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 213195388,
+            "unit": "ns/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 58085609,
+            "unit": "B/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 628858,
+            "unit": "allocs/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 214378083,
+            "unit": "ns/op\t58091734 B/op\t  628869 allocs/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 214378083,
+            "unit": "ns/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 58091734,
+            "unit": "B/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 628869,
+            "unit": "allocs/op",
+            "extra": "5 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 424982314,
+            "unit": "ns/op\t132112016 B/op\t 1342328 allocs/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 424982314,
+            "unit": "ns/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 132112016,
+            "unit": "B/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 1342328,
+            "unit": "allocs/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 429217329,
+            "unit": "ns/op\t132031752 B/op\t 1342289 allocs/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 429217329,
+            "unit": "ns/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 132031752,
+            "unit": "B/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 1342289,
+            "unit": "allocs/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 446931180,
+            "unit": "ns/op\t131987682 B/op\t 1342319 allocs/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 446931180,
+            "unit": "ns/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 131987682,
+            "unit": "B/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 1342319,
+            "unit": "allocs/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 436547226,
+            "unit": "ns/op\t132072304 B/op\t 1342302 allocs/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 436547226,
+            "unit": "ns/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 132072304,
+            "unit": "B/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 1342302,
+            "unit": "allocs/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 431716032,
+            "unit": "ns/op\t132045754 B/op\t 1342296 allocs/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 431716032,
+            "unit": "ns/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 132045754,
+            "unit": "B/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 1342296,
+            "unit": "allocs/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 429553881,
+            "unit": "ns/op\t132021576 B/op\t 1342294 allocs/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 429553881,
+            "unit": "ns/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 132021576,
+            "unit": "B/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 1342294,
+            "unit": "allocs/op",
+            "extra": "3 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 1599348012,
+            "unit": "ns/op\t395629448 B/op\t 3439075 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 1599348012,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 395629448,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 3439075,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 1641418178,
+            "unit": "ns/op\t395977784 B/op\t 3439129 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 1641418178,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 395977784,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 3439129,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 1562283364,
+            "unit": "ns/op\t396588360 B/op\t 3439083 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 1562283364,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 396588360,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 3439083,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 1566784025,
+            "unit": "ns/op\t396016344 B/op\t 3439090 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 1566784025,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 396016344,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 3439090,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 1551691233,
+            "unit": "ns/op\t396106232 B/op\t 3439071 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 1551691233,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 396106232,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 3439071,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 1594362065,
+            "unit": "ns/op\t396068440 B/op\t 3439112 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 1594362065,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 396068440,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 3439112,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 5651727871,
+            "unit": "ns/op\t1032427352 B/op\t 7328350 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 5651727871,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 1032427352,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 7328350,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 5675762373,
+            "unit": "ns/op\t1032628944 B/op\t 7328392 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 5675762373,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 1032628944,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 7328392,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 5755388108,
+            "unit": "ns/op\t1033072584 B/op\t 7328293 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 5755388108,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 1033072584,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 7328293,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 5917311809,
+            "unit": "ns/op\t1032570000 B/op\t 7328266 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 5917311809,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 1032570000,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 7328266,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 5808611507,
+            "unit": "ns/op\t1032829368 B/op\t 7328345 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 5808611507,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 1032829368,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 7328345,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 5835077132,
+            "unit": "ns/op\t1032838744 B/op\t 7328333 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 5835077132,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 1032838744,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimLargeJobs_1000Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 7328333,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 118869175,
+            "unit": "ns/op\t         1.000 full_cycles/op\t 9062020 B/op\t   99803 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 118869175,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 9062020,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 99803,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 119212913,
+            "unit": "ns/op\t         1.000 full_cycles/op\t 9063646 B/op\t   99471 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 119212913,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 9063646,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 99471,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 120014143,
+            "unit": "ns/op\t         1.000 full_cycles/op\t 9039470 B/op\t   99471 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 120014143,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 9039470,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 99471,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 120019218,
+            "unit": "ns/op\t         1.000 full_cycles/op\t 9039258 B/op\t   99468 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 120019218,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 9039258,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 99468,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 118449469,
+            "unit": "ns/op\t         1.000 full_cycles/op\t 9051688 B/op\t   99470 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 118449469,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 9051688,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 99470,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 119290306,
+            "unit": "ns/op\t         1.000 full_cycles/op\t 9051084 B/op\t   99468 allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 119290306,
+            "unit": "ns/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 9051084,
+            "unit": "B/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 99468,
+            "unit": "allocs/op",
+            "extra": "9 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 314912962,
+            "unit": "ns/op\t         1.000 full_cycles/op\t76646246 B/op\t  717621 allocs/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 314912962,
+            "unit": "ns/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 76646246,
+            "unit": "B/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 717621,
+            "unit": "allocs/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 314746988,
+            "unit": "ns/op\t         1.000 full_cycles/op\t76644692 B/op\t  717607 allocs/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 314746988,
+            "unit": "ns/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 76644692,
+            "unit": "B/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 717607,
+            "unit": "allocs/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 315070923,
+            "unit": "ns/op\t         1.000 full_cycles/op\t76634456 B/op\t  717611 allocs/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 315070923,
+            "unit": "ns/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 76634456,
+            "unit": "B/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 717611,
+            "unit": "allocs/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 312015755,
+            "unit": "ns/op\t         1.000 full_cycles/op\t76598722 B/op\t  717607 allocs/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 312015755,
+            "unit": "ns/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 76598722,
+            "unit": "B/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 717607,
+            "unit": "allocs/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 319303703,
+            "unit": "ns/op\t         1.000 full_cycles/op\t76628888 B/op\t  717622 allocs/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 319303703,
+            "unit": "ns/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 76628888,
+            "unit": "B/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 717622,
+            "unit": "allocs/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 316172602,
+            "unit": "ns/op\t         1.000 full_cycles/op\t76612026 B/op\t  717615 allocs/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 316172602,
+            "unit": "ns/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 76612026,
+            "unit": "B/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 717615,
+            "unit": "allocs/op",
+            "extra": "4 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 863642576,
+            "unit": "ns/op\t         1.000 full_cycles/op\t235445988 B/op\t 1998873 allocs/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 863642576,
+            "unit": "ns/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 235445988,
+            "unit": "B/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 1998873,
+            "unit": "allocs/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 851576086,
+            "unit": "ns/op\t         1.000 full_cycles/op\t235466072 B/op\t 1998883 allocs/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 851576086,
+            "unit": "ns/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 235466072,
+            "unit": "B/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 1998883,
+            "unit": "allocs/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 848225230,
+            "unit": "ns/op\t         1.000 full_cycles/op\t235447112 B/op\t 1998865 allocs/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 848225230,
+            "unit": "ns/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 235447112,
+            "unit": "B/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 1998865,
+            "unit": "allocs/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 852830348,
+            "unit": "ns/op\t         1.000 full_cycles/op\t235407040 B/op\t 1998847 allocs/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 852830348,
+            "unit": "ns/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 235407040,
+            "unit": "B/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 1998847,
+            "unit": "allocs/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 851231520,
+            "unit": "ns/op\t         1.000 full_cycles/op\t235428024 B/op\t 1998869 allocs/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 851231520,
+            "unit": "ns/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 235428024,
+            "unit": "B/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 1998869,
+            "unit": "allocs/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 851387339,
+            "unit": "ns/op\t         1.000 full_cycles/op\t235409344 B/op\t 1998863 allocs/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 851387339,
+            "unit": "ns/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 235409344,
+            "unit": "B/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 1998863,
+            "unit": "allocs/op",
+            "extra": "2 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 2958817039,
+            "unit": "ns/op\t         1.000 full_cycles/op\t802383608 B/op\t 6255315 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 2958817039,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 802383608,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 6255315,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 2923295823,
+            "unit": "ns/op\t         1.000 full_cycles/op\t802345056 B/op\t 6255289 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 2923295823,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 802345056,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 6255289,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 2972374132,
+            "unit": "ns/op\t         1.000 full_cycles/op\t802448032 B/op\t 6255272 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 2972374132,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 802448032,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 6255272,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 2997001109,
+            "unit": "ns/op\t         1.000 full_cycles/op\t802048176 B/op\t 6255248 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 2997001109,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 802048176,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 6255248,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 2942679355,
+            "unit": "ns/op\t         1.000 full_cycles/op\t802374352 B/op\t 6255241 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 2942679355,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 802374352,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 6255241,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 2948273001,
+            "unit": "ns/op\t         1.000 full_cycles/op\t802229792 B/op\t 6255258 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 2948273001,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 802229792,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_200Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 6255258,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 25550344735,
+            "unit": "ns/op\t      4000 fit_error_tasks_after_allocate/op\t         1.000 full_cycles/op\t  68732696 heap_live_after_allocate_bytes/op\t  79970640 heap_live_after_cycle_bytes/op\t5328041968 B/op\t32610074 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 25550344735,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - fit_error_tasks_after_allocate/op",
+            "value": 4000,
+            "unit": "fit_error_tasks_after_allocate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - heap_live_after_allocate_bytes/op",
+            "value": 68732696,
+            "unit": "heap_live_after_allocate_bytes/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - heap_live_after_cycle_bytes/op",
+            "value": 79970640,
+            "unit": "heap_live_after_cycle_bytes/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 5328041968,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 32610074,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 27461641220,
+            "unit": "ns/op\t      4000 fit_error_tasks_after_allocate/op\t         1.000 full_cycles/op\t  75445160 heap_live_after_allocate_bytes/op\t  86685152 heap_live_after_cycle_bytes/op\t5328625768 B/op\t32610036 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 27461641220,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - fit_error_tasks_after_allocate/op",
+            "value": 4000,
+            "unit": "fit_error_tasks_after_allocate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - heap_live_after_allocate_bytes/op",
+            "value": 75445160,
+            "unit": "heap_live_after_allocate_bytes/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - heap_live_after_cycle_bytes/op",
+            "value": 86685152,
+            "unit": "heap_live_after_cycle_bytes/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 5328625768,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 32610036,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 27763004392,
+            "unit": "ns/op\t      4000 fit_error_tasks_after_allocate/op\t         1.000 full_cycles/op\t  58666376 heap_live_after_allocate_bytes/op\t  69836016 heap_live_after_cycle_bytes/op\t5328435736 B/op\t32609984 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 27763004392,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - fit_error_tasks_after_allocate/op",
+            "value": 4000,
+            "unit": "fit_error_tasks_after_allocate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - heap_live_after_allocate_bytes/op",
+            "value": 58666376,
+            "unit": "heap_live_after_allocate_bytes/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - heap_live_after_cycle_bytes/op",
+            "value": 69836016,
+            "unit": "heap_live_after_cycle_bytes/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 5328435736,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 32609984,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 27801493272,
+            "unit": "ns/op\t      4000 fit_error_tasks_after_allocate/op\t         1.000 full_cycles/op\t  58664584 heap_live_after_allocate_bytes/op\t  69863472 heap_live_after_cycle_bytes/op\t5327698760 B/op\t32609833 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 27801493272,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - fit_error_tasks_after_allocate/op",
+            "value": 4000,
+            "unit": "fit_error_tasks_after_allocate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - heap_live_after_allocate_bytes/op",
+            "value": 58664584,
+            "unit": "heap_live_after_allocate_bytes/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - heap_live_after_cycle_bytes/op",
+            "value": 69863472,
+            "unit": "heap_live_after_cycle_bytes/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 5327698760,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 32609833,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 27336368566,
+            "unit": "ns/op\t      4000 fit_error_tasks_after_allocate/op\t         1.000 full_cycles/op\t  58666168 heap_live_after_allocate_bytes/op\t  69866032 heap_live_after_cycle_bytes/op\t5328936072 B/op\t32610061 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 27336368566,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - fit_error_tasks_after_allocate/op",
+            "value": 4000,
+            "unit": "fit_error_tasks_after_allocate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - heap_live_after_allocate_bytes/op",
+            "value": 58666168,
+            "unit": "heap_live_after_allocate_bytes/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - heap_live_after_cycle_bytes/op",
+            "value": 69866032,
+            "unit": "heap_live_after_cycle_bytes/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 5328936072,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 32610061,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 27417516684,
+            "unit": "ns/op\t      4000 fit_error_tasks_after_allocate/op\t         1.000 full_cycles/op\t  58663224 heap_live_after_allocate_bytes/op\t  69865600 heap_live_after_cycle_bytes/op\t5328308352 B/op\t32609975 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 27417516684,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - fit_error_tasks_after_allocate/op",
+            "value": 4000,
+            "unit": "fit_error_tasks_after_allocate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - heap_live_after_allocate_bytes/op",
+            "value": 58663224,
+            "unit": "heap_live_after_allocate_bytes/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - heap_live_after_cycle_bytes/op",
+            "value": 69865600,
+            "unit": "heap_live_after_cycle_bytes/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 5328308352,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycle_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 32609975,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 27316907501,
+            "unit": "ns/op\t         1.000 full_cycles/op\t5328445400 B/op\t32610131 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 27316907501,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 5328445400,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 32610131,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 27313738019,
+            "unit": "ns/op\t         1.000 full_cycles/op\t5328075384 B/op\t32609965 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 27313738019,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 5328075384,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 32609965,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 28001783129,
+            "unit": "ns/op\t         1.000 full_cycles/op\t5328015144 B/op\t32609933 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 28001783129,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 5328015144,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 32609933,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 27054689421,
+            "unit": "ns/op\t         1.000 full_cycles/op\t5326287624 B/op\t32609839 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 27054689421,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 5326287624,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 32609839,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 27355001338,
+            "unit": "ns/op\t         1.000 full_cycles/op\t5328119304 B/op\t32610001 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 27355001338,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 5328119304,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 32610001,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim)",
+            "value": 28259619578,
+            "unit": "ns/op\t         1.000 full_cycles/op\t5329161272 B/op\t32610113 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - ns/op",
+            "value": 28259619578,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - full_cycles/op",
+            "value": 1,
+            "unit": "full_cycles/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - B/op",
+            "value": 5329161272,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimManySingleGPUJobsFullCycleWithMinRuntime_500Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/integration_tests/reclaim) - allocs/op",
+            "value": 32610113,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt)",
+            "value": 446175,
+            "unit": "ns/op\t   53632 B/op\t      33 allocs/op",
+            "extra": "2652 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - ns/op",
+            "value": 446175,
+            "unit": "ns/op",
+            "extra": "2652 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - B/op",
+            "value": 53632,
+            "unit": "B/op",
+            "extra": "2652 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - allocs/op",
+            "value": 33,
+            "unit": "allocs/op",
+            "extra": "2652 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt)",
+            "value": 448698,
+            "unit": "ns/op\t   53632 B/op\t      33 allocs/op",
+            "extra": "2642 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - ns/op",
+            "value": 448698,
+            "unit": "ns/op",
+            "extra": "2642 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - B/op",
+            "value": 53632,
+            "unit": "B/op",
+            "extra": "2642 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - allocs/op",
+            "value": 33,
+            "unit": "allocs/op",
+            "extra": "2642 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt)",
+            "value": 454259,
+            "unit": "ns/op\t   53632 B/op\t      33 allocs/op",
+            "extra": "2563 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - ns/op",
+            "value": 454259,
+            "unit": "ns/op",
+            "extra": "2563 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - B/op",
+            "value": 53632,
+            "unit": "B/op",
+            "extra": "2563 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - allocs/op",
+            "value": 33,
+            "unit": "allocs/op",
+            "extra": "2563 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt)",
+            "value": 455250,
+            "unit": "ns/op\t   53632 B/op\t      33 allocs/op",
+            "extra": "2541 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - ns/op",
+            "value": 455250,
+            "unit": "ns/op",
+            "extra": "2541 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - B/op",
+            "value": 53632,
+            "unit": "B/op",
+            "extra": "2541 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - allocs/op",
+            "value": 33,
+            "unit": "allocs/op",
+            "extra": "2541 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt)",
+            "value": 455039,
+            "unit": "ns/op\t   53632 B/op\t      33 allocs/op",
+            "extra": "2631 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - ns/op",
+            "value": 455039,
+            "unit": "ns/op",
+            "extra": "2631 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - B/op",
+            "value": 53632,
+            "unit": "B/op",
+            "extra": "2631 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - allocs/op",
+            "value": 33,
+            "unit": "allocs/op",
+            "extra": "2631 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt)",
+            "value": 463639,
+            "unit": "ns/op\t   53632 B/op\t      33 allocs/op",
+            "extra": "2673 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - ns/op",
+            "value": 463639,
+            "unit": "ns/op",
+            "extra": "2673 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - B/op",
+            "value": 53632,
+            "unit": "B/op",
+            "extra": "2673 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkOrderedVictimsQueueConstruction (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/preempt) - allocs/op",
+            "value": 33,
+            "unit": "allocs/op",
+            "extra": "2673 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 123100397,
+            "unit": "ns/op\t         0 duplicate/op\t        16.00 simulated/op\t14581168 B/op\t  169190 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 123100397,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 0,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 16,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 14581168,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 169190,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 119845536,
+            "unit": "ns/op\t         0 duplicate/op\t        16.00 simulated/op\t13882824 B/op\t  160531 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 119845536,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 0,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 16,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 13882824,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 160531,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 119037453,
+            "unit": "ns/op\t         0 duplicate/op\t        16.00 simulated/op\t13804592 B/op\t  160496 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 119037453,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 0,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 16,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 13804592,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 160496,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 119269813,
+            "unit": "ns/op\t         0 duplicate/op\t        16.00 simulated/op\t13806224 B/op\t  160504 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 119269813,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 0,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 16,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 13806224,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 160504,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 119140803,
+            "unit": "ns/op\t         0 duplicate/op\t        16.00 simulated/op\t13803736 B/op\t  160471 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 119140803,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 0,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 16,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 13803736,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 160471,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 119601623,
+            "unit": "ns/op\t         0 duplicate/op\t        16.00 simulated/op\t13773384 B/op\t  160514 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 119601623,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 0,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 16,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 13773384,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_10Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 160514,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 713436379,
+            "unit": "ns/op\t       183.0 duplicate/op\t       136.0 simulated/op\t358126584 B/op\t 4096066 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 713436379,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 183,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 136,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 358126584,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 4096066,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 716009957,
+            "unit": "ns/op\t       183.0 duplicate/op\t       136.0 simulated/op\t358474440 B/op\t 4095899 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 716009957,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 183,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 136,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 358474440,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 4095899,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 716869388,
+            "unit": "ns/op\t       183.0 duplicate/op\t       136.0 simulated/op\t358204856 B/op\t 4095794 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 716869388,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 183,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 136,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 358204856,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 4095794,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 722168171,
+            "unit": "ns/op\t       183.0 duplicate/op\t       136.0 simulated/op\t358105632 B/op\t 4095894 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 722168171,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 183,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 136,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 358105632,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 4095894,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 727772352,
+            "unit": "ns/op\t       183.0 duplicate/op\t       136.0 simulated/op\t357852296 B/op\t 4095937 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 727772352,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 183,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 136,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 357852296,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 4095937,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 748269118,
+            "unit": "ns/op\t       183.0 duplicate/op\t       136.0 simulated/op\t357882520 B/op\t 4095852 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 748269118,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 183,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 136,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 357882520,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_50Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 4095852,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 3545562117,
+            "unit": "ns/op\t       510.0 duplicate/op\t       286.0 simulated/op\t1400279600 B/op\t15377701 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 3545562117,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 510,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 286,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 1400279600,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 15377701,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 3370345395,
+            "unit": "ns/op\t       510.0 duplicate/op\t       286.0 simulated/op\t1399484656 B/op\t15377566 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 3370345395,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 510,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 286,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 1399484656,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 15377566,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 3405205268,
+            "unit": "ns/op\t       510.0 duplicate/op\t       286.0 simulated/op\t1399734144 B/op\t15377430 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 3405205268,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 510,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 286,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 1399734144,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 15377430,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 3373890736,
+            "unit": "ns/op\t       510.0 duplicate/op\t       286.0 simulated/op\t1399379872 B/op\t15377653 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 3373890736,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 510,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 286,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 1399379872,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 15377653,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 3436642894,
+            "unit": "ns/op\t       510.0 duplicate/op\t       286.0 simulated/op\t1399749912 B/op\t15377673 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 3436642894,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 510,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 286,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 1399749912,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 15377673,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 3439002201,
+            "unit": "ns/op\t       510.0 duplicate/op\t       286.0 simulated/op\t1399888280 B/op\t15377569 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 3439002201,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 510,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 286,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 1399888280,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 15377569,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 3362198709,
+            "unit": "ns/op\t       510.0 duplicate/op\t       286.0 simulated/op\t1391317752 B/op\t15221678 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 3362198709,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 510,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 286,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 1391317752,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 15221678,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 3425458559,
+            "unit": "ns/op\t       510.0 duplicate/op\t       286.0 simulated/op\t1391304160 B/op\t15221533 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 3425458559,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 510,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 286,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 1391304160,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 15221533,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 3400998340,
+            "unit": "ns/op\t       510.0 duplicate/op\t       286.0 simulated/op\t1391620400 B/op\t15221445 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 3400998340,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 510,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 286,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 1391620400,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 15221445,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 3441408415,
+            "unit": "ns/op\t       510.0 duplicate/op\t       286.0 simulated/op\t1391158480 B/op\t15221239 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 3441408415,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 510,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 286,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 1391158480,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 15221239,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 3390910841,
+            "unit": "ns/op\t       510.0 duplicate/op\t       286.0 simulated/op\t1391196968 B/op\t15221220 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 3390910841,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 510,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 286,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 1391196968,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 15221220,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 3304281089,
+            "unit": "ns/op\t       510.0 duplicate/op\t       286.0 simulated/op\t1391192664 B/op\t15221268 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 3304281089,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - duplicate/op",
+            "value": 510,
+            "unit": "duplicate/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - simulated/op",
+            "value": 286,
+            "unit": "simulated/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 1391192664,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimUnschedulableDistributedJob_AntiAffinity100Node (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 15221268,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 2655455,
+            "unit": "ns/op\t   11280 B/op\t     187 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 2655455,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 11280,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 187,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 2639892,
+            "unit": "ns/op\t   11472 B/op\t     188 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 2639892,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 11472,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 188,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 2606291,
+            "unit": "ns/op\t   11472 B/op\t     188 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 2606291,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 11472,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 188,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 2699842,
+            "unit": "ns/op\t   11280 B/op\t     187 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 2699842,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 11280,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 187,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 2580843,
+            "unit": "ns/op\t   11472 B/op\t     188 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 2580843,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 11472,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 188,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim)",
+            "value": 2597538,
+            "unit": "ns/op\t   11280 B/op\t     187 allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - ns/op",
+            "value": 2597538,
+            "unit": "ns/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - B/op",
+            "value": 11280,
+            "unit": "B/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkReclaimWithMissingPVCJobs (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/reclaim) - allocs/op",
+            "value": 187,
+            "unit": "allocs/op",
+            "extra": "1 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.68,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26625352 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.68,
+            "unit": "ns/op",
+            "extra": "26625352 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26625352 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26625352 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.64,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "25783714 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.64,
+            "unit": "ns/op",
+            "extra": "25783714 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "25783714 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "25783714 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 46.45,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26477661 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 46.45,
+            "unit": "ns/op",
+            "extra": "26477661 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26477661 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26477661 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 46.12,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "25301473 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 46.12,
+            "unit": "ns/op",
+            "extra": "25301473 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "25301473 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "25301473 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 47.56,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27066526 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 47.56,
+            "unit": "ns/op",
+            "extra": "27066526 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27066526 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27066526 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 46.55,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26041827 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 46.55,
+            "unit": "ns/op",
+            "extra": "26041827 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26041827 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/best-effort-cpu-only (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26041827 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 14.15,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "88536480 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 14.15,
+            "unit": "ns/op",
+            "extra": "88536480 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "88536480 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "88536480 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 14.26,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "84184998 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 14.26,
+            "unit": "ns/op",
+            "extra": "84184998 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "84184998 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "84184998 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 14.3,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "85825423 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 14.3,
+            "unit": "ns/op",
+            "extra": "85825423 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "85825423 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "85825423 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 13.95,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "86253027 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 13.95,
+            "unit": "ns/op",
+            "extra": "86253027 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "86253027 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "86253027 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 13.9,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "88205965 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 13.9,
+            "unit": "ns/op",
+            "extra": "88205965 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "88205965 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "88205965 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 13.77,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "86425916 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 13.77,
+            "unit": "ns/op",
+            "extra": "86425916 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "86425916 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/regular-gpu (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "86425916 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 68.04,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "18445831 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 68.04,
+            "unit": "ns/op",
+            "extra": "18445831 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "18445831 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "18445831 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 65.93,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "18367238 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 65.93,
+            "unit": "ns/op",
+            "extra": "18367238 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "18367238 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "18367238 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 67.79,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "18150841 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 67.79,
+            "unit": "ns/op",
+            "extra": "18150841 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "18150841 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "18150841 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 68.27,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "17352585 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 68.27,
+            "unit": "ns/op",
+            "extra": "17352585 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "17352585 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "17352585 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 65.76,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "18390655 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 65.76,
+            "unit": "ns/op",
+            "extra": "18390655 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "18390655 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "18390655 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 66.63,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "18014880 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 66.63,
+            "unit": "ns/op",
+            "extra": "18014880 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "18014880 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/mig-1g-10gb (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "18014880 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 19.3,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "61399927 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 19.3,
+            "unit": "ns/op",
+            "extra": "61399927 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "61399927 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "61399927 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 19.54,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "62165548 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 19.54,
+            "unit": "ns/op",
+            "extra": "62165548 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "62165548 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "62165548 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 19.46,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "59527771 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 19.46,
+            "unit": "ns/op",
+            "extra": "59527771 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "59527771 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "59527771 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 20.39,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "62000552 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 20.39,
+            "unit": "ns/op",
+            "extra": "62000552 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "62000552 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "62000552 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 19.39,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "63233731 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 19.39,
+            "unit": "ns/op",
+            "extra": "63233731 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "63233731 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "63233731 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 19.27,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "60943285 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 19.27,
+            "unit": "ns/op",
+            "extra": "60943285 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "60943285 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/gpu-memory-request (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "60943285 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.11,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "28049774 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.11,
+            "unit": "ns/op",
+            "extra": "28049774 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "28049774 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "28049774 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 46.44,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "25504761 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 46.44,
+            "unit": "ns/op",
+            "extra": "25504761 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "25504761 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "25504761 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.31,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26794144 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.31,
+            "unit": "ns/op",
+            "extra": "26794144 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26794144 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26794144 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 46.02,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27453727 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 46.02,
+            "unit": "ns/op",
+            "extra": "27453727 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27453727 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27453727 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.4,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27017932 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.4,
+            "unit": "ns/op",
+            "extra": "27017932 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27017932 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27017932 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 43.93,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27461293 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 43.93,
+            "unit": "ns/op",
+            "extra": "27461293 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27461293 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27461293 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.44,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26373597 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.44,
+            "unit": "ns/op",
+            "extra": "26373597 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26373597 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26373597 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.4,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26883032 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.4,
+            "unit": "ns/op",
+            "extra": "26883032 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26883032 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26883032 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.51,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27397198 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.51,
+            "unit": "ns/op",
+            "extra": "27397198 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27397198 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27397198 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.57,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26769613 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.57,
+            "unit": "ns/op",
+            "extra": "26769613 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26769613 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26769613 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 47.24,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26101149 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 47.24,
+            "unit": "ns/op",
+            "extra": "26101149 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26101149 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26101149 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 46.43,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26165653 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 46.43,
+            "unit": "ns/op",
+            "extra": "26165653 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26165653 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26165653 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.97,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26961392 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.97,
+            "unit": "ns/op",
+            "extra": "26961392 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26961392 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26961392 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.56,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27051608 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.56,
+            "unit": "ns/op",
+            "extra": "27051608 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27051608 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27051608 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26799788 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45,
+            "unit": "ns/op",
+            "extra": "26799788 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26799788 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26799788 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.99,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26738005 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.99,
+            "unit": "ns/op",
+            "extra": "26738005 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26738005 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26738005 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.41,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26743966 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.41,
+            "unit": "ns/op",
+            "extra": "26743966 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26743966 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26743966 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.97,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27271746 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.97,
+            "unit": "ns/op",
+            "extra": "27271746 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27271746 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27271746 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.61,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26638465 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.61,
+            "unit": "ns/op",
+            "extra": "26638465 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26638465 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26638465 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 46.26,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26285536 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 46.26,
+            "unit": "ns/op",
+            "extra": "26285536 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26285536 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26285536 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.58,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26208326 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.58,
+            "unit": "ns/op",
+            "extra": "26208326 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26208326 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26208326 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.36,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26804394 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.36,
+            "unit": "ns/op",
+            "extra": "26804394 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26804394 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26804394 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 46.25,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26677923 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 46.25,
+            "unit": "ns/op",
+            "extra": "26677923 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26677923 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26677923 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.63,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26876578 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.63,
+            "unit": "ns/op",
+            "extra": "26876578 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26876578 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-present (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26876578 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.55,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26805411 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.55,
+            "unit": "ns/op",
+            "extra": "26805411 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26805411 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26805411 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.79,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27128664 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.79,
+            "unit": "ns/op",
+            "extra": "27128664 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27128664 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27128664 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.93,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27195040 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.93,
+            "unit": "ns/op",
+            "extra": "27195040 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27195040 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27195040 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.97,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "25545874 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.97,
+            "unit": "ns/op",
+            "extra": "25545874 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "25545874 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "25545874 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.04,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27794415 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.04,
+            "unit": "ns/op",
+            "extra": "27794415 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27794415 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27794415 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.75,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26050092 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.75,
+            "unit": "ns/op",
+            "extra": "26050092 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26050092 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-1-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26050092 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.02,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "28366255 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.02,
+            "unit": "ns/op",
+            "extra": "28366255 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "28366255 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "28366255 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.13,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27151405 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.13,
+            "unit": "ns/op",
+            "extra": "27151405 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27151405 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27151405 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.08,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27125385 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.08,
+            "unit": "ns/op",
+            "extra": "27125385 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27125385 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27125385 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.53,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26739302 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.53,
+            "unit": "ns/op",
+            "extra": "26739302 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26739302 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26739302 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.1,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27083641 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.1,
+            "unit": "ns/op",
+            "extra": "27083641 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27083641 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27083641 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.48,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26705584 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.48,
+            "unit": "ns/op",
+            "extra": "26705584 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26705584 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-2-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26705584 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.96,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26594764 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.96,
+            "unit": "ns/op",
+            "extra": "26594764 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26594764 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26594764 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.1,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26430066 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.1,
+            "unit": "ns/op",
+            "extra": "26430066 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26430066 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26430066 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26614608 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45,
+            "unit": "ns/op",
+            "extra": "26614608 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26614608 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26614608 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.52,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "25299014 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.52,
+            "unit": "ns/op",
+            "extra": "25299014 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "25299014 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "25299014 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 47.33,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26489977 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 47.33,
+            "unit": "ns/op",
+            "extra": "26489977 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26489977 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26489977 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.27,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27367075 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.27,
+            "unit": "ns/op",
+            "extra": "27367075 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27367075 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-5-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27367075 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 43.41,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "28308950 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 43.41,
+            "unit": "ns/op",
+            "extra": "28308950 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "28308950 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "28308950 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.42,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26820022 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.42,
+            "unit": "ns/op",
+            "extra": "26820022 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26820022 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26820022 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.98,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "25905028 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.98,
+            "unit": "ns/op",
+            "extra": "25905028 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "25905028 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "25905028 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 45.66,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "26872928 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 45.66,
+            "unit": "ns/op",
+            "extra": "26872928 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "26872928 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "26872928 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.53,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27022966 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.53,
+            "unit": "ns/op",
+            "extra": "27022966 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27022966 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27022966 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 44.58,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "27083793 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 44.58,
+            "unit": "ns/op",
+            "extra": "27083793 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "27083793 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/custom-resources-10-with-1-missing (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "27083793 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 284.6,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "4232908 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 284.6,
+            "unit": "ns/op",
+            "extra": "4232908 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "4232908 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "4232908 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 285.3,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "4183501 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 285.3,
+            "unit": "ns/op",
+            "extra": "4183501 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "4183501 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "4183501 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 287,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "4111976 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 287,
+            "unit": "ns/op",
+            "extra": "4111976 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "4111976 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "4111976 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 285.6,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "4220264 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 285.6,
+            "unit": "ns/op",
+            "extra": "4220264 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "4220264 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "4220264 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 290.7,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "4192632 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 290.7,
+            "unit": "ns/op",
+            "extra": "4192632 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "4192632 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "4192632 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 296.3,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "4177610 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 296.3,
+            "unit": "ns/op",
+            "extra": "4177610 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "4177610 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-suffices (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "4177610 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 362.7,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "3304501 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 362.7,
+            "unit": "ns/op",
+            "extra": "3304501 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "3304501 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "3304501 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 361.7,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "3332671 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 361.7,
+            "unit": "ns/op",
+            "extra": "3332671 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "3332671 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "3332671 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 366,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "3307567 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 366,
+            "unit": "ns/op",
+            "extra": "3307567 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "3307567 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "3307567 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 361.2,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "3288991 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 361.2,
+            "unit": "ns/op",
+            "extra": "3288991 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "3288991 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "3288991 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 364.1,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "3323847 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 364.1,
+            "unit": "ns/op",
+            "extra": "3323847 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "3323847 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "3323847 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info)",
+            "value": 358.5,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "3368811 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - ns/op",
+            "value": 358.5,
+            "unit": "ns/op",
+            "extra": "3368811 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "3368811 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkIsTaskAllocatable/fractional-gpu/whole-and-shared (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "3368811 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 263331,
+            "unit": "ns/op\t  189856 B/op\t    1676 allocs/op",
+            "extra": "4188 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 263331,
+            "unit": "ns/op",
+            "extra": "4188 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 189856,
+            "unit": "B/op",
+            "extra": "4188 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1676,
+            "unit": "allocs/op",
+            "extra": "4188 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 267228,
+            "unit": "ns/op\t  189856 B/op\t    1676 allocs/op",
+            "extra": "4338 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 267228,
+            "unit": "ns/op",
+            "extra": "4338 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 189856,
+            "unit": "B/op",
+            "extra": "4338 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1676,
+            "unit": "allocs/op",
+            "extra": "4338 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 260692,
+            "unit": "ns/op\t  189856 B/op\t    1676 allocs/op",
+            "extra": "4291 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 260692,
+            "unit": "ns/op",
+            "extra": "4291 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 189856,
+            "unit": "B/op",
+            "extra": "4291 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1676,
+            "unit": "allocs/op",
+            "extra": "4291 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 259744,
+            "unit": "ns/op\t  189856 B/op\t    1676 allocs/op",
+            "extra": "4200 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 259744,
+            "unit": "ns/op",
+            "extra": "4200 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 189856,
+            "unit": "B/op",
+            "extra": "4200 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1676,
+            "unit": "allocs/op",
+            "extra": "4200 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 269976,
+            "unit": "ns/op\t  189856 B/op\t    1676 allocs/op",
+            "extra": "4246 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 269976,
+            "unit": "ns/op",
+            "extra": "4246 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 189856,
+            "unit": "B/op",
+            "extra": "4246 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1676,
+            "unit": "allocs/op",
+            "extra": "4246 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 259423,
+            "unit": "ns/op\t  189856 B/op\t    1676 allocs/op",
+            "extra": "4382 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 259423,
+            "unit": "ns/op",
+            "extra": "4382 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 189856,
+            "unit": "B/op",
+            "extra": "4382 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1676,
+            "unit": "allocs/op",
+            "extra": "4382 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 219214,
+            "unit": "ns/op\t  195087 B/op\t    1685 allocs/op",
+            "extra": "5025 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 219214,
+            "unit": "ns/op",
+            "extra": "5025 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 195087,
+            "unit": "B/op",
+            "extra": "5025 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1685,
+            "unit": "allocs/op",
+            "extra": "5025 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 218471,
+            "unit": "ns/op\t  195086 B/op\t    1685 allocs/op",
+            "extra": "4602 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 218471,
+            "unit": "ns/op",
+            "extra": "4602 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 195086,
+            "unit": "B/op",
+            "extra": "4602 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1685,
+            "unit": "allocs/op",
+            "extra": "4602 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 267150,
+            "unit": "ns/op\t  195088 B/op\t    1685 allocs/op",
+            "extra": "4885 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 267150,
+            "unit": "ns/op",
+            "extra": "4885 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 195088,
+            "unit": "B/op",
+            "extra": "4885 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1685,
+            "unit": "allocs/op",
+            "extra": "4885 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 236281,
+            "unit": "ns/op\t  195086 B/op\t    1685 allocs/op",
+            "extra": "4317 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 236281,
+            "unit": "ns/op",
+            "extra": "4317 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 195086,
+            "unit": "B/op",
+            "extra": "4317 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1685,
+            "unit": "allocs/op",
+            "extra": "4317 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 217163,
+            "unit": "ns/op\t  195085 B/op\t    1685 allocs/op",
+            "extra": "4990 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 217163,
+            "unit": "ns/op",
+            "extra": "4990 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 195085,
+            "unit": "B/op",
+            "extra": "4990 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1685,
+            "unit": "allocs/op",
+            "extra": "4990 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 230731,
+            "unit": "ns/op\t  195087 B/op\t    1685 allocs/op",
+            "extra": "5037 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 230731,
+            "unit": "ns/op",
+            "extra": "5037 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 195087,
+            "unit": "B/op",
+            "extra": "5037 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/uniform/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1685,
+            "unit": "allocs/op",
+            "extra": "5037 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 263132,
+            "unit": "ns/op\t  189776 B/op\t    1674 allocs/op",
+            "extra": "4346 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 263132,
+            "unit": "ns/op",
+            "extra": "4346 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 189776,
+            "unit": "B/op",
+            "extra": "4346 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1674,
+            "unit": "allocs/op",
+            "extra": "4346 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 262355,
+            "unit": "ns/op\t  189776 B/op\t    1674 allocs/op",
+            "extra": "4156 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 262355,
+            "unit": "ns/op",
+            "extra": "4156 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 189776,
+            "unit": "B/op",
+            "extra": "4156 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1674,
+            "unit": "allocs/op",
+            "extra": "4156 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 263834,
+            "unit": "ns/op\t  189776 B/op\t    1674 allocs/op",
+            "extra": "4249 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 263834,
+            "unit": "ns/op",
+            "extra": "4249 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 189776,
+            "unit": "B/op",
+            "extra": "4249 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1674,
+            "unit": "allocs/op",
+            "extra": "4249 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 261010,
+            "unit": "ns/op\t  189776 B/op\t    1674 allocs/op",
+            "extra": "4059 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 261010,
+            "unit": "ns/op",
+            "extra": "4059 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 189776,
+            "unit": "B/op",
+            "extra": "4059 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1674,
+            "unit": "allocs/op",
+            "extra": "4059 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 263904,
+            "unit": "ns/op\t  189776 B/op\t    1674 allocs/op",
+            "extra": "4429 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 263904,
+            "unit": "ns/op",
+            "extra": "4429 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 189776,
+            "unit": "B/op",
+            "extra": "4429 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1674,
+            "unit": "allocs/op",
+            "extra": "4429 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 256911,
+            "unit": "ns/op\t  189776 B/op\t    1674 allocs/op",
+            "extra": "4160 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 256911,
+            "unit": "ns/op",
+            "extra": "4160 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 189776,
+            "unit": "B/op",
+            "extra": "4160 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-rack (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 1674,
+            "unit": "allocs/op",
+            "extra": "4160 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 218867,
+            "unit": "ns/op\t  199357 B/op\t    2003 allocs/op",
+            "extra": "4854 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 218867,
+            "unit": "ns/op",
+            "extra": "4854 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 199357,
+            "unit": "B/op",
+            "extra": "4854 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 2003,
+            "unit": "allocs/op",
+            "extra": "4854 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 227216,
+            "unit": "ns/op\t  199358 B/op\t    2003 allocs/op",
+            "extra": "5052 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 227216,
+            "unit": "ns/op",
+            "extra": "5052 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 199358,
+            "unit": "B/op",
+            "extra": "5052 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 2003,
+            "unit": "allocs/op",
+            "extra": "5052 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 227282,
+            "unit": "ns/op\t  199359 B/op\t    2003 allocs/op",
+            "extra": "4946 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 227282,
+            "unit": "ns/op",
+            "extra": "4946 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 199359,
+            "unit": "B/op",
+            "extra": "4946 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 2003,
+            "unit": "allocs/op",
+            "extra": "4946 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 225271,
+            "unit": "ns/op\t  199358 B/op\t    2003 allocs/op",
+            "extra": "5092 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 225271,
+            "unit": "ns/op",
+            "extra": "5092 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 199358,
+            "unit": "B/op",
+            "extra": "5092 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 2003,
+            "unit": "allocs/op",
+            "extra": "5092 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 224995,
+            "unit": "ns/op\t  199358 B/op\t    2003 allocs/op",
+            "extra": "5124 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 224995,
+            "unit": "ns/op",
+            "extra": "5124 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 199358,
+            "unit": "B/op",
+            "extra": "5124 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 2003,
+            "unit": "allocs/op",
+            "extra": "5124 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology)",
+            "value": 223706,
+            "unit": "ns/op\t  199359 B/op\t    2003 allocs/op",
+            "extra": "5053 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - ns/op",
+            "value": 223706,
+            "unit": "ns/op",
+            "extra": "5053 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - B/op",
+            "value": 199359,
+            "unit": "B/op",
+            "extra": "5053 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSubSetNodesFn/mixed/fits-none (github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/topology) - allocs/op",
+            "value": 2003,
+            "unit": "allocs/op",
+            "extra": "5053 times\n4 procs"
           }
         ]
       }
