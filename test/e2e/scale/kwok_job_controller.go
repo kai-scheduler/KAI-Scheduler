@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -67,7 +68,7 @@ func (c scaleJobClient) Create(ctx context.Context, obj client.Object, opts ...c
 }
 
 // Each scale Job has fixed parallelism and a long-lived Pod per slot.
-// A stable slot name makes re-delivered events and ambiguous POST retries safe.
+// The queue key stays stable across replacements so only one worker owns a slot.
 type podSlot struct {
 	namespace, job string
 	uid            types.UID
@@ -78,6 +79,11 @@ type scaleJobController struct {
 	client kubernetes.Interface
 	jobs   batchlisters.JobLister
 	queue  workqueue.TypedRateLimitingInterface[podSlot]
+
+	// Keep the same name for retries of a POST, including after a lost response.
+	// Only the deletion of the current Pod advances its slot to a fresh name.
+	podNames sync.Map // podSlot -> string
+	nextID   atomic.Uint64
 }
 
 func startScaleJobController(ctx context.Context, config *rest.Config, run string) (func(), error) {
@@ -102,7 +108,7 @@ func startScaleJobController(ctx context.Context, config *rest.Config, run strin
 		jobs:   batchlisters.NewJobLister(jobs.GetIndexer()),
 		queue:  workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[podSlot]()),
 	}
-	if _, err = jobs.AddEventHandler(cache.ResourceEventHandlerFuncs{AddFunc: c.addJob}); err != nil {
+	if _, err = jobs.AddEventHandler(cache.ResourceEventHandlerFuncs{AddFunc: c.addJob, DeleteFunc: c.deleteJob}); err != nil {
 		c.queue.ShutDown()
 		return nil, err
 	}
@@ -139,7 +145,27 @@ func (c *scaleJobController) addJob(obj any) {
 		return
 	}
 	for i := range ptr.Deref(job.Spec.Parallelism, 1) {
-		c.queue.Add(podSlot{job.Namespace, job.Name, job.UID, i})
+		slot := podSlot{job.Namespace, job.Name, job.UID, i}
+		if _, loaded := c.podNames.LoadOrStore(slot, c.newPodName(slot)); !loaded {
+			c.queue.Add(slot)
+		}
+	}
+}
+
+func (c *scaleJobController) newPodName(slot podSlot) string {
+	return fmt.Sprintf("%s-%d-%d", slot.job, slot.index, c.nextID.Add(1))
+}
+
+func (c *scaleJobController) deleteJob(obj any) {
+	if tombstone, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+		obj = tombstone.Obj
+	}
+	job, ok := obj.(*batchv1.Job)
+	if !ok {
+		return
+	}
+	for i := range ptr.Deref(job.Spec.Parallelism, 1) {
+		c.podNames.Delete(podSlot{job.Namespace, job.Name, job.UID, i})
 	}
 }
 
@@ -159,9 +185,16 @@ func (c *scaleJobController) deletePod(obj any) {
 	if !found {
 		return
 	}
-	index, err := strconv.ParseInt(suffix, 10, 32)
-	if err == nil && index >= 0 {
-		c.queue.Add(podSlot{pod.Namespace, owner.Name, owner.UID, int32(index)})
+	indexText, _, _ := strings.Cut(suffix, "-")
+	index, err := strconv.ParseInt(indexText, 10, 32)
+	if err != nil || index < 0 {
+		return
+	}
+	slot := podSlot{pod.Namespace, owner.Name, owner.UID, int32(index)}
+	// The previous Pod's BindRequest can outlive the Pod. Reusing its name
+	// would make the scheduler charge the replacement to the old node.
+	if c.podNames.CompareAndSwap(slot, pod.Name, c.newPodName(slot)) {
+		c.queue.Add(slot)
 	}
 }
 
@@ -191,12 +224,16 @@ func (c *scaleJobController) ensurePod(ctx context.Context, slot podSlot) error 
 		slot.index >= ptr.Deref(job.Spec.Parallelism, 1) {
 		return nil
 	}
+	name, ok := c.podNames.Load(slot)
+	if !ok {
+		return nil
+	}
 	template := job.Spec.Template.DeepCopy()
 	ref := metav1.NewControllerRef(job, batchv1.SchemeGroupVersion.WithKind("Job"))
 	ref.BlockOwnerDeletion = nil
 	pod := &v1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:            fmt.Sprintf("%s-%d", job.Name, slot.index),
+			Name:            name.(string),
 			Namespace:       job.Namespace,
 			Labels:          template.Labels,
 			Annotations:     template.Annotations,

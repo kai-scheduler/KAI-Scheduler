@@ -57,6 +57,27 @@ func TestScaleJobSlots(t *testing.T) {
 	deleted, _ := c.queue.Get()
 	c.queue.Done(deleted)
 	require.Equal(t, slot, deleted)
+	require.NoError(t, c.ensurePod(t.Context(), slot))
+	require.NoError(t, c.ensurePod(t.Context(), slot), "retry the replacement after a lost create response")
+	list, err = pods.List(t.Context(), metav1.ListOptions{})
+	require.NoError(t, err)
+	require.Len(t, list.Items, 1)
+	replacement := list.Items[0]
+	require.NotEqual(t, pod.Name, replacement.Name, "the old BindRequest may still be visible")
+	require.True(t, metav1.IsControlledBy(&replacement, job))
+
+	c.deletePod(&metav1.PartialObjectMetadata{ObjectMeta: pod.ObjectMeta})
+	require.Zero(t, c.queue.Len(), "ignore a replayed deletion")
+	c.addJob(job)
+	require.NoError(t, c.ensurePod(t.Context(), slot))
+	list, err = pods.List(t.Context(), metav1.ListOptions{})
+	require.NoError(t, err)
+	require.Len(t, list.Items, 1, "a repeated Job event must preserve the current name")
+	require.Equal(t, replacement.Name, list.Items[0].Name)
+
+	require.NoError(t, pods.Delete(t.Context(), replacement.Name, metav1.DeleteOptions{}))
+	c.deletePod(&metav1.PartialObjectMetadata{ObjectMeta: replacement.ObjectMeta})
+	require.Equal(t, 1, c.queue.Len())
 	require.NoError(t, index.Delete(job))
 	require.NoError(t, c.ensurePod(t.Context(), slot))
 	next := job.DeepCopy()
@@ -70,6 +91,9 @@ func TestScaleJobSlots(t *testing.T) {
 	list, err = pods.List(t.Context(), metav1.ListOptions{})
 	require.NoError(t, err)
 	require.Empty(t, list.Items, "cleanup and stale events must not resurrect Pods")
+	c.deleteJob(cache.DeletedFinalStateUnknown{Obj: job})
+	_, found := c.podNames.Load(slot)
+	require.False(t, found, "discard slot state when the Job is deleted")
 }
 
 // Exercise real API defaulting, the two filtered watches and replacement after eviction.
@@ -122,14 +146,40 @@ func TestScaleJobControllerAPI(t *testing.T) {
 		counts[owner.Name]++
 	}
 	require.Equal(t, map[string]int{single.Name: 1, job.Name: 3}, counts)
-	victim := &pods.Items[0]
-	require.NoError(t, raw.Delete(ctx, victim, client.GracePeriodSeconds(0)))
-	require.EventuallyWithT(t, func(check *assert.CollectT) {
-		current := &v1.Pod{}
-		require.NoError(check, raw.Get(ctx, client.ObjectKeyFromObject(victim), current))
-		require.NotEqual(check, victim.UID, current.UID)
-		require.Equal(check, metav1.GetControllerOf(victim), metav1.GetControllerOf(current))
-	}, 10*time.Second, 50*time.Millisecond)
+	// Repeatedly evict one slot of a multi-Pod Job. Its siblings must stay put.
+	var victim *v1.Pod
+	seen := map[string]bool{}
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		seen[pod.Name] = true
+		if metav1.IsControlledBy(pod, job) {
+			victim = pod
+		}
+	}
+	require.NotNil(t, victim)
+	for range 2 {
+		require.NoError(t, raw.Delete(ctx, victim, client.GracePeriodSeconds(0)))
+		var replacement *v1.Pod
+		require.EventuallyWithT(t, func(check *assert.CollectT) {
+			var current v1.PodList
+			replacement = nil
+			require.NoError(check, raw.List(ctx, &current, client.InNamespace(namespace)))
+			require.Len(check, current.Items, 4)
+			for i := range current.Items {
+				pod := &current.Items[i]
+				require.NotEqual(check, victim.Name, pod.Name)
+				if !seen[pod.Name] {
+					require.Nil(check, replacement, "only the evicted slot should change")
+					require.NotEqual(check, victim.UID, pod.UID)
+					require.True(check, metav1.IsControlledBy(pod, job))
+					replacement = pod
+				}
+			}
+			require.NotNil(check, replacement)
+		}, 10*time.Second, 50*time.Millisecond)
+		seen[replacement.Name] = true
+		victim = replacement
+	}
 	updated := &batchv1.Job{}
 	require.NoError(t, raw.Get(ctx, client.ObjectKeyFromObject(job), updated))
 	require.Equal(t, job.ResourceVersion, updated.ResourceVersion)

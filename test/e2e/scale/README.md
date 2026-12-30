@@ -18,8 +18,10 @@ controller instead. The local controller requires the API server to retain
 Every run labels its Jobs and Pod templates. Two filtered watches track Job
 creation and Pod deletion. A bounded worker pool creates one Pod per slot
 through a separate client (200 QPS, burst 300). The runner still submits Jobs
-at its original rate. The controller copies the Job's template and gives each
-Pod a deterministic name so a retried create cannot double the workload.
+at its original rate. The controller keeps one name per slot across
+create retries. After eviction it assigns a fresh name so a surviving
+BindRequest for the deleted Pod cannot be matched to its replacement.
+Repeated deletion events for an older name are ignored.
 
 This is a test workload generator for fixed-size Jobs. It does not write Job
 status, add tracking finalizers, handle indexed or suspended Jobs, implement
