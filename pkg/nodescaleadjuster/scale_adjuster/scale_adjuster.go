@@ -106,10 +106,20 @@ func (sa *ScaleAdjuster) createNewScalingPods(existingScalingPods []*corev1.Pod)
 
 	log.Printf("Found %d unschedulable fractional pods", len(pods))
 
-	numNeededDevices, podsToScale := sa.calculator.calculateNumNeededDevices(pods)
+	numCreatedPods := 0
+	for _, group := range groupByNodeConstraints(pods, existingScalingPods) {
+		numCreatedPods += sa.createScalingPodsForGroup(group)
+	}
+	return numCreatedPods, nil
+}
+
+// createScalingPodsForGroup compares needed and requested devices inside one group only: a scaling pod
+// adds nodes that match its own constraints, so it does not help pods with different ones.
+func (sa *ScaleAdjuster) createScalingPodsForGroup(group *podGroup) int {
+	numNeededDevices, podsToScale := sa.calculator.calculateNumNeededDevices(group.unschedulablePods)
 	if numNeededDevices == 0 {
 		log.Printf("No additional scaling pods are needed")
-		return 0, nil
+		return 0
 	}
 	numCreatedPods := 0
 	for _, pod := range podsToScale {
@@ -123,7 +133,7 @@ func (sa *ScaleAdjuster) createNewScalingPods(existingScalingPods []*corev1.Pod)
 			continue
 		}
 
-		maxScalingDevicesPerNode := sa.calculator.calculateMaxScalingDevices(existingScalingPods)
+		maxScalingDevicesPerNode := sa.calculator.calculateMaxScalingDevices(group.scalingPods)
 		neededDevicesForPod, err := resources.GetNumGPUFractionDevices(pod)
 		if err != nil {
 			log.Printf("Could not get num needed devices for pod %v/%v. err: %v",
@@ -131,7 +141,7 @@ func (sa *ScaleAdjuster) createNewScalingPods(existingScalingPods []*corev1.Pod)
 			continue
 		}
 
-		numScalingDevices := sa.calculator.calculateNumScalingDevices(existingScalingPods)
+		numScalingDevices := sa.calculator.calculateNumScalingDevices(group.scalingPods)
 		if numNeededDevices > numScalingDevices || neededDevicesForPod > maxScalingDevicesPerNode {
 			log.Printf("Creating a new scaling pod for %v/%v", pod.Namespace, pod.Name)
 			scalingPod, err := sa.scaler.CreateScalingPod(pod)
@@ -141,12 +151,12 @@ func (sa *ScaleAdjuster) createNewScalingPods(existingScalingPods []*corev1.Pod)
 				continue
 			}
 			numCreatedPods += 1
-			existingScalingPods = append(existingScalingPods, scalingPod)
+			group.scalingPods = append(group.scalingPods, scalingPod)
 		} else {
 			log.Printf("Not creating a scaling pod for %v/%v (already scaling up)", pod.Namespace, pod.Name)
 		}
 	}
-	return numCreatedPods, nil
+	return numCreatedPods
 }
 
 func (sa *ScaleAdjuster) getUnschedulableFractionalPods() ([]*corev1.Pod, error) {

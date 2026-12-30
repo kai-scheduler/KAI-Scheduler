@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Create scaling pods per node type when pending GPU sharing pods have different node constraints.
+custom:
+  Author: "Tr3nt-Xie"
+  Issue: "3170"
