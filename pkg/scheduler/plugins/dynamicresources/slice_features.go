@@ -37,6 +37,28 @@ func sliceAllocatorFeatures(gates explicitGates, features structured.Features, s
 	return features
 }
 
+// enableSliceFeatureGates keeps the upstream tracker and allocator on the same
+// feature gates. Enabling is permanent for this process; disappearing slices
+// must not change the interpretation of allocations already held by claims.
+func enableSliceFeatureGates(gates featuregate.MutableVersionedFeatureGate, slices []*resourceapi.ResourceSlice) error {
+	current := structured.Features{
+		PartitionableDevices: gates.Enabled(kubefeatures.DRAPartitionableDevices),
+		ConsumableCapacity:   gates.Enabled(kubefeatures.DRAConsumableCapacity),
+	}
+	detected := sliceAllocatorFeatures(gates, current, slices)
+	updates := map[string]bool{}
+	if detected.PartitionableDevices && !current.PartitionableDevices {
+		updates[string(kubefeatures.DRAPartitionableDevices)] = true
+	}
+	if detected.ConsumableCapacity && !current.ConsumableCapacity {
+		updates[string(kubefeatures.DRAConsumableCapacity)] = true
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+	return gates.SetFromMap(updates)
+}
+
 // usesPartitionableDevices reports whether a slice has shared counters,
 // devices that consume counters, or per-device node selection.
 func usesPartitionableDevices(slice *resourceapi.ResourceSlice) bool {
