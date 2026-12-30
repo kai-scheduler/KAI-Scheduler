@@ -70,10 +70,14 @@ func GetJobsToAllocate(ssn *framework.Session, preempteeTasks []*pod_info.PodInf
 	}
 	// add preemptor to allJobsToAllocate if it's not there
 	allJobsToAllocate[preemptor.UID] = preemptor
-	jobsToAllocateQueue := utils.NewJobsOrderByQueues(
+	return newAllocationQueue(ssn, allJobsToAllocate)
+}
+
+func newAllocationQueue(ssn *framework.Session, jobs map[common_info.PodGroupID]*podgroup_info.PodGroupInfo) *utils.JobsOrderByQueues {
+	queue := utils.NewJobsOrderByQueues(
 		ssn, utils.JobsOrderInitOptions{MaxJobsQueueDepth: scheduler_util.QueueCapacityInfinite})
-	jobsToAllocateQueue.InitializeWithJobs(allJobsToAllocate)
-	return &jobsToAllocateQueue
+	queue.InitializeWithJobs(jobs)
+	return &queue
 }
 
 func TryToVirtuallyAllocatePreemptor(
@@ -91,19 +95,11 @@ func TryToVirtuallyAllocatePreemptor(
 	}
 
 	preemptorAllocated := false
-	var deferred []*podgroup_info.PodGroupInfo
 	for !jobsToAllocate.IsEmpty() {
 		job := jobsToAllocate.PopNextJob()
 		isPreemptor := job.UID == preemptor.UID
-		if !isPreemptor {
-			if len(victimTasks[job.UID]) == 0 {
-				continue
-			}
-			// Higher-ordered victims must compete for placement before the preemptor.
-			if restoreVictimsOnOwnNodes && preemptorAllocated {
-				deferred = append(deferred, job)
-				continue
-			}
+		if !isPreemptor && len(victimTasks[job.UID]) == 0 {
+			continue
 		}
 		mode := taskAllocationModeForPipelining(job, preemptor, preemptorAllocationMode)
 		log.InfraLogger.V(6).Do(func() {
@@ -117,13 +113,13 @@ func TryToVirtuallyAllocatePreemptor(
 			if !allocated {
 				return false
 			}
+			if restoreVictimsOnOwnNodes && !jobsToAllocate.IsEmpty() {
+				return restoreAndReallocateVictims(ssn, stmt, nodes, jobsToAllocate, victimTasks)
+			}
 			preemptorAllocated = true
 		}
 	}
-	if len(deferred) == 0 {
-		return preemptorAllocated
-	}
-	return restoreAndReallocateVictims(ssn, stmt, nodes, deferred, victimTasks)
+	return preemptorAllocated
 }
 
 // restoreAndReallocateVictims gives all deferred victims a chance to stay on their own nodes with
@@ -131,19 +127,23 @@ func TryToVirtuallyAllocatePreemptor(
 func restoreAndReallocateVictims(
 	ssn *framework.Session, stmt *framework.Statement,
 	nodes []*node_info.NodeInfo,
-	jobs []*podgroup_info.PodGroupInfo,
+	jobs *utils.JobsOrderByQueues,
 	victimTasks map[common_info.PodGroupID][]*pod_info.PodInfo,
 ) bool {
 	// A gang whose remaining tasks cannot be re-placed must be fully evicted. If such a gang had
 	// tasks restored on their own nodes, roll back to here and retry without restoring that gang.
 	cp := stmt.Checkpoint()
+	remaining := make(map[common_info.PodGroupID]*podgroup_info.PodGroupInfo)
 	for {
 		restored := make(map[*subgroup_info.PodSet]bool)
-		for _, job := range jobs {
+		// Each restoration changes queue usage. Keep only membership for the next pass.
+		for !jobs.IsEmpty() {
+			job := jobs.PopNextJob()
 			tasks := victimTasks[job.UID]
 			if len(tasks) == 0 {
 				continue
 			}
+			remaining[job.UID] = job
 			ssn.PreJobAllocation(job)
 			for _, task := range tasks {
 				if restoreVictimTaskOnOwnNode(ssn, stmt, job, task) {
@@ -154,8 +154,11 @@ func restoreAndReallocateVictims(
 			}
 		}
 
+		// Order fallback against the usage after all in-place restorations.
+		fallback := newAllocationQueue(ssn, remaining)
 		var brokenGang *podgroup_info.PodGroupInfo
-		for _, job := range jobs {
+		for !fallback.IsEmpty() {
+			job := fallback.PopNextJob()
 			if podgroup_info.HasTasksToAllocate(job, podgroup_info.VictimReallocation) {
 				AllocateJob(ssn, stmt, nodes, job, podgroup_info.VictimReallocation)
 			}
@@ -173,6 +176,7 @@ func restoreAndReallocateVictims(
 			log.InfraLogger.Errorf("Failed to rollback statement in session %v, err: %v", ssn.ID, err)
 			return false
 		}
+		jobs = newAllocationQueue(ssn, remaining)
 	}
 }
 
