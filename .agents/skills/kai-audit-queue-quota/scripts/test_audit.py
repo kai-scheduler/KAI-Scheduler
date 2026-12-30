@@ -45,8 +45,8 @@ AFFINITY_AND_GPU = ("PodSchedulingErrors", "no nodes with enough resources were 
                     "affinity/selector. \n2 node(s) didn't have enough resources: GPUs.")
 
 
-def run(items, podgroups=None, usage=None, fair=None):
-    return audit.audit(audit.build(items), podgroups, usage, fair)
+def run(items, podgroups=None, usage=None, fair=None, usage_in_gpus=False):
+    return audit.audit(audit.build(items), podgroups, usage, fair, usage_in_gpus)
 
 
 class QuantityTests(unittest.TestCase):
@@ -206,8 +206,22 @@ class IdleAndBorrowTests(unittest.TestCase):
         (x,) = run(items)["idle"]
         self.assertEqual(x["basis"], "instantaneous")
         self.assertAlmostEqual(x["idle_gpus"], 8.7)
-        (x,) = run(items, usage={"q": 0.3})["idle"]
+        (x,) = run(items, usage={"q": 0.3}, usage_in_gpus=True)["idle"]
         self.assertEqual(x["basis"], "window")
+
+    def test_usage_of_unknown_units_is_not_used_as_gpus(self):
+        # queue_gpu_usage can be cost units. Dividing it by GPU quota would invent an idle-GPU figure.
+        items = [queue("q", quota=9, alloc=5, req=5)]
+        r = run(items, usage={"q": 0.3})  # units not declared
+        self.assertEqual(r["idle"], [])  # allocation says 5/9 busy: not idle, whatever the cost series says
+        self.assertTrue(r["usage_ignored"])
+        (x,) = run([queue("q", quota=9, alloc="300m", req="300m")], usage={"q": 40})["idle"]
+        self.assertEqual((x["basis"], x["idle_gpus"] > 8), ("instantaneous", True))
+
+    def test_declared_gpu_usage_is_not_flagged_as_ignored(self):
+        items = [queue("q", quota=9, alloc="300m", req="300m")]
+        self.assertFalse(run(items, usage={"q": 0.3}, usage_in_gpus=True)["usage_ignored"])
+        self.assertFalse(run(items)["usage_ignored"])  # nothing supplied, nothing ignored
 
     def test_pending_demand_or_high_use_is_not_idle(self):
         self.assertEqual(run([queue("q", quota=8, alloc=0, req=2)])["idle"], [])
@@ -230,6 +244,14 @@ class HierarchyTests(unittest.TestCase):
     def test_over_committed_parent(self):
         items = [queue("org", quota=4), queue("a", "org", quota=3), queue("b", "org", quota=3)]
         self.assertTrue(any("over-committed parent: org" in h for h in run(items)["hierarchy"]))
+
+    def test_over_committed_parent_reports_numbers_without_blaming_the_webhook(self):
+        # KAI admits an oversubscribing child and only warns, so this is a supported setup.
+        items = [queue("org", quota=4), queue("a", "org", quota=3), queue("b", "org", quota=3)]
+        (finding,) = [h for h in run(items)["hierarchy"] if "over-committed parent" in h]
+        self.assertIn("children 6", finding)
+        self.assertNotIn("webhook", finding.lower())
+        self.assertNotIn("bypass", finding.lower())
 
     def test_unlimited_child_under_finite_parent(self):
         items = [queue("org", quota=10), queue("a", "org", quota=-1)]

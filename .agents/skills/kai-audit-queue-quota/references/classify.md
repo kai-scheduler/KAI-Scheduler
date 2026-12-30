@@ -146,10 +146,16 @@ A leaf is an idle-quota candidate when all hold (defaults, overridable by the us
 
 - `quota >= 1` GPU;
 - `req <= alloc` (no pending demand);
-- utilisation `< 10%`, where utilisation is `usage / quota` over a window if `queue_gpu_usage` is
-  available, else instantaneous `alloc / quota` (label it "instantaneous").
+- utilisation `< 10%`, where utilisation is `usage / quota` over a window **only if the usage series
+  is known to be in GPU device counts**, else instantaneous `alloc / quota` (label it
+  "instantaneous").
 
-`idleGPUs = quota - alloc` (or `quota - averageUsage` with a window). Rank by `idleGPUs`.
+`queue_gpu_usage` is in whatever units the configured usage DB uses: device counts **or cost
+units** (`docs/metrics/METRICS.md`). Dividing cost units by a GPU quota gives a meaningless
+number, so check the units first. If they are unknown or cost units, report the historical figure
+as **unavailable**, do not divide, and label every allocation-based figure "instantaneous".
+
+`idleGPUs = quota - alloc` (or `quota - averageUsage` with a GPU-count window). Rank by `idleGPUs`.
 
 Important: unused quota is already lent to other queues as over-quota, which is why it shows up
 as someone else's borrowing. So "reclaim" here usually means *lower the idle queue's quota* so the
@@ -164,8 +170,9 @@ catch a queue between jobs, so recommend confirming over a longer window before 
   Optional check: needs cluster-wide `get podgroups`; say so if it cannot run.
 - **Unknown queue**: a PodGroup whose `.spec.queue` names no existing queue is never scheduled
   (PodGroup CRD description). Same listing finds these.
-- **Over-committed parent**: sum of children `quota` > parent `quota` (parent finite). Normally
-  rejected by the admission webhook, so a hit means the webhook was bypassed or disabled.
+- **Over-committed parent**: sum of children `quota` > parent `quota` (parent finite). Report that
+  child quotas exceed the parent's, with both numbers. This is a supported setup: KAI admits an
+  oversubscribing child and only warns, so do not infer a bypassed or disabled webhook.
 - **Parent limit below children**: a child's `limit` larger than the parent's can never be reached.
 - **Orphans**: `parentQueue` names a queue that does not exist.
 
@@ -190,5 +197,6 @@ Matches the issue's example: "team-a starved (allocated 4 / deserved 16) while b
 
 - Snapshot time and the source of each number.
 - Whether fair share was available. If not, starvation is "below quota" only.
-- Idle-quota figures are instantaneous unless a usage window was used.
+- Idle-quota figures are instantaneous unless a usage window in GPU device counts was used. Say
+  when history was available but its units were unknown.
 - Findings are observations. Nothing is applied; the admin changes Queue specs.

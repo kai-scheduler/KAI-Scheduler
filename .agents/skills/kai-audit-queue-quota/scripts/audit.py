@@ -153,8 +153,11 @@ def confirm(per_podgroup):
     return "unconfirmed", "no pending verdict reason found"
 
 
-def audit(queues, podgroups=None, usage=None, fair=None):
-    usage, fair = usage or {}, fair or {}
+def audit(queues, podgroups=None, usage=None, fair=None, usage_in_gpus=False):
+    """usage is only read as GPUs when the caller says it is: queue_gpu_usage may be in cost units."""
+    usage_given = bool(usage)
+    usage = (usage or {}) if usage_in_gpus else {}
+    fair = fair or {}
     r = {k: [] for k in ("unbounded", "misconfigured", "at_limit", "borrowing", "starved", "idle", "hierarchy", "pairs")}
     orphans = {n for n, q in queues.items() if q["parent"] and q["parent"] not in queues}
     for n in sorted(orphans):
@@ -208,6 +211,7 @@ def audit(queues, podgroups=None, usage=None, fair=None):
         s["unpaired"] = need
     r["borrowing_unpaired"] = {b: v for b, v in left.items() if v > 0}
     r["podgroups_checked"] = podgroups is not None
+    r["usage_ignored"] = usage_given and not usage_in_gpus
 
     for q in queues.values():
         if q["children"] and q["quota"] != UNLIMITED:
@@ -270,6 +274,9 @@ def render(r):
     if not r["borrowing"]:
         p("  none")
     p("== idle quota")
+    if r["usage_ignored"]:
+        p("  historical usage unavailable: units not declared as GPU device counts (--usage-in-gpus); "
+          "figures below are instantaneous allocation")
     for x in r["idle"]:
         p(f"  {x['queue']}: quota {x['quota']:g}, allocated {x['allocated']:g}, utilisation {x['utilisation']:.0%} "
           f"({x['basis']}), idle {x['idle_gpus']:g} GPU")
@@ -293,7 +300,10 @@ def main():
     ap.add_argument("--queues", help="queues JSON (default: kubectl get queues)")
     ap.add_argument("--podgroups", help="podgroups JSON (default: kubectl get podgroups -A; skipped if unreadable)")
     ap.add_argument("--no-podgroups", action="store_true", help="skip PodGroup checks")
-    ap.add_argument("--usage", help='JSON {"queue": gpu usage over a window}')
+    ap.add_argument("--usage", help='JSON {"queue": usage over a window}; read as GPUs only with --usage-in-gpus')
+    ap.add_argument("--usage-in-gpus", action="store_true",
+                    help="declare that --usage is in GPU device counts (queue_gpu_usage can be cost units); "
+                         "without it the history is not used and idle figures are instantaneous")
     ap.add_argument("--fair", help='JSON {"queue": fair-share GPUs}')
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     a = ap.parse_args()
@@ -309,7 +319,7 @@ def main():
         except (subprocess.CalledProcessError, FileNotFoundError, OSError):
             print("note: podgroups unreadable, pair confirmation and hierarchy job checks skipped", file=sys.stderr)
     load = lambda path: json.load(open(path)) if path else None
-    result = audit(queues, podgroups, load(a.usage), load(a.fair))
+    result = audit(queues, podgroups, load(a.usage), load(a.fair), a.usage_in_gpus)
     result["queues"] = {n: {k: q[k] for k in ("parent", "quota", "limit", "limit_unset", "alloc", "req")} for n, q in queues.items()}
     if a.json:
         print(json.dumps(result, indent=1))

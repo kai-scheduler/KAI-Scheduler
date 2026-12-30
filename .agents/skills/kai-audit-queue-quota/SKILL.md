@@ -42,7 +42,8 @@ Traps, all detailed in sources/classify:
 - Fair share and historical usage are **not** on the Queue. They come from scheduler metrics or the
   scheduler log -> [sources](references/sources.md) sections 2-3.
 - Queue metrics are split across the queue-controller and the scheduler; `queue_gpu_usage` is
-  historical usage, not current allocation.
+  historical usage, not current allocation, and may be in cost units rather than GPUs. Pass it to
+  the script only when you know it is in device counts (`--usage-in-gpus`).
 - PodGroups (optional) find jobs sitting on a non-leaf or missing queue -> sources section 1b.
 
 When to read them: skip fair share for a plain "who is over/under quota" answer (quota-based
@@ -59,7 +60,7 @@ containing this file), or give `scripts/audit.py` by absolute path:
 
 ```bash
 python3 scripts/audit.py                       # live cluster
-python3 scripts/audit.py --usage usage.json --fair fair.json   # add metrics: {"<queue>": GPUs}
+python3 scripts/audit.py --usage usage.json --usage-in-gpus --fair fair.json   # {"<queue>": GPUs}
 python3 scripts/audit.py --queues q.json --podgroups pg.json   # from saved `kubectl get ... -o json`
 ```
 
@@ -92,7 +93,7 @@ Use this order:
 
 Say "borrowing", not "violation": borrowing is normal and only matters when a queue is starved.
 `priority` and `overQuotaWeight` shape the split of surplus, so a low share from a low weight is
-not a broken rule. Idle-quota figures are instantaneous unless a usage window was available; say
+not a broken rule. Idle-quota figures are instantaneous unless a usage window in GPU counts was available; say
 which. Unused quota is already lent out, so "reclaim" usually means lowering the idle queue's
 quota or accepting the borrowing.
 

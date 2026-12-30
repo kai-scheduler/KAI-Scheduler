@@ -135,7 +135,8 @@ If the cluster runs Prometheus, prefer querying it:
 ```promql
 queue_allocated_gpus{queue_metadata_name="<q>"}
 queue_fair_share_gpu{queue_metadata_name="<q>"}
-avg_over_time(queue_gpu_usage{queue_metadata_name="<q>"}[24h])   # only if a usage DB is configured
+avg_over_time(queue_gpu_usage{queue_metadata_name="<q>"}[24h])   # only if a usage DB is configured;
+                                                                  # device counts or cost units: check
 ```
 
 Filter out `-1` from `queue_deserved_gpus` and `queue_limit_gpus` before doing any arithmetic.
