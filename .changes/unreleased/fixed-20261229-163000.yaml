@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Preempt, reclaim and consolidation now schedule a gang whose first pods fit without evictions on nodes that have no victims, when only its later pods need evictions
+time: 2026-12-29T16:30:00.000000000-06:00
+custom:
+  Author: "axm0"
