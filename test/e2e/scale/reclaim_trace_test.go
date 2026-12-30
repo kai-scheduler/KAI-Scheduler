@@ -6,6 +6,8 @@ package scale
 import (
 	"context"
 	"encoding/json"
+	"github.com/prometheus/common/model"
+	"math"
 	"testing"
 	"time"
 
@@ -40,6 +42,17 @@ func TestReclaimTrace(t *testing.T) {
 	require.Equal(t, 1, events["controller_deleted"][3])
 	require.Equal(t, 1, events["allocated"][7])
 	require.Equal(t, 2, events["scheduled"][11])
+	require.Equal(t, 1, r.lag[4])
+	require.Equal(t, 1, r.stamped[0])
+	histogram := r.eventTimes([]v1.Event{{Reason: "Pipelined", FirstTimestamp: metav1.NewTime(r.start.Add(2 * time.Second))}, {Reason: "Ignored"}})
+	require.Equal(t, map[string]map[int64]int{"Pipelined": {2: 1}}, histogram)
+	data := r.compactMetrics(model.Matrix{&model.SampleStream{
+		Metric: model.Metric{model.MetricNameLabel: "kai_action_scheduling_latency_seconds_sum", "pod": "ignored", "action": "reclaim"},
+		Values: []model.SamplePair{{Timestamp: model.TimeFromUnix(r.start.Unix() + 10), Value: 5}, {Timestamp: model.TimeFromUnix(r.start.Unix() + 11), Value: model.SampleValue(math.NaN())}},
+	}})
+	require.Len(t, data, 1)
+	require.Equal(t, map[string]string{"action": "reclaim"}, data[0].Labels)
+	require.Equal(t, map[int64]float64{10: 5}, data[0].Values)
 	require.Equal(t, 1, events["missing_allocation"][11])
 	for _, k := range []string{"valid", "missing", "invalid"} {
 		require.Equal(t, 1, r.polls[0][k])

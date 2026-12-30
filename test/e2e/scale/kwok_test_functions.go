@@ -229,7 +229,7 @@ func distributedJobsScaleTestInternal(
 			runtimeClient.MatchingLabels(batchLabels),
 		))
 		if trace != nil {
-			details["reclaim_trace"] = trace.details(ctx, testCtx)
+			details["reclaim_trace"] = trace.afterReclaim(ctx, testCtx, jobs[0].Namespace)
 		}
 	}
 	Expect(writeTestResults(testName, true, details)).To(Succeed())
