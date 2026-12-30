@@ -162,6 +162,15 @@ var _ = Describe("Prometheus", func() {
 				Expect((*prometheusObj).Name).To(Equal(mainResourceName))
 				Expect((*prometheusObj).Labels).To(HaveKeyWithValue("existing", "label"))
 			})
+
+			It("should return an error for an invalid storage size", func(ctx context.Context) {
+				kaiConfig.Spec.Prometheus.StorageSize = ptr.To("bogus")
+
+				objects, err := prometheus.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("storageSize"))
+				Expect(objects).To(BeNil())
+			})
 		})
 
 		Context("when Prometheus Operator is not installed", func() {
@@ -524,6 +533,17 @@ var _ = Describe("prometheusForKAIConfig", func() {
 				Expect((*prometheusObj).Spec.Storage.VolumeClaimTemplate.Spec.Resources.Requests.Storage().String()).To(Equal(tc.expected), "Failed for input: "+tc.input)
 			}
 		})
+
+		It("should return an error for an invalid storage size", func(ctx context.Context) {
+			for _, size := range []string{"bogus", "20 GB", ""} {
+				kaiConfig.Spec.Prometheus.StorageSize = ptr.To(size)
+
+				objects, err := prometheusForKAIConfig(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(HaveOccurred(), "Expected error for invalid storage size: "+size)
+				Expect(err.Error()).To(ContainSubstring("storageSize"))
+				Expect(objects).To(BeNil())
+			}
+		})
 	})
 })
 
@@ -534,7 +554,8 @@ var _ = Describe("getStorageSpecForPrometheus", func() {
 				EnablePersistentStorage: ptr.To(false),
 			}
 
-			storageSpec := getStorageSpecForPrometheus(config)
+			storageSpec, err := getStorageSpecForPrometheus(config)
+			Expect(err).NotTo(HaveOccurred())
 			Expect(storageSpec).To(BeNil())
 		})
 
@@ -544,7 +565,8 @@ var _ = Describe("getStorageSpecForPrometheus", func() {
 				StorageClassName:        ptr.To("standard"),
 			}
 
-			storageSpec := getStorageSpecForPrometheus(config)
+			storageSpec, err := getStorageSpecForPrometheus(config)
+			Expect(err).NotTo(HaveOccurred())
 			Expect(storageSpec).NotTo(BeNil())
 			Expect(storageSpec.VolumeClaimTemplate.Spec.Resources.Requests.Storage().String()).To(Equal("50Gi"))
 			Expect(*storageSpec.VolumeClaimTemplate.Spec.StorageClassName).To(Equal("standard"))
@@ -557,7 +579,8 @@ var _ = Describe("getStorageSpecForPrometheus", func() {
 				StorageClassName:        ptr.To("fast-ssd"),
 			}
 
-			storageSpec := getStorageSpecForPrometheus(config)
+			storageSpec, err := getStorageSpecForPrometheus(config)
+			Expect(err).NotTo(HaveOccurred())
 			Expect(storageSpec).NotTo(BeNil())
 			Expect(storageSpec.VolumeClaimTemplate.Spec.Resources.Requests.Storage().String()).To(Equal("100Gi"))
 			Expect(*storageSpec.VolumeClaimTemplate.Spec.StorageClassName).To(Equal("fast-ssd"))
@@ -570,9 +593,24 @@ var _ = Describe("getStorageSpecForPrometheus", func() {
 				StorageClassName:        ptr.To("standard"),
 			}
 
-			storageSpec := getStorageSpecForPrometheus(config)
+			storageSpec, err := getStorageSpecForPrometheus(config)
+			Expect(err).NotTo(HaveOccurred())
 			Expect(storageSpec).NotTo(BeNil())
 			Expect(storageSpec.VolumeClaimTemplate.Spec.Resources.Requests.Storage().String()).To(Equal("50Gi"))
+		})
+
+		It("should return an error for an invalid storage size instead of panicking", func() {
+			for _, size := range []string{"bogus", "20 GB", ""} {
+				config := &kaiprometheus.Prometheus{
+					EnablePersistentStorage: ptr.To(true),
+					StorageSize:             ptr.To(size),
+				}
+
+				storageSpec, err := getStorageSpecForPrometheus(config)
+				Expect(err).To(HaveOccurred(), "Expected error for invalid storage size: "+size)
+				Expect(err.Error()).To(ContainSubstring("storageSize"))
+				Expect(storageSpec).To(BeNil())
+			}
 		})
 	})
 })

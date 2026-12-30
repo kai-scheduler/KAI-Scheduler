@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/kai-scheduler/api/constants"
 	"github.com/kai-scheduler/api/utilities/resources"
@@ -39,32 +40,37 @@ func (p *NvFractions) Mutate(pod *v1.Pod) error {
 }
 
 func translateLegacyMemory(pod *v1.Pod, containerName string) error {
-	value, found, err := legacyMemoryRequest(pod.Annotations)
+	memory, found, err := legacyMemoryRequest(pod.Annotations)
 	if err != nil || !found {
 		return err
 	}
 	target := resources.CalcGpuFractionAnnotationForContainer(containerName)
 	if _, exists := pod.Annotations[target]; !exists {
-		pod.Annotations[target] = value
-	} else if pod.Annotations[target] != value {
-		return fmt.Errorf("gpu-memory annotation conflicts with %s annotation", target)
+		pod.Annotations[target] = memory.String()
+	} else {
+		existing, err := resource.ParseQuantity(pod.Annotations[target])
+		if err != nil {
+			return fmt.Errorf("failed to parse %s annotation: %w", target, err)
+		}
+		if existing.Cmp(*memory) != 0 {
+			return fmt.Errorf("gpu-memory annotation conflicts with %s annotation", target)
+		}
 	}
 	return nil
 }
 
-func legacyMemoryRequest(annotations map[string]string) (string, bool, error) {
+func legacyMemoryRequest(annotations map[string]string) (*resource.Quantity, bool, error) {
 	value, found := annotations[constants.GpuMemory]
 	if !found {
-		return "", false, nil
+		return nil, false, nil
 	}
 
 	memoryMiB, err := strconv.ParseUint(value, 10, 64)
 	if err != nil {
-		return "", true, fmt.Errorf("failed to parse gpu memory annotation value: %w", err)
+		return nil, true, fmt.Errorf("failed to parse gpu memory annotation value: %w", err)
 	}
 
-	memory := resources.GpuMemoryAnnotationToNvFractionsMemoryRequest(memoryMiB)
-	return memory.String(), true, nil
+	return resources.GpuMemoryAnnotationToNvFractionsMemoryRequest(memoryMiB), true, nil
 }
 
 func translateLegacyMemoryLimit(pod *v1.Pod, containerName string) error {

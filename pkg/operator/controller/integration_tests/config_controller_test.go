@@ -11,6 +11,7 @@ import (
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 	kaiv1admission "github.com/kai-scheduler/api/kai/v1/admission"
 	kaiv1binder "github.com/kai-scheduler/api/kai/v1/binder"
+	kaiv1podgroupcontroller "github.com/kai-scheduler/api/kai/v1/pod_group_controller"
 	kaiv1scheduler "github.com/kai-scheduler/api/kai/v1/scheduler"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -193,6 +194,86 @@ var _ = Describe("KAIConfigController", Ordered, func() {
 			}, "10s", "200ms").Should(Succeed())
 
 			updateAdmissionPDBConfig(ctx, 2, false)
+			Eventually(func() bool {
+				_, err := getPDB(ctx)
+				return apierrors.IsNotFound(err)
+			}, "10s", "200ms").Should(BeTrue())
+		})
+	})
+
+	Context("Reconciling the podgroup-controller PodDisruptionBudget", Ordered, func() {
+		const pdbName = "podgroup-controller"
+
+		updatePodGroupControllerPDBConfig := func(ctx context.Context, replicas int32, enabled bool) {
+			Eventually(func() error {
+				currentConfig := &kaiv1.Config{}
+				if err := k8sClient.Get(
+					ctx,
+					types.NamespacedName{Name: constants.DefaultKAIConfigSingeltonInstanceName},
+					currentConfig,
+				); err != nil {
+					return err
+				}
+				currentConfig.Spec.PodGroupController = &kaiv1podgroupcontroller.PodGroupController{
+					Replicas: ptr.To(replicas),
+					Service: &v1common.Service{
+						Enabled: ptr.To(true),
+						PodDisruptionBudget: &v1common.PodDisruptionBudget{
+							Enabled:        ptr.To(enabled),
+							MaxUnavailable: ptr.To(int32(1)),
+						},
+					},
+				}
+				return k8sClient.Update(ctx, currentConfig)
+			}, "10s", "200ms").Should(Succeed())
+		}
+
+		getPDB := func(ctx context.Context) (*policyv1.PodDisruptionBudget, error) {
+			pdb := &policyv1.PodDisruptionBudget{}
+			err := k8sClient.Get(ctx, types.NamespacedName{
+				Name:      pdbName,
+				Namespace: kaiConfig.Spec.Namespace,
+			}, pdb)
+			return pdb, err
+		}
+
+		It("creates and watches the PDB", func(ctx context.Context) {
+			updatePodGroupControllerPDBConfig(ctx, 2, true)
+
+			Eventually(func(g Gomega) {
+				pdb, err := getPDB(ctx)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(metav1.GetControllerOf(pdb)).NotTo(BeNil())
+				g.Expect(metav1.GetControllerOf(pdb).Kind).To(Equal("Config"))
+			}, "10s", "200ms").Should(Succeed())
+
+			pdb, err := getPDB(ctx)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(k8sClient.Delete(ctx, pdb)).To(Succeed())
+
+			Eventually(func() error {
+				_, err := getPDB(ctx)
+				return err
+			}, "10s", "200ms").Should(Succeed())
+		})
+
+		It("removes the PDB after scaling podgroup-controller down to one replica", func(ctx context.Context) {
+			updatePodGroupControllerPDBConfig(ctx, 1, true)
+
+			Eventually(func() bool {
+				_, err := getPDB(ctx)
+				return apierrors.IsNotFound(err)
+			}, "10s", "200ms").Should(BeTrue())
+		})
+
+		It("removes the PDB when it is disabled", func(ctx context.Context) {
+			updatePodGroupControllerPDBConfig(ctx, 2, true)
+			Eventually(func() error {
+				_, err := getPDB(ctx)
+				return err
+			}, "10s", "200ms").Should(Succeed())
+
+			updatePodGroupControllerPDBConfig(ctx, 2, false)
 			Eventually(func() bool {
 				_, err := getPDB(ctx)
 				return apierrors.IsNotFound(err)

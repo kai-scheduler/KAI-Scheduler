@@ -108,7 +108,7 @@ func attemptToAllocateJob(ssn *framework.Session, stmt *framework.Statement, job
 		}
 		pipelined = true
 	} else {
-		log.InfraLogger.V(3).Infof("Succesfully allocated resources for job: <%v/%v>",
+		log.InfraLogger.V(3).Infof("Successfully allocated resources for job: <%v/%v>",
 			job.Namespace, job.Name)
 	}
 

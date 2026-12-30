@@ -18,8 +18,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/metrics"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgroup"
 	pluginshub "github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/hub"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/grouper"
 )
 
 type Interface interface {
@@ -33,7 +35,7 @@ type podGrouper struct {
 	pluginsHub pluginshub.PluginsHub
 
 	// For runtime client with cache enabled, GET/LIST calls create an informer/watch for the specified object.
-	// Unfortunetly, this is true even if the GET call fails with an RBAC error. The created listener will panic and the reconciler crashes.
+	// Unfortunately, this is true even if the GET call fails with an RBAC error. The created listener will panic and the reconciler crashes.
 	// Using a client without cache for calls that might get this error allow ius to handle the error gracefully.
 	// https://github.com/kubernetes/client-go/issues/1310#issuecomment-1921598658
 	// https://github.com/kubernetes-sigs/controller-runtime/issues/1222#issuecomment-713037979
@@ -83,7 +85,11 @@ func (pg *podGrouper) GetPGMetadata(ctx context.Context, pod *v1.Pod, topOwner *
 		"pod", fmt.Sprintf("%s/%s", pod.Namespace, pod.Name),
 		"topOwner", fmt.Sprintf("%s/%s", topOwner.GetNamespace(), topOwner.GetName()),
 		"topOwnerKind", topOwner.GroupVersionKind().GroupKind().String())
-	return plugin.GetPodGroupMetadata(topOwner, pod, allOwners...)
+	metadata, err := grouper.GetPodGroupMetadata(plugin, topOwner, pod, allOwners...)
+	if err != nil {
+		metrics.IncErrors(grouper.FailedPluginName(err))
+	}
+	return metadata, err
 }
 
 func (pg *podGrouper) getResourceOwners(ctx context.Context, pod *v1.Pod) (

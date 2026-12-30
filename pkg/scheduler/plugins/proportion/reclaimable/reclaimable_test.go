@@ -1386,14 +1386,12 @@ func buildQueues(queuesData map[common_info.QueueID]queuesTestData) map[common_i
 	return queues
 }
 
-func reclaimeeResourcesByQueue(reclaimees []*podgroup_info.PodGroupInfo) map[common_info.QueueID][]resource_info.ResourceVector {
-	resources := make(map[common_info.QueueID][]resource_info.ResourceVector)
+func reclaimeeResourcesByQueue(reclaimees []*podgroup_info.PodGroupInfo) map[common_info.QueueID][]VictimResources {
+	resources := make(map[common_info.QueueID][]VictimResources)
 	for _, reclaimee := range reclaimees {
-
-		if _, found := resources[reclaimee.Queue]; !found {
-			resources[reclaimee.Queue] = make([]resource_info.ResourceVector, 0)
-		}
-		resources[reclaimee.Queue] = append(resources[reclaimee.Queue], reclaimee.GetTasksActiveAllocatedReqResourceVector())
+		resources[reclaimee.Queue] = append(resources[reclaimee.Queue], VictimResources{
+			NonPipelined: reclaimee.GetTasksActiveAllocatedReqResourceVector(),
+		})
 	}
 
 	return resources

@@ -312,7 +312,7 @@ func TestUpdatePodGroupStatus(t *testing.T) {
 				&originalPodGroup,
 			)
 			if err != nil {
-				t.Errorf("handlePodGroupStatus() failed to retrive original pod-group with error = %v", err)
+				t.Errorf("handlePodGroupStatus() failed to retrieve original pod-group with error = %v", err)
 				return
 			}
 

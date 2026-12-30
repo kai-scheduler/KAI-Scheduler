@@ -5,7 +5,6 @@ package node_info
 
 import (
 	"fmt"
-	"math"
 	"strings"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
@@ -26,11 +25,12 @@ type GpuSharingNodeInfo struct {
 	ReleasingSharedGPUsMemory map[string]int64
 	AllocatedSharedGPUsMemory map[string]int64
 
-	// DRASharedDeviceRefCount counts how many pods on the node reference each
-	// physical DRA GPU device (keyed by driver/pool/device). A device shared
-	// by several pods through one ResourceClaim (status.reservedFor with more
-	// than one entry) must contribute to the node's used GPU count only once.
-	DRASharedDeviceRefCount map[string]int
+	// DRASharedDeviceRefCount counts, by pod status, the pods on the node that
+	// reference each physical DRA GPU device (keyed by driver/pool/device). A
+	// device shared by several pods through one ResourceClaim
+	// (status.reservedFor with more than one entry) contributes to the node's
+	// GPU vectors only once, and is releasing only while all of its pods are.
+	DRASharedDeviceRefCount map[string]DRADeviceRefs
 }
 
 func newGpuSharingNodeInfo() *GpuSharingNodeInfo {
@@ -41,7 +41,7 @@ func newGpuSharingNodeInfo() *GpuSharingNodeInfo {
 		ReleasingSharedGPUsMemory: make(map[string]int64),
 		AllocatedSharedGPUsMemory: make(map[string]int64),
 
-		DRASharedDeviceRefCount: make(map[string]int),
+		DRASharedDeviceRefCount: make(map[string]DRADeviceRefs),
 	}
 }
 
@@ -425,8 +425,14 @@ func (ni *NodeInfo) getSumOfReleasingSharedGPUs() (float64, int64) {
 }
 
 func (ni *NodeInfo) getGpuMemoryFractionalOnNode(memory int64) float64 {
-	exactFraction := float64(memory) / float64(ni.MemoryOfEveryGpuOnNode)
-	return math.Ceil(exactFraction*100) / 100
+	total := ni.MemoryOfEveryGpuOnNode
+	if total <= 0 {
+		// GPU memory is unknown, so no fraction can be derived.
+		return 0
+	}
+	// Integer ceiling (memory in MiB) avoids float error such as
+	// 0.55*100 == 55.00000000000001; memory*100 cannot overflow for MiB values.
+	return float64((memory*100+total-1)/total) / 100
 }
 
 func (ni *NodeInfo) fractionTaskGpusAllocatableDeviceCount(pod *pod_info.PodInfo) int64 {

@@ -19,6 +19,7 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
       scale_tests: ${{ steps.filter.outputs.scale_tests }}
+      headlamp-plugin: ${{ steps.filter.outputs.headlamp-plugin }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -40,8 +41,12 @@ jobs:
               - '!**/*.md'
               - '!docs/**'
               - '!.changes/**'
+              - '!headlamp-plugin/**'
             scale_tests:
               - 'docs/scale-tests/**'
+            # One pattern: with predicate-quantifier "every", a file must match all of them.
+            headlamp-plugin:
+              - '{headlamp-plugin/**,Makefile,.github/workflows/on-pr.yaml}'
 
   scale-tests-dashboard:
     needs: [ check-build-and-test-required ]
@@ -54,6 +59,29 @@ jobs:
 
       - name: Test dashboard
         run: node --test docs/scale-tests/*.test.js
+
+  # Runs only when the plugin, its make target or this workflow changes. The
+  # plugin's packages are pinned by its lockfile, so other changes cannot break it.
+  headlamp-plugin:
+    name: Headlamp Plugin Build
+    needs: [ check-build-and-test-required ]
+    if: needs.check-build-and-test-required.outputs.headlamp-plugin == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Lint, type-check, test and build the plugin
+        run: make headlamp-plugin-build
 
   validate-and-test:
     needs: [ check-build-and-test-required ]
@@ -249,7 +277,7 @@ jobs:
     steps:
       - name: Skip message
         run: |
-          echo "Skipping build and test since only documentation files (.md or docs/) were changed."
+          echo "Skipping build and test since only documentation files (.md or docs/) or the Headlamp plugin (headlamp-plugin/) were changed."
 
   prepare-e2e-buckets:
     name: Prepare E2E Buckets

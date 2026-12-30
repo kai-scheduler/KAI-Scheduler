@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 	v1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
@@ -19,6 +20,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_affinity"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	commonconstants "github.com/kai-scheduler/api/constants"
 )
@@ -154,6 +156,97 @@ func TestSharedDRAGPUConsumerFitsWithDRABackedExtendedResource(t *testing.T) {
 	assert.True(t, ni.IsTaskAllocatable(task))
 	assert.True(t, ni.IsTaskAllocatableOnReleasingOrIdle(task))
 	assert.Nil(t, ni.FittingError(task, false))
+}
+
+func TestExclusiveDRAPipelineKeepsReleasingGPUReserved(t *testing.T) {
+	const node, namespace, device = "node0", "test", "gpu-0"
+	ni, vectorMap := newGPUNodeInfo(t, node, "1", 3, 1)
+	holderClaim := sharedGPUClaim("holder-claim", namespace, gpuDeviceClass, node, device)
+	successorClaim := sharedGPUClaim("successor-claim", namespace, gpuDeviceClass, node, device)
+
+	holder := pod_info.NewTaskInfo(draConsumerPod("holder", namespace, node, holderClaim.Name),
+		vectorMap, pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{holderClaim}})
+	holder.Status = pod_status.Releasing
+	require.NoError(t, ni.AddTask(holder))
+	releasing, _ := ni.GetSumOfReleasingGPUs()
+	require.Equal(t, 1.0, releasing)
+
+	unallocatedClaim := successorClaim.DeepCopy()
+	unallocatedClaim.Status.Allocation = nil
+	successorPod := draConsumerPod("successor", namespace, node, successorClaim.Name)
+	successor := pod_info.NewTaskInfo(successorPod, vectorMap,
+		pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{unallocatedClaim}})
+	successor.Status = pod_status.Pipelined
+	require.NoError(t, ni.AddTask(successor))
+	releasing, _ = ni.GetSumOfReleasingGPUs()
+	require.Zero(t, releasing, "the pipeline must reserve the only releasing GPU")
+
+	// Pipeline indexes the pod before the DRA allocation handler fills in its claim.
+	// A later node update indexes the reservation with its allocated device ID.
+	allocatedSuccessor := pod_info.NewTaskInfo(successorPod, vectorMap,
+		pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{successorClaim}})
+	successor.ResourceClaimInfo = allocatedSuccessor.ResourceClaimInfo
+	require.NoError(t, ni.UpdateTask(successor))
+	releasing, _ = ni.GetSumOfReleasingGPUs()
+	assert.Zero(t, releasing, "re-indexing the successor must preserve its exclusive GPU reservation")
+}
+
+func TestSharedDRAClaimReleasingBeforeRunningKeepsGPUUsed(t *testing.T) {
+	const node, namespace, device = "node0", "test", "gpu-0"
+	ni, vectorMap := newGPUNodeInfo(t, node, "1", 2, 0)
+	claim := sharedGPUClaim("shared-claim", namespace, gpuDeviceClass, node, device)
+
+	releasing := pod_info.NewTaskInfo(draConsumerPod("releasing", namespace, node, claim.Name),
+		vectorMap, pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{claim}})
+	releasing.Status = pod_status.Releasing
+	running := pod_info.NewTaskInfo(draConsumerPod("running", namespace, node, claim.Name),
+		vectorMap, pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{claim}})
+
+	// The Releasing consumer is indexed first, then the Running one on the same claim.
+	require.NoError(t, ni.AddTask(releasing))
+	require.NoError(t, ni.AddTask(running))
+
+	releasingGPUs, _ := ni.GetSumOfReleasingGPUs()
+	assert.Zero(t, releasingGPUs,
+		"the shared GPU stays in use by the running consumer and must not be reported as releasing")
+	assert.Equal(t, 1.0, ni.UsedVector.Get(resource_info.GPUIndex))
+}
+
+// TestSharedDRAClaimPipelinedConsumerTakesReleasingGPU covers a pipelined pod
+// that joins a shared claim whose only other consumer is releasing. The
+// pipelined pod takes the releasing device without touching idle, and removing
+// the consumers in turn restores the node exactly.
+func TestSharedDRAClaimPipelinedConsumerTakesReleasingGPU(t *testing.T) {
+	const node, namespace, device = "node0", "test", "gpu-0"
+	ni, vectorMap := newGPUNodeInfo(t, node, "2", 2, 2)
+	claim := sharedGPUClaim("shared-claim", namespace, gpuDeviceClass, node, device)
+
+	pipelined := pod_info.NewTaskInfo(draConsumerPod("pipelined", namespace, node, claim.Name),
+		vectorMap, pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{claim}})
+	pipelined.Status = pod_status.Pipelined
+	releasing := pod_info.NewTaskInfo(draConsumerPod("releasing", namespace, node, claim.Name),
+		vectorMap, pod_info.TaskInfoOptions{DraPodClaims: []*resourceapi.ResourceClaim{claim}})
+	releasing.Status = pod_status.Releasing
+
+	assertGPUs := func(used, idle, releasing float64, msg string) {
+		t.Helper()
+		assert.Equal(t, []float64{used, idle, releasing}, []float64{
+			ni.UsedVector.Get(resource_info.GPUIndex),
+			ni.IdleVector.Get(resource_info.GPUIndex),
+			ni.ReleasingVector.Get(resource_info.GPUIndex),
+		}, msg)
+	}
+
+	require.NoError(t, ni.AddTask(releasing))
+	assertGPUs(1, 1, 1, "a releasing-only device is releasing")
+	require.NoError(t, ni.AddTask(pipelined))
+	assertGPUs(1, 1, 0, "the pipelined consumer takes the releasing device without touching idle")
+
+	require.NoError(t, ni.RemoveTask(releasing))
+	assertGPUs(1, 2, -1, "a pipelined-only device takes releasing capacity, not idle")
+	require.NoError(t, ni.RemoveTask(pipelined))
+	assertGPUs(0, 2, 0, "removing every consumer restores the node")
+	assert.Empty(t, ni.DRASharedDeviceRefCount)
 }
 
 // TestAddRemoveTask_SharedDRAClaimSymmetry verifies the used count follows the

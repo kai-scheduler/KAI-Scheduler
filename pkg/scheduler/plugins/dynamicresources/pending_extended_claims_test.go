@@ -36,6 +36,7 @@ func TestAssumePendingExtendedClaim(t *testing.T) {
 	}
 	claim := buildSpecialClaim(pod)
 	claim.Name = "pod-a-extended-resources-abc"
+	claim.ResourceVersion = "1"
 	persistedClaim := claim.DeepCopy()
 	persistedClaim.Status.Allocation = allocation
 
@@ -84,7 +85,7 @@ func TestAssumePendingExtendedClaim(t *testing.T) {
 			device := structured.MakeDeviceID("nic.example.com", "node", "nic-0")
 			require.Equal(t, tc.phase != v1.PodSucceeded, state.AllocatedDevices.Has(device))
 			if tc.claim != nil {
-				require.Equal(t, tc.pending, tracker.ClaimHasPendingAllocation(tc.claim.UID))
+				require.False(t, tracker.ClaimHasPendingAllocation(tc.claim.UID))
 			}
 		})
 	}
