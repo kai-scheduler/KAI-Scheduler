@@ -41,7 +41,8 @@ func (jp *JobOrderPlugin) OnSessionOpen(ssn *framework.Session) {
 	log.InfraLogger.V(3).Info("Job Order registering get-jobs")
 }
 
-// AfterSessionOpen captures the action view after earlier hooks set aside background pods.
+// AfterSessionOpen captures the action view after backgroundpods sets aside its pods. This depends
+// on backgroundpods appearing earlier in the configured plugin order.
 func (jp *JobOrderPlugin) AfterSessionOpen(ssn *framework.Session) {
 	jp.ReflectJobOrder = &ReflectJobOrder{
 		GlobalOrder: make([]JobOrder, 0),
