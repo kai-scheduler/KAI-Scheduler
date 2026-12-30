@@ -58,6 +58,8 @@ Why `min(quota, req)`: a queue that asked for 4 of its 16 GPUs and has 4 is sati
 Reclaim moves GPUs within the hierarchy, so pair by closeness.
 
 1. Candidates: starved leaves (with `starveDelta > 0`) and borrowing leaves (`borrowDelta > 0`).
+   A queue can be both (borrowing over quota yet below fair share). Never pair a queue with itself:
+   it cannot reclaim from itself, so skip it when choosing its borrower.
 2. Order starved queues by `starveDelta` descending.
 3. For each starved queue, look for borrowers under the nearest common ancestor first: siblings,
    then cousins, then anything under the root. Take the borrower with the largest remaining

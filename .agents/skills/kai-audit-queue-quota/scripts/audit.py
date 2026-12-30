@@ -194,7 +194,9 @@ def audit(queues, podgroups=None, usage=None, fair=None):
     left = {b["queue"]: b["delta"] for b in r["borrowing"]}
     for s in sorted(pairable, key=lambda x: -x["delta"]):
         need = s["delta"]
-        for b in sorted((b for b in left if left[b] > 0), key=lambda b: (distance(queues, s["queue"], b), -left[b])):
+        # A queue cannot reclaim from itself: it can be borrowing and below fair share at once.
+        for b in sorted((b for b in left if left[b] > 0 and b != s["queue"]),
+                        key=lambda b: (distance(queues, s["queue"], b), -left[b])):
             if need <= 0:
                 break
             d = min(need, left[b])

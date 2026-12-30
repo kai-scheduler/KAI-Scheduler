@@ -139,6 +139,28 @@ class PairTests(unittest.TestCase):
         r = run(items, [podgroup("p", "starved", CAPACITY)])
         self.assertEqual(r["pairs"][0]["borrowing"], "near")
 
+    def test_queue_both_borrowing_and_below_fair_share_is_not_paired_with_itself(self):
+        # quota 4, allocated 6, demand 10, fair share 9: borrowing 2 over quota and 3 below fair share.
+        r = run([queue("batch", quota=4, alloc=6, req=10)], fair={"batch": 9})
+        self.assertEqual(r["pairs"], [])
+        (b,) = r["borrowing"]
+        self.assertEqual((b["queue"], b["delta"]), ("batch", 2))
+        (s,) = r["starved"]
+        self.assertEqual((s["queue"], s["tier"], s["delta"], s["unpaired"]), ("batch", "fair-share", 3, 3))
+        self.assertEqual(r["borrowing_unpaired"], {"batch": 2})
+
+    def test_self_is_skipped_but_a_real_borrower_is_still_paired(self):
+        # other borrows less (1) than batch (2): on a distance tie the larger borrower is tried first,
+        # so without the exclusion batch would be paired with itself before other.
+        items = [queue("org", quota=10),
+                 queue("batch", "org", quota=4, alloc=6, req=10),
+                 queue("other", "org", quota=2, alloc=3, req=3)]
+        r = run(items, fair={"batch": 9})
+        (pair,) = r["pairs"]
+        self.assertEqual((pair["starved"], pair["borrowing"], pair["delta"]), ("batch", "other", 1))
+        self.assertEqual(r["borrowing_unpaired"], {"batch": 2})
+        self.assertEqual(r["starved"][0]["unpaired"], 2)
+
     def test_idle_queue_without_demand_is_not_starved(self):
         r = run([queue("q", quota=8, alloc=0, req=0)])
         self.assertEqual(r["starved"], [])
