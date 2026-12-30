@@ -115,7 +115,7 @@ func (t *SessionClaimTracker) ListAllAllocatedDevices() (sets.Set[structured.Dev
 // gatherConsumableCapacityState builds the allocated state from the session claims and the
 // in-flight claims the way the upstream tracker does with DRAConsumableCapacity enabled:
 // results with a share ID count as a share and its consumed capacity, the others as a
-// dedicated device. A claim that is in flight is counted once, from its in-flight copy. The
+// dedicated device. The
 // session cache gets no informer updates, so it needs no revision check.
 func (t *SessionClaimTracker) gatherConsumableCapacityState() (*structured.AllocatedState, error) {
 	claims, err := t.List()
@@ -147,12 +147,6 @@ func (t *SessionClaimTracker) gatherConsumableCapacityState() (*structured.Alloc
 		}
 	}
 	for _, claim := range claims {
-		// An in-flight claim supersedes its cached copy: after an evict and
-		// rollback of a pending binding both can carry the same allocation, and
-		// counting both would consume the share's capacity twice.
-		if _, ok := t.inFlight[claim.UID]; ok {
-			continue
-		}
 		add(claim)
 	}
 	for _, claim := range t.inFlight {
