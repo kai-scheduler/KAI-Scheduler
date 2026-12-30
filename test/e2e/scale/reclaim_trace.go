@@ -24,15 +24,17 @@ import (
 var currentReclaim atomic.Pointer[reclaimTrace]
 
 type reclaimTrace struct {
-	start  time.Time
-	queue  string
-	mu     sync.Mutex
-	events map[string]map[int64]int
-	polls  []map[string]int
+	start   time.Time
+	queue   string
+	mu      sync.Mutex
+	events  map[string]map[int64]int
+	polls   []map[string]int
+	lag     map[int64]int
+	stamped map[int64]int
 }
 
 func startReclaimTrace(queue string) *reclaimTrace {
-	trace := &reclaimTrace{queue: queue, events: map[string]map[int64]int{}}
+	trace := &reclaimTrace{queue: queue, events: map[string]map[int64]int{}, lag: map[int64]int{}}
 	trace.start = time.Now()
 	currentReclaim.Store(trace)
 	return trace
@@ -61,10 +63,12 @@ func (r *reclaimTrace) scheduled(pods []v1.Pod) {
 			continue
 		}
 		r.observe("allocated", allocated)
+		r.lag[when.Unix()-allocated.Unix()]++
 	}
 }
 
 func (r *reclaimTrace) poll(groups []v2alpha2.PodGroup, listErr error) {
+	stamps := map[int64]int{}
 	counts := map[string]int{"elapsed_s": int(time.Since(r.start).Seconds()), "matched": len(groups)}
 	if listErr != nil {
 		counts["list_error"] = 1
@@ -76,11 +80,16 @@ func (r *reclaimTrace) poll(groups []v2alpha2.PodGroup, listErr error) {
 			counts["missing"]++
 			continue
 		}
-		if _, err := time.Parse(time.RFC3339, stamp); err != nil {
+		when, err := time.Parse(time.RFC3339, stamp)
+		if err != nil {
 			counts["invalid"]++
 			continue
 		}
 		counts["valid"]++
+		stamps[when.Unix()-r.start.Unix()]++
+	}
+	if listErr == nil {
+		r.stamped = stamps
 	}
 	r.polls = append(r.polls, counts)
 }
@@ -98,7 +107,7 @@ func (r *reclaimTrace) details(ctx context.Context, tc *testcontext.TestContext)
 			events[event][s] = n
 		}
 	}
-	d := map[string]any{"start_utc": r.start.UTC().Format(time.RFC3339Nano), "events_by_second": events, "stamp_polls": r.polls}
+	d := map[string]any{"start_utc": r.start.UTC().Format(time.RFC3339Nano), "events_by_second": events, "stamp_polls": r.polls, "paired_bind_lag_seconds": r.lag, "last_observed_stamps_by_second": r.stamped}
 	read, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	list := &v1.PodList{}
