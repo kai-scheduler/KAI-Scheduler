@@ -21,6 +21,7 @@ import (
 
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/k8s_utils"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
@@ -52,6 +53,18 @@ type draPlugin struct {
 	queueLabelKey               string
 	deviceClassByResource       *extendedresourcecache.ExtendedResourceCache
 	existingExtendedClaimsByPod map[types.UID]types.NamespacedName
+
+	// allocator was built for allocatorTask at claim tracker generation allocatorGeneration.
+	// Building one clones the allocated state and lists every slice, so it is reused across nodes
+	// until the task or a claim changes. Not safe for concurrent use.
+	allocator           structured.Allocator
+	allocatorTask       common_info.PodID
+	allocatorGeneration uint64
+}
+
+// generationTracker is a ResourceClaimTracker that reports when its allocated state changes.
+type generationTracker interface {
+	Generation() uint64
 }
 
 // +kubebuilder:rbac:groups="resource.k8s.io",resources=deviceclasses;resourceslices;resourceclaims,verbs=get;list;watch
@@ -219,6 +232,9 @@ func (drap *draPlugin) assumePendingExtendedResourceClaim(
 }
 
 func (drap *draPlugin) preFilter(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo) error {
+	// Resource slices come from a live tracker; refresh them once per task, as kube-scheduler does.
+	drap.allocator = nil
+
 	pod := task.Pod
 
 	hasStandardClaims := len(pod.Spec.ResourceClaims) > 0
@@ -339,25 +355,9 @@ func (drap *draPlugin) filter(task *pod_info.PodInfo, _ *podgroup_info.PodGroupI
 		return nil
 	}
 
-	allocatedState, err := drap.manager.ResourceClaims().GatherAllocatedState()
+	allocator, err := drap.sessionAllocator(task.UID)
 	if err != nil {
-		return fmt.Errorf("failed to gather allocated device state: %v", err)
-	}
-
-	slices, err := drap.manager.ResourceSlices().ListWithDeviceTaintRules()
-	if err != nil {
-		return fmt.Errorf("failed to list resource slices: %v", err)
-	}
-
-	allocator, err := structured.NewAllocator(
-		context.Background(), drap.allocatorFeatures,
-		*allocatedState,
-		drap.manager.DeviceClasses(),
-		slices,
-		drap.celCache,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to create allocator: %v", err)
+		return err
 	}
 
 	results, err := allocator.Allocate(context.Background(), nodeInfo.Node, claimsToAllocate)
@@ -470,7 +470,7 @@ func (drap *draPlugin) allocateExtendedResourceClaim(task *pod_info.PodInfo, nod
 		// A different candidate node must not inherit the previous node's devices.
 		specialClaim.Status.Allocation = nil
 		specialClaim.Spec.Devices.Requests = deviceRequests
-		results, err := drap.allocate(node, []*resourceapi.ResourceClaim{specialClaim})
+		results, err := drap.allocate(task, node, []*resourceapi.ResourceClaim{specialClaim})
 		if err != nil || len(results) == 0 {
 			return fmt.Errorf("failed to allocate extended resources on node %s: %v", node.Name, err)
 		}
@@ -514,7 +514,35 @@ func (drap *draPlugin) OnSessionClose(_ *framework.Session) {
 	drap.existingExtendedClaimsByPod = nil
 }
 
-func (drap *draPlugin) allocate(node *v1.Node, claims []*resourceapi.ResourceClaim) ([]resourceapi.AllocationResult, error) {
+func (drap *draPlugin) allocate(
+	task *pod_info.PodInfo, node *v1.Node, claims []*resourceapi.ResourceClaim,
+) ([]resourceapi.AllocationResult, error) {
+	allocator, err := drap.sessionAllocator(task.UID)
+	if err != nil {
+		return nil, err
+	}
+	return allocator.Allocate(context.Background(), node, claims)
+}
+
+// sessionAllocator returns an allocator for the current allocated state, reusing the last one
+// built for the same task if no claim changed since.
+func (drap *draPlugin) sessionAllocator(task common_info.PodID) (structured.Allocator, error) {
+	tracker, ok := drap.manager.ResourceClaims().(generationTracker)
+	if !ok {
+		return nil, fmt.Errorf("claim tracker %T does not report a generation", drap.manager.ResourceClaims())
+	}
+	if drap.allocator != nil && drap.allocatorTask == task && drap.allocatorGeneration == tracker.Generation() {
+		return drap.allocator, nil
+	}
+	allocator, err := drap.newAllocator()
+	if err != nil {
+		return nil, err
+	}
+	drap.allocator, drap.allocatorTask, drap.allocatorGeneration = allocator, task, tracker.Generation()
+	return allocator, nil
+}
+
+func (drap *draPlugin) newAllocator() (structured.Allocator, error) {
 	allocatedState, err := drap.manager.ResourceClaims().GatherAllocatedState()
 	if err != nil {
 		return nil, fmt.Errorf("failed to gather allocated device state: %v", err)
@@ -533,7 +561,7 @@ func (drap *draPlugin) allocate(node *v1.Node, claims []*resourceapi.ResourceCla
 	if err != nil {
 		return nil, fmt.Errorf("failed to create allocator: %v", err)
 	}
-	return allocator.Allocate(context.Background(), node, claims)
+	return allocator, nil
 }
 
 func (drap *draPlugin) allocateResourceClaim(task *pod_info.PodInfo, podClaim *v1.PodResourceClaim, node *v1.Node) error {
@@ -563,7 +591,7 @@ func (drap *draPlugin) allocateResourceClaim(task *pod_info.PodInfo, podClaim *v
 	}
 
 	if claim.Status.Allocation == nil {
-		result, err := drap.allocate(node, []*resourceapi.ResourceClaim{claim})
+		result, err := drap.allocate(task, node, []*resourceapi.ResourceClaim{claim})
 		if err != nil {
 			return fmt.Errorf("failed to allocate resources: %v", err)
 		}

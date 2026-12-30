@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"testing"
 
-	argov1alpha1 "github.com/argoproj/argo-workflows/v3/pkg/apis/workflow/v1alpha1"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/multierr"
 	batchv1 "k8s.io/api/batch/v1"
@@ -239,21 +238,17 @@ kind: Pod
 					Spec:   v1.PodSpec{},
 					Status: v1.PodStatus{},
 				},
-				&argov1alpha1.Workflow{
-					TypeMeta: metav1.TypeMeta{
-						Kind:       "Workflow",
-						APIVersion: "argoproj.io/v1alpha1",
-					},
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      "hello-world-workflow",
-						Namespace: "namespace",
-						UID:       "uid",
-						Labels: map[string]string{
-							queueLabelKey: "test",
+				&unstructured.Unstructured{
+					Object: map[string]interface{}{
+						"kind":       "Workflow",
+						"apiVersion": "argoproj.io/v1alpha1",
+						"metadata": map[string]interface{}{
+							"name":      "hello-world-workflow",
+							"namespace": "namespace",
+							"uid":       "uid",
+							"labels":    map[string]interface{}{queueLabelKey: "test"},
 						},
 					},
-					Spec:   argov1alpha1.WorkflowSpec{},
-					Status: argov1alpha1.WorkflowStatus{},
 				},
 			},
 			reconciledPod: &v1.Pod{
@@ -310,8 +305,6 @@ kind: Pod
 			if err != nil {
 				t.Fail()
 			}
-
-			assert.Nil(t, argov1alpha1.AddToScheme(scheme))
 
 			client := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(tt.resources...).Build()
 

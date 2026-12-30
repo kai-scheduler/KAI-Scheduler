@@ -173,7 +173,8 @@ benchmark: envtest ## Run benchmarks and output results (use BENCH_OUTPUT=file.t
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) -p path --bin-dir $(LOCALBIN))" \
 	go test -bench=. -benchmem -count=6 -run=^$$ $$action_pkgs | tee $(BENCH_OUTPUT); \
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) -p path --bin-dir $(LOCALBIN))" \
-	go test -bench=$(BENCH_SPECIAL_REGEX) -benchmem -benchtime=1x -count=6 -run=^$$ $(BENCH_SPECIAL_PACKAGES) | tee -a $(BENCH_OUTPUT)
+	go test -bench=$(BENCH_SPECIAL_REGEX) -benchmem -benchtime=1x -count=6 -run=^$$ $(BENCH_SPECIAL_PACKAGES) | tee -a $(BENCH_OUTPUT); \
+	go test -bench=. -benchmem -count=6 -run=^$$ ./pkg/scheduler/api/node_info | tee -a $(BENCH_OUTPUT)
 
 .PHONY: benchmark-docker
 benchmark-docker: builder gocache ## Run benchmarks in Docker
