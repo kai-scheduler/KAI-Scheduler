@@ -256,6 +256,7 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 	}
 
 	var replacedTaskOnNode *pod_info.PodInfo
+	updatedOnSameNode := foundOnNode && !gpuPlacementChanged
 	if gpuPlacementChanged {
 		replacedTaskOnNode = taskOnNode
 		log.InfraLogger.V(6).Do(func() {
@@ -303,9 +304,16 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 		nextNode:                    hostname,
 		message:                     fmt.Sprintf("Pod %s/%s was pipelined to node %s", task.Namespace, task.Name, node.Name),
 		reverseOperation: func() error {
-			return s.unpipeline(
+			if err := s.unpipeline(
 				task, previousNode, previousStatus, previousFractionalGpuGroups,
-				previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus, replacedTaskOnNode)
+				previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus, replacedTaskOnNode); err != nil {
+				return err
+			}
+			if updatedOnSameNode {
+				// unpipeline removed the node's only record of the task, so put the evicted one back.
+				return node.AddTask(task)
+			}
+			return nil
 		},
 	})
 	task.IsVirtualStatus = true
