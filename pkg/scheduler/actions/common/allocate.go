@@ -11,6 +11,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
@@ -178,6 +179,10 @@ func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*no
 			task.Namespace, task.Name, task.ResReqVector)
 	})
 
+	if ssn.PreferVictimsOwnNodes && returnVictimToOwnNode(ssn, stmt, nodes, task, isSimulation) {
+		return true
+	}
+
 	orderedNodes := ssn.OrderedNodesByTask(nodes, task)
 	for _, node := range orderedNodes {
 		fits, mustPipeline := ssn.FittingNode(task, node, isSimulation)
@@ -206,6 +211,21 @@ func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*no
 	}
 
 	return success
+}
+
+// returnVictimToOwnNode places a virtually evicted task back on the node it runs on, if it still fits there.
+// Any other node means a real eviction.
+func returnVictimToOwnNode(ssn *framework.Session, stmt *framework.Statement, nodes []*node_info.NodeInfo,
+	task *pod_info.PodInfo, isSimulation bool) bool {
+	if task.Status != pod_status.Releasing || !task.IsVirtualStatus {
+		return false
+	}
+	node := ssn.ClusterInfo.Nodes[task.NodeName]
+	if node == nil || !slices.Contains(nodes, node) {
+		return false
+	}
+	fits, mustPipeline := ssn.FittingNode(task, node, isSimulation)
+	return fits && allocateTaskToNode(ssn, stmt, task, node, isSimulation, mustPipeline)
 }
 
 func allocateTaskToNode(ssn *framework.Session, stmt *framework.Statement, task *pod_info.PodInfo, node *node_info.NodeInfo,

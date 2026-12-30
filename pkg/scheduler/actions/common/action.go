@@ -82,6 +82,7 @@ func TryToVirtuallyAllocatePreemptor(
 	preemptorAllocationMode podgroup_info.TaskAllocationMode,
 ) bool {
 	preemptorAllocated := false
+	defer func() { ssn.PreferVictimsOwnNodes = false }()
 
 	potentialVictimsMap := make(map[common_info.PodGroupID]*podgroup_info.PodGroupInfo)
 	for _, task := range preempteeTasks {
@@ -111,6 +112,7 @@ func TryToVirtuallyAllocatePreemptor(
 			return false
 		}
 		preemptorAllocated = true
+		ssn.PreferVictimsOwnNodes = true
 	}
 
 	return preemptorAllocated
