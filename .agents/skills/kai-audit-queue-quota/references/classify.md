@@ -81,21 +81,31 @@ For each starved queue, read the scheduling verdict of its largest pending PodGr
 
 - `NonPreemptibleOverQuota`, `OverLimit`, `QueueDoesNotExist` -> typed queue rules, not capacity
   held by a borrower. Report as "blocked by its own queue settings", not paired.
-- `PodSchedulingErrors` with a per-node `capacity` below the request, or an affinity/selector
-  reason -> the workload cannot fit. Not paired.
-- `PodSchedulingErrors` where nodes have enough capacity but it is `used` -> capacity held by
-  others. This is the case the pair describes: **confirmed**.
+- `PodSchedulingErrors` with a per-node `capacity` below the request -> the workload cannot fit any
+  node. Not paired.
+- `PodSchedulingErrors` that only says `didn't match Pod's node affinity/selector` -> the pod's own
+  placement rule excludes the nodes, even if GPUs are free. Not paired. Seen live on stock KAI: a
+  1-GPU pod sat Pending with one GPU free, and the pair named an unrelated borrower.
+- `PodSchedulingErrors` that says both affinity/selector and `didn't have enough resources: GPUs`
+  (mixed) -> GPUs are short only on the nodes the pod may use, or not at all there. Keep as an
+  **unconfirmed candidate** and say the affinity rule is part of the cause.
+- `PodSchedulingErrors` with only a GPU shortage -> GPUs are short, but the verdict does not say who
+  holds them. Keep as an **unconfirmed candidate**.
 - No pending PodGroup, or verdict unreadable -> keep as **unconfirmed candidate** and say why.
+
+**Confirm a borrower only with evidence that it holds GPUs the pending workload could use**: the
+borrower's pods run on nodes that the pending pod's `nodeSelector`/affinity allows and that the pod
+would fit on once those GPUs are freed. A PodGroup verdict alone never shows this, so the script
+reports every capacity pair as unconfirmed; promote one by hand only after checking pod placement.
 
 A PodGroup can carry several reasons at once (e.g. `NonPreemptibleOverQuota` plus a node-fit
 `PodSchedulingErrors`). A typed queue-settings reason wins: the queue rule stops the job before
 capacity matters, so it is "blocked", not paired. List every reason seen.
 
-**Cross-root pairs are never "confirmed".** When the two queues share no ancestor, the verdict only
-proves the starved queue is short of capacity, not that this borrower holds it. Label such pairs
-**candidate**. Sibling and shared-ancestor pairs can be "confirmed".
+Pairs that share no ancestor are weaker still: reclaim moves GPUs within a hierarchy, so say that
+the two queues only meet at the root or not at all.
 
-A confirmed pair that does not clear is not always a fairness bug: a queue's `reclaimMinRuntime` /
+A pair that does not clear is not always a fairness bug: a queue's `reclaimMinRuntime` /
 `preemptMinRuntime` (Queue spec) protects running jobs from reclaim for that long, so a borrower can
 keep GPUs while a queue sits starved. Check the borrower queue's spec before blaming the scheduler.
 

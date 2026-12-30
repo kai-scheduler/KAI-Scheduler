@@ -38,6 +38,11 @@ def podgroup(name, queue_name, *reasons):
 CAPACITY = ("PodSchedulingErrors", "no nodes with enough resources were found: 5 node(s) didn't have enough resources: GPUs")
 NODE_FIT = ("PodSchedulingErrors", "The pod requires GPU: 9. Max GPU resources available in a single node is 8")
 OVER_QUOTA = ("NonPreemptibleOverQuota", "Non-preemptible workload is over quota")
+# Verbatim from stock KAI v0.18.2 (Kind): a 1-GPU pod pending with one GPU free.
+AFFINITY = ("PodSchedulingErrors", "no nodes with enough resources were found: 1 node(s) didn't match Pod's node affinity/selector.")
+# Verbatim from KAI's TestFitErrorsAggregatesNodeReasons (pkg/scheduler/api/common_info/pod_errors_test.go).
+AFFINITY_AND_GPU = ("PodSchedulingErrors", "no nodes with enough resources were found: 1 node(s) didn't match Pod's node "
+                    "affinity/selector. \n2 node(s) didn't have enough resources: GPUs.")
 
 
 def run(items, podgroups=None, usage=None, fair=None):
@@ -67,12 +72,14 @@ class PairTests(unittest.TestCase):
                 queue("borrower", "org", quota=2, alloc=32, req=32),
                 queue("starved", "org", quota=20, alloc=0, req=8)]
 
-    def test_sibling_pair_confirmed_by_capacity_verdict(self):
+    def test_generic_gpu_shortage_pairs_siblings_but_does_not_confirm(self):
+        # The verdict proves GPUs are short, not that this borrower holds GPUs the pod could use.
         r = run(self.sibling_items(), [podgroup("p", "starved", CAPACITY)])
         (pair,) = r["pairs"]
         self.assertEqual((pair["starved"], pair["borrowing"], pair["shared_ancestor"]), ("starved", "borrower", "org"))
         self.assertEqual(pair["delta"], 8)
-        self.assertEqual(pair["confirmation"], "confirmed")
+        self.assertEqual(pair["confirmation"], "unconfirmed")
+        self.assertIn("not which queue holds them", pair["why"])
         self.assertEqual(r["borrowing_unpaired"], {"borrower": 22})
 
     def test_typed_queue_reason_wins_over_node_fit_and_blocks_pair(self):
@@ -94,16 +101,36 @@ class PairTests(unittest.TestCase):
         self.assertEqual(r["pairs"], [])
         self.assertIn("does not fit any node", r["starved"][0]["why"])
 
+    def affinity_items(self):
+        # Kind repro: 1 GPU free, a 1-GPU pod pending, and a sibling borrowing over its quota.
+        return [queue("org", quota=4, alloc=3, req=4),
+                queue("audit-batch", "org", quota=1, alloc=3, req=3),
+                queue("audit-affinity", "org", quota=2, alloc=0, req=1)]
+
+    def test_affinity_only_verdict_is_not_paired(self):
+        r = run(self.affinity_items(), [podgroup("p", "audit-affinity", AFFINITY)])
+        self.assertEqual(r["pairs"], [])
+        (s,) = r["starved"]
+        self.assertEqual((s["queue"], s["confirmation"]), ("audit-affinity", "blocked"))
+        self.assertIn("node affinity/selector", s["why"])
+
+    def test_mixed_affinity_and_gpu_shortage_is_unconfirmed_candidate(self):
+        r = run(self.affinity_items(), [podgroup("p", "audit-affinity", AFFINITY_AND_GPU)])
+        (pair,) = r["pairs"]
+        self.assertEqual((pair["starved"], pair["borrowing"]), ("audit-affinity", "audit-batch"))
+        self.assertEqual(pair["confirmation"], "unconfirmed")
+        self.assertIn("affinity", pair["why"])
+
     def test_no_podgroups_is_unconfirmed_not_confirmed(self):
         r = run(self.sibling_items())
         self.assertEqual(r["pairs"][0]["confirmation"], "unconfirmed")
 
-    def test_cross_root_pair_is_candidate_never_confirmed(self):
+    def test_cross_root_pair_is_never_confirmed(self):
         items = [queue("borrower", quota=2, alloc=10, req=10), queue("starved", quota=4, alloc=0, req=6)]
         r = run(items, [podgroup("p", "starved", CAPACITY)])
         (pair,) = r["pairs"]
         self.assertIsNone(pair["shared_ancestor"])
-        self.assertEqual(pair["confirmation"], "candidate")
+        self.assertEqual(pair["confirmation"], "unconfirmed")
 
     def test_nearest_borrower_is_preferred(self):
         items = [queue("a", quota=2, alloc=6, req=6),                       # far borrower, bigger

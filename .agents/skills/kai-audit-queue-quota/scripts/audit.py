@@ -12,6 +12,7 @@ form {"<queue>": <number>}.
 """
 import argparse
 import json
+import re
 import subprocess
 import sys
 
@@ -19,6 +20,9 @@ UNLIMITED = -1.0
 GPU_KEY = "nvidia.com/gpu"
 # Typed PodGroup reasons that mean "the queue's own settings block it", not capacity held by others.
 OWN_SETTINGS = {"NonPreemptibleOverQuota", "OverLimit", "QueueDoesNotExist"}
+# Fit-error text KAI puts in PodSchedulingErrors (pkg/scheduler/api/common_info/pod_errors.go).
+AFFINITY_ERROR = "node affinity/selector"
+GPU_SHORT_ERROR = re.compile(r"enough resources: [^\n]*GPU|Insufficient [^\n]*GPU")
 IDLE_UTIL = 0.10
 IDLE_MIN_QUOTA = 1.0
 
@@ -107,7 +111,12 @@ def verdicts(podgroups):
 
 
 def confirm(per_podgroup):
-    """Return (state, why). state: confirmed | blocked | unconfirmed.
+    """Return (state, why). state: blocked | unconfirmed. Never "confirmed" from a verdict alone.
+
+    A PodGroup verdict can show that the queue is blocked by something other than another queue (own
+    settings, node fit, node affinity). It cannot show that a specific borrower holds the GPUs the
+    pending pod could use: that needs where the borrower's pods run, which the verdict does not carry.
+    So a GPU shortage stays an unconfirmed candidate.
 
     A PodGroup with several reasons is judged by the first that applies: a typed queue-settings
     reason (OWN_SETTINGS) wins over PodSchedulingErrors, because the queue rule stops the job
@@ -115,7 +124,7 @@ def confirm(per_podgroup):
     """
     if not per_podgroup:
         return "unconfirmed", "no PodGroup verdict available"
-    capacity, blocked, seen = False, [], set()
+    capacity, mixed, blocked, seen = False, False, [], set()
     for reasons in per_podgroup:
         names = {r for r, _ in reasons}
         seen |= names
@@ -125,11 +134,20 @@ def confirm(per_podgroup):
         elif "PodSchedulingErrors" in names:
             if "single node" in msgs or "requires GPU" in msgs:
                 blocked.append("does not fit any node")
+            elif AFFINITY_ERROR in msgs and not GPU_SHORT_ERROR.search(msgs):
+                # Free GPUs can exist; the pod's nodeSelector/affinity just excludes those nodes.
+                blocked.append("node affinity/selector excludes the free nodes")
+            elif AFFINITY_ERROR in msgs:
+                mixed = True
             else:
                 capacity = True
     reasons_seen = ", ".join(sorted(seen)) or "none"
     if capacity:
-        return "confirmed", f"PodGroup verdict: capacity held by others (reasons seen: {reasons_seen})"
+        return "unconfirmed", ("PodGroup verdict: GPUs are short, not which queue holds them "
+                               f"(reasons seen: {reasons_seen})")
+    if mixed:
+        return "unconfirmed", ("PodGroup verdict: node affinity/selector excludes some nodes and GPUs are short on "
+                               f"the rest, so a borrower may not hold GPUs this pod can use (reasons seen: {reasons_seen})")
     if blocked:
         return "blocked", f"PodGroup verdict: {', '.join(sorted(set(blocked)))} (reasons seen: {reasons_seen})"
     return "unconfirmed", "no pending verdict reason found"
@@ -181,11 +199,8 @@ def audit(queues, podgroups=None, usage=None, fair=None):
                 break
             d = min(need, left[b])
             anc = common_ancestor(queues, s["queue"], b)
-            state, why = s["confirmation"], s["why"]
-            if anc is None and state == "confirmed":
-                state, why = "candidate", "different roots: the verdict shows capacity is short, not that this borrower holds it"
             r["pairs"].append({"starved": s["queue"], "borrowing": b, "shared_ancestor": anc,
-                               "delta": d, "tier": s["tier"], "confirmation": state, "why": why})
+                               "delta": d, "tier": s["tier"], "confirmation": s["confirmation"], "why": s["why"]})
             need -= d
             left[b] -= d
         s["unpaired"] = need

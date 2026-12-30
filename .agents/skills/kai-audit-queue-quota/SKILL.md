@@ -47,7 +47,7 @@ Traps, all detailed in sources/classify:
 
 When to read them: skip fair share for a plain "who is over/under quota" answer (quota-based
 findings are enough). Read it when the admin asks why a queue gets less than expected, or when a
-confirmed pair does not clear, since fair share is what the scheduler actually divides.
+pair does not clear, since fair share is what the scheduler actually divides.
 
 If a source is unreadable, record that and continue. Never fill a gap with an estimate.
 
@@ -72,8 +72,8 @@ Follow [classify](references/classify.md): prepare the numbers, then find
 1. borrowing queues (`allocated > quota`);
 2. starved queues (unmet demand below quota, and below fair share if available);
 3. starved <-> borrowing pairs under the nearest shared ancestor, with GPU deltas - then
-   **confirm each pair** from the starved queue's pending PodGroup verdict. A starved queue
-   blocked by its own settings or by node fit is not a fairness problem (classify, section 3);
+   **check each pair** against the starved queue's pending PodGroup verdict. A starved queue
+   blocked by its own settings, node fit or node affinity is not a fairness problem (classify, section 3);
 4. queues blocked by `limit`, and queues with a misconfigured (unset/0) limit - **not** starved;
 5. unbounded queues (`quota: -1`) - listed separately, never paired;
 6. idle-quota candidates (quota held, no demand, low use);
