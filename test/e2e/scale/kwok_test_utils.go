@@ -183,6 +183,9 @@ func waitForAllJobsToSchedule(
 		}
 	}
 
+	if trace := currentReclaim.Load(); trace != nil && trace.queue == testQueue.Name {
+		trace.scheduled(podsList.Items)
+	}
 	return lastScheduledTime
 }
 

@@ -91,13 +91,19 @@ func measurePodGroupLatency(
 	deadline := time.Now().Add(podGroupStampWait)
 	for {
 		list := &v2alpha2.PodGroupList{}
-		if err := testCtx.ControllerClient.List(ctx, list, opts...); err == nil {
-			var measured []v2alpha2.PodGroup
+		err := testCtx.ControllerClient.List(ctx, list, opts...)
+		var measured []v2alpha2.PodGroup
+		if err == nil {
 			for _, pg := range list.Items {
 				if pg.Spec.Queue == testQueue.Name {
 					measured = append(measured, pg)
 				}
 			}
+		}
+		if trace := currentReclaim.Load(); trace != nil && trace.queue == testQueue.Name {
+			trace.poll(measured, err)
+		}
+		if err == nil {
 			if len(measured) == expected {
 				if details := podGroupLatencyDetails(measured, reference); details != nil {
 					return details
