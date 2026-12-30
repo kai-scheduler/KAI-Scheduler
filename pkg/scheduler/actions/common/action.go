@@ -95,6 +95,10 @@ func TryToVirtuallyAllocatePreemptor(
 		if _, exists := potentialVictimsMap[jobToAllocate.UID]; !exists && jobToAllocate.UID != preemptor.UID {
 			continue
 		}
+		if ssn.PreferVictimsOwnNodes {
+			// The task order now depends on node usage, which changed since queue ordering cached the tasks.
+			jobToAllocate.InvalidateTasksCache()
+		}
 		allocationMode := taskAllocationModeForPipelining(jobToAllocate, preemptor, preemptorAllocationMode)
 
 		resReq := podgroup_info.GetTasksToAllocateInitResourceVector(
