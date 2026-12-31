@@ -20,10 +20,10 @@ func draDeviceKey(result resourceapi.DeviceRequestAllocationResult) string {
 	return result.Driver + "/" + result.Pool + "/" + result.Device
 }
 
-// allocatedGPUDeviceKeys returns the keys of all GPU devices allocated to the
+// AllocatedDRAGPUDeviceKeys returns the keys of all GPU devices allocated to the
 // task via DRA ResourceClaims. Non-GPU devices and admin access allocations are
 // ignored: they are not part of the GPU accounting that this dedup protects.
-func allocatedGPUDeviceKeys(task *pod_info.PodInfo) []string {
+func AllocatedDRAGPUDeviceKeys(task *pod_info.PodInfo) []string {
 	var keys []string
 	for _, claimAllocation := range task.ResourceClaimInfo {
 		if claimAllocation == nil || claimAllocation.Allocation == nil {
@@ -45,7 +45,7 @@ func allocatedGPUDeviceKeys(task *pod_info.PodInfo) []string {
 // capacity for that device.
 func (ni *NodeInfo) sharedDRAGpuDiscount(task *pod_info.PodInfo) float64 {
 	discount := 0.0
-	for _, key := range allocatedGPUDeviceKeys(task) {
+	for _, key := range AllocatedDRAGPUDeviceKeys(task) {
 		if ni.DRASharedDeviceRefCount[key].hasReferences() {
 			discount++
 		}
@@ -116,7 +116,7 @@ func (ni *NodeInfo) trackSharedDRAGpus(
 		return draGpuDelta{}
 	}
 
-	deviceKeys := allocatedGPUDeviceKeys(task)
+	deviceKeys := AllocatedDRAGPUDeviceKeys(task)
 	if float64(len(deviceKeys)) > current {
 		// This case can happen when there is a discrepancy between the device class name
 		// detected as a gpu class and the driver name.

@@ -112,15 +112,33 @@ func (t *topologyPlugin) subSetNodesFn(
 
 func getTasksAllocationMetadata(tasks []*pod_info.PodInfo) (resource_info.ResourceVector, int) {
 	var tasksResources resource_info.ResourceVector
+	countedGPUDeviceKeys := make(map[string]struct{})
+	duplicateGPUs := 0
 	for _, task := range tasks {
 		if tasksResources == nil {
 			tasksResources = task.ResReqVector.Clone()
 		} else {
 			tasksResources.Add(task.ResReqVector)
 		}
+
+		deviceKeys := node_info.AllocatedDRAGPUDeviceKeys(task)
+		if int64(len(deviceKeys)) > task.GpuRequirement.GetDraGpusCount() {
+			continue
+		}
+
+		for _, key := range deviceKeys {
+			if _, counted := countedGPUDeviceKeys[key]; counted {
+				duplicateGPUs++
+			} else {
+				countedGPUDeviceKeys[key] = struct{}{}
+			}
+		}
 	}
-	tasksCount := len(tasks)
-	return tasksResources, tasksCount
+
+	if duplicateGPUs > 0 {
+		tasksResources.Set(resource_info.GPUIndex, tasksResources.Get(resource_info.GPUIndex)-float64(duplicateGPUs))
+	}
+	return tasksResources, len(tasks)
 }
 
 func (t *topologyPlugin) getJobTopology(subGroup *subgroup_info.SubGroupInfo) (*Info, bool) {

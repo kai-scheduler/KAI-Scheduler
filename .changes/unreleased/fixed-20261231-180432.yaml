@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Avoid double-counting shared DRA GPUs when aggregating topology resource requests for a scheduling batch.
+custom:
+  Author: "gaoyk19"
+  Issue: "3221"
