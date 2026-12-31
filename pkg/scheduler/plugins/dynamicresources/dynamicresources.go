@@ -106,6 +106,14 @@ func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 
 	k8sPlugins := ssn.InternalK8sPlugins()
 	if k8sPlugins != nil && k8sPlugins.ResourceSliceTracker != nil {
+		// Detect at session boundaries, before constructing the tracker: upstream
+		// captures the capacity gate when indexing the session's claims. Rechecking
+		// each session also picks up ResourceSlices published after startup.
+		if slices, err := k8sPlugins.ResourceSliceTracker.ListPatchedResourceSlices(); err != nil {
+			log.InfraLogger.Errorf("Failed to list resource slices for DRA feature gates: %v", err)
+		} else if err := enableSliceFeatureGates(feature.DefaultMutableFeatureGate, slices); err != nil {
+			log.InfraLogger.Errorf("Failed to enable DRA feature gates from resource slices: %v", err)
+		}
 		drap.manager = k8s_utils.NewSessionDRAManager(
 			ssn.ClusterInfo.ResourceClaims,
 			k8sPlugins.ResourceSliceTracker,
@@ -114,20 +122,8 @@ func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 		k8sPlugins.SessionDRAManager = drap.manager
 	}
 
-	// The plugin is created per session, so the allocator features and the CEL cache that
-	// matches them are computed once here.
 	features := allocatorFeatures(k8s_utils.GetK8sFeatures())
-	if drap.manager != nil {
-		if resourceSlices, err := drap.manager.ResourceSlices().ListWithDeviceTaintRules(); err != nil {
-			log.InfraLogger.Errorf("Failed to list resource slices for DRA allocator features: %v", err)
-		} else {
-			features = sliceAllocatorFeatures(feature.DefaultMutableFeatureGate, features, resourceSlices)
-		}
-	}
 	drap.allocatorFeatures = features
-	if drap.manager != nil {
-		k8s_utils.SetConsumableCapacity(drap.manager, features.ConsumableCapacity)
-	}
 	drap.celCache = cel.NewCache(drap.maxCelCacheEntries,
 		cel.Features{EnableConsumableCapacity: features.ConsumableCapacity})
 

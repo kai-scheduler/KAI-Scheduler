@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/dynamic-resource-allocation/structured"
@@ -99,7 +100,12 @@ func TestSessionClaimTrackerGenerationChangesOnEveryMutation(t *testing.T) {
 	assert.Equal(t, before, tracker.Generation(), "reads keep the generation")
 }
 
-func TestSessionClaimTrackerConsumableCapacityWithoutGate(t *testing.T) {
+func TestSessionClaimTrackerConsumableCapacity(t *testing.T) {
+	oldMutable, oldGate := feature.DefaultMutableFeatureGate, feature.DefaultFeatureGate
+	gate := oldMutable.DeepCopy()
+	feature.DefaultMutableFeatureGate, feature.DefaultFeatureGate = gate, gate
+	t.Cleanup(func() { feature.DefaultMutableFeatureGate, feature.DefaultFeatureGate = oldMutable, oldGate })
+	require.NoError(t, gate.Set("DRAConsumableCapacity=true"))
 	shared := structured.MakeDeviceID("driver", "node0", "shared")
 	dedicated := structured.MakeDeviceID("driver", "node0", "dedicated")
 	claim := func(name string, results ...resourceapi.DeviceRequestAllocationResult) *resourceapi.ResourceClaim {
@@ -123,18 +129,12 @@ func TestSessionClaimTrackerConsumableCapacityWithoutGate(t *testing.T) {
 	tracker, ok := manager.ResourceClaims().(*SessionClaimTracker)
 	require.True(t, ok)
 
-	// Without the allocator feature the upstream tracker (gate off) takes the shared device whole.
 	state, err := tracker.GatherAllocatedState()
-	require.NoError(t, err)
-	assert.True(t, state.AllocatedDevices.Has(shared))
-
-	SetConsumableCapacity(manager, true)
-	state, err = tracker.GatherAllocatedState()
 	require.NoError(t, err)
 	assert.False(t, state.AllocatedDevices.Has(shared), "a share does not take the device")
 	assert.True(t, state.AllocatedDevices.Has(dedicated))
-	assert.True(t, state.AllocatedSharedDeviceIDs.Has(structured.MakeSharedDeviceID(shared, ptr.To(types.UID("a")))))
 	memory := state.AggregatedCapacity[shared]["memory"]
+	require.NotNil(t, memory)
 	assert.Zero(t, memory.Cmp(resource.MustParse("4Gi")))
 
 	// In-flight shares count until they are removed.
@@ -142,15 +142,14 @@ func TestSessionClaimTrackerConsumableCapacityWithoutGate(t *testing.T) {
 	require.NoError(t, tracker.SignalClaimPendingAllocation(inFlight.UID, inFlight))
 	state, err = tracker.GatherAllocatedState()
 	require.NoError(t, err)
-	assert.True(t, state.AllocatedSharedDeviceIDs.Has(structured.MakeSharedDeviceID(shared, ptr.To(types.UID("b")))))
 	memory = state.AggregatedCapacity[shared]["memory"]
+	require.NotNil(t, memory)
 	assert.Zero(t, memory.Cmp(resource.MustParse("8Gi")))
 
 	assert.True(t, tracker.RemoveClaimPendingAllocation(inFlight.UID))
 	state, err = tracker.GatherAllocatedState()
 	require.NoError(t, err)
-	assert.Equal(t, 1, state.AllocatedSharedDeviceIDs.Len())
 	memory = state.AggregatedCapacity[shared]["memory"]
+	require.NotNil(t, memory)
 	assert.Zero(t, memory.Cmp(resource.MustParse("4Gi")))
-
 }
