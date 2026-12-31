@@ -11,6 +11,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
@@ -80,6 +81,19 @@ var _ = Describe("K8sHelpers", func() {
 			Expect(pod.Labels["some-label"]).To(Equal("label-value"))
 			Expect(pod.Labels["existing-label"]).To(Equal("new-value"))
 			Expect(len(pod.Labels)).To(Equal(2))
+		})
+	})
+
+	Describe("StringResourceList", func() {
+		It("lists the resources in a fixed order", func() {
+			resources := v1.ResourceList{
+				v1.ResourceMemory:           resource.MustParse("160Mi"),
+				v1.ResourceEphemeralStorage: resource.MustParse("1Gi"),
+				v1.ResourceCPU:              resource.MustParse("250m"),
+			}
+			for range 50 {
+				Expect(StringResourceList(resources)).To(Equal(" cpu: 250m ephemeral-storage: 1Gi memory: 160Mi"))
+			}
 		})
 	})
 })
