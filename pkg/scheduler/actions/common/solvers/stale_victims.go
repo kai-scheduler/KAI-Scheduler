@@ -24,17 +24,13 @@ func addVictimsLeftStale(session *framework.Session, sn *scenario.ByNodeScenario
 }
 
 func jobsThatMayGoStale(session *framework.Session, sn *scenario.ByNodeScenario) []*podgroup_info.PodGroupInfo {
-	potential := sn.PotentialVictimsTasks()
-	if len(potential) == 0 {
-		return nil
-	}
 	jobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{}
 	evicted := map[*subgroup_info.PodSet]*int{}
 	var mayGoStale []*podgroup_info.PodGroupInfo
-	for i, tasks := range [][]*pod_info.PodInfo{potential, sn.RecordedVictimsTasks()} {
+	for _, tasks := range [][]*pod_info.PodInfo{sn.PotentialVictimsTasks(), sn.RecordedVictimsTasks()} {
 		for _, task := range tasks {
 			job, found := jobs[task.Job]
-			if !found && i == 0 {
+			if !found {
 				job = session.ClusterInfo.PodGroupInfos[task.Job]
 				jobs[task.Job] = job
 			}

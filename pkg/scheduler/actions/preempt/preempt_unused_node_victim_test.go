@@ -194,5 +194,62 @@ func getUnusedNodeVictimTestsMetadata() []integration_tests_utils.TestTopologyMe
 				},
 			},
 		},
+		// The preemptor is placed one task at a time. A gang task that goes back to node2 in one step must
+		// still be evicted when a later step takes the rest of the gang.
+		{
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name: "gang victim loses its minimum - the task on the unused node is evicted too",
+				Jobs: []*jobs_fake.TestJobBasic{
+					{
+						Name:                "victim_gang",
+						RequiredGPUsPerTask: 2,
+						Priority:            constants.PriorityTrainNumber,
+						QueueName:           "queue0",
+						RootSubGroupSet:     jobs_fake.DefaultSubGroup(2),
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{NodeName: "node0", State: pod_status.Running},
+							{NodeName: "node0", State: pod_status.Running},
+							{NodeName: "node2", State: pod_status.Running},
+						},
+					},
+					{
+						Name:                "preemptor",
+						RequiredGPUsPerTask: 1,
+						Priority:            constants.PriorityInferenceNumber,
+						QueueName:           "queue0",
+						RootSubGroupSet:     jobs_fake.DefaultSubGroup(3),
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{State: pod_status.Pending, NodeAffinityNames: []string{"node0"}},
+							{State: pod_status.Pending, NodeAffinityNames: []string{"node0"}},
+							{State: pod_status.Pending, NodeAffinityNames: []string{"node0"}},
+						},
+					},
+				},
+				Nodes: map[string]nodes_fake.TestNodeBasic{
+					"node0": {GPUs: 4},
+					"node2": {GPUs: 2},
+				},
+				Queues: []test_utils.TestQueueBasic{
+					{
+						Name:         "queue0",
+						DeservedGPUs: 6,
+					},
+				},
+				TaskExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+					"victim_gang-0": {NodeName: "node0", GPUsRequired: 2, Status: pod_status.Releasing},
+					"victim_gang-1": {NodeName: "node0", GPUsRequired: 2, Status: pod_status.Releasing},
+					"victim_gang-2": {NodeName: "node2", GPUsRequired: 2, Status: pod_status.Releasing},
+					"preemptor-0":   {NodeName: "node0", GPUsRequired: 1, Status: pod_status.Pipelined},
+					"preemptor-1":   {NodeName: "node0", GPUsRequired: 1, Status: pod_status.Pipelined},
+					"preemptor-2":   {NodeName: "node0", GPUsRequired: 1, Status: pod_status.Pipelined},
+				},
+				Mocks: &test_utils.TestMock{
+					CacheRequirements: &test_utils.CacheMocking{
+						NumberOfCacheEvictions:  3,
+						NumberOfPipelineActions: 3,
+					},
+				},
+			},
+		},
 	}
 }
