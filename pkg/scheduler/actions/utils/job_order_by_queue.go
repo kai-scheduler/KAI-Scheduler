@@ -333,8 +333,9 @@ func (jo *JobsOrderByQueues) getBestJobFromNode(node *queueNode) (*podgroup_info
 		return jo.extractJobsForComparison(node.queue.UID, node)
 	}
 
-	// For non-leaf nodes, get the best child and recurse
-	bestChild := node.children.Peek().(*queueNode)
+	// Parent comparisons include the next job's resources. Repair the child heap
+	// before reading its representative, even when traversal has not entered it yet.
+	bestChild := jo.getNextNode(node.children)
 	return jo.getBestJobFromNode(bestChild)
 }
 
