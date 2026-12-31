@@ -382,6 +382,7 @@ func (ssn *Session) TaskOrderFn(l, r interface{}) bool {
 	return ssn.taskOrder(l, r, false)
 }
 
+// TaskOrderForAllocation returns the task order to use with GetTasksToAllocate for the same allocation mode.
 func (ssn *Session) TaskOrderForAllocation(mode podgroup_info.TaskAllocationMode) common_info.LessFn {
 	if mode == podgroup_info.VictimReallocationPreferOriginalNode {
 		return func(l, r interface{}) bool { return ssn.taskOrder(l, r, true) }

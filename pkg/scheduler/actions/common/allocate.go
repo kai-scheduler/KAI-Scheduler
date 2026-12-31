@@ -23,7 +23,8 @@ func AllocateJob(ssn *framework.Session, stmt *framework.Statement, nodes []*nod
 	job *podgroup_info.PodGroupInfo, allocationMode podgroup_info.TaskAllocationMode) bool {
 	ssn.PreJobAllocation(job)
 
-	tasksToAllocate := podgroup_info.GetTasksToAllocate(job, ssn.SubGroupOrderFn, ssn.TaskOrderForAllocation(allocationMode), allocationMode)
+	tasksToAllocate := podgroup_info.GetTasksToAllocate(
+		job, ssn.SubGroupOrderFn, ssn.TaskOrderForAllocation(allocationMode), allocationMode)
 	if len(tasksToAllocate) == 0 {
 		return false
 	}
@@ -179,7 +180,8 @@ func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*no
 	})
 
 	isSimulation := allocationMode != podgroup_info.RealTaskAllocation
-	if allocationMode == podgroup_info.VictimReallocationPreferOriginalNode && returnVictimToOwnNode(ssn, stmt, nodes, task, isSimulation) {
+	if allocationMode == podgroup_info.VictimReallocationPreferOriginalNode &&
+		returnVictimToOwnNode(ssn, stmt, nodes, task, isSimulation) {
 		return true
 	}
 
