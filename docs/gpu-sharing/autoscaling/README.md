@@ -28,3 +28,8 @@ More details on supported arguments can be found [here](../../../cmd/nodescalead
 
 ## Karpenter
 For Karpenter-specific interaction details, including reservation pod disruption protection and the ownership boundary between Karpenter scheduling simulations and KAI pod binding, see [Karpenter Interaction](./karpenter.md).
+
+## Pipelined Pods
+When KAI Scheduler places a pod on a node whose resources are still being freed by evicted pods, it sets the pod's `PodScheduled` condition to reason `Pipelined` instead of `Unschedulable`.
+Cluster autoscalers and `node-scale-adjuster` only act on `Unschedulable` pods, so a pipelined pod does not trigger a scale-up: it is expected to run on its node once the evicted pods terminate.
+If the pod is re-evaluated in a later scheduling cycle and can no longer be placed, its reason returns to `Unschedulable`.

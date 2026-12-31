@@ -45,6 +45,9 @@ const (
 	evictorPodGroupNameAnnotations      = "evictor-pod-group-name"
 	evictorPodGroupNamespaceAnnotations = "evictor-pod-group-namespace"
 	evictorActionType                   = "evictor-action-type"
+
+	// PodReasonPipelined is the PodScheduled reason for a pod waiting for resources being freed on a node
+	PodReasonPipelined = "Pipelined"
 )
 
 type updatePayloadKey string
@@ -176,8 +179,23 @@ func (su *defaultStatusUpdater) PreBind(pod *v1.Pod) {
 	su.inFlightPods.Delete(su.keyForPodStatusPayload(pod.Name, pod.Namespace, pod.UID))
 }
 
-func (su *defaultStatusUpdater) Pipelined(pod *v1.Pod, message string) {
-	su.recorder.Eventf(pod, v1.EventTypeNormal, "Pipelined", message)
+func (su *defaultStatusUpdater) Pipelined(pod *v1.Pod, podGroup *enginev2alpha2.PodGroup, message string) {
+	su.recorder.Eventf(pod, v1.EventTypeNormal, PodReasonPipelined, message)
+
+	// Bound pods are pipelined only as relocated victims, which are evicted rather than bound again
+	if pod.Spec.NodeName != "" || !utils.GetMarkUnschedulableValue(podGroup.Spec.MarkUnschedulable) {
+		return
+	}
+
+	if err := su.updatePodCondition(pod, &v1.PodCondition{
+		Type:    v1.PodScheduled,
+		Status:  v1.ConditionFalse,
+		Reason:  PodReasonPipelined,
+		Message: message,
+	}); err != nil {
+		log.InfraLogger.Errorf("Failed to update pipelined pod condition <%s/%s>: %v",
+			pod.Namespace, pod.Name, err)
+	}
 }
 
 func (su *defaultStatusUpdater) PatchPodLabels(pod *v1.Pod, labels map[string]any) {

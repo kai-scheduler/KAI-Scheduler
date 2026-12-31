@@ -86,7 +86,7 @@ func TestPipelinedVictimAccountingRestoredWhenEvictionCommitFails(t *testing.T) 
 
 	cacheMock := cache.NewMockCache(gomock.NewController(t))
 	evictionError := errors.New("eviction failed")
-	cacheMock.EXPECT().TaskPipelined(task, gomock.Any())
+	cacheMock.EXPECT().TaskPipelined(task, job, gomock.Any())
 	cacheMock.EXPECT().Evict(task.Pod, job, eviction_info.EvictionMetadata{}, "reclaim").Return(evictionError)
 
 	ssn := &framework.Session{ClusterInfo: &api.ClusterInfo{PodGroupInfos: jobs, Nodes: nodes}, Cache: cacheMock}

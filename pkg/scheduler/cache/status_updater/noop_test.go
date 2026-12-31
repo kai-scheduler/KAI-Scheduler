@@ -28,7 +28,7 @@ func TestNoopStatusUpdaterWritesNothing(t *testing.T) {
 		updater.SyncPodGroupsWithPendingUpdates([]*enginev2alpha2.PodGroup{podGroup})
 		updater.Evicted(pod, podGroup, eviction_info.EvictionMetadata{Action: "reclaim"}, "evicted")
 		updater.PreBind(pod)
-		updater.Pipelined(pod, "pipelined")
+		updater.Pipelined(pod, podGroup, "pipelined")
 		updater.PatchPodLabels(pod, map[string]interface{}{"kai.scheduler/node-pool": "test"})
 		updater.Run(make(chan struct{}))
 	})

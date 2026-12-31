@@ -22,7 +22,7 @@ type Interface interface {
 	Evicted(evictedPod *v1.Pod, evictedPodGroup *enginev2alpha2.PodGroup, evictionMetadata eviction_info.EvictionMetadata, message string)
 	PreBind(pod *v1.Pod)
 	Bound(pod *v1.Pod, hostname string, bindError error, nodePoolName string) error
-	Pipelined(pod *v1.Pod, message string)
+	Pipelined(pod *v1.Pod, podGroup *enginev2alpha2.PodGroup, message string)
 	PatchPodLabels(pod *v1.Pod, labels map[string]interface{})
 	RecordJobStatusEvent(
 		job *podgroup_info.PodGroupInfo,
