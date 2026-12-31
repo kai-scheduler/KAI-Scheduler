@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Rolling back a same-node NUMA move no longer drops the evicted pod from the node during scheduling simulations
+custom:
+  Author: "gshaibi"
+  Issue: "3211"
