@@ -1,0 +1,98 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+#
+# The KAI placement advisor with its Kueue frontend, deployed next to the scheduler. It reads the scheduler's
+# configuration from the same ConfigMap; install_admission in lib.sh copies the scheduler's flags into args.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kai-placement-advisor
+  namespace: kai-scheduler
+---
+# Read access to everything a scheduling snapshot reads.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kai-placement-advisor-scheduler-read
+subjects:
+- kind: ServiceAccount
+  name: kai-placement-advisor
+  namespace: kai-scheduler
+roleRef:
+  kind: ClusterRole
+  name: kai-scheduler
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kai-placement-advisor
+rules:
+- apiGroups: ["kueue.x-k8s.io"]
+  resources: ["workloads"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["kueue.x-k8s.io"]
+  resources: ["workloads/status"]
+  verbs: ["update"]
+- apiGroups: ["kueue.x-k8s.io"]
+  resources: ["admissionchecks"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["kueue.x-k8s.io"]
+  resources: ["admissionchecks/status"]
+  verbs: ["update"]
+- apiGroups: ["coordination.k8s.io"]
+  resources: ["leases"]
+  verbs: ["get", "list", "watch", "create", "update", "patch"]
+- apiGroups: [""]
+  resources: ["events"]
+  verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kai-placement-advisor
+subjects:
+- kind: ServiceAccount
+  name: kai-placement-advisor
+  namespace: kai-scheduler
+roleRef:
+  kind: ClusterRole
+  name: kai-placement-advisor
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kai-placement-advisor
+  namespace: kai-scheduler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kai-placement-advisor
+  template:
+    metadata:
+      labels:
+        app: kai-placement-advisor
+    spec:
+      serviceAccountName: kai-placement-advisor
+      containers:
+      - name: kai-placement-advisor
+        image: placement-advisor:demo
+        imagePullPolicy: Never
+        args:
+        - --scheduler-conf=/etc/config/config.yaml
+        - --scheduler-name=kai-scheduler
+        - --namespace=kai-scheduler
+        - --kueue-preemption-delay=60s
+        - --v=3
+        readinessProbe:
+          httpGet: {path: /readyz, port: 8081}
+        volumeMounts:
+        - name: config
+          mountPath: /etc/config/config.yaml
+          subPath: config.yaml
+      volumes:
+      - name: config
+        configMap:
+          name: kai-scheduler-default

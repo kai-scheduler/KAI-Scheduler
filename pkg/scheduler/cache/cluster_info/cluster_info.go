@@ -121,6 +121,11 @@ func New(
 	}, nil
 }
 
+// WrapDataLister replaces the lister the snapshot reads from with wrap(current lister).
+func (c *ClusterInfo) WrapDataLister(wrap func(data_lister.DataLister) data_lister.DataLister) {
+	c.dataLister = wrap(c.dataLister)
+}
+
 func (c *ClusterInfo) Snapshot() (*api.ClusterInfo, error) {
 	snapshot := api.NewClusterInfo()
 

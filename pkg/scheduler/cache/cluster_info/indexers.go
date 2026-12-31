@@ -13,6 +13,9 @@ import (
 
 const (
 	podByPodGroupIndexerName = "podByPodGroupIndexer"
+
+	// PodByPodGroupIndexerName is the DataLister.ListPodByIndex index that maps a PodGroup ID to its pods.
+	PodByPodGroupIndexerName = podByPodGroupIndexerName
 )
 
 func podByPodGroupIndexer(obj interface{}) ([]string, error) {
