@@ -9,7 +9,7 @@ on:
         required: true
 jobs:
   e2e-mokka:
-    name: Run selected suites
+    name: Run NUMA suite
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -19,6 +19,7 @@ jobs:
           package_version: ${{ inputs.package_version }}
           k8s_version: v1.35.0
           feature_config: mokka
+          mokka_numa: 'true'
       - name: Fetch published KAI chart
         if: github.event_name == 'release'
         env:

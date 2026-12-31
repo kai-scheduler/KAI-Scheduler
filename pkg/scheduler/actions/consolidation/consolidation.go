@@ -117,7 +117,9 @@ func attemptToConsolidatePreemptor(
 	feasibleNodes := common.FeasibleNodesForJob(maps.Values(ssn.ClusterInfo.Nodes), preemptor)
 	solver := solvers.NewJobsSolver(
 		feasibleNodes,
-		allPodsReallocated,
+		func(scenario api.ScenarioInfo) bool {
+			return allPodsReallocated(scenario) && ssn.ConsolidationScenarioValidator(scenario)
+		},
 		getOrderedVictimsQueue(ssn, preemptor),
 		framework.Consolidation,
 		actionBudget)
@@ -125,7 +127,7 @@ func attemptToConsolidatePreemptor(
 	isScenarioFeasible, stmt, victimsTasksNames, searchResult := solver.SolveWithResult(ssn, preemptor)
 	if isScenarioFeasible {
 		log.InfraLogger.V(3).Infof(
-			"Sucesfully consolidated for job: <%s/%s>, and about to reallocate victims: <%v>",
+			"Successfully consolidated for job: <%s/%s>, and about to reallocate victims: <%v>",
 			preemptor.Namespace, preemptor.Name, victimsTasksNames)
 		return true, stmt, searchResult
 	}
@@ -190,6 +192,10 @@ func buildPreemptibleFilterFunc(ssn *framework.Session, preemptor *podgroup_info
 
 	return func(job *podgroup_info.PodGroupInfo) bool {
 		if !job.IsPreemptibleJob() {
+			return false
+		}
+
+		if !job.IsSafeToDisrupt() {
 			return false
 		}
 

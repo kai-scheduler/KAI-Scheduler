@@ -71,8 +71,8 @@ Node count defaults to 500, override with `NODE_COUNT` env var.
 
 Scale tests should run from a **runner pod inside the target cluster**, not from an external machine. This minimizes API server latency during test execution and metric collection.
 
-The target cluster should be a **real cluster with real GPU nodes** — KWOK simulates node presence but the scheduler, binder, and control plane run on actual hardware.
-As these tests are designed to measure Kai-scheduler's performance in real scenarios and not test logic, the tests must run on actual hardware.
+The target cluster should be a **real cluster (not kind)** — KWOK simulates the GPU worker nodes and the fake GPU operator simulates their GPUs, but the scheduler, binder, controllers and the Kubernetes control plane run on real nodes.
+The daily public runs use a 5-node EKS cluster. As these tests are designed to measure Kai-scheduler's performance and not test logic, they must not run on a shared or overcommitted machine.
 
 Minimal cluster requirements:
 - Dedicated control plane nodes (not shared with test workloads)
@@ -81,7 +81,8 @@ Minimal cluster requirements:
 
 ## Test Execution
 
-- Tests run on dedicated infrastructure every 24 hours
+- Tests run on dedicated infrastructure every 24 hours, at 500, 1000 and 2000 simulated nodes
+- Each run builds KAI Scheduler from the tested commit (`main` or a release branch) on a fresh cluster
 - Test results are stored in S3 and displayed on a public dashboard
 - Dashboard URL: [KAI Scheduler Scale Tests](https://kai-scheduler.github.io/KAI-Scheduler/scale-tests/)
 
@@ -94,6 +95,9 @@ The scale tests dashboard displays historical test results fetched from S3. The 
 - Complete scale-result details, plus legacy failure messages and logs when available
 - Historical trends (30 days)
 - Search and filter capabilities
+- A collapsible "About this test" panel on every chart (what it checks, services exercised, flow, what is measured) and a shared "About these tests" panel with setup and local reproduction steps. The text lives in `docs/scale-tests/test-info.js`; update it together with any change to a test in `test/e2e/scale/`.
+
+Tests that schedule many PodGroups also report `podgroups` and `podgroup_latency_p50/p95/max_seconds` in `details`: the time from a reference instant (scheduler enabled, or the PodGroup's creation when the scheduler is running during submission) to the scheduler's first allocation decision, read from the PodGroup `kai.scheduler/last-start-timestamp` annotation (1s resolution). Sample-based tests report `samples` and `sample_latency_p50/p95_seconds`. If not every PodGroup is stamped within 2 minutes the fields are omitted. New per-run `details` fields must be added to `ignoredSeriesFields` in `docs/scale-tests/metrics-data.js`, otherwise they split chart lines.
 
 ### S3 Bucket Structure
 

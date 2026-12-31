@@ -25,6 +25,7 @@ import (
 	karpenterv1 "sigs.k8s.io/karpenter/pkg/apis/v1"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/binding/resourcereservation/group_mutex"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/binder/metrics"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/common/fips"
 	"github.com/kai-scheduler/api/constants"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
@@ -128,7 +129,7 @@ func (rsc *service) SyncForNode(ctx context.Context, nodeName string) error {
 	podsList := &v1.PodList{}
 	err := rsc.kubeClient.List(ctx, podsList,
 		client.HasLabels{constants.GPUGroup},
-		client.MatchingFields{"spec.nodeName": nodeName},
+		client.MatchingFields{PodNodeNameIndex: nodeName},
 	)
 	if err != nil {
 		return err
@@ -165,28 +166,13 @@ func (rsc *service) SyncForGpuGroup(ctx context.Context, gpuGroup string) error 
 
 func (rsc *service) syncForGpuGroupWithLock(ctx context.Context, gpuGroup string) error {
 	podsList := &v1.PodList{}
-	err := rsc.kubeClient.List(ctx, podsList,
-		client.MatchingLabels{constants.GPUGroup: gpuGroup},
-	)
-	if err != nil {
+	if err := rsc.kubeClient.List(ctx, podsList, client.MatchingFields{PodGPUGroupIndex: gpuGroup}); err != nil {
 		return err
 	}
 
-	multiFractionsPodsList := &v1.PodList{}
-	multiGroupKey, multiGroupValue := resources.GetMultiFractionGpuGroupLabel(gpuGroup)
-	err = rsc.kubeClient.List(ctx, multiFractionsPodsList,
-		client.MatchingLabels{multiGroupKey: multiGroupValue},
-	)
-	if err != nil {
-		return err
-	}
-
-	pods := []*v1.Pod{}
-	for index := range len(podsList.Items) {
-		pods = append(pods, &podsList.Items[index])
-	}
-	for index := range len(multiFractionsPodsList.Items) {
-		pods = append(pods, &multiFractionsPodsList.Items[index])
+	pods := make([]*v1.Pod, len(podsList.Items))
+	for i := range podsList.Items {
+		pods[i] = &podsList.Items[i]
 	}
 
 	return rsc.syncForPods(ctx, pods, gpuGroup)
@@ -250,15 +236,11 @@ func (rsc *service) syncForPods(ctx context.Context, pods []*v1.Pod, gpuGroupToS
 // the pod label can lag behind the BindRequest status in the controller cache.
 func (rsc *service) hasActiveBindRequestsForGpuGroup(ctx context.Context, gpuGroup string) (bool, error) {
 	bindRequestList := &schedulingv1alpha2.BindRequestList{}
-	if err := rsc.kubeClient.List(ctx, bindRequestList); err != nil {
+	if err := rsc.kubeClient.List(ctx, bindRequestList, client.MatchingFields{BindRequestGPUGroupIndex: gpuGroup}); err != nil {
 		return false, fmt.Errorf("failed to list BindRequests: %w", err)
 	}
 
 	for _, br := range bindRequestList.Items {
-		if !slices.Contains(br.Spec.SelectedFractionalGpuGroupIDs(), gpuGroup) {
-			continue
-		}
-
 		if br.Status.Phase == schedulingv1alpha2.BindRequestPhaseFailed {
 			var backoffLimit any
 			if br.Spec.BackoffLimit != nil {
@@ -456,7 +438,9 @@ func (rsc *service) createGPUReservationPodAndGetIndex(
 		return unknownGpuIndicator, err
 	}
 
-	gpuIndex = rsc.waitForGPUReservationPodAllocation(ctx, nodeName, pod.Name)
+	waitStart := time.Now()
+	gpuIndex, waitResult := rsc.waitForGPUReservationPodAllocation(ctx, nodeName, pod.Name)
+	metrics.ObserveReservationPodAllocation(waitResult, time.Since(waitStart))
 	if gpuIndex == unknownGpuIndicator {
 		deleteErr := rsc.deleteReservationPod(ctx, pod)
 		if deleteErr != nil {
@@ -554,7 +538,7 @@ func (rsc *service) createGPUReservationPod(
 
 func (rsc *service) waitForGPUReservationPodAllocation(
 	ctx context.Context, nodeName, gpuReservationPodName string,
-) string {
+) (gpuIndex string, result string) {
 	logger := log.FromContext(ctx)
 	pods := &v1.PodList{}
 	watcher, err := rsc.kubeClient.Watch(
@@ -564,7 +548,7 @@ func (rsc *service) waitForGPUReservationPodAllocation(
 	)
 	if err != nil {
 		logger.Error(err, "Failed to watch for GPU reservation pod")
-		return unknownGpuIndicator
+		return unknownGpuIndicator, metrics.ReservationError
 	}
 	defer watcher.Stop()
 
@@ -575,30 +559,30 @@ func (rsc *service) waitForGPUReservationPodAllocation(
 			logger.Error(ctx.Err(),
 				"Context done while waiting for GPU reservation pod to be allocated",
 				"nodeName", nodeName, "name", gpuReservationPodName)
-			return unknownGpuIndicator
+			return unknownGpuIndicator, metrics.ReservationError
 		case <-timeout:
 			logger.Error(fmt.Errorf("timeout"),
 				"Reached timeout while waiting for GPU reservation pod to be allocated",
 				"nodeName", nodeName, "name", gpuReservationPodName)
-			return unknownGpuIndicator
+			return unknownGpuIndicator, metrics.ReservationTimeout
 		case event, ok := <-watcher.ResultChan():
 			if !ok {
 				logger.Error(nil,
 					"GPU reservation pod watch channel closed while waiting for allocation",
 					"nodeName", nodeName, "name", gpuReservationPodName)
-				return unknownGpuIndicator
+				return unknownGpuIndicator, metrics.ReservationError
 			}
 
 			if event.Type == watch.Error {
 				logger.Error(fmt.Errorf("watch error"),
 					"Error event received while waiting for GPU reservation pod allocation",
 					"nodeName", nodeName, "name", gpuReservationPodName, "event", fmt.Sprintf("%v", event.Object))
-				return unknownGpuIndicator
+				return unknownGpuIndicator, metrics.ReservationError
 			}
 
 			pod, ok := event.Object.(*v1.Pod)
 			if pod.Annotations != nil && pod.Annotations[gpuIndexAnnotationName] != "" {
-				return pod.Annotations[gpuIndexAnnotationName]
+				return pod.Annotations[gpuIndexAnnotationName], metrics.ReservationAllocated
 			}
 		}
 	}

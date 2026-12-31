@@ -9,6 +9,8 @@ on:
       - main
     types: [opened, reopened, synchronize]
     paths:
+      - '.github/workflows/benchmark.yaml'
+      - 'Makefile'
       - 'pkg/scheduler/**'
       - 'go.mod'
       - 'go.sum'
@@ -27,13 +29,19 @@ jobs:
     name: Run Performance Benchmarks
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
     steps:
-      - name: Checkout PR branch
+      - name: Checkout PR test merge commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+
+      - name: Resolve baseline
+        run: |
+          baseline_sha=$(git rev-parse --verify HEAD^1)
+          echo "BASELINE_SHA=$baseline_sha" >> "$GITHUB_ENV"
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -46,54 +54,86 @@ jobs:
           make envtest
           echo "KUBEBUILDER_ASSETS=$(bin/setup-envtest use 1.34.0 -p path --bin-dir bin)" >> $GITHUB_ENV
 
-      - name: Run benchmarks on PR branch
+      - name: Benchmark PR test merge commit
         run: make benchmark BENCH_OUTPUT=pr-bench.txt
 
-      - name: Checkout main branch
+      - name: Look up cached baseline samples
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch origin main
-          git checkout origin/main
-
-      - name: Run benchmarks on main branch
-        run: make benchmark BENCH_OUTPUT=main-bench.txt
-
-      - name: Checkout PR branch (restore)
-        run: git checkout ${{ github.event.pull_request.head.sha }}
+          # Only use artifacts from the trusted main benchmark workflow.
+          if run_id=$(gh api --method GET \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/benchmark-main.yaml/runs" \
+            -f branch=main -f event=push -f status=success -f head_sha="$BASELINE_SHA" \
+            --jq '.workflow_runs[0].id // empty') &&
+            [[ -n "$run_id" ]] &&
+            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+              --name "benchmark-baseline-$BASELINE_SHA" --dir "$RUNNER_TEMP/benchmark-baseline" &&
+            [[ -s "$RUNNER_TEMP/benchmark-baseline/bench.txt" ]]; then
+            cp "$RUNNER_TEMP/benchmark-baseline/bench.txt" main-bench.txt
+          else
+            echo "No cached baseline samples for $BASELINE_SHA"
+          fi
 
       - name: Compare benchmarks
         id: benchstat
-        env:
-          PR_BRANCH: ${{ github.head_ref }}
         run: |
-          benchstat_ok=true
-          go tool benchstat main-bench.txt pr-bench.txt > benchstat-output.txt 2>&1 || benchstat_ok=false
+          compare_benchmarks() {
+            benchstat_ok=true
+            go tool benchstat main-bench.txt pr-bench.txt > benchstat-output.txt 2>&1 || benchstat_ok=false
 
-          # Rows of sec/op tables that changed significantly beyond the threshold.
-          # Output: <pkg>\t<benchmark>\t<delta>\t<p>
-          awk -v thr="$REGRESSION_THRESHOLD_PCT" '
-            /^pkg: / { pkg = $2; sub(/^github.com\/kai-scheduler\/KAI-scheduler\//, "", pkg); next }
-            /│/ { if ($0 ~ /vs base/) in_sec = ($0 ~ /[ \t]sec\/op[ \t]/); next }
-            /^[ \t]*$/ { in_sec = 0; next }
-            in_sec && /\(p=/ {
-              delta = ""; p = ""
-              for (i = 2; i <= NF; i++) {
-                if ($i ~ /^[+-][0-9.]+%$/) delta = $i
-                if ($i ~ /^\(p=/) { p = $i; sub(/^\(p=/, "", p) }
+            # Rows of sec/op tables that changed significantly beyond the threshold.
+            # Output: <pkg>\t<benchmark>\t<delta>\t<p>
+            awk -v thr="$REGRESSION_THRESHOLD_PCT" '
+              /^pkg: / { pkg = $2; sub(/^github.com\/kai-scheduler\/KAI-scheduler\//, "", pkg); next }
+              /│/ { if ($0 ~ /vs base/) in_sec = ($0 ~ /[ \t]sec\/op[ \t]/); next }
+              /^[ \t]*$/ { in_sec = 0; next }
+              in_sec && /\(p=/ {
+                comparable = 1
+                delta = ""; p = ""
+                for (i = 2; i <= NF; i++) {
+                  if ($i ~ /^[+-][0-9.]+%$/) delta = $i
+                  if ($i ~ /^\(p=/) { p = $i; sub(/^\(p=/, "", p) }
+                }
+                d = delta; sub(/%$/, "", d)
+                if (delta != "" && p != "" && d + 0 > thr + 0 && p + 0 < 0.05)
+                  printf "%s\t%s\t%s\t%s\n", pkg, $1, delta, p
               }
-              d = delta; sub(/%$/, "", d)
-              if (delta != "" && p != "" && d + 0 > thr + 0 && p + 0 < 0.05)
-                printf "%s\t%s\t%s\t%s\n", pkg, $1, delta, p
-            }' benchstat-output.txt > regressions.tsv
-          regressions=$(wc -l < regressions.tsv | tr -d ' ')
+              END { if (!comparable) exit 1 }
+            ' benchstat-output.txt > regressions.tsv || benchstat_ok=false
+            regressions=$(wc -l < regressions.tsv | tr -d ' ')
+          }
+
+          baseline_source="measured on this runner"
+          if [[ -s main-bench.txt ]]; then
+            baseline_source="cached Benchmark History samples"
+            compare_benchmarks
+          fi
+
+          if [[ ! -s main-bench.txt ]] || ! "$benchstat_ok" || [[ "$regressions" -gt 0 ]]; then
+            if [[ -s main-bench.txt ]]; then
+              baseline_source="measured on this runner after checking history"
+            fi
+            git switch --detach "$BASELINE_SHA"
+            make benchmark BENCH_OUTPUT=main-bench.txt
+            git switch --detach "$GITHUB_SHA"
+            compare_benchmarks
+          fi
+
           echo "regressions=$regressions" >> "$GITHUB_OUTPUT"
+          echo "comparison_ok=$benchstat_ok" >> "$GITHUB_OUTPUT"
 
           echo "## 📊 Performance Benchmark Results" > benchmark-report.md
+          echo "" >> benchmark-report.md
+          echo "PR test merge commit: \`$GITHUB_SHA\`" >> benchmark-report.md
+          echo "" >> benchmark-report.md
+          echo "Baseline: \`$BASELINE_SHA\` ($baseline_source)" >> benchmark-report.md
           echo "" >> benchmark-report.md
 
           if [ "$regressions" -gt 0 ]; then
             echo "### ⚠️ Regressions" >> benchmark-report.md
             echo "" >> benchmark-report.md
-            echo "These benchmarks are more than ${REGRESSION_THRESHOLD_PCT}% slower than main (sec/op, p < 0.05):" >> benchmark-report.md
+            echo "These benchmarks are more than ${REGRESSION_THRESHOLD_PCT}% slower than the baseline (sec/op, p < 0.05):" >> benchmark-report.md
             echo "" >> benchmark-report.md
             while IFS=$'\t' read -r pkg name delta p; do
               echo "- \`$name\` in \`$pkg\`: **$delta** (p=$p)" >> benchmark-report.md
@@ -105,7 +145,7 @@ jobs:
           fi
 
           echo "<details>" >> benchmark-report.md
-          echo "<summary>Comparing <b>PR</b> (<code>$PR_BRANCH</code>) vs <b>main</b> branch — click to expand</summary>" >> benchmark-report.md
+          echo "<summary>Benchmark comparison</summary>" >> benchmark-report.md
           echo "" >> benchmark-report.md
 
           if $benchstat_ok; then
@@ -128,12 +168,12 @@ jobs:
           echo "<details>" >> benchmark-report.md
           echo "<summary>Raw benchmark data</summary>" >> benchmark-report.md
           echo "" >> benchmark-report.md
-          echo "**PR branch:**" >> benchmark-report.md
+          echo "**PR test merge commit**" >> benchmark-report.md
           echo '```' >> benchmark-report.md
           head -50 pr-bench.txt >> benchmark-report.md
           echo '```' >> benchmark-report.md
           echo "" >> benchmark-report.md
-          echo "**Main branch:**" >> benchmark-report.md
+          echo "**Baseline**" >> benchmark-report.md
           echo '```' >> benchmark-report.md
           head -50 main-bench.txt >> benchmark-report.md
           echo '```' >> benchmark-report.md
@@ -160,10 +200,16 @@ jobs:
           path: pr_number.txt
 
       # Runs last so the report and PR number are uploaded for the comment workflow.
+      - name: Fail on comparison error
+        if: steps.benchstat.outputs.comparison_ok == 'false'
+        run: |
+          echo "::error::Could not compare the benchmark results. See the job summary or PR comment."
+          exit 1
+
       - name: Fail on benchmark regressions
         if: steps.benchstat.outputs.regressions != '0'
         env:
           REGRESSIONS: ${{ steps.benchstat.outputs.regressions }}
         run: |
-          echo "::error::$REGRESSIONS benchmark(s) are more than ${REGRESSION_THRESHOLD_PCT}% slower than main. See the Regressions list in the job summary or PR comment."
+          echo "::error::$REGRESSIONS benchmark(s) are more than ${REGRESSION_THRESHOLD_PCT}% slower than the baseline. See the Regressions list in the job summary or PR comment."
           exit 1

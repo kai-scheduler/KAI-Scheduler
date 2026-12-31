@@ -31,7 +31,7 @@ Help us keep the docs clear and useful by fixing typos, updating outdated inform
 - Fork and Clone – Begin by forking the repository and cloning it to your local machine.
 - Create a Branch – Use a descriptive branch name, such as feature/add-cool-feature or bugfix/fix-issue123.
 - Make Changes – Keep your commits small, focused, and well-documented. For detailed build and test instructions, refer to [Building from Source](docs/developer/building-from-source.md).
-- Log Changes – For behavior-affecting changes (features, fixes, API changes), add a changelog entry by running `make changelog` (powered by [changie](https://changie.dev)). This creates a small fragment file under `.changes/unreleased/` instead of editing `CHANGELOG.md` directly, so entries never conflict between PRs or backports. `CHANGELOG.md` is the source of truth for released versions (following [keepachangelog.com](https://keepachangelog.com/en/1.1.0/)); your fragment stays in `.changes/unreleased/` until a maintainer cuts the next release, which folds the pending fragments into `CHANGELOG.md` and clears them. Skip logging internal changes like refactoring or tests. CI checks for a fragment; add the `skip-changelog` label to your PR to skip if your change doesn't require a changelog entry.
+- Log Changes – For features, bug fixes, API or behavior changes, and performance improvements, add a changelog entry by running `make changelog` (powered by [changie](https://changie.dev)). This creates a small fragment file under `.changes/unreleased/` to avoid conflicts between PRs or backports. `CHANGELOG.md` is the source of truth for released versions (following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)). At release time, the pending fragments are folded into `CHANGELOG.md`. See the [PR guide](docs/contributing/PR.md#changelog) for fragment kinds and when to use the `skip-changelog` label.
 - Submit a PR – Open a pull request and link the issue (`Fixes #N`) under "Related Issues" in the PR description.
 - Approval Policy – PRs from external contributors require approval from 2 trusted reviewers (organization members or collaborators) before merging.
 - Coverage - Please look at the coverage change details and create unit tests, integration tests or end-to-end tests to cover new functionality or changes.
@@ -121,6 +121,7 @@ Breaking changes MUST be indicated by adding `!` after the type/scope: `feat(api
 ```
 feat(scheduler): add GPU topology-aware scheduling
 fix(binder): resolve race condition in pod binding
+perf(scheduler): reduce CPU time during reclaim
 docs: update installation guide
 refactor(api): simplify PodGroup status structure
 feat(api)!: remove deprecated field from CRD
@@ -138,7 +139,7 @@ Each pull request should meet the following requirements:
 - All tests pass – Run the full test suite locally with: `make build validate test`
 - Test coverage – Add or update tests for any affected code.
 - Documentation – Update relevant documentation to reflect your changes.
-- Changes logged - If your changes warrant logging - like behavior changes (including bugfixes) or new features - run `make changelog` to add a changelog fragment (do not edit `CHANGELOG.md` directly). Use the `skip-changelog` label to opt out if not needed.
+- Changes logged - Follow the [changelog guidance](docs/contributing/PR.md#changelog) to add a fragment or apply the appropriate label.
 - PR description – Fill out the pull request template completely
 
 ## Getting Help

@@ -32,6 +32,7 @@ type Options struct {
 	RateLimiterMaxDelaySeconds                  int
 	EnableLeaderElection                        bool
 	MetricsAddr                                 string
+	MetricsNamespace                            string
 	ProbeAddr                                   string
 	FakeGPUNodes                                bool
 	Plugins                                     flags.JSONFlag[binderplugins.Config]
@@ -98,6 +99,9 @@ func InitOptions(fs *pflag.FlagSet) *Options {
 	fs.StringVar(&options.MetricsAddr,
 		"metrics-bind-address", ":8080",
 		"The address the metric endpoint binds to.")
+	fs.StringVar(&options.MetricsNamespace,
+		"metrics-namespace", constants.DefaultMetricsNamespace,
+		"Metrics namespace.")
 	fs.StringVar(&options.ProbeAddr,
 		"health-probe-bind-address", ":8081",
 		"The address the probe endpoint binds to.")

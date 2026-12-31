@@ -5,6 +5,7 @@ package common
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	nvidiav1 "github.com/kai-scheduler/KAI-scheduler/third_party/nvidia/gpu-operator/api/nvidia/v1"
@@ -702,14 +703,118 @@ var _ = Describe("PodDisruptionBudgetForKAIConfig", func() {
 
 })
 
+var _ = Describe("EnsureExistingObjectOwnedByKAIConfig", func() {
+	var kaiConfig *kaiv1.Config
+
+	BeforeEach(func() {
+		kaiConfig = &kaiv1.Config{
+			TypeMeta: metav1.TypeMeta{
+				APIVersion: kaiv1.GroupVersion.String(),
+				Kind:       "Config",
+			},
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "kai",
+				UID:  "kai-uid",
+			},
+		}
+	})
+
+	It("ignores NotFound so the object can be created", func() {
+		obj := &v1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "missing"}}
+		err := EnsureExistingObjectOwnedByKAIConfig(
+			errors.NewNotFound(v1.Resource("configmaps"), "missing"), obj, kaiConfig)
+		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("returns other Get errors", func() {
+		obj := &v1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cm"}}
+		err := EnsureExistingObjectOwnedByKAIConfig(
+			fmt.Errorf("connection refused"), obj, kaiConfig)
+		Expect(err).To(MatchError(ContainSubstring("connection refused")))
+	})
+
+	It("allows objects controlled by this Config", func() {
+		obj := &v1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "cm",
+				OwnerReferences: []metav1.OwnerReference{{
+					APIVersion: kaiv1.GroupVersion.String(),
+					Kind:       "Config",
+					Name:       kaiConfig.Name,
+					UID:        kaiConfig.UID,
+					Controller: ptr.To(true),
+				}},
+			},
+		}
+		Expect(EnsureExistingObjectOwnedByKAIConfig(nil, obj, kaiConfig)).To(Succeed())
+	})
+
+	It("allows objects controlled by a previous Config with the same name", func() {
+		obj := &v1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "cm",
+				OwnerReferences: []metav1.OwnerReference{{
+					APIVersion: kaiv1.GroupVersion.String(),
+					Kind:       "Config",
+					Name:       kaiConfig.Name,
+					UID:        "deleted-config-uid",
+					Controller: ptr.To(true),
+				}},
+			},
+		}
+		Expect(EnsureExistingObjectOwnedByKAIConfig(nil, obj, kaiConfig)).To(Succeed())
+	})
+
+	It("rejects objects controlled by a Config with a different name", func() {
+		obj := &v1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "cm",
+				OwnerReferences: []metav1.OwnerReference{{
+					APIVersion: kaiv1.GroupVersion.String(),
+					Kind:       "Config",
+					Name:       "other-config",
+					UID:        "other-config-uid",
+					Controller: ptr.To(true),
+				}},
+			},
+		}
+		err := EnsureExistingObjectOwnedByKAIConfig(nil, obj, kaiConfig)
+		Expect(err).To(MatchError(ContainSubstring("owned by Config/other-config")))
+	})
+
+	It("rejects unowned existing objects", func() {
+		obj := &v1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cm"}}
+		err := EnsureExistingObjectOwnedByKAIConfig(nil, obj, kaiConfig)
+		Expect(err).To(MatchError(ContainSubstring("already exists and is not owned by KAI Config")))
+	})
+
+	It("rejects objects controlled by another owner", func() {
+		obj := &v1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "cm",
+				OwnerReferences: []metav1.OwnerReference{{
+					APIVersion: "apps/v1",
+					Kind:       "Deployment",
+					Name:       "other-app",
+					UID:        "other-uid",
+					Controller: ptr.To(true),
+				}},
+			},
+		}
+		err := EnsureExistingObjectOwnedByKAIConfig(nil, obj, kaiConfig)
+		Expect(err).To(MatchError(ContainSubstring("owned by Deployment/other-app")))
+	})
+})
+
 var _ = Describe("PodDisruptionBudgetImplementedServices", func() {
 	It("only lists operands with operator-side PDB creation", func() {
-		Expect(PodDisruptionBudgetImplementedServices).To(HaveLen(5))
+		Expect(PodDisruptionBudgetImplementedServices).To(HaveLen(6))
 		Expect(PodDisruptionBudgetImplemented("admission")).To(BeTrue())
 		Expect(PodDisruptionBudgetImplemented("scheduler")).To(BeTrue())
 		Expect(PodDisruptionBudgetImplemented("pod-grouper")).To(BeTrue())
 		Expect(PodDisruptionBudgetImplemented("binder")).To(BeTrue())
 		Expect(PodDisruptionBudgetImplemented("queue-controller")).To(BeTrue())
-		Expect(PodDisruptionBudgetImplemented("podgroup-controller")).To(BeFalse())
+		Expect(PodDisruptionBudgetImplemented("podgroup-controller")).To(BeTrue())
+		Expect(PodDisruptionBudgetImplemented("node-scale-adjuster")).To(BeFalse())
 	})
 })

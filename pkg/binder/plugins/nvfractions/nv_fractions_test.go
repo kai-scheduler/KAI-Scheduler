@@ -33,7 +33,7 @@ func TestPreBindSetsAnnotationsForSharedAllocation(t *testing.T) {
 			ReceivedGPU:          &v1alpha2.ReceivedGPU{Portion: "0.5"},
 		},
 	}
-	bindingState := &state.BindingState{ReservedGPUIds: []string{"0", "1"}}
+	bindingState := &state.BindingState{FractionalBindingData: &state.FractionalBindingData{ReservedGPUIds: []string{"0", "1"}}}
 
 	err := New(false).PreBind(context.Background(), pod, node, bindRequest, bindingState)
 	assert.NoError(t, err)
@@ -58,7 +58,7 @@ func TestPreBindQualifiesVisibleDevicesAsCdiWhenEnabled(t *testing.T) {
 			ReceivedGPU:          &v1alpha2.ReceivedGPU{Portion: "0.5"},
 		},
 	}
-	bindingState := &state.BindingState{ReservedGPUIds: []string{"GPU-abc", "GPU-def"}}
+	bindingState := &state.BindingState{FractionalBindingData: &state.FractionalBindingData{ReservedGPUIds: []string{"GPU-abc", "GPU-def"}}}
 
 	err := New(true).PreBind(context.Background(), pod, node, bindRequest, bindingState)
 	assert.NoError(t, err)
@@ -85,7 +85,7 @@ func TestPreBindSetsGpuMemoryPortionLimitAnnotation(t *testing.T) {
 			ReceivedGPU:          &v1alpha2.ReceivedGPU{Portion: "0.5"},
 		},
 	}
-	bindingState := &state.BindingState{ReservedGPUIds: []string{"0"}}
+	bindingState := &state.BindingState{FractionalBindingData: &state.FractionalBindingData{ReservedGPUIds: []string{"0"}}}
 
 	err := New(false).PreBind(context.Background(), pod, node, bindRequest, bindingState)
 	assert.NoError(t, err)
@@ -115,7 +115,7 @@ func TestPreBindNoGpuMemoryPortionLimitAnnotationIsNoOp(t *testing.T) {
 			ReceivedGPU:          &v1alpha2.ReceivedGPU{Portion: "0.5"},
 		},
 	}
-	bindingState := &state.BindingState{ReservedGPUIds: []string{"0"}}
+	bindingState := &state.BindingState{FractionalBindingData: &state.FractionalBindingData{ReservedGPUIds: []string{"0"}}}
 
 	err := New(false).PreBind(context.Background(), pod, node, bindRequest, bindingState)
 	assert.NoError(t, err)

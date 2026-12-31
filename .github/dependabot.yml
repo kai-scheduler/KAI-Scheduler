@@ -10,6 +10,19 @@ updates:
     # Check the for updates once a week
     schedule:
       interval: "weekly"
+  # npm packages of the Headlamp plugin, grouped into one weekly pull request.
+  # The prefix fixes the scope: the default titles devDependency bumps
+  # "chore(deps-dev)", which Validate PR Title rejects.
+  - package-ecosystem: "npm"
+    directory: "/headlamp-plugin"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      headlamp-plugin:
+        patterns:
+          - "*"
   # Enable version updates for Go modules
   - package-ecosystem: "gomod"
     directory: "/"

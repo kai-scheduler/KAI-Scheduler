@@ -48,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ secrets.KAIBOT_TOKEN }}
         run: |
           set -euo pipefail
-          previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' || true)"
+          previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' || true)"
           if [ -n "$previous" ]; then
             bumped="$(hack/subchart-versions.sh changes "$previous")"
             if [ -n "$bumped" ]; then
@@ -60,6 +60,17 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: make changelog-release VERSION=$VERSION
+
+      - name: Update the Support Matrix for a new release line
+        if: github.ref_name == github.event.repository.default_branch && endsWith(inputs.version, '.0')
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.0$ ]]; then
+            release_date="$(awk '/^## \[/ { print $NF; exit }' CHANGELOG.md)"
+            python3 hack/update_support_matrix.py "$VERSION" "$release_date"
+          fi
 
       - name: Open release PR
         env:
@@ -87,6 +98,9 @@ jobs:
             echo "**Merging this PR** triggers \`release-publish.yaml\`, which tags \`$VERSION\` and creates the GitHub Release from this changelog section."
             echo
             echo "- Review the new \`## [$VERSION]\` section for accuracy."
+            if ! git diff --quiet HEAD^ HEAD -- SUPPORT.md; then
+              echo "- Review the lifecycle changes in \`SUPPORT.md\` and confirm the release branch is ready before merging."
+            fi
             echo "- Target branch: \`$BASE\`."
           } > "$BODY"
 

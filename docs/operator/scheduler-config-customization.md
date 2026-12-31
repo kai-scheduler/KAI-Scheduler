@@ -53,7 +53,7 @@ This option is disabled by default.
 | proportion | 1800 | Fair-share quota allocation |
 | priority | 1700 | Job priority scoring |
 | nodeavailability | 1600 | Node availability filtering |
-| resourcetype | 1500 | Resource type matching |
+| [resourcetype](../plugins/resourcetype.md) | 1500 | Resource type matching |
 | podaffinity | 1400 | Pod affinity/anti-affinity |
 | elastic | 1300 | Elastic job support |
 | kubeflow | 1200 | Kubeflow job support |
@@ -68,6 +68,20 @@ This option is disabled by default.
 | gpupack / gpuspread | 300 | GPU device packing or spreading (based on `placementStrategy.gpu`) |
 | nodeplacement | 200 | Node-level placement strategy |
 | gpusharingorder | 100 | GPU sharing order (binpack only) |
+
+## Optional Plugins
+
+These plugins are off by default. Turn one on by adding it under `spec.plugins`.
+
+| Plugin | Description |
+|--------|-------------|
+| tainttoleration | Scores nodes lower when they have `PreferNoSchedule` taints the pod does not tolerate. Having any such taint outweighs GPU sharing, node availability and packing. Each extra taint adds a smaller penalty, up to a cap. Topology, pod affinity and node assignment still outweigh it. |
+
+```yaml
+spec:
+  plugins:
+    tainttoleration: {}
+```
 
 ## Default Actions
 
@@ -154,6 +168,24 @@ spec:
   actions:
     consolidation:
       enabled: false
+```
+
+### Fully disable consolidation
+
+Disabling the `consolidation` action does not stop the scheduler from relocating running workloads.
+The `reclaim` action can also move running pods to other nodes to make room for a pending workload, controlled by the scheduler flag `allow-consolidating-reclaim` (default `true`).
+When enabled, pods that reclaim relocates (evicted and re-placed on another node within the same simulation) are not counted as resources reclaimed from their queue, so reclaim may move workloads from any queue, including queues within their quota.
+When disabled, relocated pods count as reclaimed resources, so reclaim can only move pods that it would also be allowed to evict.
+
+To fully disable consolidation, disable the action and set the flag to `false` through the shard `args`:
+
+```yaml
+spec:
+  actions:
+    consolidation:
+      enabled: false
+  args:
+    allow-consolidating-reclaim: "false"
 ```
 
 ### Independent node-level and device-level placement

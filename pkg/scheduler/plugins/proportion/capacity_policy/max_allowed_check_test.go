@@ -111,7 +111,7 @@ var _ = Describe("Max Allowed Policy Check", func() {
 					isOverMaxAllowed: false,
 					resourceName:     "",
 				},
-				"over max allowed in all recources": {
+				"over max allowed in all resources": {
 					maxAllowed: rs.ResourceQuantities{
 						rs.CpuResource:    1000,
 						rs.MemoryResource: 1,

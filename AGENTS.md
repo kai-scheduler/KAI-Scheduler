@@ -4,6 +4,7 @@ Kubernetes scheduler for GPU/AI workloads, built on kube-batch with a plugin arc
 
 ## Hard rules
 
+- **Assigned work is taken**: an issue, PR or any other work item with an assignee is taken and must not be worked on. Work done on a taken item is ignored.
 - **Never hand-edit generated files**: `zz_generated*`, `deployments/kai-scheduler/crds/`, `deployments/kai-scheduler/templates/rbac/`, `*_mock.go`. Change the source (types, kubebuilder markers, interfaces) and regenerate: `make manifests generate-mocks`.
 - New mocks must be added to the explicit `generate-mocks` list in the `Makefile`.
 - `make validate` runs `manifests`, `gen-license`, `generate-mocks` and `lint`, then `git diff --exit-code`. Commit all regenerated output or CI fails. Run it before finishing any non-trivial change.

@@ -16,6 +16,7 @@ linters:
     - errcheck
     - goconst
     - govet
+    - misspell
     - unused
   settings:
     lll:
