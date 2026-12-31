@@ -172,6 +172,7 @@ type SchedulerCacheParams struct {
 	FullHierarchyFairness       bool
 	AllowConsolidatingReclaim   bool
 	NumOfStatusRecordingWorkers int
+	MaxStatusUpdateRetries      int
 	UpdatePodEvictionCondition  bool
 	StuckInReleasingThreshold   time.Duration
 	DiscoveryClient             discovery.DiscoveryInterface
@@ -239,7 +240,7 @@ func newSchedulerCache(schedulerCacheParams *SchedulerCacheParams) (*SchedulerCa
 
 	sc.StatusUpdater = status_updater.New(
 		sc.kubeClient, sc.kubeAiSchedulerClient, recorder, schedulerCacheParams.NumOfStatusRecordingWorkers,
-		sc.detailedFitErrors, sc.schedulingNodePoolParams.NodePoolLabelKey,
+		sc.detailedFitErrors, sc.schedulingNodePoolParams.NodePoolLabelKey, schedulerCacheParams.MaxStatusUpdateRetries,
 	)
 	if schedulerCacheParams.NoActions {
 		sc.StatusUpdater = status_updater.NewNoop()

@@ -9,7 +9,6 @@ import (
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
@@ -43,7 +42,7 @@ func (su *defaultStatusUpdater) processPayload(ctx context.Context, payload *upd
 
 	switch payload.objectType {
 	case podType:
-		su.updatePod(ctx, payload.key, updateData.patchData, updateData.subResources, updateData.object)
+		su.updatePod(ctx, payload.key, updateData)
 	case podGroupType:
 		su.updatePodGroup(ctx, payload.key, updateData)
 	}
@@ -66,11 +65,11 @@ func (su *defaultStatusUpdater) loadInflightUpdate(payload *updatePayload) (*inf
 }
 
 func (su *defaultStatusUpdater) updatePod(
-	ctx context.Context, key updatePayloadKey, patchData []byte, subResources []string, object runtime.Object,
+	ctx context.Context, key updatePayloadKey, updateData *inflightUpdate,
 ) {
-	pod := object.(*v1.Pod)
+	pod := updateData.object.(*v1.Pod)
 	_, err := su.kubeClient.CoreV1().Pods(pod.Namespace).Patch(
-		ctx, pod.Name, types.StrategicMergePatchType, patchData, metav1.PatchOptions{}, subResources...,
+		ctx, pod.Name, types.StrategicMergePatchType, updateData.patchData, metav1.PatchOptions{}, updateData.subResources...,
 	)
 
 	if err != nil {
@@ -82,6 +81,7 @@ func (su *defaultStatusUpdater) updatePod(
 			return
 		}
 		log.StatusUpdaterLogger.V(1).Errorf("Failed to patch pod %s/%s: %v", pod.Namespace, pod.Name, err)
+		su.retryUpdate(&updatePayload{key: key, objectType: podType}, updateData)
 		return
 	}
 
@@ -143,7 +143,7 @@ func (su *defaultStatusUpdater) updatePodGroup(
 				podGroup.Namespace, podGroup.Name, patchErr)
 		}
 
-		su.pushToUpdateQueue(
+		su.retryUpdate(
 			&updatePayload{
 				key:        key,
 				objectType: podGroupType,
@@ -196,6 +196,26 @@ func (su *defaultStatusUpdater) updateInFlightObject(key updatePayloadKey, objec
 
 func (su *defaultStatusUpdater) pushToUpdateQueue(payload *updatePayload, update *inflightUpdate) {
 	su.updateInFlightObject(payload.key, payload.objectType, update)
+	su.updateQueueIn <- payload
+}
+
+// A retry belongs to the original update. Do not restore it over a newer update
+// or resurrect a status patch cancelled by PreBind.
+func (su *defaultStatusUpdater) retryUpdate(payload *updatePayload, update *inflightUpdate) {
+	current, found := su.loadInflightUpdate(payload)
+	if !found || current != update {
+		return
+	}
+	if update.retries.Add(1) > int64(su.maxUpdateRetries) {
+		updates := &su.inFlightPods
+		if payload.objectType == podGroupType {
+			updates = &su.inFlightPodGroups
+		}
+		if updates.CompareAndDelete(payload.key, update) {
+			log.StatusUpdaterLogger.Warningf("Dropping %s update %s after exhausting %d retries", payload.objectType, payload.key, su.maxUpdateRetries)
+		}
+		return
+	}
 	su.updateQueueIn <- payload
 }
 

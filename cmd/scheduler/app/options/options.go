@@ -20,6 +20,7 @@ limitations under the License.
 package options
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/spf13/pflag"
@@ -40,6 +41,7 @@ const (
 	DefaultPyroscopeMutexProfilerRate  = 5
 	DefaultPyroscopeBlockProfilerRate  = 5
 	defaultNumOfStatusRecordingWorkers = 5
+	defaultMaxStatusUpdateRetries      = 5
 )
 
 // ServerOption is the main context object for the controller manager.
@@ -70,6 +72,7 @@ type ServerOption struct {
 	FullHierarchyFairness             bool
 	AllowConsolidatingReclaim         bool
 	NumOfStatusRecordingWorkers       int
+	MaxStatusUpdateRetries            int
 	GlobalDefaultStalenessGracePeriod time.Duration
 	StuckInReleasingThreshold         time.Duration
 	PluginServerPort                  int
@@ -129,6 +132,7 @@ func (s *ServerOption) AddFlags(fs *pflag.FlagSet) {
 	fs.BoolVar(&s.FullHierarchyFairness, "full-hierarchy-fairness", true, "Fairness across project and department levels")
 	fs.BoolVar(&s.AllowConsolidatingReclaim, "allow-consolidating-reclaim", true, "Do not count pipelined pods towards 'reclaimed' resources")
 	fs.IntVar(&s.NumOfStatusRecordingWorkers, "num-of-status-recording-workers", defaultNumOfStatusRecordingWorkers, "specifies the max number of go routines spawned to update pod and podgroups conditions and events. Defaults to 5")
+	fs.IntVar(&s.MaxStatusUpdateRetries, "max-status-update-retries", defaultMaxStatusUpdateRetries, "Maximum retries after the initial pod or podgroup update attempt; 0 disables retries")
 	fs.DurationVar(&s.GlobalDefaultStalenessGracePeriod, "default-staleness-grace-period", defaultStalenessGracePeriod, "Global default staleness grace period duration. Negative values means infinite. Defaults to 60s")
 	fs.DurationVar(&s.StuckInReleasingThreshold, "stuck-in-releasing-threshold", constants.DefaultStuckInReleasingThreshold, "Duration after a Running pod's deletionTimestamp before its resources are excluded from pipelining. Defaults to 2m.")
 	fs.IntVar(&s.PluginServerPort, "plugin-server-port", 8081, "The port to bind for plugin server requests")
@@ -141,6 +145,9 @@ func (s *ServerOption) AddFlags(fs *pflag.FlagSet) {
 
 func (so *ServerOption) ValidateOptions() error {
 	pflag.Parse()
+	if so.MaxStatusUpdateRetries < 0 {
+		return fmt.Errorf("max-status-update-retries must be non-negative")
+	}
 	pflag.VisitAll(func(flag *pflag.Flag) {
 		log.InfraLogger.V(1).Infof("FLAG: --%s=%q", flag.Name, flag.Value)
 	})
