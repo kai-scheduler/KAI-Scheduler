@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Refresh descendant job representatives before comparing parent queues
+custom:
+  Author: "davidLif"
+  Issue: "3072"
