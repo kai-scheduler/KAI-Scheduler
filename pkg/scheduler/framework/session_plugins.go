@@ -379,6 +379,17 @@ func startedAt(job *podgroup_info.PodGroupInfo) time.Time {
 }
 
 func (ssn *Session) TaskOrderFn(l, r interface{}) bool {
+	return ssn.taskOrder(l, r, false)
+}
+
+func (ssn *Session) TaskOrderForAllocation(mode podgroup_info.TaskAllocationMode) common_info.LessFn {
+	if mode == podgroup_info.VictimReallocationPreferOriginalNode {
+		return func(l, r interface{}) bool { return ssn.taskOrder(l, r, true) }
+	}
+	return ssn.TaskOrderFn
+}
+
+func (ssn *Session) taskOrder(l, r interface{}, preferOriginalNode bool) bool {
 	for _, compareTasks := range ssn.TaskOrderFns {
 		if comparison := compareTasks(l, r); comparison != 0 {
 			return comparison < 0
@@ -391,7 +402,7 @@ func (ssn *Session) TaskOrderFn(l, r interface{}) bool {
 	// After explicit task priorities, prefer victims on nodes that can still
 	// accommodate all current occupants. UsedVector counts releasing pods and
 	// pipelined replacements. Normal placement checks still decide eligibility.
-	if ssn.PreferVictimsOwnNodes {
+	if preferOriginalNode {
 		prefer := func(t *pod_info.PodInfo) bool {
 			if !t.IsVirtualStatus || t.Status != pod_status.Releasing {
 				return false

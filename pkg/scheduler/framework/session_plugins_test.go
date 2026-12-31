@@ -479,9 +479,11 @@ func TestVictimNodePreferenceBreaksTaskOrderTies(t *testing.T) {
 	second := &pod_info.PodInfo{UID: "b", NodeName: "other", Pod: &v1.Pod{}, Status: pod_status.Releasing, IsVirtualStatus: true}
 
 	require.True(t, ssn.TaskOrderFn(first, second))
-	ssn.PreferVictimsOwnNodes = true
-	require.True(t, ssn.TaskOrderFn(second, first))
-	require.False(t, ssn.TaskOrderFn(first, second))
+	victimOrder := ssn.TaskOrderForAllocation(podgroup_info.VictimReallocationPreferOriginalNode)
+	require.True(t, victimOrder(second, first))
+	require.False(t, victimOrder(first, second))
+	require.True(t, ssn.TaskOrderForAllocation(podgroup_info.VictimReallocation)(first, second))
+	require.True(t, ssn.TaskOrderFn(first, second))
 
 	// An explicit task order still wins over the node preference.
 	ssn.AddTaskOrderFn(func(l, r interface{}) int {
@@ -493,6 +495,6 @@ func TestVictimNodePreferenceBreaksTaskOrderTies(t *testing.T) {
 		}
 		return 0
 	})
-	require.True(t, ssn.TaskOrderFn(first, second))
-	require.False(t, ssn.TaskOrderFn(second, first))
+	require.True(t, victimOrder(first, second))
+	require.False(t, victimOrder(second, first))
 }

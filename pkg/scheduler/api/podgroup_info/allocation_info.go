@@ -30,12 +30,15 @@ const (
 	PartialTaskAllocation
 	// VictimReallocation selects tasks from a preempted job while restoring its remaining allocation.
 	VictimReallocation
+	// VictimReallocationPreferOriginalNode favors keeping victims in place after preemption or reclaim.
+	VictimReallocationPreferOriginalNode
 )
 
 const (
 	realTaskAllocationCache taskAllocationCacheMode = iota
 	simulatedAdmissionCache
 	partialTaskAllocationCache
+	victimOriginalNodeCache
 )
 
 func (mode TaskAllocationMode) isRealAllocation() bool {
@@ -52,6 +55,9 @@ func (mode TaskAllocationMode) cacheMode() taskAllocationCacheMode {
 		return realTaskAllocationCache
 	case SimulatedTaskAllocation:
 		return simulatedAdmissionCache
+	case VictimReallocationPreferOriginalNode:
+		// Queue ordering can cache a different task selection before the preemptor is placed.
+		return victimOriginalNodeCache
 	default:
 		return partialTaskAllocationCache
 	}

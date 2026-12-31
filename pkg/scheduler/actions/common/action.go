@@ -83,7 +83,6 @@ func TryToVirtuallyAllocatePreemptor(
 	actionType framework.ActionType,
 ) bool {
 	preemptorAllocated := false
-	defer func() { ssn.PreferVictimsOwnNodes = false }()
 
 	potentialVictimsMap := make(map[common_info.PodGroupID]*podgroup_info.PodGroupInfo)
 	for _, task := range preempteeTasks {
@@ -96,15 +95,12 @@ func TryToVirtuallyAllocatePreemptor(
 		if _, exists := potentialVictimsMap[jobToAllocate.UID]; !exists && jobToAllocate.UID != preemptor.UID {
 			continue
 		}
-		if ssn.PreferVictimsOwnNodes {
-			// The task order now depends on node usage, which changed since queue ordering cached the tasks.
-			jobToAllocate.InvalidateTasksCache()
-		}
-		allocationMode := taskAllocationModeForPipelining(jobToAllocate, preemptor, preemptorAllocationMode)
+		allocationMode := taskAllocationModeForPipelining(jobToAllocate, preemptor, preemptorAllocationMode,
+			preemptorAllocated, actionType)
 
-		resReq := podgroup_info.GetTasksToAllocateInitResourceVector(
-			jobToAllocate, ssn.SubGroupOrderFn, ssn.TaskOrderFn, allocationMode, ssn.ClusterInfo.MinNodeGPUMemoryMiB)
 		log.InfraLogger.V(6).Do(func() {
+			resReq := podgroup_info.GetTasksToAllocateInitResourceVector(jobToAllocate, ssn.SubGroupOrderFn,
+				ssn.TaskOrderForAllocation(allocationMode), allocationMode, ssn.ClusterInfo.MinNodeGPUMemoryMiB)
 			log.InfraLogger.Infof("Trying to pipeline job: <%s/%s>. resources required: %v",
 				jobToAllocate.Namespace, jobToAllocate.Name, resReq)
 		})
@@ -117,8 +113,6 @@ func TryToVirtuallyAllocatePreemptor(
 			return false
 		}
 		preemptorAllocated = true
-		// Consolidation moves victims to defragment nodes, so it keeps the regular node order.
-		ssn.PreferVictimsOwnNodes = actionType == framework.Preempt || actionType == framework.Reclaim
 	}
 
 	return preemptorAllocated
@@ -126,9 +120,14 @@ func TryToVirtuallyAllocatePreemptor(
 
 func taskAllocationModeForPipelining(
 	jobToAllocate, preemptor *podgroup_info.PodGroupInfo, preemptorAllocationMode podgroup_info.TaskAllocationMode,
+	preemptorAllocated bool, actionType framework.ActionType,
 ) podgroup_info.TaskAllocationMode {
 	if jobToAllocate.UID == preemptor.UID {
 		return preemptorAllocationMode
+	}
+	// Consolidation moves victims to defragment nodes, so it keeps the regular node order.
+	if preemptorAllocated && (actionType == framework.Preempt || actionType == framework.Reclaim) {
+		return podgroup_info.VictimReallocationPreferOriginalNode
 	}
 	return podgroup_info.VictimReallocation
 }

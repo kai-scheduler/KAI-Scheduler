@@ -325,7 +325,7 @@ func (pgi *PodGroupInfo) setSubGroups(podGroup *enginev2alpha2.PodGroup) error {
 			rootSubGroupSet.AddPodSet(defaultPodSet)
 		}
 	}
-	pgi.InvalidateTasksCache()
+	pgi.invalidateTasksCache()
 	return nil
 }
 
@@ -345,7 +345,7 @@ func (pgi *PodGroupInfo) addTaskIndex(ti *pod_info.PodInfo) {
 		pgi.hasRunningPod = ptr.To(true)
 	}
 
-	pgi.InvalidateTasksCache()
+	pgi.invalidateTasksCache()
 }
 
 func (pgi *PodGroupInfo) AddTaskInfo(ti *pod_info.PodInfo) {
@@ -395,12 +395,11 @@ func (pgi *PodGroupInfo) deleteTaskIndex(ti *pod_info.PodInfo) {
 			delete(pgi.PodStatusIndex, ti.Status)
 		}
 
-		pgi.InvalidateTasksCache()
+		pgi.invalidateTasksCache()
 	}
 }
 
-// InvalidateTasksCache drops the cached tasks to allocate, for when the task order changed without a task status change.
-func (pgi *PodGroupInfo) InvalidateTasksCache() {
+func (pgi *PodGroupInfo) invalidateTasksCache() {
 	pgi.allPodsMap = nil
 	pgi.tasksToAllocateByMode = nil
 	pgi.tasksToAllocateInitResourceVectorByMode = nil
