@@ -60,6 +60,7 @@ func TestSessionClearDropsRetainedReferences(t *testing.T) {
 		Config:               &conf.SchedulerConfiguration{},
 		plugins:              map[string]Plugin{"plugin": nil},
 		eventHandlers:        []*EventHandler{{}},
+		QueueChanges:         &QueueResourceChanges{changes: []common_info.QueueID{"queue"}},
 		TaskOrderFns:         []common_info.CompareFn{nil},
 		PrePredicateFns:      []api.PrePredicateFn{nil},
 		BindRequestMutateFns: []api.BindRequestMutateFn{nil},
@@ -72,6 +73,7 @@ func TestSessionClearDropsRetainedReferences(t *testing.T) {
 	assert.Nil(t, ssn.Config)
 	assert.Nil(t, ssn.plugins)
 	assert.Nil(t, ssn.eventHandlers)
+	assert.Nil(t, ssn.QueueChanges)
 	assert.Nil(t, ssn.TaskOrderFns)
 	assert.Nil(t, ssn.PrePredicateFns)
 	assert.Nil(t, ssn.BindRequestMutateFns)

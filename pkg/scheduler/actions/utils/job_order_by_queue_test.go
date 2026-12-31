@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -30,6 +31,9 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/priority"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/scheduler_util"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 	"k8s.io/client-go/kubernetes/fake"
 )
@@ -672,7 +676,7 @@ func newHierarchyTestJob(name string, priority int32, queue common_info.QueueID)
 func newPrioritySession(t *testing.T) *framework.Session {
 	cacheMock := newCacheMock(t)
 
-	return &framework.Session{
+	ssn := &framework.Session{
 		Cache:       cacheMock,
 		ClusterInfo: &api.ClusterInfo{},
 		JobOrderFns: []common_info.CompareFn{
@@ -692,6 +696,8 @@ func newPrioritySession(t *testing.T) *framework.Session {
 			QueueDepthPerAction: map[string]int{},
 		},
 	}
+	ssn.QueueChanges = framework.NewQueueResourceChanges(ssn)
+	return ssn
 }
 
 func newCacheMock(t *testing.T) *cache.MockCache {
@@ -858,4 +864,124 @@ func TestInitializeWithJobs_PreemptionDelayFilter(t *testing.T) {
 	jobsOrder.InitializeWithJobs(jobs)
 	popped := []string{jobsOrder.PopNextJob().Name, jobsOrder.PopNextJob().Name}
 	assert.ElementsMatch(t, []string{"delayed", "regular"}, popped)
+}
+
+func TestPushJobPromotesNonTopQueue(t *testing.T) {
+	ssn := newPrioritySession(t)
+	ssn.AddQueueOrderFn(func(_, _ *queue_info.QueueInfo, l, r *podgroup_info.PodGroupInfo,
+		_, _ []*podgroup_info.PodGroupInfo, _ *int64) int {
+		return int(r.Priority - l.Priority)
+	})
+	ssn.ClusterInfo.Queues = map[common_info.QueueID]*queue_info.QueueInfo{
+		"a": {UID: "a"}, "b": {UID: "b"},
+	}
+	order := NewJobsOrderByQueues(ssn, JobsOrderInitOptions{MaxJobsQueueDepth: scheduler_util.QueueCapacityInfinite})
+	order.PushJob(newHierarchyTestJob("a100", 100, "a"))
+	order.PushJob(newHierarchyTestJob("b50", 50, "b"))
+	// Settle the initial order before changing only the non-top queue.
+	assert.Equal(t, common_info.QueueID("a"), order.traverseToLeaf(order.rootNodes).queue.UID)
+	order.PushJob(newHierarchyTestJob("b200", 200, "b"))
+	assert.Equal(t, "b200", order.PopNextJob().Name)
+}
+
+func TestQueueOrderAfterUsageChange(t *testing.T) {
+	for _, operation := range []string{"pop", "push then pop"} {
+		t.Run(operation, func(t *testing.T) {
+			ssn := newPrioritySession(t)
+			ssn.ClusterInfo.Queues = map[common_info.QueueID]*queue_info.QueueInfo{
+				"parent": {UID: "parent", ChildQueues: []common_info.QueueID{"a", "b"},
+					Resources: queue_info.QueueQuota{GPU: queue_info.ResourceQuota{Quota: 8}}},
+				"a": {UID: "a", ParentQueue: "parent", Priority: 100,
+					Resources: queue_info.QueueQuota{GPU: queue_info.ResourceQuota{Quota: 4}}},
+				"b": {UID: "b", ParentQueue: "parent",
+					Resources: queue_info.QueueQuota{GPU: queue_info.ResourceQuota{Quota: 4}}},
+				"c": {UID: "c", Resources: queue_info.QueueQuota{GPU: queue_info.ResourceQuota{Quota: 4}}},
+			}
+			for _, queue := range ssn.ClusterInfo.Queues {
+				queue.Resources.GPU.Limit = common_info.NoMaxAllowedResource
+				queue.Resources.CPU = queue_info.ResourceQuota{Quota: -1, Limit: -1, OverQuotaWeight: 1}
+				queue.Resources.Memory = queue.Resources.CPU
+			}
+			jobs := []*jobs_fake.TestJobBasic{
+				{Name: "a-first", QueueName: "a", Priority: 100,
+					RequiredGPUsPerTask: 1, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}},
+				{Name: "a-next", QueueName: "a", Priority: 99,
+					RequiredGPUsPerTask: 8, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}},
+				{Name: "b-next", QueueName: "b", Priority: 99,
+					RequiredGPUsPerTask: 1, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}},
+				{Name: "c-next", QueueName: "c", Priority: 99,
+					RequiredGPUsPerTask: 3, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}},
+				{Name: "c-added", QueueName: "c", Priority: 100,
+					RequiredGPUsPerTask: 3, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}},
+			}
+			vectorMap := resource_info.NewResourceVectorMap()
+			ssn.ClusterInfo.ResourceVectorMap = vectorMap
+			jobInfos, tasksByNode, _ := jobs_fake.BuildJobsAndTasksMaps(jobs, vectorMap)
+			ssn.ClusterInfo.PodGroupInfos = jobInfos
+			ssn.ClusterInfo.Nodes = nodes_fake.BuildNodesInfoMap(
+				map[string]nodes_fake.TestNodeBasic{"node": {GPUs: 16}}, tasksByNode, nil, vectorMap)
+			proportion.New(nil).OnSessionOpen(ssn)
+			order := NewJobsOrderByQueues(ssn, JobsOrderInitOptions{
+				MaxJobsQueueDepth: scheduler_util.QueueCapacityInfinite,
+			})
+			// Keep insertion order stable so the regression does not depend on map iteration.
+			for _, name := range []string{"a-first", "a-next", "b-next", "c-next"} {
+				order.PushJob(ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("", name)])
+			}
+			first := order.PopNextJob()
+			require.NotNil(t, first)
+			require.Equal(t, "a-first", first.Name)
+
+			statement := ssn.Statement()
+			defer statement.Discard()
+			for _, task := range first.PodStatusIndex[pod_status.Pending] {
+				require.NoError(t, statement.Allocate(task, "node"))
+			}
+
+			b := ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("", "b-next")]
+			a := ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("", "a-next")]
+			c := ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("", "c-next")]
+			queues := ssn.ClusterInfo.Queues
+			// B fits both quotas; A's next job exceeds both A's and Parent's quotas.
+			require.True(t, ssn.QueueOrderFn(queues["b"], queues["a"], b, a, nil, nil))
+			require.True(t, ssn.QueueOrderFn(queues["parent"], queues["c"], b, c, nil, nil))
+			require.False(t, ssn.QueueOrderFn(queues["parent"], queues["c"], a, c, nil, nil))
+
+			if operation == "push then pop" {
+				order.PushJob(ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("", "c-added")])
+			}
+			next := order.PopNextJob()
+			require.NotNil(t, next)
+			require.Equal(t, "b-next", next.Name)
+
+			if operation != "pop" {
+				return
+			}
+
+			// Reading from one queue must not consume history needed by another.
+			other := NewJobsOrderByQueues(ssn, JobsOrderInitOptions{MaxJobsQueueDepth: scheduler_util.QueueCapacityInfinite})
+			for _, name := range []string{"a-next", "b-next", "c-next"} {
+				other.PushJob(ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("", name)])
+			}
+			cursor := ssn.QueueChanges.Len()
+			statement.Discard()
+			require.Equal(t, []common_info.QueueID{"a"}, ssn.QueueChanges.ChangesFrom(cursor))
+			require.Equal(t, c, order.PopNextJob())
+			require.Equal(t, b, other.PopNextJob())
+			require.Equal(t, []common_info.QueueID{"a"}, ssn.QueueChanges.ChangesFrom(cursor))
+
+			// Repeated changes to the same queue must remain visible after a reader advances.
+			cursor = ssn.QueueChanges.Len()
+			reallocated := ssn.Statement()
+			defer reallocated.Discard()
+			for _, task := range first.PodStatusIndex[pod_status.Pending] {
+				require.NoError(t, reallocated.Allocate(task, "node"))
+			}
+			require.Equal(t, []common_info.QueueID{"a"}, ssn.QueueChanges.ChangesFrom(cursor))
+			require.Equal(t, c, other.PopNextJob())
+			cursor = ssn.QueueChanges.Len()
+			reallocated.Discard()
+			require.Equal(t, []common_info.QueueID{"a"}, ssn.QueueChanges.ChangesFrom(cursor))
+		})
+	}
 }

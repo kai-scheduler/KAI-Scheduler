@@ -80,6 +80,7 @@ func CreateFakeSession(schedulerConfig *TestSessionConfig,
 			QueueLabelKey: constants.DefaultQueueLabel,
 		},
 	}
+	ssn.QueueChanges = framework.NewQueueResourceChanges(&ssn)
 	if err := ssn.InitNodeScoringPool(); err != nil {
 		panic(err)
 	}
