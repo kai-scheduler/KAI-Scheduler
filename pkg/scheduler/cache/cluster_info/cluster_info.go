@@ -67,6 +67,7 @@ type ClusterInfo struct {
 	fairnessLevelType         FairnessLevelType
 	collectUsageData          bool
 	stuckInReleasingThreshold time.Duration
+	replayTime                *time.Time
 }
 
 type FairnessLevelType string
@@ -90,6 +91,7 @@ func New(
 	fullHierarchyFairness bool,
 	podGroupSync status_updater.PodGroupsSync,
 	stuckInReleasingThreshold time.Duration,
+	replayTime *time.Time,
 ) (*ClusterInfo, error) {
 	indexers := cache.Indexers{
 		podByPodGroupIndexerName: podByPodGroupIndexer,
@@ -118,11 +120,13 @@ func New(
 		podGroupSync:              podGroupSync,
 		collectUsageData:          usageLister != nil,
 		stuckInReleasingThreshold: stuckInReleasingThreshold,
+		replayTime:                replayTime,
 	}, nil
 }
 
 func (c *ClusterInfo) Snapshot() (*api.ClusterInfo, error) {
 	snapshot := api.NewClusterInfo()
+	snapshot.ReplayTime = c.replayTime
 
 	// KnownPods is a map of pods in the cluster. Whenever we handle a pod (e.g, when snapshotting nodes/podgroups), we
 	// use this map to make sure that they refer to the same objects. See RUN-5317
@@ -529,6 +533,7 @@ func (c *ClusterInfo) getPodInfo(
 		})
 		podInfo = pod_info.NewTaskInfo(pod, vectorMap, pod_info.TaskInfoOptions{
 			StuckInReleasingThreshold: c.stuckInReleasingThreshold,
+			ReplayTime:                c.replayTime,
 		})
 		existingPods[common_info.PodID(pod.UID)] = podInfo
 	}
@@ -561,6 +566,7 @@ func (c *ClusterInfo) getNodeToPodInfosMap(allPods []*v1.Pod, bindRequests bindr
 			BindRequest:               podBindRequest,
 			DraPodClaims:              draPodClaims,
 			StuckInReleasingThreshold: c.stuckInReleasingThreshold,
+			ReplayTime:                c.replayTime,
 		})
 
 		if pod_info.IsResourceReservationTask(podInfo.Pod) {

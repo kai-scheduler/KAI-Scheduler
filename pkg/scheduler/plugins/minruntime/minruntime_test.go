@@ -87,6 +87,7 @@ var _ = Describe("MinRuntime Plugin", func() {
 		// Initialize the plugin
 		plugin = &minruntimePlugin{
 			queues:                   queues,
+			now:                      time.Now,
 			defaultPreemptMinRuntime: defaultPreemptDuration,
 			defaultReclaimMinRuntime: defaultReclaimDuration,
 			reclaimResolveMethod:     resolveMethodLCA,
@@ -156,6 +157,19 @@ var _ = Describe("MinRuntime Plugin", func() {
 		Entry("uses scheduler default", (*metav1.Duration)(nil), (*metav1.Duration)(nil), common_info.QueueID("leaf"), false),
 		Entry("missing queue uses scheduler default", (*metav1.Duration)(nil), (*metav1.Duration)(nil), common_info.QueueID("missing"), false),
 	)
+
+	It("measures the runtime at the replay time", func() {
+		// By the local clock, the victim started two hours ago and is not protected anymore.
+		replayTime := time.Now().Add(-2 * time.Hour)
+		plugin.OnSessionOpen(&framework.Session{ClusterInfo: &api.ClusterInfo{ReplayTime: &replayTime, Queues: queues}})
+		pendingJob := createPodGroup("pending-job", "dev-team1", nil, 1, 1)
+		start := replayTime.Add(-time.Second)
+		victim := createPodGroup("victim-job", "prod-team2", &start, 1, 1)
+
+		Expect(plugin.preemptFilterFn(pendingJob, victim)).To(BeFalse())
+		Expect(plugin.reclaimFilterFn(pendingJob, victim)).To(BeFalse())
+		Expect(plugin.consolidationFilterFn(pendingJob, victim)).To(BeFalse())
+	})
 
 	Describe("preemptFilterFn", func() {
 		Context("when victim is protected by min-runtime", func() {

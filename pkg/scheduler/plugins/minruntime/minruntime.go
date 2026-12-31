@@ -31,6 +31,7 @@ type minruntimePlugin struct {
 	defaultConsolidationMinRuntime *metav1.Duration
 	reclaimResolveMethod           string
 	queues                         map[common_info.QueueID]*queue_info.QueueInfo
+	now                            func() time.Time
 
 	resolver *resolver
 }
@@ -81,6 +82,7 @@ func (mr *minruntimePlugin) OnSessionOpen(ssn *framework.Session) {
 	ssn.AddReclaimScenarioValidatorFn(mr.reclaimScenarioValidatorFn)
 	ssn.AddPreemptScenarioValidatorFn(mr.preemptScenarioValidatorFn)
 	mr.queues = ssn.ClusterInfo.Queues
+	mr.now = ssn.ClusterInfo.Now
 	mr.resolver = NewResolver(mr.queues, mr.defaultPreemptMinRuntime, mr.defaultReclaimMinRuntime, mr.defaultConsolidationMinRuntime)
 }
 
@@ -113,7 +115,7 @@ func (mr *minruntimePlugin) consolidationFilterFn(pendingJob *podgroup_info.PodG
 	if err != nil {
 		log.InfraLogger.Errorf("Failed to get consolidation min runtime for victim %v: %v", victim.NamespacedName, err)
 	}
-	return !time.Now().Before(victim.LastStartTimestamp.Add(minRuntime.Duration))
+	return !mr.now().Before(victim.LastStartTimestamp.Add(minRuntime.Duration))
 }
 
 func (mr *minruntimePlugin) reclaimScenarioValidatorFn(scenario api.ScenarioInfo) bool {
@@ -166,7 +168,7 @@ func (mr *minruntimePlugin) isReclaimMinRuntimeProtected(pendingJob *podgroup_in
 	// the victim is protected from reclaim
 	if victim.LastStartTimestamp != nil && !victim.LastStartTimestamp.IsZero() {
 		protectedUntil := victim.LastStartTimestamp.Add(minRuntime.Duration)
-		return time.Now().Before(protectedUntil)
+		return mr.now().Before(protectedUntil)
 	}
 	return false
 }
@@ -184,7 +186,7 @@ func (mr *minruntimePlugin) isPreemptMinRuntimeProtected(_ *podgroup_info.PodGro
 	// the victim is protected from preemption
 	if victim.LastStartTimestamp != nil && !victim.LastStartTimestamp.IsZero() {
 		protectedUntil := victim.LastStartTimestamp.Add(minRuntime.Duration)
-		return time.Now().Before(protectedUntil)
+		return mr.now().Before(protectedUntil)
 	}
 
 	return false

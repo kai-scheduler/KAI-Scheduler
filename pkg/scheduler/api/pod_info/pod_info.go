@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	clientcache "k8s.io/client-go/tools/cache"
 	resourcehelpers "k8s.io/component-helpers/resource"
+	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -131,6 +132,7 @@ type TaskInfoOptions struct {
 	BindRequest               *bindrequest_info.BindRequestInfo
 	DraPodClaims              []*resourceapi.ResourceClaim
 	StuckInReleasingThreshold time.Duration
+	ReplayTime                *time.Time // Set only by snapshot-tool, see api.ClusterInfo.
 }
 
 func (pi *PodInfo) GetAllStorageClaims() map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo {
@@ -212,7 +214,7 @@ func NewTaskInfo(pod *v1.Pod, vectorMap *resource_info.ResourceVectorMap, opts .
 		Namespace:                      pod.Namespace,
 		SubGroupName:                   pod.Labels[commonconstants.SubGroupLabelKey],
 		NodeName:                       nodeName,
-		Status:                         getTaskStatus(pod, options.BindRequest, options.StuckInReleasingThreshold),
+		Status:                         getTaskStatus(pod, options.BindRequest, options.StuckInReleasingThreshold, options.ReplayTime),
 		IsVirtualStatus:                false,
 		IsLegacyMIGtask:                false,
 		Pod:                            pod,
@@ -478,11 +480,14 @@ func getPodResourceRequest(pod *v1.Pod) *resource_info.ResourceRequirements {
 	return result
 }
 
-func getTaskStatus(pod *v1.Pod, bindRequest *bindrequest_info.BindRequestInfo, stuckInReleasingThreshold time.Duration) pod_status.PodStatus {
+func getTaskStatus(
+	pod *v1.Pod, bindRequest *bindrequest_info.BindRequestInfo, stuckInReleasingThreshold time.Duration, replayTime *time.Time,
+) pod_status.PodStatus {
 	switch pod.Status.Phase {
 	case v1.PodRunning:
 		if pod.DeletionTimestamp != nil {
-			if time.Since(pod.DeletionTimestamp.Time) > stuckInReleasingThreshold {
+			now := ptr.Deref(replayTime, time.Now())
+			if now.Sub(pod.DeletionTimestamp.Time) > stuckInReleasingThreshold {
 				return pod_status.StuckInReleasing
 			}
 			return pod_status.Releasing
@@ -622,5 +627,8 @@ func (o *TaskInfoOptions) ApplyToList(inputOptions TaskInfoOptions) {
 	}
 	if inputOptions.StuckInReleasingThreshold > 0 {
 		o.StuckInReleasingThreshold = inputOptions.StuckInReleasingThreshold
+	}
+	if inputOptions.ReplayTime != nil {
+		o.ReplayTime = inputOptions.ReplayTime
 	}
 }

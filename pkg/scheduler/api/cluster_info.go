@@ -21,8 +21,10 @@ package api
 
 import (
 	"fmt"
+	"time"
 
 	v1 "k8s.io/api/core/v1"
+	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -69,6 +71,9 @@ type ClusterInfo struct {
 	// DeviceClassByResource resolves an extended resource name to the DeviceClass that backs it.
 	// Built each scheduling session from the DeviceClasses snapshot.
 	DeviceClassByResource *extendedresourcecache.ExtendedResourceCache
+
+	// ReplayTime is set only by snapshot-tool, to the time the replayed cluster was captured. It is nil in the scheduler.
+	ReplayTime *time.Time
 }
 
 func NewClusterInfo() *ClusterInfo {
@@ -85,6 +90,12 @@ func NewClusterInfo() *ClusterInfo {
 		ConfigMaps:         make(map[common_info.ConfigMapID]*configmap_info.ConfigMapInfo),
 		Topologies:         []*kaiv1alpha1.Topology{},
 	}
+}
+
+// Now returns the current time, or ReplayTime if it is set. Scheduling decisions use it instead of time.Now, both to
+// compare timestamps and to record them, so that a replay does not depend on the local clock.
+func (ci *ClusterInfo) Now() time.Time {
+	return ptr.Deref(ci.ReplayTime, time.Now())
 }
 
 func (ci ClusterInfo) String() string {

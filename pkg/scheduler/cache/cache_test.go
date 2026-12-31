@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -321,6 +322,17 @@ var _ = Describe("Cache", func() {
 				Expect(storedPod.Spec.RuntimeClassName).NotTo(BeNil())
 				Expect(*storedPod.Spec.RuntimeClassName).To(Equal("nvidia"))
 			})
+		})
+	})
+	Describe("Snapshot", func() {
+		It("does not stop the clock of a live session", func() {
+			cache, stopCh := setupCacheWithObjects(false, nil)
+			defer close(stopCh)
+			snapshot, err := cache.Snapshot()
+			Expect(err).NotTo(HaveOccurred())
+
+			start := time.Now()
+			Expect(snapshot.Now()).To(BeTemporally(">=", start))
 		})
 	})
 	Describe("Bind", func() {
