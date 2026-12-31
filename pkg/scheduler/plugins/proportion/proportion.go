@@ -462,13 +462,13 @@ func (pp *proportionPlugin) updateQueuesCurrentResourceUsage(ssn *framework.Sess
 				job.Namespace, job.Name)
 		})
 
-		// Use the resources charged here as the baseline for later core changes.
+		// Semi-preemptible jobs count only their core (minimal satisfying) tasks as not-preemptible.
+		// The baseline must come from coreResourceQuantities, the same source semiPreemptibleCoreDelta
+		// recomputes from, or the first delta would credit the difference between the two task sets.
 		var semiCoreTasks map[common_info.PodID]*pod_info.PodInfo
-		var chargedCore rs.ResourceQuantities
 		if job.IsSemiPreemptibleJob() {
 			semiCoreTasks = podgroup_info.GetCoreTasks(job, pp.taskOrderFunc)
-			chargedCore = rs.EmptyResourceQuantities()
-			pp.lastSemiPreemptibleCore[job.UID] = chargedCore
+			pp.lastSemiPreemptibleCore[job.UID] = pp.coreResourceQuantities(job)
 		}
 
 		for status, tasks := range job.PodStatusIndex {
@@ -479,9 +479,6 @@ func (pp *proportionPlugin) updateQueuesCurrentResourceUsage(ssn *framework.Sess
 					if job.IsSemiPreemptibleJob() {
 						_, isCore := semiCoreTasks[t.UID]
 						isPreemptible = !isCore
-						if isCore {
-							chargedCore.Add(resources)
-						}
 					}
 					pp.updateQueuesResourceUsageForAllocatedJob(job.Queue, resources, isPreemptible)
 				}
