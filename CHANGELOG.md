@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.22.1] - 2026-12-31
+
+### Fixed
+- Pods with equal non-integer task-priority labels now fall back to creation time and UID ordering [#3097](https://github.com/kai-scheduler/KAI-Scheduler/issues/3097) [ducnt3](https://github.com/ducnt3)
+
 ## [v0.22.0] - 2026-12-22
 
 ### Added
