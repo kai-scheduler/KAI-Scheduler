@@ -98,10 +98,25 @@ var _ = Describe("GpuPack scoring", func() {
 })
 
 var _ = Describe("GpuPack plugin", func() {
-	It("registers the GPU order function and logs a fractional score", func() {
-		// Verbosity 7 is what runs the estimate log inside gpuOrderFn.
-		Expect(log.InitLoggers(7, true)).To(Succeed())
+	var (
+		previousInfraLogger  log.SchedulerLogger
+		previousStatusLogger log.SchedulerLogger
+	)
 
+	BeforeEach(func() {
+		// Level 7 enables the estimate log. The loggers are process-wide, so
+		// other specs need the previous ones restored afterwards.
+		previousInfraLogger = log.InfraLogger
+		previousStatusLogger = log.StatusUpdaterLogger
+		Expect(log.InitLoggers(7, true)).To(Succeed())
+	})
+
+	AfterEach(func() {
+		log.InfraLogger = previousInfraLogger
+		log.StatusUpdaterLogger = previousStatusLogger
+	})
+
+	It("registers the GPU order function and logs a fractional score", func() {
 		plugin := New(framework.PluginArguments{})
 		Expect(plugin.Name()).To(Equal("gpupack"))
 
