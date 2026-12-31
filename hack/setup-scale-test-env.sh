@@ -32,8 +32,16 @@ kubectl apply -f "${SCALE_DIR}/binder.yaml"
 
 kubectl delete stage pod-complete --ignore-not-found
 
-# Disable consolidation and enable pyroscope
-kubectl patch schedulingshard default --type merge -p '{"spec":{"args": {"max-consolidation-preemptees": "0", "pyroscope-address": "http://pyroscope.monitoring.svc.cluster.local.:4040"}}}'
+# Allocation creates a BindRequest per pod. Match the binder's API limits
+# so a large batch does not stall at the scheduler's default 50 requests/s.
+kubectl patch schedulingshard default --type merge -p '{
+  "spec": {"args": {
+    "max-consolidation-preemptees": "0",
+    "pyroscope-address": "http://pyroscope.monitoring.svc.cluster.local.:4040",
+    "qps": "500",
+    "burst": "2000"
+  }}
+}'
 
 # Set binder concurrency
 kubectl patch config.kai.scheduler kai-config --type merge -p '{"spec":{"binder": {"maxConcurrentReconciles": 200}}}'

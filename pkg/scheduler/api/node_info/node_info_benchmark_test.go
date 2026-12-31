@@ -4,6 +4,7 @@
 package node_info_test
 
 import (
+	"strconv"
 	"testing"
 
 	"go.uber.org/mock/gomock"
@@ -43,11 +44,6 @@ func BenchmarkIsTaskAllocatable(b *testing.B) {
 			name:      "regular-gpu",
 			setupNode: createNodeWithGPU,
 			setupTask: createTaskWithGPU,
-		},
-		{
-			name:      "fractional-gpu",
-			setupNode: createNodeWithGPU,
-			setupTask: createTaskFractionalGPU,
 		},
 		{
 			name:      "mig-1g-10gb",
@@ -109,6 +105,48 @@ func BenchmarkIsTaskAllocatable(b *testing.B) {
 
 			node := scenario.setupNode(ctrl)
 			task := scenario.setupTask()
+
+			for b.Loop() {
+				node.IsTaskAllocatable(task)
+			}
+		})
+	}
+
+	b.Run("fractional-gpu", benchmarkFractionalGPUFit)
+}
+
+func benchmarkFractionalGPUFit(b *testing.B) {
+	for _, scenario := range []struct {
+		name    string
+		devices int64
+	}{
+		{name: "whole-suffices", devices: 3},
+		{name: "whole-and-shared", devices: 4},
+	} {
+		b.Run(scenario.name, func(b *testing.B) {
+			b.ReportAllocs()
+			ctrl := gomock.NewController(b)
+			defer ctrl.Finish()
+
+			k8sNode := common_info.BuildNode("node-shared-gpu", common_info.BuildResourceListWithGPUAndPods("8", "16G", "8", "110"))
+			k8sNode.Labels[node_info.GpuMemoryLabel] = "40000"
+			node := buildNodeInfoFromK8sNode(k8sNode, ctrl)
+
+			// Five GPUs have an existing shared group, leaving three whole GPUs free.
+			node.IdleVector.Set(resource_info.GPUIndex, 3)
+			for i := range 5 {
+				group := strconv.Itoa(i)
+				node.UsedSharedGPUsMemory[group] = 20000
+				node.AllocatedSharedGPUsMemory[group] = 20000
+			}
+
+			task := createTaskFractionalGPU(scenario.devices)
+			if !task.IsSharedGPURequest() || task.GpuRequirement.GetNumOfGpuDevices() != scenario.devices {
+				b.Fatalf("expected a fractional GPU request for %d devices", scenario.devices)
+			}
+			if !node.IsTaskAllocatable(task) {
+				b.Fatal("fractional GPU task must fit the benchmark node")
+			}
 
 			for b.Loop() {
 				node.IsTaskAllocatable(task)
@@ -243,14 +281,15 @@ func createTaskWithGPU() *pod_info.PodInfo {
 	return pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap())
 }
 
-func createTaskFractionalGPU() *pod_info.PodInfo {
+func createTaskFractionalGPU(devices int64) *pod_info.PodInfo {
 	pod := &v1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			UID:       types.UID("task-frac-gpu"),
 			Name:      "frac-gpu-task",
 			Namespace: "default",
 			Annotations: map[string]string{
-				commonconstants.GpuFraction: "0.25",
+				commonconstants.GpuFraction:            "0.25",
+				commonconstants.GpuFractionsNumDevices: strconv.FormatInt(devices, 10),
 			},
 		},
 		Spec: v1.PodSpec{

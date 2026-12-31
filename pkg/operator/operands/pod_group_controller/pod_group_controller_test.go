@@ -10,6 +10,8 @@ import (
 	"golang.org/x/exp/maps"
 	v1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -17,6 +19,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common/test_utils"
 	"github.com/kai-scheduler/api/constants"
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	"github.com/kai-scheduler/api/kai/v1/common"
 
 	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/utils/ptr"
@@ -125,6 +128,26 @@ var _ = Describe("PodGrouper", func() {
 				}
 			})
 
+			It("should name validating webhooks from WebhookConfigurationNamePrefix", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.Webhooks.WebhookConfigurationNamePrefix = ptr.To("custom-podgroup-validation-")
+
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				validatingWebhookConfigurations := test_utils.FindTypesInObjects[*v1.ValidatingWebhookConfiguration](objects)
+				Expect(validatingWebhookConfigurations).To(HaveLen(len(constants.PodGroupValidatedVersions())))
+
+				var names []string
+				for _, webhookConfig := range validatingWebhookConfigurations {
+					names = append(names, webhookConfig.Name)
+				}
+				var expected []string
+				for _, version := range constants.PodGroupValidatedVersions() {
+					expected = append(expected, "custom-podgroup-validation-"+version)
+				}
+				Expect(names).To(ConsistOf(expected))
+			})
+
 			It("should not return validating webhooks when flag is off", func(ctx context.Context) {
 				noValidationKAIConfig := kaiConfig.DeepCopy()
 				noValidationKAIConfig.Spec.PodGroupController.Webhooks.EnableValidation = ptr.To(false)
@@ -149,6 +172,7 @@ var _ = Describe("PodGrouper", func() {
 				maps.Copy(validatingWebhookConfiguration.Labels, map[string]string{
 					"foo": "bar",
 				})
+				validatingWebhookConfiguration.SetOwnerReferences([]metav1.OwnerReference{kaiConfigOwnerRef(kaiConfig)})
 				Expect(fakeKubeClient.Create(ctx, validatingWebhookConfiguration)).To(Succeed())
 
 				objects, err = pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
@@ -161,12 +185,142 @@ var _ = Describe("PodGrouper", func() {
 
 				Expect(validatingWebhookConfiguration.Labels).To(HaveKeyWithValue("foo", "bar"))
 			})
+
+			It("should adopt validating webhooks owned by a previous Config with the same name", func(ctx context.Context) {
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				validatingWebhookConfigurations := test_utils.FindTypesInObjects[*v1.ValidatingWebhookConfiguration](objects)
+				Expect(len(validatingWebhookConfigurations)).To(BeNumerically(">", 0))
+
+				validatingWebhookConfiguration := validatingWebhookConfigurations[0]
+				previousOwner := kaiConfigOwnerRef(kaiConfig)
+				previousOwner.UID = "deleted-config-uid"
+				validatingWebhookConfiguration.SetOwnerReferences([]metav1.OwnerReference{previousOwner})
+				Expect(fakeKubeClient.Create(ctx, validatingWebhookConfiguration)).To(Succeed())
+
+				_, err = pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+			})
+
+			It("should not overwrite validating webhooks owned by another application", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.Webhooks.WebhookConfigurationNamePrefix = ptr.To("foreign-podgroup-")
+				foreignName := "foreign-podgroup-" + constants.PodGroupValidatedVersions()[0]
+				Expect(fakeKubeClient.Create(ctx, &v1.ValidatingWebhookConfiguration{
+					ObjectMeta: metav1.ObjectMeta{
+						Name: foreignName,
+						OwnerReferences: []metav1.OwnerReference{{
+							APIVersion: "apps/v1",
+							Kind:       "Deployment",
+							Name:       "other-app",
+							UID:        "other-uid",
+							Controller: ptr.To(true),
+						}},
+					},
+				})).To(Succeed())
+
+				_, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(MatchError(ContainSubstring("already exists and is owned by Deployment/other-app")))
+			})
+		})
+
+		Context("PodDisruptionBudget", func() {
+			It("includes PDB when HA and enabled with matching deployment selector", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
+				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
+					Enabled:        ptr.To(true),
+					MaxUnavailable: ptr.To(int32(1)),
+				}
+
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+
+				pdbs := test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)
+				Expect(pdbs).To(HaveLen(1))
+				Expect(pdbs[0].Name).To(Equal(defaultResourceName))
+				Expect(pdbs[0].Namespace).To(Equal(constants.DefaultKAINamespace))
+				Expect(pdbs[0].Spec.MaxUnavailable).NotTo(BeNil())
+				Expect(pdbs[0].Spec.MaxUnavailable.IntVal).To(Equal(int32(1)))
+
+				deploymentT := test_utils.FindTypeInObjects[*appsv1.Deployment](objects)
+				Expect(deploymentT).NotTo(BeNil())
+				Expect(pdbs[0].Spec.Selector.MatchLabels).To(HaveKeyWithValue("app", (*deploymentT).Spec.Template.Labels["app"]))
+			})
+
+			It("drops the PDB from the desired state when scaled to one replica or disabled", func(ctx context.Context) {
+				existing := &policyv1.PodDisruptionBudget{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      defaultResourceName,
+						Namespace: constants.DefaultKAINamespace,
+					},
+				}
+				fakeKubeClient = fake.NewClientBuilder().WithObjects(existing).Build()
+				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
+					Enabled: ptr.To(true),
+				}
+
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)).To(HaveLen(1))
+
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(1))
+				objects, err = pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)).To(BeEmpty())
+
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
+				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget.Enabled = ptr.To(false)
+				objects, err = pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)).To(BeEmpty())
+			})
+
+			It("omits PDB when HA and the PDB config is left to defaults", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
+
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(*kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget.Enabled).To(BeFalse())
+				Expect(test_utils.FindTypesInObjects[*policyv1.PodDisruptionBudget](objects)).To(BeEmpty())
+			})
+
+			It("returns empty desired state when the podgroup controller is disabled", func(ctx context.Context) {
+				kaiConfig.Spec.PodGroupController.Service.Enabled = ptr.To(false)
+				kaiConfig.Spec.PodGroupController.Replicas = ptr.To(int32(2))
+				kaiConfig.Spec.PodGroupController.Service.PodDisruptionBudget = &common.PodDisruptionBudget{
+					Enabled: ptr.To(true),
+				}
+
+				objects, err := pg.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				Expect(objects).To(BeEmpty())
+			})
 		})
 	})
 })
 
+func kaiConfigOwnerRef(kaiConfig *kaiv1.Config) metav1.OwnerReference {
+	return metav1.OwnerReference{
+		APIVersion: kaiv1.GroupVersion.String(),
+		Kind:       "Config",
+		Name:       kaiConfig.Name,
+		UID:        kaiConfig.UID,
+		Controller: ptr.To(true),
+	}
+}
+
 func kaiConfigForPodGrouper() *kaiv1.Config {
-	kaiConfig := &kaiv1.Config{}
+	kaiConfig := &kaiv1.Config{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: kaiv1.GroupVersion.String(),
+			Kind:       "Config",
+		},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: constants.DefaultKAIConfigSingeltonInstanceName,
+			UID:  "kai-config-uid",
+		},
+	}
 	kaiConfig.Spec.SetDefaultsWhereNeeded()
 	kaiConfig.Spec.PodGroupController.Service.Enabled = ptr.To(true)
 

@@ -78,24 +78,30 @@ func TestCheckMaxPodsWithGpuGroupReservation(t *testing.T) {
 }
 
 func TestCountNewGpuGroups(t *testing.T) {
+	const existingGroup = "8f6a7b2e-1c3d-4e5f-9a0b-1c2d3e4f5a6b"
+	const newGroup = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"
 	tests := []struct {
 		name     string
 		groups   []string
 		expected int
 	}{
 		{name: "no groups", expected: 0},
-		{name: "only existing groups", groups: []string{"0", "1"}, expected: 0},
-		{name: "one new and one existing group", groups: []string{"0", "8f6a7b2e-1c3d-4e5f-9a0b-1c2d3e4f5a6b"}, expected: 1},
-		{
-			name:     "two new groups",
-			groups:   []string{"8f6a7b2e-1c3d-4e5f-9a0b-1c2d3e4f5a6b", "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"},
-			expected: 2,
-		},
+		{name: "existing UUID group", groups: []string{existingGroup}, expected: 0},
+		{name: "existing numeric group", groups: []string{"0"}, expected: 0},
+		{name: "one new and one existing group", groups: []string{existingGroup, newGroup}, expected: 1},
+		{name: "two new groups", groups: []string{newGroup, "2"}, expected: 2},
+		{name: "zero memory group is new", groups: []string{"zero-memory"}, expected: 1},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := countNewGpuGroups(tt.groups); got != tt.expected {
+			node := newGpuNode("node-a", 4, 10, resource_info.NewResourceVectorMap())
+			node.UsedSharedGPUsMemory = map[string]int64{
+				existingGroup: 50,
+				"0":           50,
+				"zero-memory": 0,
+			}
+			if got := countNewGpuGroups(tt.groups, node); got != tt.expected {
 				t.Fatalf("countNewGpuGroups(%v) = %d, want %d", tt.groups, got, tt.expected)
 			}
 		})
@@ -312,4 +318,55 @@ func errorString(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+func TestValidateSharedGPUGroupPodSlots(t *testing.T) {
+	const groupID = "b70ef580-1f51-420a-8453-bd229949eb22"
+	tests := []struct {
+		name          string
+		existing      bool
+		availablePods float64
+		releasing     bool
+		wantErr       bool
+	}{
+		{name: "reuse UUID group with last pod slot", existing: true, availablePods: 1},
+		{name: "reuse UUID group with releasing resources", existing: true, availablePods: 1, releasing: true},
+		{name: "new group needs reservation slot", availablePods: 1, wantErr: true},
+		{name: "new group with two slots", availablePods: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vectorMap := resource_info.NewResourceVectorMap()
+			node := newNode("node-a")
+			node.VectorMap = vectorMap
+			node.MemoryOfEveryGpuOnNode = 100
+			node.IdleVector = resource_info.NewResourceVector(vectorMap)
+			node.ReleasingVector = resource_info.NewResourceVector(vectorMap)
+			node.IdleVector.Set(resource_info.PodsIndex, tt.availablePods)
+			node.UsedSharedGPUsMemory = map[string]int64{}
+			node.AllocatedSharedGPUsMemory = map[string]int64{}
+			node.ReleasingSharedGPUsMemory = map[string]int64{}
+			if tt.existing {
+				node.UsedSharedGPUsMemory[groupID] = 50
+				node.AllocatedSharedGPUsMemory[groupID] = 50
+				if tt.releasing {
+					node.AllocatedSharedGPUsMemory[groupID] = 100
+					node.ReleasingSharedGPUsMemory[groupID] = 50
+				}
+			} else {
+				node.IdleVector.Set(resource_info.GPUIndex, 1)
+			}
+			task := &pod_info.PodInfo{
+				Name: "shared-pod", Namespace: "ns", Pod: &v1.Pod{},
+				ResourceRequestType: pod_info.RequestTypeFraction,
+				GpuRequirement:      *resource_info.NewGpuResourceRequirementWithGpus(0.25, 0),
+				ResReqVector:        resource_info.NewResourceVector(vectorMap),
+			}
+			task.ResReqVector.Set(resource_info.PodsIndex, 1)
+			err := Validate(task, node, &framework.Session{})
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Validate() = %v, want error: %v", err, tt.wantErr)
+			}
+		})
+	}
 }
