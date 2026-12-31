@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Reclaim validator charges a victim it keeps after relocation at its destination GPU fraction
+custom:
+  Author: "dundysm"
+  Issue: "2837"
