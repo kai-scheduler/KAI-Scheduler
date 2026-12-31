@@ -38,9 +38,20 @@ func (q *Queue) RequestableShare() float64 {
 	return math.Min(q.MaxAllowed, q.Request)
 }
 
+// sortedByID returns a copy of queues ordered by ID. Callers build the slice by ranging over a map, and the
+// floating point weight sums below round differently for different orders, which can move a whole unit between
+// queues. Sorting a copy keeps the result independent of the caller's order without reordering their slice.
+func sortedByID(queues []*Queue) []*Queue {
+	sorted := make([]*Queue, len(queues))
+	copy(sorted, queues)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
+	return sorted
+}
+
 // Divide divides total between queues and returns what is left. Queues keep their existing FairShare and receive
 // their share on top of it.
 func Divide(total, kValue float64, queues []*Queue) (remaining float64) {
+	queues = sortedByID(queues)
 	remaining = setDeservedResource(total, queues)
 	if remaining <= 0 {
 		return 0
@@ -70,7 +81,7 @@ type remainingRequestedResource struct {
 // DivideOverQuota divides total between queues by priority, highest first, and by weight within a priority, without
 // a deserved phase. Fractions left by rounding go one unit at a time, highest priority first.
 func DivideOverQuota(total, kValue float64, queues []*Queue) (remaining float64) {
-	byPriority, priorities := getQueuesByPriority(queues)
+	byPriority, priorities := getQueuesByPriority(sortedByID(queues))
 
 	remaining = total
 	for _, p := range priorities {

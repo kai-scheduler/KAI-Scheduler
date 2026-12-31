@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Fair share no longer depends on the order queues are passed to fairshare.Divide
+custom:
+  Author: "deepujain"
+  Issue: "3201"
