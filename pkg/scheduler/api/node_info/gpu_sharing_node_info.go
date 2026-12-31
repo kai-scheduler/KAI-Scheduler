@@ -123,6 +123,15 @@ func getAcceptedTaskResourceVectorWithoutSharedGPU(task *pod_info.PodInfo, vecto
 	return vec
 }
 
+// boundGpuMemory mirrors the per-device memory in MiB that the binder gives the task. Raw requests
+// can fit on one GPU even when their individually rounded shares overfill it.
+func (ni *NodeInfo) boundGpuMemory(task *pod_info.PodInfo) int64 {
+	if task.HasExactGpuMemory {
+		return ni.GetResourceGpuMemory(&task.GpuRequirement)
+	}
+	return int64(float64(ni.MemoryOfEveryGpuOnNode) * ni.getResourceGpuPortion(&task.GpuRequirement))
+}
+
 func (ni *NodeInfo) addSharedGPUTaskResources(task *pod_info.PodInfo) {
 	if !task.IsSharedGPUAllocation() {
 		return
@@ -153,13 +162,14 @@ func (ni *NodeInfo) addSharedGPUTaskResourcesPerPodGroup(task *pod_info.PodInfo,
 			ni.UsedSharedGPUsMemory[gpuGroup])
 	})
 
-	ni.UsedSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(&task.GpuRequirement)
+	boundMiB := ni.boundGpuMemory(task)
+	ni.UsedSharedGPUsMemory[gpuGroup] += boundMiB
 	singleGpu := resource_info.NewSingleGpuVector(ni.VectorMap)
 
 	switch task.Status {
 	case pod_status.Releasing:
-		ni.ReleasingSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(&task.GpuRequirement)
-		ni.AllocatedSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(&task.GpuRequirement)
+		ni.ReleasingSharedGPUsMemory[gpuGroup] += boundMiB
+		ni.AllocatedSharedGPUsMemory[gpuGroup] += boundMiB
 
 		if ni.UsedSharedGPUsMemory[gpuGroup] == ni.ReleasingSharedGPUsMemory[gpuGroup] {
 			// is this the last releasing task for this gpu
@@ -172,16 +182,15 @@ func (ni *NodeInfo) addSharedGPUTaskResourcesPerPodGroup(task *pod_info.PodInfo,
 			}
 		}
 	case pod_status.Pipelined:
-		ni.ReleasingSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(&task.GpuRequirement)
+		ni.ReleasingSharedGPUsMemory[gpuGroup] -= boundMiB
 
-		if ni.UsedSharedGPUsMemory[gpuGroup]-ni.GetResourceGpuMemory(&task.GpuRequirement) ==
-			ni.ReleasingSharedGPUsMemory[gpuGroup]+ni.GetResourceGpuMemory(&task.GpuRequirement) {
+		if ni.UsedSharedGPUsMemory[gpuGroup]-boundMiB == ni.ReleasingSharedGPUsMemory[gpuGroup]+boundMiB {
 			ni.ReleasingVector.Sub(singleGpu)
 		}
 	default:
-		ni.AllocatedSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(&task.GpuRequirement)
+		ni.AllocatedSharedGPUsMemory[gpuGroup] += boundMiB
 
-		if ni.UsedSharedGPUsMemory[gpuGroup] <= ni.GetResourceGpuMemory(&task.GpuRequirement) {
+		if ni.UsedSharedGPUsMemory[gpuGroup] <= boundMiB {
 			// no other fractional was allocated here yet
 			if int(ni.GetNumberOfGPUsInNode()) < int(ni.IdleVector.Get(resource_info.GPUIndex))+ni.getNumberOfUsedGPUs() {
 				ni.IdleVector.Sub(singleGpu)
@@ -236,13 +245,14 @@ func (ni *NodeInfo) removeSharedTaskResourcesPerPodGroup(task *pod_info.PodInfo,
 			ni.UsedSharedGPUsMemory[gpuGroup])
 	})
 
-	ni.UsedSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(&task.GpuRequirement)
+	boundMiB := ni.boundGpuMemory(task)
+	ni.UsedSharedGPUsMemory[gpuGroup] -= boundMiB
 	singleGpu := resource_info.NewSingleGpuVector(ni.VectorMap)
 
 	switch task.Status {
 	case pod_status.Releasing:
-		ni.ReleasingSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(&task.GpuRequirement)
-		ni.AllocatedSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(&task.GpuRequirement)
+		ni.ReleasingSharedGPUsMemory[gpuGroup] -= boundMiB
+		ni.AllocatedSharedGPUsMemory[gpuGroup] -= boundMiB
 		log.InfraLogger.V(6).Do(func() {
 			log.InfraLogger.Infof(
 				"Releasing gpuGroup: <%v> releasingSharedGPU: <%v> "+
@@ -262,7 +272,7 @@ func (ni *NodeInfo) removeSharedTaskResourcesPerPodGroup(task *pod_info.PodInfo,
 			}
 		}
 	case pod_status.Pipelined:
-		ni.ReleasingSharedGPUsMemory[gpuGroup] += ni.GetResourceGpuMemory(&task.GpuRequirement)
+		ni.ReleasingSharedGPUsMemory[gpuGroup] += boundMiB
 		log.InfraLogger.V(6).Do(func() {
 			log.InfraLogger.Infof(
 				"Pipelined gpuGroup: <%v> releasingSharedGPU: <%v> "+
@@ -271,7 +281,7 @@ func (ni *NodeInfo) removeSharedTaskResourcesPerPodGroup(task *pod_info.PodInfo,
 				ni.AllocatedSharedGPUsMemory[gpuGroup], ni.UsedSharedGPUsMemory[gpuGroup])
 		})
 
-		if ni.isPipelinedToReleasingGpu(task, gpuGroup) {
+		if ni.isPipelinedToReleasingGpu(gpuGroup, boundMiB) {
 			// no other fractional was pipelined here yet
 			ni.ReleasingVector.Add(singleGpu)
 		}
@@ -283,7 +293,7 @@ func (ni *NodeInfo) removeSharedTaskResourcesPerPodGroup(task *pod_info.PodInfo,
 				gpuGroup, ni.ReleasingSharedGPUsMemory[gpuGroup],
 				ni.AllocatedSharedGPUsMemory[gpuGroup], ni.UsedSharedGPUsMemory[gpuGroup])
 		})
-		ni.AllocatedSharedGPUsMemory[gpuGroup] -= ni.GetResourceGpuMemory(&task.GpuRequirement)
+		ni.AllocatedSharedGPUsMemory[gpuGroup] -= boundMiB
 
 		if ni.UsedSharedGPUsMemory[gpuGroup] <= 0 {
 			// no other fractional was allocated here yet
@@ -308,9 +318,9 @@ func (ni *NodeInfo) removeSharedTaskResourcesPerPodGroup(task *pod_info.PodInfo,
 	})
 }
 
-func (ni *NodeInfo) isPipelinedToReleasingGpu(task *pod_info.PodInfo, gpuGroup string) bool {
-	usedMemoryBeforeRemoval := ni.UsedSharedGPUsMemory[gpuGroup] + ni.GetResourceGpuMemory(&task.GpuRequirement)
-	releasingMemoryBeforeRemoval := ni.ReleasingSharedGPUsMemory[gpuGroup] - ni.GetResourceGpuMemory(&task.GpuRequirement)
+func (ni *NodeInfo) isPipelinedToReleasingGpu(gpuGroup string, boundMiB int64) bool {
+	usedMemoryBeforeRemoval := ni.UsedSharedGPUsMemory[gpuGroup] + boundMiB
+	releasingMemoryBeforeRemoval := ni.ReleasingSharedGPUsMemory[gpuGroup] - boundMiB
 	usedOriginally0 := ni.UsedSharedGPUsMemory[gpuGroup] == 0
 	releasingOriginally0 := ni.ReleasingSharedGPUsMemory[gpuGroup] == 0
 
@@ -451,24 +461,24 @@ func (ni *NodeInfo) fractionTaskGpusAllocatableDeviceCount(pod *pod_info.PodInfo
 
 func (ni *NodeInfo) IsTaskFitOnGpuGroup(task *pod_info.PodInfo, gpuGroup string) bool {
 	return ni.UsedSharedGPUsMemory[gpuGroup] != 0 &&
-		ni.enoughResourcesOnGpu(&task.GpuRequirement, gpuGroup) &&
+		ni.enoughResourcesOnGpu(task, gpuGroup) &&
 		!ni.isAllGpuReleased(gpuGroup) &&
 		ni.IsGpuGroupComputeSharingModeCompatible(gpuGroup, task)
 }
 
-func (ni *NodeInfo) EnoughIdleResourcesOnGpu(resources *resource_info.GpuResourceRequirement, gpuGroup string) bool {
+func (ni *NodeInfo) EnoughIdleResourcesOnGpu(task *pod_info.PodInfo, gpuGroup string) bool {
 	if _, foundOnAllocated := ni.AllocatedSharedGPUsMemory[gpuGroup]; !foundOnAllocated {
 		// If a gpu group is not found in allocated, it's an indication that this group is pipelined
 		return false
 	}
-	return ni.MemoryOfEveryGpuOnNode-ni.AllocatedSharedGPUsMemory[gpuGroup]-ni.GetResourceGpuMemory(resources) >= 0
+	return ni.MemoryOfEveryGpuOnNode-ni.AllocatedSharedGPUsMemory[gpuGroup]-ni.boundGpuMemory(task) >= 0
 }
 
-func (ni *NodeInfo) enoughResourcesOnGpu(resources *resource_info.GpuResourceRequirement, gpuGroup string) bool {
+func (ni *NodeInfo) enoughResourcesOnGpu(task *pod_info.PodInfo, gpuGroup string) bool {
 	return (ni.MemoryOfEveryGpuOnNode -
 		ni.AllocatedSharedGPUsMemory[gpuGroup] +
 		ni.ReleasingSharedGPUsMemory[gpuGroup] -
-		ni.GetResourceGpuMemory(resources)) >= 0
+		ni.boundGpuMemory(task)) >= 0
 }
 
 func (ni *NodeInfo) isAllGpuReleased(gpuGroup string) bool {

@@ -18,6 +18,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
+	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
 )
 
 func TestHandleMemoryGPUAllocation(t *testing.T) {
@@ -550,6 +551,291 @@ func getMemoryGPUTestsMetadata() []integration_tests_utils.TestTopologyMetadata 
 					"pending_job": {
 						GPUsAccepted: 0,
 						Status:       pod_status.Pending,
+					},
+				},
+				Mocks: &test_utils.TestMock{
+					CacheRequirements: &test_utils.CacheMocking{
+						NumberOfCacheBinds: 0,
+					},
+				},
+			},
+		},
+		{
+			// The binder gives these pods 74760 (52%) + 8626 (6%) + 61821 (43%) = 145207 MiB. Rounding up only
+			// the running pods or only the pending one would still let them share the device.
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name: "pending job requests gpu memory - does not fit on the shared gpu when requests are rounded up",
+				Jobs: []*jobs_fake.TestJobBasic{
+					{
+						Name:              "running_job-0",
+						RequiredGpuMemory: 73728,
+						Priority:          constants.PriorityTrainNumber,
+						QueueName:         "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{
+								State:     pod_status.Running,
+								GPUGroups: []string{"0"},
+								NodeName:  "node0",
+							},
+						},
+					},
+					{
+						Name:              "running_job-1",
+						RequiredGpuMemory: 8192,
+						Priority:          constants.PriorityTrainNumber,
+						QueueName:         "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{
+								State:     pod_status.Running,
+								GPUGroups: []string{"0"},
+								NodeName:  "node0",
+							},
+						},
+					},
+					{
+						Name:              "pending_job-0",
+						RequiredGpuMemory: 60385,
+						Priority:          constants.PriorityTrainNumber,
+						QueueName:         "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{
+								State: pod_status.Pending,
+							},
+						},
+					},
+				},
+				Nodes: map[string]nodes_fake.TestNodeBasic{
+					"node0": {
+						GPUs:      1,
+						GPUMemory: 143771,
+					},
+				},
+				Queues: []test_utils.TestQueueBasic{
+					{
+						Name:         "queue0",
+						DeservedGPUs: 2,
+					},
+				},
+				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+					"pending_job-0": {
+						Status: pod_status.Pending,
+					},
+				},
+				Mocks: &test_utils.TestMock{
+					CacheRequirements: &test_utils.CacheMocking{
+						NumberOfCacheBinds: 0,
+					},
+				},
+			},
+		},
+		{
+			// 2 MiB less is 42%, which brings the total to 143769 MiB.
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name: "pending job requests gpu memory - fits on the shared gpu when requests are rounded up",
+				Jobs: []*jobs_fake.TestJobBasic{
+					{
+						Name:              "running_job-0",
+						RequiredGpuMemory: 73728,
+						Priority:          constants.PriorityTrainNumber,
+						QueueName:         "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{
+								State:     pod_status.Running,
+								GPUGroups: []string{"0"},
+								NodeName:  "node0",
+							},
+						},
+					},
+					{
+						Name:              "running_job-1",
+						RequiredGpuMemory: 8192,
+						Priority:          constants.PriorityTrainNumber,
+						QueueName:         "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{
+								State:     pod_status.Running,
+								GPUGroups: []string{"0"},
+								NodeName:  "node0",
+							},
+						},
+					},
+					{
+						Name:              "pending_job-0",
+						RequiredGpuMemory: 60383,
+						Priority:          constants.PriorityTrainNumber,
+						QueueName:         "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{
+								State: pod_status.Pending,
+							},
+						},
+					},
+				},
+				Nodes: map[string]nodes_fake.TestNodeBasic{
+					"node0": {
+						GPUs:      1,
+						GPUMemory: 143771,
+					},
+				},
+				Queues: []test_utils.TestQueueBasic{
+					{
+						Name:         "queue0",
+						DeservedGPUs: 2,
+					},
+				},
+				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+					"running_job-0": {
+						NodeName:  "node0",
+						Status:    pod_status.Running,
+						GPUGroups: []string{"0"},
+					},
+					"pending_job-0": {
+						NodeName:     "node0",
+						GPUsAccepted: 0.42,
+						Status:       pod_status.Binding,
+						GPUGroups:    []string{"0"},
+					},
+				},
+				Mocks: &test_utils.TestMock{
+					CacheRequirements: &test_utils.CacheMocking{
+						NumberOfCacheBinds: 1,
+					},
+				},
+			},
+		},
+		{
+			// The binder keeps both requests, which add up to exactly one device.
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name:           "pending job requests gpu memory - fits on the shared gpu in NvFractions mode",
+				GpuSharingMode: ptr.To(kaiv1common.GpuSharingModeNvFractions),
+				Jobs: []*jobs_fake.TestJobBasic{
+					{
+						Name:              "running_job-0",
+						RequiredGpuMemory: 45000,
+						Priority:          constants.PriorityTrainNumber,
+						QueueName:         "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{
+								State:     pod_status.Running,
+								GPUGroups: []string{"0"},
+								NodeName:  "node0",
+							},
+						},
+					},
+					{
+						Name:                "running_job-1",
+						RequiredGPUsPerTask: 1,
+						Priority:            constants.PriorityTrainNumber,
+						QueueName:           "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{
+								State:    pod_status.Running,
+								NodeName: "node0",
+							},
+						},
+					},
+					{
+						Name:              "pending_job-0",
+						RequiredGpuMemory: 36920,
+						Priority:          constants.PriorityTrainNumber,
+						QueueName:         "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{
+								State: pod_status.Pending,
+							},
+						},
+					},
+				},
+				Nodes: map[string]nodes_fake.TestNodeBasic{
+					"node0": {
+						GPUs:      2,
+						GPUMemory: 81920,
+					},
+				},
+				Queues: []test_utils.TestQueueBasic{
+					{
+						Name:         "queue0",
+						DeservedGPUs: 3,
+					},
+				},
+				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+					"running_job-0": {
+						NodeName:  "node0",
+						Status:    pod_status.Running,
+						GPUGroups: []string{"0"},
+					},
+					"pending_job-0": {
+						NodeName:     "node0",
+						GPUsAccepted: 0.46,
+						Status:       pod_status.Binding,
+						GPUGroups:    []string{"0"},
+					},
+				},
+				Mocks: &test_utils.TestMock{
+					CacheRequirements: &test_utils.CacheMocking{
+						NumberOfCacheBinds: 1,
+					},
+				},
+			},
+		},
+		{
+			// HAMi-core limits the same pods to 45056 (55%) + 37683 (46%) = 82739 MiB.
+			TestTopologyBasic: test_utils.TestTopologyBasic{
+				Name:           "pending job requests gpu memory - does not fit on the shared gpu in HamiCore mode",
+				GpuSharingMode: ptr.To(kaiv1common.GpuSharingModeHamiCore),
+				Jobs: []*jobs_fake.TestJobBasic{
+					{
+						Name:              "running_job-0",
+						RequiredGpuMemory: 45000,
+						Priority:          constants.PriorityTrainNumber,
+						QueueName:         "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{
+								State:     pod_status.Running,
+								GPUGroups: []string{"0"},
+								NodeName:  "node0",
+							},
+						},
+					},
+					{
+						Name:                "running_job-1",
+						RequiredGPUsPerTask: 1,
+						Priority:            constants.PriorityTrainNumber,
+						QueueName:           "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{
+								State:    pod_status.Running,
+								NodeName: "node0",
+							},
+						},
+					},
+					{
+						Name:              "pending_job-0",
+						RequiredGpuMemory: 36920,
+						Priority:          constants.PriorityTrainNumber,
+						QueueName:         "queue0",
+						Tasks: []*tasks_fake.TestTaskBasic{
+							{
+								State: pod_status.Pending,
+							},
+						},
+					},
+				},
+				Nodes: map[string]nodes_fake.TestNodeBasic{
+					"node0": {
+						GPUs:      2,
+						GPUMemory: 81920,
+					},
+				},
+				Queues: []test_utils.TestQueueBasic{
+					{
+						Name:         "queue0",
+						DeservedGPUs: 3,
+					},
+				},
+				JobExpectedResults: map[string]test_utils.TestExpectedResultBasic{
+					"pending_job-0": {
+						Status: pod_status.Pending,
 					},
 				},
 				Mocks: &test_utils.TestMock{

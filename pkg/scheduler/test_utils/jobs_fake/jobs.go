@@ -59,6 +59,15 @@ type TestJobBasic struct {
 func BuildJobsAndTasksMaps(Jobs []*TestJobBasic, vectorMap *resource_info.ResourceVectorMap, draClaims ...runtime.Object) (
 	map[common_info.PodGroupID]*podgroup_info.PodGroupInfo, map[string]pod_info.PodsMap, map[string]map[string]bool,
 ) {
+	return BuildJobsAndTasksMapsWithOptions(Jobs, vectorMap, pod_info.TaskInfoOptions{}, draClaims...)
+}
+
+func BuildJobsAndTasksMapsWithOptions(
+	Jobs []*TestJobBasic, vectorMap *resource_info.ResourceVectorMap, taskOptions pod_info.TaskInfoOptions,
+	draClaims ...runtime.Object,
+) (
+	map[common_info.PodGroupID]*podgroup_info.PodGroupInfo, map[string]pod_info.PodsMap, map[string]map[string]bool,
+) {
 	jobsInfoMap := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{}
 	usedSharedGPUs := map[string]map[string]bool{}
 	tasksToNodeMap := map[string]pod_info.PodsMap{}
@@ -80,7 +89,7 @@ func BuildJobsAndTasksMaps(Jobs []*TestJobBasic, vectorMap *resource_info.Resour
 
 		jobAllocatedResource := resource_info.EmptyResource()
 		taskInfos := generateTasks(job, jobAllocatedResource, usedSharedGPUs, allocatedGPUs,
-			tasksToNodeMap, draClaimsMap, vectorMap)
+			tasksToNodeMap, draClaimsMap, vectorMap, taskOptions)
 
 		jobUID := common_info.NewPodGroupID(job.Namespace, jobName)
 		queueUID := common_info.QueueID(job.QueueName)
@@ -207,7 +216,7 @@ func generateTasks(
 	job *TestJobBasic, jobAllocatedResource *resource_info.Resource,
 	usedSharedGPUs map[string]map[string]bool, allocatedGPUs map[string]interface{},
 	tasksToNodeMap map[string]pod_info.PodsMap, draClaimsMap map[string]*resourceapi.ResourceClaim,
-	vectorMap *resource_info.ResourceVectorMap,
+	vectorMap *resource_info.ResourceVectorMap, taskOptions pod_info.TaskInfoOptions,
 ) []*pod_info.PodInfo {
 	taskInfos := []*pod_info.PodInfo{}
 	for taskIndex, task := range job.Tasks {
@@ -232,7 +241,7 @@ func generateTasks(
 			vectorMap.AddResourceList(container.Resources.Requests)
 		}
 
-		taskInfo := pod_info.NewTaskInfo(podOfTask, vectorMap, pod_info.TaskInfoOptions{DraPodClaims: draPodClaims})
+		taskInfo := pod_info.NewTaskInfo(podOfTask, vectorMap, taskOptions, pod_info.TaskInfoOptions{DraPodClaims: draPodClaims})
 		taskInfo.Status = task.State
 		taskInfo.SetGPUGroupIDs(gpuGroups)
 		taskInfo.SubGroupName = task.SubGroupName

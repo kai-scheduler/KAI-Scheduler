@@ -51,6 +51,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/utils"
 	kubeAiSchedulerinfo "github.com/kai-scheduler/api/client/informers/externalversions"
 	"github.com/kai-scheduler/api/constants"
+	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
 	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
 	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 	pg "github.com/kai-scheduler/api/utilities/podgroup"
@@ -67,6 +68,7 @@ type ClusterInfo struct {
 	fairnessLevelType         FairnessLevelType
 	collectUsageData          bool
 	stuckInReleasingThreshold time.Duration
+	gpuSharingMode            *kaiv1common.GpuSharingMode
 }
 
 type FairnessLevelType string
@@ -90,6 +92,7 @@ func New(
 	fullHierarchyFairness bool,
 	podGroupSync status_updater.PodGroupsSync,
 	stuckInReleasingThreshold time.Duration,
+	gpuSharingMode *kaiv1common.GpuSharingMode,
 ) (*ClusterInfo, error) {
 	indexers := cache.Indexers{
 		podByPodGroupIndexerName: podByPodGroupIndexer,
@@ -118,6 +121,7 @@ func New(
 		podGroupSync:              podGroupSync,
 		collectUsageData:          usageLister != nil,
 		stuckInReleasingThreshold: stuckInReleasingThreshold,
+		gpuSharingMode:            gpuSharingMode,
 	}, nil
 }
 
@@ -529,6 +533,7 @@ func (c *ClusterInfo) getPodInfo(
 		})
 		podInfo = pod_info.NewTaskInfo(pod, vectorMap, pod_info.TaskInfoOptions{
 			StuckInReleasingThreshold: c.stuckInReleasingThreshold,
+			GpuSharingMode:            c.gpuSharingMode,
 		})
 		existingPods[common_info.PodID(pod.UID)] = podInfo
 	}
@@ -561,6 +566,7 @@ func (c *ClusterInfo) getNodeToPodInfosMap(allPods []*v1.Pod, bindRequests bindr
 			BindRequest:               podBindRequest,
 			DraPodClaims:              draPodClaims,
 			StuckInReleasingThreshold: c.stuckInReleasingThreshold,
+			GpuSharingMode:            c.gpuSharingMode,
 		})
 
 		if pod_info.IsResourceReservationTask(podInfo.Pod) {

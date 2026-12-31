@@ -91,6 +91,7 @@ func main() {
 		NumOfStatusRecordingWorkers: snapshot.SchedulerParams.NumOfStatusRecordingWorkers,
 		MaxStatusUpdateRetries:      snapshot.SchedulerParams.MaxStatusUpdateRetries,
 		StuckInReleasingThreshold:   snapshot.SchedulerParams.StuckInReleasingThreshold,
+		GpuSharingMode:              snapshot.SchedulerParams.GpuSharingMode,
 		DiscoveryClient:             kubeClient.Discovery(),
 	}
 

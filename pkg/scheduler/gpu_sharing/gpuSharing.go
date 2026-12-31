@@ -67,7 +67,7 @@ func GetNodePreferableGpuForSharing(fittingGPUsOnNode []string, node *node_info.
 		} else {
 			nodeGpusSharing.IsReleasing =
 				nodeGpusSharing.IsReleasing ||
-					!node.EnoughIdleResourcesOnGpu(&pod.GpuRequirement, gpuIdx) ||
+					!node.EnoughIdleResourcesOnGpu(pod, gpuIdx) ||
 					!node.IsTaskAllocatable(pod)
 			nodeGpusSharing.FractionalGpuGroups = append(
 				nodeGpusSharing.FractionalGpuGroups,

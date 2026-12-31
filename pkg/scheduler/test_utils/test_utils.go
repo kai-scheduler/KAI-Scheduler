@@ -22,6 +22,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
+	kaiv1common "github.com/kai-scheduler/api/kai/v1/common"
 	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions"
@@ -61,6 +62,7 @@ type TestTopologyBasic struct {
 	Topologies []*kaiv1alpha1.Topology
 
 	DeferredResizePreemption bool
+	GpuSharingMode           *kaiv1common.GpuSharingMode
 }
 
 type TestMock struct {
