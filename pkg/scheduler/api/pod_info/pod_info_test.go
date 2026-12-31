@@ -932,10 +932,10 @@ func TestResourceClaimInfoFromPodClaims_MissingNamedClaim(t *testing.T) {
 		}
 	}
 
-	_, err := resourceClaimInfoFromPodClaims(nil, newPod(nil), nil)
+	_, _, err := resourceClaimInfoFromPodClaims(nil, newPod(nil), nil)
 	assert.ErrorContains(t, err, "failed to get claim from draPodClaimsMap")
 
-	info, err := resourceClaimInfoFromPodClaims(nil, newPod(&metav1.Time{Time: time.Now()}), nil)
+	info, _, err := resourceClaimInfoFromPodClaims(nil, newPod(&metav1.Time{Time: time.Now()}), nil)
 	assert.NilError(t, err)
 	assert.Equal(t, 0, len(info))
 }
@@ -1043,6 +1043,99 @@ func TestGetTaskStatusStuckInReleasing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := getTaskStatus(tt.pod, nil, tt.threshold)
 			assert.Equal(t, tt.expected, got)
+		})
+	}
+}
+
+func TestNewTaskInfo_DRAGPUShares(t *testing.T) {
+	memoryShare := &resourceapi.CapacityRequirements{
+		Requests: map[resourceapi.QualifiedName]resource.Quantity{"memory": resource.MustParse("8Gi")},
+	}
+	allocation := &resourceapi.AllocationResult{
+		Devices: resourceapi.DeviceAllocationResult{
+			Results: []resourceapi.DeviceRequestAllocationResult{
+				{Request: "gpu", Driver: "gpu.nvidia.com", Pool: "node0", Device: "gpu-0", ShareID: ptr.To(types.UID("share"))},
+			},
+		},
+	}
+	tests := []struct {
+		name            string
+		request         resourceapi.ExactDeviceRequest
+		allocation      *resourceapi.AllocationResult
+		wantShares      map[string]int64
+		wantUnallocated int64
+	}{
+		{
+			name: "share of one GPU",
+			request: resourceapi.ExactDeviceRequest{
+				DeviceClassName: "gpu.nvidia.com", AllocationMode: resourceapi.DeviceAllocationModeExactCount, Count: 1,
+				Capacity: memoryShare,
+			},
+			wantShares:      map[string]int64{"gpu-claim": 1},
+			wantUnallocated: 1,
+		},
+		{
+			name: "shares of two GPUs",
+			request: resourceapi.ExactDeviceRequest{
+				DeviceClassName: "gpu.nvidia.com", AllocationMode: resourceapi.DeviceAllocationModeExactCount, Count: 2,
+				Capacity: memoryShare,
+			},
+			wantShares:      map[string]int64{"gpu-claim": 2},
+			wantUnallocated: 2,
+		},
+		{
+			name: "allocated share",
+			request: resourceapi.ExactDeviceRequest{
+				DeviceClassName: "gpu.nvidia.com", AllocationMode: resourceapi.DeviceAllocationModeExactCount, Count: 1,
+				Capacity: memoryShare,
+			},
+			allocation:      allocation,
+			wantShares:      map[string]int64{"gpu-claim": 1},
+			wantUnallocated: 0,
+		},
+		{
+			name: "whole GPU",
+			request: resourceapi.ExactDeviceRequest{
+				DeviceClassName: "gpu.nvidia.com", AllocationMode: resourceapi.DeviceAllocationModeExactCount, Count: 1,
+			},
+		},
+		{
+			name: "admin access",
+			request: resourceapi.ExactDeviceRequest{
+				DeviceClassName: "gpu.nvidia.com", AllocationMode: resourceapi.DeviceAllocationModeExactCount, Count: 1,
+				Capacity: memoryShare, AdminAccess: ptr.To(true),
+			},
+		},
+		{
+			name: "share of a non-GPU device",
+			request: resourceapi.ExactDeviceRequest{
+				DeviceClassName: "dra.cpu", AllocationMode: resourceapi.DeviceAllocationModeExactCount, Count: 1,
+				Capacity: memoryShare,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			claim := &resourceapi.ResourceClaim{
+				ObjectMeta: metav1.ObjectMeta{Name: "gpu-claim", Namespace: "ns1"},
+				Spec: resourceapi.ResourceClaimSpec{Devices: resourceapi.DeviceClaim{
+					Requests: []resourceapi.DeviceRequest{{Name: "gpu", Exactly: &tt.request}},
+				}},
+				Status: resourceapi.ResourceClaimStatus{Allocation: tt.allocation},
+			}
+			pod := &v1.Pod{
+				ObjectMeta: metav1.ObjectMeta{UID: types.UID("pod-uid"), Name: "p1", Namespace: "ns1"},
+				Spec: v1.PodSpec{
+					ResourceClaims: []v1.PodResourceClaim{{Name: "gpu-claim", ResourceClaimName: ptr.To("gpu-claim")}},
+				},
+				Status: v1.PodStatus{Phase: v1.PodPending},
+			}
+			pi := NewTaskInfo(pod, resource_info.NewResourceVectorMap(), TaskInfoOptions{
+				DraPodClaims: []*resourceapi.ResourceClaim{claim},
+			})
+			assert.DeepEqual(t, tt.wantShares, pi.draGPUShares)
+			assert.Equal(t, tt.wantUnallocated, pi.UnallocatedDRAGPUShares())
+			assert.DeepEqual(t, tt.wantShares, pi.Clone().draGPUShares)
 		})
 	}
 }

@@ -31,7 +31,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	clientcache "k8s.io/client-go/tools/cache"
 	resourcehelpers "k8s.io/component-helpers/resource"
+	"k8s.io/utils/ptr"
 
+	commonmath "github.com/kai-scheduler/KAI-scheduler/pkg/common/math"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
@@ -124,6 +126,9 @@ type PodInfo struct {
 	// with ownedStorageClaims
 	storageClaims map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo
 
+	// draGPUShares counts, by pod claim name, the GPU devices each claim requests a share of (DRA consumable capacity).
+	draGPUShares map[string]int64
+
 	Pod *v1.Pod
 }
 
@@ -200,7 +205,7 @@ func NewTaskInfo(pod *v1.Pod, vectorMap *resource_info.ResourceVectorMap, opts .
 		nodeName = options.BindRequest.BindRequest.Spec.SelectedNode
 	}
 
-	resourceClaimInfo, err := resourceClaimInfoFromPodClaims(options.DraPodClaims, pod, options.BindRequest)
+	resourceClaimInfo, draGPUShares, err := resourceClaimInfoFromPodClaims(options.DraPodClaims, pod, options.BindRequest)
 	if err != nil {
 		log.InfraLogger.Errorf("PodInfo ctor failure - failed to calculate resource claim info for pod %s/%s: %v", pod.Namespace, pod.Name, err)
 	}
@@ -228,6 +233,7 @@ func NewTaskInfo(pod *v1.Pod, vectorMap *resource_info.ResourceVectorMap, opts .
 		schedulingConstraintsSignature: "",
 		storageClaims:                  map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo{},
 		ownedStorageClaims:             map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo{},
+		draGPUShares:                   draGPUShares,
 	}
 
 	podInfo.updatePodAdditionalFields(options.BindRequest, options.DraPodClaims...)
@@ -235,8 +241,12 @@ func NewTaskInfo(pod *v1.Pod, vectorMap *resource_info.ResourceVectorMap, opts .
 	return podInfo
 }
 
-func resourceClaimInfoFromPodClaims(draPodClaims []*resourceapi.ResourceClaim, pod *v1.Pod, bindRequest *bindrequest_info.BindRequestInfo) (bindrequest_info.ResourceClaimInfo, error) {
+// resourceClaimInfoFromPodClaims returns the allocation of each of the pod's claims, and how many GPU devices
+// each claim requests a share of. Both are keyed by pod claim name.
+func resourceClaimInfoFromPodClaims(draPodClaims []*resourceapi.ResourceClaim, pod *v1.Pod, bindRequest *bindrequest_info.BindRequestInfo) (bindrequest_info.ResourceClaimInfo, map[string]int64, error) {
 	resourceClaimInfo := make(bindrequest_info.ResourceClaimInfo)
+	// Most pods request no shares, so the map is only allocated for those that do.
+	var gpuShares map[string]int64
 
 	bindingRequestClaimUpdates := make(map[string]*schedulingv1alpha2.ResourceClaimAllocation)
 	if bindRequest != nil {
@@ -255,7 +265,7 @@ func resourceClaimInfoFromPodClaims(draPodClaims []*resourceapi.ResourceClaim, p
 			if podClaim.ResourceClaimTemplateName != nil {
 				continue // The dra controller might not have created the claim yet - this is a valid state. The will fail on the dra plugin.
 			}
-			return resourceClaimInfo, fmt.Errorf("PodInfo ctor failure - failed to get resource claim name for pod %s/%s, claim %s: %v", pod.Namespace, pod.Name, podClaim.Name, err)
+			return resourceClaimInfo, gpuShares, fmt.Errorf("PodInfo ctor failure - failed to get resource claim name for pod %s/%s, claim %s: %v", pod.Namespace, pod.Name, podClaim.Name, err)
 		}
 		claim, found := draPodClaimsMap[types.NamespacedName{Namespace: pod.Namespace, Name: claimName}.String()]
 		if !found || claim == nil {
@@ -267,11 +277,17 @@ func resourceClaimInfoFromPodClaims(draPodClaims []*resourceapi.ResourceClaim, p
 				log.InfraLogger.Warningf("Claim %s of terminating pod %s/%s not found", podClaim.Name, pod.Namespace, pod.Name)
 				continue
 			}
-			return resourceClaimInfo, fmt.Errorf("PodInfo ctor failure - failed to get claim from draPodClaimsMap for pod %s/%s, claim %s", pod.Namespace, pod.Name, podClaim.Name)
+			return resourceClaimInfo, gpuShares, fmt.Errorf("PodInfo ctor failure - failed to get claim from draPodClaimsMap for pod %s/%s, claim %s", pod.Namespace, pod.Name, podClaim.Name)
 		}
 		resourceClaimInfo[podClaim.Name] = &schedulingv1alpha2.ResourceClaimAllocation{
 			Name:       podClaim.Name,
 			Allocation: claim.Status.Allocation,
+		}
+		if shares := countGPUShares(claim); shares > 0 {
+			if gpuShares == nil {
+				gpuShares = make(map[string]int64)
+			}
+			gpuShares[podClaim.Name] = shares
 		}
 
 		// If a binding claim already exists, assume this is the allocation that will happen for the pod
@@ -279,7 +295,40 @@ func resourceClaimInfoFromPodClaims(draPodClaims []*resourceapi.ResourceClaim, p
 			resourceClaimInfo[podClaim.Name].Allocation = claimUpdate.Allocation
 		}
 	}
-	return resourceClaimInfo, nil
+	return resourceClaimInfo, gpuShares, nil
+}
+
+// countGPUShares counts the GPU devices a claim requests a share of, by requesting part of a device's capacity
+// rather than all of it. It counts them as resources.ExtractDRAGPUResourcesFromClaims counts the claim's GPUs, so a
+// claim never has more shares than GPUs.
+func countGPUShares(claim *resourceapi.ResourceClaim) int64 {
+	count := int64(0)
+	for _, request := range claim.Spec.Devices.Requests {
+		exactly := request.Exactly
+		if exactly == nil || !resources.IsGPUDeviceClass(exactly.DeviceClassName) || ptr.Deref(exactly.AdminAccess, false) ||
+			exactly.Capacity == nil || len(exactly.Capacity.Requests) == 0 {
+			continue
+		}
+		switch exactly.AllocationMode {
+		case resourceapi.DeviceAllocationModeExactCount:
+			count = commonmath.SaturatingAdd(count, max(exactly.Count, 1))
+		case resourceapi.DeviceAllocationModeAll:
+			count = commonmath.SaturatingAdd(count, 1)
+		}
+	}
+	return count
+}
+
+// UnallocatedDRAGPUShares returns how many GPU devices the pod requests a share of through claims not yet allocated.
+// An allocated claim's devices are known, so node accounting books them like any other allocated device.
+func (pi *PodInfo) UnallocatedDRAGPUShares() int64 {
+	count := int64(0)
+	for name, shares := range pi.draGPUShares {
+		if claim := pi.ResourceClaimInfo[name]; claim == nil || claim.Allocation == nil {
+			count = commonmath.SaturatingAdd(count, shares)
+		}
+	}
+	return count
 }
 
 func (pi *PodInfo) SetVectorMap(vectorMap *resource_info.ResourceVectorMap) {
@@ -288,7 +337,7 @@ func (pi *PodInfo) SetVectorMap(vectorMap *resource_info.ResourceVectorMap) {
 	// AcceptedResourceVector stays as-is since it's set by setAcceptedResources
 }
 
-// Clone shares ResReqVector and GpuRequirement, which are only set while building the pod info.
+// Clone shares ResReqVector, GpuRequirement and draGPUShares, which are only set while building the pod info.
 func (pi *PodInfo) Clone() *PodInfo {
 	var acceptedResourceVectorClone resource_info.ResourceVector
 	if pi.AcceptedResourceVector != nil {
@@ -321,6 +370,7 @@ func (pi *PodInfo) Clone() *PodInfo {
 		HasDRAGPUClaim:         pi.HasDRAGPUClaim,
 		storageClaims:          pi.storageClaims,
 		ownedStorageClaims:     pi.ownedStorageClaims,
+		draGPUShares:           pi.draGPUShares,
 	}
 }
 

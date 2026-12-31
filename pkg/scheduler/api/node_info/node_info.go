@@ -854,8 +854,18 @@ func (ni *NodeInfo) lessEqualTaskToNodeResources(
 	if !ni.lessEqualVectorsExcludingGPU(task.ResReqVector, nodeResourcesVector) {
 		return false
 	}
-	return task.ResReqVector.Get(resource_info.GPUIndex) <=
-		nodeResourcesVector.Get(resource_info.GPUIndex)+ni.sharedDRAGpuDiscount(task)
+	// A share of a GPU may fit on a device that is already in use, and only the DRA allocator knows whether one has
+	// room. So shares need GPUs on the node, but not idle ones.
+	shares := float64(task.UnallocatedDRAGPUShares())
+	if shares > ni.AllocatableVector.Get(resource_info.GPUIndex) {
+		return false
+	}
+	wholeGPUs := task.ResReqVector.Get(resource_info.GPUIndex) - shares
+	if wholeGPUs <= 0 {
+		// A pod that needs only shares needs no idle GPUs.
+		return true
+	}
+	return wholeGPUs <= nodeResourcesVector.Get(resource_info.GPUIndex)+ni.sharedDRAGpuDiscount(task)
 }
 
 func isMigResource(rName v1.ResourceName) bool {
