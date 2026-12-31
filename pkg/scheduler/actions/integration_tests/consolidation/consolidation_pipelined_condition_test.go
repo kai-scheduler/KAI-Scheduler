@@ -62,7 +62,7 @@ func TestConsolidationMarksOnlyPendingPodsPipelined(t *testing.T) {
 	}
 
 	statusUpdater := status_updater.New(
-		fake.NewSimpleClientset(), kaifake.NewSimpleClientset(), record.NewFakeRecorder(100), 1, false, "")
+		fake.NewSimpleClientset(), kaifake.NewSimpleClientset(), record.NewFakeRecorder(100), 1, false, "", 5)
 	stopCh := make(chan struct{})
 	t.Cleanup(func() { close(stopCh) })
 	statusUpdater.Run(stopCh)
