@@ -82,8 +82,8 @@ This option is disabled by default.
 | [resourcetype](../plugins/resourcetype.md) | 1500 | Resource type matching |
 | podaffinity | 1400 | Pod affinity/anti-affinity |
 | elastic | 1300 | Elastic job support |
-| kubeflow | 1200 | Kubeflow job support |
-| ray | 1100 | Ray job support |
+| [kubeflow](../plugins/kubeflow.md) | 1200 | Kubeflow job support |
+| [ray](../plugins/ray.md) | 1100 | Ray job support |
 | subgrouporder | 1000 | Subgroup ordering |
 | taskorder | 900 | Task ordering |
 | nominatednode | 800 | Nominated node preference |
