@@ -138,6 +138,18 @@ func (s *Statement) commitEvict(reclaimee *pod_info.PodInfo, evictOp evictOperat
 			reclaimee.Namespace, reclaimee.Name, reclaimee.Job)
 	}
 
+	if evictOp.previousStatus == pod_status.Pipelined {
+		// The victim only held a placement and never ran, so there is no pod to delete.
+		// A saved placement is replaced instead if the statement moves the victim.
+		if !s.isPlacedInStatement(reclaimee) {
+			if err := s.ssn.DeletePipelineRequest(reclaimee.UID); err != nil {
+				return err
+			}
+		}
+		reclaimee.IsVirtualStatus = false
+		return nil
+	}
+
 	if err := s.ssn.Cache.Evict(reclaimee.Pod, reclaimeePodGroup, evictOp.evictionMetadata, evictOp.message); err != nil {
 		return err
 	}
@@ -424,9 +436,15 @@ func (s *Statement) commitAllocate(task *pod_info.PodInfo) error {
 	if err = s.ssn.BindPod(task); err != nil {
 		log.InfraLogger.Errorf("Failed to bind task <%v/%v>. Error: %v",
 			task.Namespace, task.Name, err)
+		return err
+	}
+	if deleteErr := s.ssn.DeletePipelineRequest(task.UID); deleteErr != nil {
+		// The next cycle deletes it, since the pod is not pending anymore.
+		log.InfraLogger.Errorf("Failed to delete the saved placement of bound task <%v/%v>: %v",
+			task.Namespace, task.Name, deleteErr)
 	}
 
-	return err
+	return nil
 }
 
 // unallocate the pod for task
@@ -467,8 +485,14 @@ func (s *Statement) unallocate(task *pod_info.PodInfo, previousNodeName string,
 	return nil
 }
 
-func (s *Statement) commitPipeline(task *pod_info.PodInfo, message string) {
+func (s *Statement) commitPipeline(task *pod_info.PodInfo, message string, save bool) {
+	if s.ssn.isPlacementSaved(task) {
+		return
+	}
 	s.ssn.Cache.TaskPipelined(task, message)
+	if save && s.isPendingPod(task) {
+		s.ssn.savePipelineRequest(task)
+	}
 }
 
 func (s *Statement) unpipeline(
@@ -602,6 +626,7 @@ func (s *Statement) Commit() error {
 	}()
 	defer s.clearOperations()
 
+	savePipelines := s.ssn.PersistentPipelinesEnabled() && s.makesRoomByEviction()
 	log.InfraLogger.V(4).Infof("Committing operations ...")
 	for i, op := range s.operations {
 		if !s.operationValid(i) {
@@ -620,13 +645,13 @@ func (s *Statement) Commit() error {
 				if err := s.rollbackFailedEviction(i, evictOp); err != nil {
 					return errors.Join(commitErr, err)
 				}
-			} else {
+			} else if evictOp.previousStatus != pod_status.Pipelined {
 				key := evictionEventKey{podGroup: taskInfo.Job, action: evictOp.evictionMetadata.Action}
 				committedEvictions[key] = s.ssn.ClusterInfo.PodGroupInfos[taskInfo.Job]
 			}
 		case pipeline:
 			log.InfraLogger.V(4).Infof("Pipelining task: %v/%v", taskInfo.Namespace, taskInfo.Name)
-			s.commitPipeline(taskInfo, op.(pipelineOperation).message)
+			s.commitPipeline(taskInfo, op.(pipelineOperation).message, savePipelines)
 		case allocate:
 			log.InfraLogger.V(4).Infof("Allocating task: %v/%v", taskInfo.Namespace, taskInfo.Name)
 			if err := s.commitAllocate(taskInfo); err != nil {

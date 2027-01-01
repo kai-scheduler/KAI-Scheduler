@@ -165,10 +165,15 @@ func (ssn *Session) Evict(pod *pod_info.PodInfo, message string, evictionMetadat
 		return fmt.Errorf("could not evict pod <%v/%v> without podGroup. podGroupId: <%v>",
 			pod.Namespace, pod.Name, pod.Job)
 	}
-	if err := ssn.Cache.Evict(pod.Pod, podGroup, evictionMetadata, message); err != nil {
+	previousStatus := pod.Status
+	// A pipelined pod only holds a placement and never ran, so there is no pod to delete.
+	if previousStatus == pod_status.Pipelined {
+		if err := ssn.DeletePipelineRequest(pod.UID); err != nil {
+			return err
+		}
+	} else if err := ssn.Cache.Evict(pod.Pod, podGroup, evictionMetadata, message); err != nil {
 		return err
 	}
-	previousStatus := pod.Status
 	if err := ssn.updatePodOnSession(pod, pod_status.Releasing); err != nil {
 		return err
 	}

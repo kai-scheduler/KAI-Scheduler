@@ -236,3 +236,5 @@ tool (
 // The Headlamp plugin is a Node.js project. Some npm packages ship .go files
 // (e.g. node_modules/flatted), which ./... would otherwise build, vet and lint.
 ignore ./headlamp-plugin
+
+replace github.com/kai-scheduler/api => ./.prototype/kai-api

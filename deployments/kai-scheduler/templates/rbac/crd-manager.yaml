@@ -16,6 +16,7 @@ rules:
     - configs.kai.scheduler
     - schedulingshards.kai.scheduler
     - bindrequests.scheduling.run.ai
+    - pipelinerequests.scheduling.run.ai
     - podgroups.scheduling.run.ai
     - queues.scheduling.run.ai
     - topologies.kai.scheduler

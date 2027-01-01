@@ -4,6 +4,7 @@
 package test_utils
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"time"
@@ -18,6 +19,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/dynamic-resource-allocation/deviceclass/extendedresourcecache"
+	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
 
 	_ "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions"
@@ -79,6 +82,15 @@ func CreateFakeSession(schedulerConfig *TestSessionConfig,
 		SchedulerParams: conf.SchedulerParams{
 			QueueLabelKey: constants.DefaultQueueLabel,
 		},
+	}
+	if len(testMetadata.ExtendedResources) > 0 {
+		ssn.ClusterInfo.DeviceClassByResource = extendedresourcecache.NewExtendedResourceCache(klog.Background())
+		for _, deviceClass := range getDeviceClasses(testMetadata) {
+			ssn.ClusterInfo.DeviceClassByResource.OnAdd(deviceClass, false)
+		}
+		for _, node := range nodesInfoMap {
+			node.DeviceClassByResource = ssn.ClusterInfo.DeviceClassByResource
+		}
 	}
 	if err := ssn.InitNodeScoringPool(); err != nil {
 		panic(err)
@@ -441,10 +453,20 @@ func getResourceClaims(testMetadata TestTopologyBasic) []*resourceapi.ResourceCl
 				},
 			},
 		}
+		if resourceClaim.Model != "" {
+			resourceClaimObject.Spec.Devices.Requests[0].Exactly.Selectors = []resourceapi.DeviceSelector{{
+				CEL: &resourceapi.CELDeviceSelector{
+					Expression: fmt.Sprintf(`device.attributes["nvidia.com/gpu"].model == %q`, resourceClaim.Model),
+				},
+			}}
+		}
 		if resourceClaim.ClaimStatus != nil {
 			resourceClaimObject.Status = *resourceClaim.ClaimStatus
 		}
 		resourceClaimObject.Finalizers = resourceClaim.Finalizers
+		if resourceClaim.ForExtendedResource {
+			resourceClaimObject.Annotations = map[string]string{resourceapi.ExtendedResourceClaimAnnotation: "true"}
+		}
 		if resourceClaim.OwnerPodName != "" {
 			resourceClaimObject.OwnerReferences = []metav1.OwnerReference{{
 				APIVersion: "v1",
@@ -502,6 +524,11 @@ func getResourceSlices(testMetadata TestTopologyBasic) []*resourceapi.ResourceSl
 					Value: resource.MustParse("1"),
 				},
 			}
+			if i < len(resourceSlice.Models) {
+				devices[i].Attributes = map[resourceapi.QualifiedName]resourceapi.DeviceAttribute{
+					"model": {StringValue: ptr.To(resourceSlice.Models[i])},
+				}
+			}
 		}
 		resourceSliceObject.Spec.Devices = devices
 
@@ -523,6 +550,11 @@ func getDeviceClasses(testMetadata TestTopologyBasic) []*resourceapi.DeviceClass
 				ResourceVersion: "0",
 			},
 			Spec: resourceapi.DeviceClassSpec{},
+		}
+		for resourceName, class := range testMetadata.ExtendedResources {
+			if class == deviceClass {
+				deviceClassObject.Spec.ExtendedResourceName = ptr.To(string(resourceName))
+			}
 		}
 		objects = append(objects, &deviceClassObject)
 	}

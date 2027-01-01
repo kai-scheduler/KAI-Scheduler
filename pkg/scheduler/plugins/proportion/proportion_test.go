@@ -4,7 +4,6 @@
 package proportion
 
 import (
-	"errors"
 	"fmt"
 	"reflect"
 	"testing"
@@ -70,7 +69,7 @@ func TestBuildReclaimerInfoDoesNotAllocate(t *testing.T) {
 	}
 }
 
-func TestPipelinedVictimAccountingRestoredWhenEvictionCommitFails(t *testing.T) {
+func TestPipelinedVictimAccountingRestoredWhenEvictionIsUndone(t *testing.T) {
 	vectorMap := resource_info.NewResourceVectorMap()
 	jobs, tasksToNodes, _ := jobs_fake.BuildJobsAndTasksMaps([]*jobs_fake.TestJobBasic{{
 		Name:                "victim",
@@ -85,9 +84,7 @@ func TestPipelinedVictimAccountingRestoredWhenEvictionCommitFails(t *testing.T) 
 	task := job.GetAllPodsMap()["victim-0"]
 
 	cacheMock := cache.NewMockCache(gomock.NewController(t))
-	evictionError := errors.New("eviction failed")
 	cacheMock.EXPECT().TaskPipelined(task, gomock.Any())
-	cacheMock.EXPECT().Evict(task.Pod, job, eviction_info.EvictionMetadata{}, "reclaim").Return(evictionError)
 
 	ssn := &framework.Session{ClusterInfo: &api.ClusterInfo{PodGroupInfos: jobs, Nodes: nodes}, Cache: cacheMock}
 	plugin := &proportionPlugin{queues: map[common_info.QueueID]*rs.QueueAttributes{
@@ -118,7 +115,7 @@ func TestPipelinedVictimAccountingRestoredWhenEvictionCommitFails(t *testing.T) 
 	require.Equal(t, pod_status.Releasing, task.Status)
 	checkUsage(rs.EmptyResourceQuantities(), nil)
 
-	require.ErrorIs(t, eviction.Commit(), evictionError)
+	eviction.Discard()
 	require.Equal(t, pod_status.Pipelined, task.Status)
 	require.Equal(t, "node0", task.NodeName)
 	require.Contains(t, job.PodStatusIndex[pod_status.Pipelined], task.UID)
