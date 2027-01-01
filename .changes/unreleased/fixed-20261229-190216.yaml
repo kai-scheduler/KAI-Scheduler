@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Delete terminal reservation pods and evict fractional pods in their GPU group
+custom:
+  Author: "deepujain"
+  Issue: "3180"

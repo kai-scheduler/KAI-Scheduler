@@ -521,6 +521,88 @@ var _ = Describe("ResourceReservationService", func() {
 				},
 				podsLeft: 2,
 			},
+			"failed reservation pod with running and pending jobs": {
+				podsInCluster: []runtime.Object{
+					&v1.Pod{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "example",
+							Namespace: resourceReservationNameSpace,
+							Labels:    groupLabels,
+						},
+						Spec: v1.PodSpec{
+							NodeName: nodeName,
+						},
+						Status: v1.PodStatus{
+							Phase: v1.PodFailed,
+						},
+					},
+					exampleRunningJob,
+					&v1.Pod{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "job-2-0-0",
+							Namespace: "my-ns",
+							Labels:    groupLabels,
+						},
+						Spec: v1.PodSpec{
+							NodeName: nodeName,
+						},
+						Status: v1.PodStatus{
+							Phase: v1.PodPending,
+						},
+					},
+				},
+				podsLeft: 1,
+			},
+			"succeeded reservation pod with running job": {
+				podsInCluster: []runtime.Object{
+					&v1.Pod{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "example",
+							Namespace: resourceReservationNameSpace,
+							Labels:    groupLabels,
+						},
+						Spec: v1.PodSpec{
+							NodeName: nodeName,
+						},
+						Status: v1.PodStatus{
+							Phase: v1.PodSucceeded,
+						},
+					},
+					exampleRunningJob,
+				},
+				podsLeft: 0,
+			},
+			"failed reservation pod with finished job": {
+				podsInCluster: []runtime.Object{
+					&v1.Pod{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "example",
+							Namespace: resourceReservationNameSpace,
+							Labels:    groupLabels,
+						},
+						Spec: v1.PodSpec{
+							NodeName: nodeName,
+						},
+						Status: v1.PodStatus{
+							Phase: v1.PodFailed,
+						},
+					},
+					&v1.Pod{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "job-1-0-0",
+							Namespace: "my-ns",
+							Labels:    groupLabels,
+						},
+						Spec: v1.PodSpec{
+							NodeName: nodeName,
+						},
+						Status: v1.PodStatus{
+							Phase: v1.PodFailed,
+						},
+					},
+				},
+				podsLeft: 1,
+			},
 			"running reservation pod with finished and failed jobs": {
 				podsInCluster: []runtime.Object{
 					exampleReservationPod,

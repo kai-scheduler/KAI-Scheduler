@@ -181,11 +181,19 @@ func (rsc *service) syncForGpuGroupWithLock(ctx context.Context, gpuGroup string
 func (rsc *service) syncForPods(ctx context.Context, pods []*v1.Pod, gpuGroupToSync string) error {
 	logger := log.FromContext(ctx)
 	reservationPods := map[string]*v1.Pod{}
+	var terminalReservationPod *v1.Pod
 	fractionPods := map[string][]*v1.Pod{}
 
 	for _, pod := range pods {
 		if pod.Namespace == rsc.namespace {
-			reservationPods[gpuGroupToSync] = pod
+			if slices.Contains(
+				[]v1.PodPhase{v1.PodFailed, v1.PodSucceeded},
+				pod.Status.Phase,
+			) {
+				terminalReservationPod = pod
+			} else {
+				reservationPods[gpuGroupToSync] = pod
+			}
 			continue
 		}
 
@@ -203,6 +211,14 @@ func (rsc *service) syncForPods(ctx context.Context, pods []*v1.Pod, gpuGroupToS
 			if err != nil {
 				return err
 			}
+		}
+	}
+
+	if terminalReservationPod != nil {
+		logger.Info("Reservation pod reached a terminal phase, deleting it",
+			"gpuGroup", gpuGroupToSync, "phase", terminalReservationPod.Status.Phase)
+		if err := rsc.deleteReservationPod(ctx, terminalReservationPod); err != nil {
+			return err
 		}
 	}
 
