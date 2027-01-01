@@ -29,6 +29,9 @@ type BaseScenario struct {
 
 	// Deprecated: Use preemptor instead
 	victimsJobsTaskGroups map[common_info.PodGroupID][]*podgroup_info.PodGroupInfo
+	// victimRepresentatives maps each victim task to the first of victimsJobsTaskGroups' representatives that
+	// holds it, so a lookup does not scan every representative of an elastic job added one task at a time.
+	victimRepresentatives map[common_info.PodID]*podgroup_info.PodGroupInfo
 
 	recordedVictimsRepresentatives []*podgroup_info.PodGroupInfo
 }
@@ -53,6 +56,7 @@ func newBaseScenario(
 		recordedVictimsJobs:   make([]*podgroup_info.PodGroupInfo, len(recordedVictimsJobs)),
 		recordedVictimsTasks:  nil,
 		victimsJobsTaskGroups: make(map[common_info.PodGroupID][]*podgroup_info.PodGroupInfo),
+		victimRepresentatives: make(map[common_info.PodID]*podgroup_info.PodGroupInfo),
 	}
 
 	for _, task := range pendingTasks {
@@ -146,6 +150,11 @@ func (s *BaseScenario) appendTasksAsVictimJob(
 	}
 
 	s.victimsJobsTaskGroups[job.UID] = append(s.victimsJobsTaskGroups[job.UID], job)
+	for podID := range job.GetAllPodsMap() {
+		if _, found := s.victimRepresentatives[podID]; !found {
+			s.victimRepresentatives[podID] = job
+		}
+	}
 
 	victim, found := s.victims[job.UID]
 	if !found {
@@ -171,15 +180,11 @@ func recordPipelinedVictimCharges(victim *api.VictimInfo, tasks []*pod_info.PodI
 }
 
 func (s *BaseScenario) GetVictimJobRepresentativeById(victimPodInfo *pod_info.PodInfo) *podgroup_info.PodGroupInfo {
-	jobsWithMatchingId := s.victimsJobsTaskGroups[victimPodInfo.Job]
-	for _, jobRepresentative := range jobsWithMatchingId {
-		for _, podFromRepresentative := range jobRepresentative.GetAllPodsMap() {
-			if victimPodInfo.UID == podFromRepresentative.UID {
-				return jobRepresentative
-			}
-		}
+	representative := s.victimRepresentatives[victimPodInfo.UID]
+	if representative == nil || representative.UID != victimPodInfo.Job {
+		return nil
 	}
-	return nil
+	return representative
 }
 
 func (s *BaseScenario) String() string {
