@@ -47,7 +47,7 @@ When the scheduler Deployment has more than one replica, resolve the leader from
 lease and port-forward directly to its pod:
 
 ```bash
-LEADER=$(kubectl get lease -n kai-scheduler kai-scheduler \
+LEADER=$(kubectl get lease -n kai-scheduler kai-scheduler-default \
            -o jsonpath='{.spec.holderIdentity}' | cut -d'_' -f1)
 
 kubectl port-forward -n kai-scheduler "pod/$LEADER" 8081:8081 &
@@ -55,9 +55,8 @@ sleep 2
 curl -sSf "localhost:8081/get-snapshot" -o snapshot.zip
 ```
 
-The lease is named after the scheduler (`kai-scheduler` by default). A shard that sets
-`partitionLabelValue` uses `<scheduler-name>-<partition-label-value>` instead — for example
-`kai-scheduler-dra`.
+The lease is named `<scheduler-name>-<shard-name>` — for example `kai-scheduler-default`
+for the default shard.
 
 ### Analyzing a Snapshot
 

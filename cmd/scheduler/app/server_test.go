@@ -65,3 +65,71 @@ func TestBuildSchedulerParamsDeferredResizePreemption(t *testing.T) {
 		})
 	}
 }
+
+func TestLeaderElectionResourceName(t *testing.T) {
+	tests := []struct {
+		name string
+		opt  *options.ServerOption
+		want string
+	}{
+		{
+			name: "shard name wins over empty partition",
+			opt: &options.ServerOption{
+				SchedulerName:      "kai-scheduler",
+				ShardName:          "default",
+				NodePoolLabelValue: "",
+			},
+			want: "kai-scheduler-default",
+		},
+		{
+			name: "second empty-partition shard stays unique",
+			opt: &options.ServerOption{
+				SchedulerName:      "kai-scheduler",
+				ShardName:          "catch-all",
+				NodePoolLabelValue: "",
+			},
+			want: "kai-scheduler-catch-all",
+		},
+		{
+			name: "shard name wins over partition label",
+			opt: &options.ServerOption{
+				SchedulerName:      "kai-scheduler",
+				ShardName:          "gpu-shard",
+				NodePoolLabelValue: "gpu-nodes",
+			},
+			want: "kai-scheduler-gpu-shard",
+		},
+		{
+			name: "standalone scheduler keeps partition-based name",
+			opt: &options.ServerOption{
+				SchedulerName:      "kai-scheduler",
+				NodePoolLabelValue: "dra",
+			},
+			want: "kai-scheduler-dra",
+		},
+		{
+			name: "standalone default scheduler keeps bare scheduler name",
+			opt: &options.ServerOption{
+				SchedulerName: "kai-scheduler",
+			},
+			want: "kai-scheduler",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, leaderElectionResourceName(tt.opt))
+		})
+	}
+
+	defaultShard := leaderElectionResourceName(&options.ServerOption{
+		SchedulerName: "kai-scheduler",
+		ShardName:     "default",
+	})
+	otherShard := leaderElectionResourceName(&options.ServerOption{
+		SchedulerName: "kai-scheduler",
+		ShardName:     "catch-all",
+	})
+	assert.NotEqual(t, defaultShard, otherShard,
+		"two shards with empty partitionLabelValue must not share a Lease")
+}
