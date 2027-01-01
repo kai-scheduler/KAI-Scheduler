@@ -73,9 +73,19 @@ spec:
             port: {{ $probePort }}
           initialDelaySeconds: 5
           periodSeconds: 10
-        {{- with .Values.global.securityContext }}
+        {{- if .Values.global.securityContext }}
         securityContext:
-          {{- toYaml . | nindent 10 }}
+          {{- toYaml .Values.global.securityContext | nindent 10 }}
+        {{- else if not (include "kai-scheduler.openshift" .) }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 10000
+          capabilities:
+            drop:
+            - ALL
+          seccompProfile:
+            type: RuntimeDefault
         {{- end }}
       {{- if .Values.global.imagePullSecrets }}
       imagePullSecrets:

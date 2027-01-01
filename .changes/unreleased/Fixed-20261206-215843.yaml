@@ -1,0 +1,6 @@
+kind: Fixed
+body: '  Default the operator container to the restricted Pod Security profile outside OpenShift when global.securityContext is unset'
+time: 2026-12-06T21:58:43Z
+custom:
+    Author: NginxL
+    Issue: "2821"
