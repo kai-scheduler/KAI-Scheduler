@@ -5,6 +5,7 @@ package prometheus
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -24,6 +25,9 @@ import (
 const (
 	queueNameLabel = "queue_name"
 )
+
+// errNoCapacityData means the capacity query returned no series, e.g. no node advertises the resource.
+var errNoCapacityData = errors.New("no data returned for cluster capacity metric")
 
 type getLatestUsageResetTime func(now time.Time) time.Time
 type usageWindowQueryFunction func(ctx context.Context, decayedAllocationMetric string) (model.Value, promv1.Warnings, error)
@@ -116,6 +120,9 @@ func (p *PrometheusClient) GetResourceUsage() (*queue_info.ClusterUsage, error) 
 	capacity := map[v1.ResourceName]float64{}
 	for _, resource := range []v1.ResourceName{commonconstants.NvidiaGpuResource, v1.ResourceCPU, v1.ResourceMemory} {
 		resourceCapacity, err := p.queryResourceCapacity(ctx, p.capacityMetricsMap[string(resource)], p.usageWindowQuery)
+		if errors.Is(err, errNoCapacityData) {
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("error querying %s and capacity: %v", resource, err)
 		}
@@ -168,7 +175,7 @@ func (p *PrometheusClient) queryResourceCapacity(ctx context.Context, capacityMe
 
 	capacityVector := capacityResult.(model.Vector)
 	if len(capacityVector) == 0 {
-		return 0, fmt.Errorf("no data returned for cluster capacity metric %s", decayedCapacityMetric)
+		return 0, fmt.Errorf("%w %s", errNoCapacityData, decayedCapacityMetric)
 	}
 
 	return float64(capacityVector[0].Value), nil
