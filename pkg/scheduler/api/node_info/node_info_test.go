@@ -817,7 +817,7 @@ func TestIsTaskAllocatable(t *testing.T) {
 			runAllocatableTest(
 				t, testData, testName,
 				func(ni *NodeInfo, task *pod_info.PodInfo) (bool, *common_info.TasksFitError) {
-					return ni.IsTaskAllocatable(task), ni.FittingError(task, false)
+					return ni.IsTaskAllocatable(task), ni.FittingError(task, false, true)
 				},
 			)
 		})

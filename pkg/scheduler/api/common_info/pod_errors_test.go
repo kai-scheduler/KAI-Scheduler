@@ -270,11 +270,15 @@ func TestNewFitErrorInsufficientResource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			usedVector := tt.args.usedResource.ToVector(vectorMap)
 			capacityVector := tt.args.capacityResource.ToVector(vectorMap)
-			if got := NewFitErrorInsufficientResource(tt.args.name, tt.args.namespace, tt.args.nodeName,
-				&tt.args.resourceRequested.GpuResourceRequirement, tt.args.resourceRequested.ToVector(vectorMap),
-				usedVector, capacityVector, vectorMap, tt.args.capacityGpuMemory,
-				tt.args.gangSchedulingJob, tt.args.suffix); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("NewFitErrorInsufficientResource() = %v, want %v", got, tt.want)
+			withoutDetails := *tt.want
+			withoutDetails.DetailedReasons = tt.want.Reasons
+			for detailed, want := range map[bool]*TasksFitError{true: tt.want, false: &withoutDetails} {
+				if got := NewFitErrorInsufficientResource(tt.args.name, tt.args.namespace, tt.args.nodeName,
+					&tt.args.resourceRequested.GpuResourceRequirement, tt.args.resourceRequested.ToVector(vectorMap),
+					usedVector, capacityVector, vectorMap, tt.args.capacityGpuMemory,
+					tt.args.gangSchedulingJob, tt.args.suffix, detailed); !reflect.DeepEqual(got, want) {
+					t.Errorf("NewFitErrorInsufficientResource(detailed=%v) = %v, want %v", detailed, got, want)
+				}
 			}
 		})
 	}
