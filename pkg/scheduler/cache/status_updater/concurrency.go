@@ -99,7 +99,11 @@ func (su *defaultStatusUpdater) updatePodGroup(
 	var statusErr, patchErr error
 	if updateData.updateStatus {
 		var updated *enginev2alpha2.PodGroup
-		updated, statusErr = su.updatePodGroupStatus(ctx, podGroup, updateData.statusPatch)
+		if su.podGroupStatusSSA {
+			updated, statusErr = su.applyPodGroupStatus(ctx, podGroup)
+		} else {
+			updated, statusErr = su.updatePodGroupStatus(ctx, podGroup, updateData.statusPatch)
+		}
 		if statusErr == nil {
 			updateData.writtenResourceVersions = append(updateData.writtenResourceVersions, updated.ResourceVersion)
 		}
