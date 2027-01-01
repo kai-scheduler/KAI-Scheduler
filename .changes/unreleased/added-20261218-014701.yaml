@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Headlamp plugin gains Queue list and detail pages showing the queue hierarchy, quotas, limits, over-quota weights and allocations
+custom:
+  Author: "chethanuk"
+  Issue: "2986"
