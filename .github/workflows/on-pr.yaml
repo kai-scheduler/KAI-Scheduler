@@ -412,6 +412,65 @@ jobs:
           echo "Pods did not terminate within 60 seconds. Uninstall incomplete."
           exit 1
 
+  e2e-dra:
+    name: Run DRA allocation tests
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check DRA feature gates on older Kubernetes versions
+        run: |
+          for version in v1.32.3 v1.33.4; do
+            echo "Checking DRA flags for $version"
+            config="$RUNNER_TEMP/kind-$version.yaml"
+            hack/generate-kind-config.sh --feature-config dra-enabled --k8s-version "$version" --output "$config"
+            apis="resource.k8s.io/v1beta1=true"
+            if [[ "$version" == v1.33.* ]]; then
+              apis+=",resource.k8s.io/v1beta2=true"
+            fi
+            # Kubelets before 1.34 reject DRAExtendedResource even when set to false.
+            APIS="$apis" yq -e '
+              .featureGates.DynamicResourceAllocation == true and
+              (.featureGates | has("DRAExtendedResource") | not) and
+              ((.nodes[0].kubeadmConfigPatches[0] | from_yaml).apiServer.extraArgs["runtime-config"] == strenv(APIS))
+            ' "$config"
+          done
+
+      # The extended resource tests need both DRA and device-plugin workers.
+      - uses: ./.github/actions/setup-e2e-cluster
+        with:
+          package_version: ${{ needs.build.outputs.package_version }}
+          k8s_version: v1.34.0
+          feature_config: dra-enabled
+
+      - name: Install KAI-scheduler
+        env:
+          PACKAGE_VERSION: ${{ needs.build.outputs.package_version }}
+        run: |
+          helm upgrade -i kai-scheduler "/mnt/images/kai-scheduler-$PACKAGE_VERSION.tgz" -n kai-scheduler --create-namespace \
+            --values ./hack/kai-scheduler-fake-npe-values.yaml \
+            --set global.gpuSharing=true --set global.registry=localhost:30100 --set prometheus.enabled=true --wait
+          kubectl create clusterrole pods-patcher --verb=patch --resource=pods
+          kubectl create rolebinding fake-status-updater --clusterrole=pods-patcher --serviceaccount=gpu-operator:status-updater -n kai-resource-reservation
+
+      - name: Run DRA allocation tests
+        run: |
+          go tool ginkgo --trace -vv --focus-file='(^|/)dra(_extended_resources)?_test\.go$' \
+            --output-dir=. --json-report=dra.json ./test/e2e/suites/allocate/resources
+          # A missing ResourceSlice can skip selected specs without failing Ginkgo.
+          jq -e '.[0] | .PreRunStats.SpecsThatWillRun as $selected |
+            $selected > 0 and ([.SpecReports[] | select(.LeafNodeType == "It" and .State == "passed")] | length) == $selected' dra.json
+
+      - name: Upload DRA report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: dra-e2e-report
+          path: dra.json
+          if-no-files-found: ignore
+
   e2e-mokka:
     name: E2E on Mokka
     needs: build
@@ -542,6 +601,7 @@ jobs:
       - prepare-e2e-buckets
       - e2e-tests
       - e2e-mokka
+      - e2e-dra
       - e2e-upgrade-tests
     if: always()
     runs-on: ubuntu-latest
@@ -555,6 +615,7 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
           CODE_REQUIRED: ${{ needs.check-build-and-test-required.outputs.code }}
           PREPARE_RESULT: ${{ needs.prepare-e2e-buckets.result }}
+          DRA_RESULT: ${{ needs.e2e-dra.result }}
           MOKKA_RESULT: ${{ needs.e2e-mokka.result }}
           MAIN_RESULT: ${{ needs.e2e-tests.result }}
           UPGRADE_RESULT: ${{ needs.e2e-upgrade-tests.result }}
@@ -576,6 +637,7 @@ jobs:
           results=(
             "Build:$BUILD_RESULT"
             "Prepare E2E Buckets:$PREPARE_RESULT"
+            "DRA allocation:$DRA_RESULT"
             "E2E on Mokka:$MOKKA_RESULT"
             "Main E2E Buckets:$MAIN_RESULT"
             "Upgrade E2E:$UPGRADE_RESULT"
@@ -616,7 +678,7 @@ jobs:
 
   cleanup-images-cache:
     name: Cleanup Images Cache
-    needs: [ e2e-tests, e2e-mokka, e2e-upgrade-tests, e2e-gitops-tests, check-build-and-test-required ]
+    needs: [ e2e-tests, e2e-mokka, e2e-dra, e2e-upgrade-tests, e2e-gitops-tests, check-build-and-test-required ]
     # No always(): a failed e2e job must keep the cache so "Re-run failed
     # jobs" can restore images; stale entries fall to GitHub cache eviction.
     if: success() && needs.check-build-and-test-required.outputs.code == 'true'
