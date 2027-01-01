@@ -37,6 +37,7 @@ func TestJobOrderPlugin_OnSessionOpen(t *testing.T) {
 	}
 	plugin := &JobOrderPlugin{}
 	plugin.OnSessionOpen(ssn)
+	plugin.AfterSessionOpen(ssn)
 
 	if plugin.ReflectJobOrder == nil {
 		t.Fatalf("ReflectJobOrder should be initialized")

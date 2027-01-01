@@ -55,11 +55,13 @@ func (p *backgroundPodsPlugin) Name() string {
 	return Name
 }
 
-// OnSessionOpen virtually evicts every background pod from the in-memory session.
-func (p *backgroundPodsPlugin) OnSessionOpen(ssn *framework.Session) {
+func (p *backgroundPodsPlugin) OnSessionOpen(_ *framework.Session) {
 	p.statement = nil
 	p.evictedByNode = nil
+}
 
+// AfterSessionOpen virtually evicts background pods once all deallocation handlers are registered.
+func (p *backgroundPodsPlugin) AfterSessionOpen(ssn *framework.Session) {
 	if p.selector == nil {
 		return
 	}
@@ -87,11 +89,14 @@ func (p *backgroundPodsPlugin) OnSessionOpen(ssn *framework.Session) {
 		countPods(evictedByNode), len(evictedByNode))
 }
 
-// OnSessionClose offers every virtually evicted background pod its place back. Pods that still fit are
-// unevicted, so they stay allocated. The rest remain in the statement, and are actually evicted when the statement
-//
-//	is committed.
-func (p *backgroundPodsPlugin) OnSessionClose(ssn *framework.Session) {
+func (p *backgroundPodsPlugin) OnSessionClose(_ *framework.Session) {
+	p.statement = nil
+	p.evictedByNode = nil
+}
+
+// BeforeSessionClose restores pods that still fit and commits the remaining evictions while all
+// predicates and allocation handlers still have their session state.
+func (p *backgroundPodsPlugin) BeforeSessionClose(ssn *framework.Session) {
 	statement := p.statement
 	evictedByNode := p.evictedByNode
 	p.statement = nil

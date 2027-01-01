@@ -39,7 +39,11 @@ func New(_ framework.PluginArguments) framework.Plugin {
 func (jp *JobOrderPlugin) OnSessionOpen(ssn *framework.Session) {
 	jp.session = ssn
 	log.InfraLogger.V(3).Info("Job Order registering get-jobs")
+}
 
+// AfterSessionOpen captures the action view after backgroundpods sets aside its pods. This depends
+// on backgroundpods appearing earlier in the configured plugin order.
+func (jp *JobOrderPlugin) AfterSessionOpen(ssn *framework.Session) {
 	jp.ReflectJobOrder = &ReflectJobOrder{
 		GlobalOrder: make([]JobOrder, 0),
 		QueueOrder:  make(map[common_info.QueueID][]JobOrder),
@@ -61,7 +65,6 @@ func (jp *JobOrderPlugin) OnSessionOpen(ssn *framework.Session) {
 		jp.ReflectJobOrder.GlobalOrder = append(jp.ReflectJobOrder.GlobalOrder, jobOrder)
 		jp.ReflectJobOrder.QueueOrder[job.Queue] = append(jp.ReflectJobOrder.QueueOrder[job.Queue], jobOrder)
 	}
-
 	ssn.AddHttpHandler("/get-job-order", jp.serveJobs)
 }
 

@@ -54,6 +54,21 @@ type Plugin interface {
 	OnSessionClose(ssn *Session)
 }
 
+// AfterSessionOpenPlugin runs after every plugin has initialized and registered its callbacks.
+// Hooks run in configured plugin order and may use other plugins' callbacks and session state.
+type AfterSessionOpenPlugin interface {
+	Plugin
+	AfterSessionOpen(ssn *Session)
+}
+
+// BeforeSessionClosePlugin runs before any plugin begins cleanup.
+// Hooks run in reverse configured plugin order; all plugin callbacks must remain usable until
+// every BeforeSessionClose hook has finished.
+type BeforeSessionClosePlugin interface {
+	Plugin
+	BeforeSessionClose(ssn *Session)
+}
+
 type PluginArguments map[string]string
 
 // GetFloat64 parses a float64 value from plugin arguments.

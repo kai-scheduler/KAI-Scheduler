@@ -28,10 +28,21 @@ RegisterPluginBuilder("my-plugin", func(args PluginArguments) Plugin {
 
 ### 1. Session Lifecycle Hooks
 
-- **OnSessionOpen**: Called when a scheduling session starts
-- **OnSessionClose**: Called when a scheduling session ends
+- **OnSessionOpen**: Initialize state and register callbacks, in configured plugin order.
+- **AfterSessionOpen** (optional): Run after all plugins have initialized and the session configuration has been validated, before scheduling actions.
+- **BeforeSessionClose** (optional): Run after scheduling actions, before any plugin starts cleanup.
+- **OnSessionClose**: Clean up state or report metrics, in reverse configured plugin order.
 
-OnSessionOpen is used to initiate state and register to callback functions. OnSessionClose can be used for cleanup or metrics reporting.
+Plugins opt into the additional phases by implementing `framework.AfterSessionOpenPlugin` or
+`framework.BeforeSessionClosePlugin`. All callbacks and session state must remain usable throughout
+both phases. Statement operations that need other plugins' handlers belong in these phases rather
+than initialization or cleanup. For example, `backgroundpods` virtually evicts pods in
+`AfterSessionOpen` and restores them or commits their evictions in `BeforeSessionClose`.
+
+`AfterSessionOpen` hooks run in configured plugin order; `BeforeSessionClose` hooks run in reverse.
+These phases guarantee that plugins are initialized and have not begun cleanup; they do not resolve
+dependencies between hooks in the same phase. Keep such dependencies explicit in the configuration:
+`reflectjoborder` runs after `backgroundpods` so its snapshot reflects the view used by scheduling actions.
 
 ### 2. Session Extention Points
 

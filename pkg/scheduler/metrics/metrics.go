@@ -40,6 +40,10 @@ const (
 	// OnSessionOpen label
 	OnSessionOpen = "OnSessionOpen"
 
+	AfterSessionOpen = "AfterSessionOpen"
+
+	BeforeSessionClose = "BeforeSessionClose"
+
 	// OnSessionClose label
 	OnSessionClose = "OnSessionClose"
 )

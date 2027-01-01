@@ -108,7 +108,7 @@ This keeps the blast radius small: KAI only ever ignores and evicts pods that ex
 
 ### Virtual eviction
 
-`OnSessionOpen` creates a `Statement`, iterates the nodes, and calls `Statement.Evict` on every pod matching the selector, recording what it removed per node.
+`AfterSessionOpen` creates a `Statement`, iterates the nodes, and calls `Statement.Evict` on every pod matching the selector, recording what it removed per node.
 (`Statement.Evict` only touches in-memory state). The resources used by background pods are considered as `Releasing`, so the scheduler is aware that any pods placed on them is actually pipelined.
 
 This solves both problems the workaround has.
@@ -127,7 +127,7 @@ A workload that fits in idle capacity is unaffected and binds in the same cycle.
 
 ### Re-placement and commit
 
-`OnSessionClose` iterates each node's background pods in a deterministic order and checks whether each can stay (virtually re-allocate).
+`BeforeSessionClose` iterates each node's background pods in a deterministic order and checks whether each can stay (virtually re-allocate).
 Two checks have to pass.
 The first is capacity, `IsTaskAllocatableOnReleasingOrIdle`: does the unclaimed capacity still cover the pod.
 It cannot be the plain `IsTaskAllocatable` used by the allocation path, because that reads idle capacity only, and the pod's own resources are sitting in `ReleasingVector` at this point, so it would never fit on the node it is already running on.
@@ -150,17 +150,18 @@ Relocating them is a non-goal, KAI cannot move a pod it does not own, and many b
 
 ### Plugin lifecycle ordering
 
-Statement operations fire the session's event handlers, and those handlers belong to other plugins.
-This gives the plugin two ordering requirements.
+Statement operations fire event handlers owned by other plugins. Virtual eviction therefore runs in
+`AfterSessionOpen`, after every plugin has initialized and registered its handlers. This lets NUMA
+credit the evicted pods' zone capacity and proportion remove their allocated queue usage regardless
+of their initialization order relative to `backgroundpods`.
 
-It must **open after** any plugin whose handlers should observe the eviction.
-Plugin open order follows `config.Tiers` and is deterministic, and the plugin's low priority already places it last.
-The proportion plugin's `DeallocateFunc` is the one that matters: it is what removes the background pods from their queue's allocated share for the session.
+Restoration and eviction commit run in `BeforeSessionClose`, before any plugin starts cleanup.
+The predicates used to check restoration and the allocation handlers fired by `Unevict` retain their
+session state until this phase finishes. `OnSessionClose` only clears the background plugin's references.
 
-It must **close before** those plugins, because `Unevict` fires `AllocateFunc` and several plugins discard their session state on close.
-Today, `CloseSession` iterates the plugin map, so the order is random and can cause crashes or unexpected behavior.
-We propose to close plugins in reverse open order, making the call to CloseSession LIFO - the first plugin to register is the last to run it. 
-This is not strictly necessary for this feature (the only conflict we have today is with the proportion plugin, which doesn't really take action in `CloseSession`), but it makes sense for the scheduler as a whole.
+Hooks within each phase still follow configured order (reversed for closing). `reflectjoborder`
+captures its snapshot in `AfterSessionOpen`, after `backgroundpods`, so it sees background capacity
+as available just as scheduling actions do.
 
 ### Effect on node ordering
 
