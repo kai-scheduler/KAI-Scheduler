@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Scheduler retries failed pod label and status patches, and caps pod and pod group update retries
+custom:
+  Author: "davidLif"
+  Issue: "1437"

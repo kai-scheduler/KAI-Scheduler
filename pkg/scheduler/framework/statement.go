@@ -104,13 +104,7 @@ func (s *Statement) Evict(reclaimeeTask *pod_info.PodInfo, message string,
 		return fmt.Errorf("failed to update task <%v/%v>", reclaimeeTask.Namespace, reclaimeeTask.Name)
 	}
 
-	for _, eh := range s.ssn.eventHandlers {
-		if eh.DeallocateFunc != nil {
-			eh.DeallocateFunc(&Event{
-				Task: reclaimeeTask,
-			})
-		}
-	}
+	s.ssn.notifyTaskDeallocated(reclaimeeTask, previousStatus)
 
 	s.operations = append(s.operations,
 		evictOperation{
@@ -262,6 +256,7 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 	}
 
 	var replacedTaskOnNode *pod_info.PodInfo
+	updatedOnSameNode := foundOnNode && !gpuPlacementChanged
 	if gpuPlacementChanged {
 		replacedTaskOnNode = taskOnNode
 		log.InfraLogger.V(6).Do(func() {
@@ -309,9 +304,16 @@ func (s *Statement) Pipeline(task *pod_info.PodInfo, hostname string, canUndoEvi
 		nextNode:                    hostname,
 		message:                     fmt.Sprintf("Pod %s/%s was pipelined to node %s", task.Namespace, task.Name, node.Name),
 		reverseOperation: func() error {
-			return s.unpipeline(
+			if err := s.unpipeline(
 				task, previousNode, previousStatus, previousFractionalGpuGroups,
-				previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus, replacedTaskOnNode)
+				previousNumaPlacement, previousResourceClaimInfo, previousIsVirtualStatus, replacedTaskOnNode); err != nil {
+				return err
+			}
+			if updatedOnSameNode {
+				// unpipeline removed the node's only record of the task, so put the evicted one back.
+				return node.AddTask(task)
+			}
+			return nil
 		},
 	})
 	task.IsVirtualStatus = true
@@ -430,6 +432,7 @@ func (s *Statement) commitAllocate(task *pod_info.PodInfo) error {
 // unallocate the pod for task
 func (s *Statement) unallocate(task *pod_info.PodInfo, previousNodeName string,
 	previousNumaPlacement pod_info.NUMAPlacement, previousIsVirtualStatus bool) error {
+	statusBeforeUnallocate := task.Status
 	// Update status in session
 	job, found := s.ssn.ClusterInfo.PodGroupInfos[task.Job]
 	if found {
@@ -457,13 +460,7 @@ func (s *Statement) unallocate(task *pod_info.PodInfo, previousNodeName string,
 
 	task.IsVirtualStatus = previousIsVirtualStatus
 
-	for _, eh := range s.ssn.eventHandlers {
-		if eh.DeallocateFunc != nil {
-			eh.DeallocateFunc(&Event{
-				Task: task,
-			})
-		}
-	}
+	s.ssn.notifyTaskDeallocated(task, statusBeforeUnallocate)
 
 	task.NodeName = ""
 	task.NUMAPlacement = previousNumaPlacement.Clone()
@@ -480,6 +477,7 @@ func (s *Statement) unpipeline(
 	previousNumaPlacement pod_info.NUMAPlacement,
 	previousResourceClaimInfo bindrequest_info.ResourceClaimInfo,
 	previousIsVirtualStatus bool, replacedTaskOnNode *pod_info.PodInfo) error {
+	statusBeforeUnpipeline := task.Status
 	// Only update status in session
 	job, found := s.ssn.ClusterInfo.PodGroupInfos[task.Job]
 	if found {
@@ -513,13 +511,7 @@ func (s *Statement) unpipeline(
 		return fmt.Errorf("node doesnt exist on cluster")
 	}
 
-	for _, eh := range s.ssn.eventHandlers {
-		if eh.DeallocateFunc != nil {
-			eh.DeallocateFunc(&Event{
-				Task: task,
-			})
-		}
-	}
+	s.ssn.notifyTaskDeallocated(task, statusBeforeUnpipeline)
 
 	task.NodeName = previousNode
 	task.NUMAPlacement = previousNumaPlacement.Clone()

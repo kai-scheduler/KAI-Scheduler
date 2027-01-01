@@ -12,6 +12,32 @@ User overrides are merged with defaults:
 
 The default `SchedulingShard` also accepts scheduler command-line arguments through its `args` field. When using Helm, configure the same arguments under `scheduler.args`.
 
+### Pod and PodGroup update retries
+
+`max-status-update-retries` limits retries after the initial attempt to write pod
+labels, pod scheduling conditions, or PodGroup updates. The default is `5` (at
+most six attempts per update). Set it to `0` to disable retries. Negative values
+are rejected. NotFound, Conflict, and Forbidden errors are never retried.
+
+```yaml
+# SchedulingShard
+spec:
+  args:
+    max-status-update-retries: "3"
+```
+
+```yaml
+# Helm values
+scheduler:
+  args:
+    max-status-update-retries: "3"
+```
+
+Retries use the existing update queue without a delay. When the limit is reached,
+the failed update is removed from the in-flight map. A later scheduling event or
+cycle can enqueue a fresh update if it is still needed; a new update gets its own
+retry budget.
+
 ### Detailed fit errors
 
 Set `detailed-fit-errors` to `"true"` to include node-by-node fit diagnostics in unschedulable pod status and events. Detailed PodGroup errors can also include job-level diagnostics, such as topology-domain constraints.
@@ -53,7 +79,7 @@ This option is disabled by default.
 | proportion | 1800 | Fair-share quota allocation |
 | priority | 1700 | Job priority scoring |
 | nodeavailability | 1600 | Node availability filtering |
-| resourcetype | 1500 | Resource type matching |
+| [resourcetype](../plugins/resourcetype.md) | 1500 | Resource type matching |
 | podaffinity | 1400 | Pod affinity/anti-affinity |
 | elastic | 1300 | Elastic job support |
 | kubeflow | 1200 | Kubeflow job support |
@@ -168,6 +194,24 @@ spec:
   actions:
     consolidation:
       enabled: false
+```
+
+### Fully disable consolidation
+
+Disabling the `consolidation` action does not stop the scheduler from relocating running workloads.
+The `reclaim` action can also move running pods to other nodes to make room for a pending workload, controlled by the scheduler flag `allow-consolidating-reclaim` (default `true`).
+When enabled, pods that reclaim relocates (evicted and re-placed on another node within the same simulation) are not counted as resources reclaimed from their queue, so reclaim may move workloads from any queue, including queues within their quota.
+When disabled, relocated pods count as reclaimed resources, so reclaim can only move pods that it would also be allowed to evict.
+
+To fully disable consolidation, disable the action and set the flag to `false` through the shard `args`:
+
+```yaml
+spec:
+  actions:
+    consolidation:
+      enabled: false
+  args:
+    allow-consolidating-reclaim: "false"
 ```
 
 ### Independent node-level and device-level placement

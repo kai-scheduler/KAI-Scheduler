@@ -36,6 +36,9 @@ type SessionClaimTracker struct {
 	claimDevices map[holderKey][]structured.DeviceID
 	// shared are the devices that had more than one holder: the only ones the upstream set can drop.
 	shared sets.Set[structured.DeviceID]
+	// generation is bumped by every mutating call, even a failed one, so callers can reuse what
+	// they derived from an unchanged state.
+	generation uint64
 }
 
 type sessionDRAManager struct {
@@ -60,6 +63,11 @@ func newSessionDRAManager(manager ksf.SharedDRAManager) ksf.SharedDRAManager {
 		}
 	}
 	return &sessionDRAManager{SharedDRAManager: manager, claims: tracker}
+}
+
+// Generation identifies the tracker's allocated state: equal values mean the state is unchanged.
+func (t *SessionClaimTracker) Generation() uint64 {
+	return t.generation
 }
 
 func (t *SessionClaimTracker) GatherAllocatedState() (*structured.AllocatedState, error) {
@@ -89,6 +97,7 @@ func (t *SessionClaimTracker) insertHeldSharedDevices(devices sets.Set[structure
 }
 
 func (t *SessionClaimTracker) AssumeClaimAfterAPICall(claim *resourceapi.ResourceClaim) error {
+	t.generation++
 	if err := t.ResourceClaimTracker.AssumeClaimAfterAPICall(claim); err != nil {
 		return err
 	}
@@ -97,6 +106,7 @@ func (t *SessionClaimTracker) AssumeClaimAfterAPICall(claim *resourceapi.Resourc
 }
 
 func (t *SessionClaimTracker) AssumedClaimRestore(namespace, claimName string) {
+	t.generation++
 	t.ResourceClaimTracker.AssumedClaimRestore(namespace, claimName)
 	claim, err := t.Get(namespace, claimName)
 	if err != nil {
@@ -108,6 +118,7 @@ func (t *SessionClaimTracker) AssumedClaimRestore(namespace, claimName string) {
 func (t *SessionClaimTracker) SignalClaimPendingAllocation(
 	claimUID types.UID, allocatedClaim *resourceapi.ResourceClaim,
 ) error {
+	t.generation++
 	if err := t.ResourceClaimTracker.SignalClaimPendingAllocation(claimUID, allocatedClaim); err != nil {
 		return err
 	}
@@ -116,6 +127,7 @@ func (t *SessionClaimTracker) SignalClaimPendingAllocation(
 }
 
 func (t *SessionClaimTracker) RemoveClaimPendingAllocation(claimUID types.UID) bool {
+	t.generation++
 	deleted := t.ResourceClaimTracker.RemoveClaimPendingAllocation(claimUID)
 	t.indexClaim(inFlightKey(claimUID), nil)
 	return deleted

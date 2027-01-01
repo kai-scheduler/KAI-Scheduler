@@ -66,6 +66,7 @@ func TestAddFlags(t *testing.T) {
 		PyroscopeMutexProfilerRate:        DefaultPyroscopeMutexProfilerRate,
 		GlobalDefaultStalenessGracePeriod: defaultStalenessGracePeriod,
 		NumOfStatusRecordingWorkers:       defaultNumOfStatusRecordingWorkers,
+		MaxStatusUpdateRetries:            defaultMaxStatusUpdateRetries,
 		NodePoolLabelKey:                  constants.DefaultNodePoolLabelKey,
 		QueueLabelKey:                     constants.DefaultQueueLabel,
 		PluginServerPort:                  8081,

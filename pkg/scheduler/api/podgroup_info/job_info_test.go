@@ -119,6 +119,7 @@ func TestAddTaskInfo(t *testing.T) {
 					},
 				},
 				activeAllocatedCount: ptr.To(3),
+				hasRunningPod:        ptr.To(true),
 				JobFitErrors:         make([]common_info.JobFitError, 0),
 				TasksFitErrors:       map[common_info.PodID]*common_info.TasksFitErrors{},
 			},
@@ -268,6 +269,7 @@ func TestDeleteTaskInfo(t *testing.T) {
 						pod_status.Running: {case01_task3.UID: case01_task3},
 					},
 					activeAllocatedCount: ptr.To(1),
+					hasRunningPod:        ptr.To(true),
 					JobFitErrors:         make([]common_info.JobFitError, 0),
 					TasksFitErrors:       map[common_info.PodID]*common_info.TasksFitErrors{},
 				}
@@ -301,6 +303,7 @@ func TestDeleteTaskInfo(t *testing.T) {
 						},
 					},
 					activeAllocatedCount: ptr.To(1),
+					hasRunningPod:        ptr.To(true),
 					JobFitErrors:         make([]common_info.JobFitError, 0),
 					TasksFitErrors:       map[common_info.PodID]*common_info.TasksFitErrors{},
 				}

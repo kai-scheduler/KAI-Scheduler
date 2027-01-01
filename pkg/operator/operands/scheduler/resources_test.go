@@ -397,17 +397,19 @@ func TestBuildArgsList(t *testing.T) {
 			shard: &kaiv1.SchedulingShard{
 				Spec: kaiv1.SchedulingShardSpec{
 					Args: map[string]string{
-						"qps":       "100",
-						"namespace": "override-ns",
+						"qps":                       "100",
+						"max-status-update-retries": "2",
+						"namespace":                 "override-ns",
 					},
 				},
 			},
 			expected: map[string]string{
-				"scheduler-conf":    "config.yaml",
-				"scheduler-name":    "test-scheduler",
-				"namespace":         "override-ns",
-				"qps":               "100",
-				"metrics-namespace": "monitoring",
+				"scheduler-conf":            "config.yaml",
+				"scheduler-name":            "test-scheduler",
+				"namespace":                 "override-ns",
+				"qps":                       "100",
+				"max-status-update-retries": "2",
+				"metrics-namespace":         "monitoring",
 			},
 			notExpected: []string{"leader-elect"},
 		},

@@ -1,0 +1,45 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+
+suite: test operator webhook configuration RBAC
+templates:
+  - rbac/operator.yaml
+tests:
+  - it: should allow create/update/patch/delete of webhook configurations without resourceNames
+    documentSelector:
+      path: kind
+      value: ClusterRole
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups:
+              - admissionregistration.k8s.io
+            resources:
+              - mutatingwebhookconfigurations
+              - validatingwebhookconfigurations
+            verbs:
+              - create
+              - delete
+              - get
+              - list
+              - patch
+              - update
+              - watch
+      - notContains:
+          path: rules
+          content:
+            apiGroups:
+              - admissionregistration.k8s.io
+            resourceNames:
+              - kai-podgroup-validation-v2alpha2
+              - kai-queue-validation-v2
+              - mutating-kai-admission
+              - validating-kai-admission
+            resources:
+              - mutatingwebhookconfigurations
+              - validatingwebhookconfigurations
+            verbs:
+              - delete
+              - patch
+              - update

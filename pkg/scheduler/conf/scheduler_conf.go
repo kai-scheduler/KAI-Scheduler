@@ -43,6 +43,7 @@ type SchedulerParams struct {
 	FullHierarchyFairness             bool                        `json:"fullHierarchyFairness,omitempty"`
 	AllowConsolidatingReclaim         bool                        `json:"allowConsolidatingReclaim,omitempty"`
 	NumOfStatusRecordingWorkers       int                         `json:"numOfStatusRecordingWorkers,omitempty"`
+	MaxStatusUpdateRetries            int                         `json:"maxStatusUpdateRetries,omitempty"`
 	GlobalDefaultStalenessGracePeriod time.Duration               `json:"globalDefaultStalenessGracePeriod,omitempty"`
 	SchedulePeriod                    time.Duration               `json:"schedulePeriod,omitempty"`
 	StuckInReleasingThreshold         time.Duration               `json:"stuckInReleasingThreshold,omitempty"`

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -731,7 +732,7 @@ func TestDefaultStatusUpdater_RecordJobStatusEvent(t *testing.T) {
 			kubeClient := fake.NewSimpleClientset()
 			kubeAiSchedClient := kubeaischedfake.NewSimpleClientset(podGroups...)
 			recorder := record.NewFakeRecorder(100)
-			statusUpdater := New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey)
+			statusUpdater := New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey, 5)
 			wg := sync.WaitGroup{}
 			if test.numPodGroupStatusUpdateCalled > 0 {
 				wg.Add(test.numPodGroupStatusUpdateCalled)
@@ -869,7 +870,7 @@ func TestDefaultStatusUpdater_RecordStaleJobEvent(t *testing.T) {
 			kubeClient := fake.NewSimpleClientset()
 			kubeAiSchedClient := kubeaischedfake.NewSimpleClientset()
 			recorder := record.NewFakeRecorder(100)
-			statusUpdater := New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey)
+			statusUpdater := New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey, 5)
 
 			stopCh := make(chan struct{})
 			statusUpdater.Run(stopCh)
@@ -895,13 +896,13 @@ func TestDefaultStatusUpdater_RetryAfterError(t *testing.T) {
 	kubeClient := fake.NewSimpleClientset()
 	kubeAiSchedClient := kubeaischedfake.NewSimpleClientset()
 	recorder := record.NewFakeRecorder(100)
-	statusUpdater := New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey)
+	statusUpdater := New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey, 5)
 
-	updateCalls := 0
+	var updateCalls atomic.Int32
 	// Return a transient error so the update is retried.
 	kubeAiSchedClient.SchedulingV2alpha2().(*fakeschedulingv2alpha2.FakeSchedulingV2alpha2).PrependReactor(
 		"update", "podgroups", func(action faketesting.Action) (handled bool, ret runtime.Object, err error) {
-			updateCalls += 1
+			updateCalls.Add(1)
 			return true, nil, errors.New("test")
 		},
 	)
@@ -945,11 +946,10 @@ func TestDefaultStatusUpdater_RetryAfterError(t *testing.T) {
 		})
 	}()
 
-	// Wait for an initial update call
-	assert.NoError(t, waitForIncrease(&updateCalls), "failed to wait for initial update call")
-
-	// Wait for a retry after error
-	assert.NoError(t, waitForIncrease(&updateCalls), "update was not retried after error")
+	require.Eventually(t, func() bool {
+		_, inFlight := statusUpdater.inFlightPodGroups.Load(updatePayloadKey("test"))
+		return updateCalls.Load() == 6 && !inFlight
+	}, time.Second, time.Millisecond, "initial attempt and five retries should exhaust the update")
 }
 
 func TestTaskFitErrorMessageDoesNotResolveCompactMessage(t *testing.T) {
@@ -1059,24 +1059,6 @@ func taskFitErrorMessageFixture() (
 	return job, task, fitErrors
 }
 
-func waitForIncrease(callCount *int) error {
-	originalValue := *callCount
-	startTime := time.Now()
-	timeout := time.Second * 5
-
-	for time.Since(startTime) < timeout {
-		if *callCount > originalValue {
-			break
-		}
-		time.Sleep(time.Millisecond * 50)
-	}
-
-	if *callCount > originalValue {
-		return nil
-	}
-	return errors.New("update calls did not increase")
-}
-
 type annotatedEvent struct {
 	eventType   string
 	reason      string
@@ -1106,7 +1088,7 @@ func newEvictionTestStatusUpdater() *defaultStatusUpdater {
 	kubeClient := fake.NewSimpleClientset()
 	kubeAiSchedClient := kubeaischedfake.NewSimpleClientset()
 	recorder := record.NewFakeRecorder(100)
-	return New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey)
+	return New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey, 5)
 }
 
 func makeEvictionPodGroup(t *testing.T, suffix string) *enginev2alpha2.PodGroup {
@@ -1213,7 +1195,7 @@ func TestEvicted_EmitsAnnotatedEventWithMetadata(t *testing.T) {
 	recorder := &annotationCapturingRecorder{}
 	kubeClient := fake.NewSimpleClientset()
 	kubeAiSchedClient := kubeaischedfake.NewSimpleClientset()
-	statusUpdater := New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey)
+	statusUpdater := New(kubeClient, kubeAiSchedClient, recorder, 1, false, nodePoolLabelKey, 5)
 
 	statusUpdater.Evicted(&v1.Pod{}, pg, eviction_info.EvictionMetadata{
 		Action:           "preempt",

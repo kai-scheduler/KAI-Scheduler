@@ -108,6 +108,7 @@ func BuildSchedulerParams(opt *options.ServerOption) *conf.SchedulerParams {
 		FullHierarchyFairness:             opt.FullHierarchyFairness,
 		AllowConsolidatingReclaim:         opt.AllowConsolidatingReclaim,
 		NumOfStatusRecordingWorkers:       opt.NumOfStatusRecordingWorkers,
+		MaxStatusUpdateRetries:            opt.MaxStatusUpdateRetries,
 		GlobalDefaultStalenessGracePeriod: opt.GlobalDefaultStalenessGracePeriod,
 		SchedulePeriod:                    opt.SchedulePeriod,
 		StuckInReleasingThreshold:         opt.StuckInReleasingThreshold,
