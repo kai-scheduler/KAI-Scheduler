@@ -4,11 +4,13 @@
 package scenario
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -690,4 +692,93 @@ func TestPodSimpleScenario_LatestPotentialVictim(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGetVictimJobRepresentativeByIdFindsTheBatchHoldingTheTask(t *testing.T) {
+	job, tasks := newRepresentativeTestJob("n1", "elastic", 3)
+	s := NewBaseScenario(newRepresentativeTestSession(job), podgroup_info.NewPodGroupInfo("pending"), nil, nil, nil)
+	for _, task := range tasks {
+		s.AddPotentialVictimsTasks([]*pod_info.PodInfo{task})
+	}
+
+	batches := s.victimsJobsTaskGroups[job.UID]
+	if len(batches) != len(tasks) {
+		t.Fatalf("got %d batches, want one per task", len(batches))
+	}
+	for i, task := range tasks {
+		if got := s.GetVictimJobRepresentativeById(task); got != batches[i] {
+			t.Errorf("task %s: got batch %v, want batch %d", task.Name, got, i)
+		}
+	}
+}
+
+func TestGetVictimJobRepresentativeByIdReturnsTheFirstBatchHoldingTheTask(t *testing.T) {
+	job, tasks := newRepresentativeTestJob("n1", "elastic", 2)
+	s := NewBaseScenario(newRepresentativeTestSession(job), podgroup_info.NewPodGroupInfo("pending"), nil, nil, nil)
+	s.AddPotentialVictimsTasks(tasks)
+	s.AddPotentialVictimsTasks(tasks[:1])
+
+	first := s.victimsJobsTaskGroups[job.UID][0]
+	if got := s.GetVictimJobRepresentativeById(tasks[0]); got != first {
+		t.Errorf("got %v, want the first batch", got)
+	}
+}
+
+func TestGetVictimJobRepresentativeByIdWithoutABatchForTheTask(t *testing.T) {
+	job, tasks := newRepresentativeTestJob("n1", "elastic", 2)
+	other, otherTasks := newRepresentativeTestJob("n1", "other", 1)
+	s := NewBaseScenario(newRepresentativeTestSession(job, other), podgroup_info.NewPodGroupInfo("pending"), nil, nil, nil)
+	s.AddPotentialVictimsTasks(tasks[:1])
+
+	if got := s.GetVictimJobRepresentativeById(tasks[1]); got != nil {
+		t.Errorf("a task no batch holds: got %v, want nil", got)
+	}
+	if got := s.GetVictimJobRepresentativeById(otherTasks[0]); got != nil {
+		t.Errorf("a task of a job without batches: got %v, want nil", got)
+	}
+	sameUIDOtherJob := otherTasks[0].Clone()
+	sameUIDOtherJob.UID = tasks[0].UID
+	if got := s.GetVictimJobRepresentativeById(sameUIDOtherJob); got != nil {
+		t.Errorf("a task of another job: got %v, want nil", got)
+	}
+}
+
+// An elastic victim is added one task per batch; building a scenario's batches looks up every task.
+func BenchmarkGetVictimJobRepresentativeById(b *testing.B) {
+	job, tasks := newRepresentativeTestJob("n1", "elastic", 500)
+	s := NewBaseScenario(newRepresentativeTestSession(job), podgroup_info.NewPodGroupInfo("pending"), nil, nil, nil)
+	for _, task := range tasks {
+		s.AddPotentialVictimsTasks([]*pod_info.PodInfo{task})
+	}
+	b.ResetTimer()
+	for range b.N {
+		for _, task := range tasks {
+			if s.GetVictimJobRepresentativeById(task) == nil {
+				b.Fatal("no representative")
+			}
+		}
+	}
+}
+
+func newRepresentativeTestJob(namespace, name string, numTasks int) (*podgroup_info.PodGroupInfo, []*pod_info.PodInfo) {
+	var tasks []*pod_info.PodInfo
+	for i := range numTasks {
+		tasks = append(tasks, pod_info.NewTaskInfo(&v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        fmt.Sprintf("%s-%d", name, i),
+				Namespace:   namespace,
+				UID:         types.UID(fmt.Sprintf("%s-%s-%d", namespace, name, i)),
+				Annotations: map[string]string{commonconstants.PodGroupAnnotationForPod: name},
+			},
+		}, resource_info.NewResourceVectorMap()))
+	}
+	return podgroup_info.NewPodGroupInfo(common_info.PodGroupID(namespace+"/"+name), tasks...), tasks
+}
+
+func newRepresentativeTestSession(jobs ...*podgroup_info.PodGroupInfo) *framework.Session {
+	podGroups := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{}
+	for _, job := range jobs {
+		podGroups[job.UID] = job
+	}
+	return &framework.Session{ClusterInfo: &api.ClusterInfo{PodGroupInfos: podGroups}}
 }
