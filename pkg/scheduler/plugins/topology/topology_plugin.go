@@ -43,7 +43,7 @@ func (t *topologyPlugin) Name() string {
 
 func (t *topologyPlugin) OnSessionOpen(ssn *framework.Session) {
 	t.session = ssn
-	t.initializeTopologyTree(ssn.ClusterInfo.Topologies, ssn.ClusterInfo.Nodes)
+	t.initializeTopologyTree(ssn.ClusterInfo.Topologies, ssn.ClusterInfo.Nodes, ssn.ClusterInfo.ResourceVectorMap)
 
 	ssn.AddSubsetNodesFn(t.subSetNodesFn)
 	ssn.AddNodeOrderFn(t.nodeOrderFn)
@@ -55,14 +55,10 @@ func (t *topologyPlugin) preJobAllocationFn(_ *podgroup_info.PodGroupInfo) {
 	t.subGroupNodeScores = map[subgroupName]map[string]float64{}
 }
 
-func (t *topologyPlugin) initializeTopologyTree(topologies []*kaiv1alpha1.Topology, nodes map[string]*node_info.NodeInfo) {
-	// Get VectorMap from any node (all share the same map)
-	var sharedVectorMap *resource_info.ResourceVectorMap
-	for _, nodeInfo := range nodes {
-		sharedVectorMap = nodeInfo.VectorMap
-		break
-	}
-
+func (t *topologyPlugin) initializeTopologyTree(
+	topologies []*kaiv1alpha1.Topology, nodes map[string]*node_info.NodeInfo,
+	vectorMap *resource_info.ResourceVectorMap,
+) {
 	for _, topology := range topologies {
 		topologyTree := &Info{
 			Name: topology.Name,
@@ -72,7 +68,7 @@ func (t *topologyPlugin) initializeTopologyTree(topologies []*kaiv1alpha1.Topolo
 				},
 			},
 			TopologyResource: topology,
-			VectorMap:        sharedVectorMap,
+			VectorMap:        vectorMap,
 		}
 
 		for _, nodeInfo := range nodes {

@@ -84,7 +84,7 @@ func benchmarkSubSetNodesFn(b *testing.B, numTasks int, mixed, fits bool) {
 		ObjectMeta: metav1.ObjectMeta{Name: "t"},
 		Spec: kaiv1alpha1.TopologySpec{Levels: []kaiv1alpha1.TopologyLevel{
 			{NodeLabel: "rack"}, {NodeLabel: "kubernetes.io/hostname"}}},
-	}}, nodeInfos)
+	}}, nodeInfos, vectorMap)
 	subGroup := &j.RootSubGroupSet.SubGroupInfo
 	podSets := j.RootSubGroupSet.GetDescendantPodSets()
 	tasksToAllocate := podgroup_info.GetTasksToAllocate(j, nil, nil, podgroup_info.RealTaskAllocation)

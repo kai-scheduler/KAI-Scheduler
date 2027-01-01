@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  prevent topology panic when no nodes are available
+custom:
+  Author: "subnet-dev"
+  Issue: "3245"

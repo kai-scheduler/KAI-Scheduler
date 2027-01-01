@@ -210,6 +210,32 @@ func TestTopologyPlugin_subsetNodesFnResourceSizes(t *testing.T) {
 	}
 }
 
+func TestTopologyPlugin_subsetNodesFnNoNodes(t *testing.T) {
+	vectorMap := resource_info.NewResourceVectorMap()
+	jobSpec := &jobs_fake.TestJobBasic{
+		Name: "test-job", Namespace: "default", RequiredCPUsPerTask: 100,
+		RootSubGroupSet: subgroup_info.NewSubGroupSet(subgroup_info.RootSubGroupSetName,
+			&topology_info.TopologyConstraintInfo{Topology: "test-topology", RequiredLevel: "zone"}),
+		Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}},
+	}
+	jobs, _, _ := jobs_fake.BuildJobsAndTasksMaps([]*jobs_fake.TestJobBasic{jobSpec}, vectorMap)
+	job := jobs[common_info.NewPodGroupID(jobSpec.Namespace, jobSpec.Name)]
+	nodes := map[string]*node_info.NodeInfo{}
+	plugin := &topologyPlugin{TopologyTrees: map[string]*Info{}, subGroupNodeScores: map[subgroupName]map[string]float64{}}
+	plugin.initializeTopologyTree([]*kaiv1alpha1.Topology{{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-topology"},
+		Spec:       kaiv1alpha1.TopologySpec{Levels: []kaiv1alpha1.TopologyLevel{{NodeLabel: "zone"}}},
+	}}, nodes, vectorMap)
+
+	subsets, err := plugin.subSetNodesFn(job, &job.RootSubGroupSet.SubGroupInfo,
+		job.RootSubGroupSet.GetDescendantPodSets(),
+		podgroup_info.GetTasksToAllocate(job, nil, nil, podgroup_info.RealTaskAllocation), maps.Values(nodes))
+
+	assert.NoError(t, err)
+	assert.Empty(t, subsets)
+	assert.NotEmpty(t, job.JobFitErrors)
+}
+
 func TestTopologyPlugin_subsetNodesFnSharedFractionOrdering(t *testing.T) {
 	for _, tt := range []struct {
 		name          string
@@ -2597,7 +2623,7 @@ func TestTopologyPlugin_subsetNodesFnSearchBoundary(t *testing.T) {
 			}, tasksToNodes, nil, vectorMap)
 			plugin := &topologyPlugin{TopologyTrees: map[string]*Info{}, subGroupNodeScores: map[subgroupName]map[string]float64{}}
 			plugin.initializeTopologyTree([]*kaiv1alpha1.Topology{{ObjectMeta: metav1.ObjectMeta{Name: "test-topology"},
-				Spec: kaiv1alpha1.TopologySpec{Levels: []kaiv1alpha1.TopologyLevel{{NodeLabel: "zone"}, {NodeLabel: "rack"}}}}}, nodes)
+				Spec: kaiv1alpha1.TopologySpec{Levels: []kaiv1alpha1.TopologyLevel{{NodeLabel: "zone"}, {NodeLabel: "rack"}}}}}, nodes, vectorMap)
 			job := jobs[common_info.NewPodGroupID(jobSpec.Namespace, jobSpec.Name)]
 			nodeSet := node_info.NodeSet{nodes["node-east-a"], nodes["node-east-b"]}
 			if tc.singleNode {
