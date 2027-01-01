@@ -121,3 +121,32 @@ func TestDivide(t *testing.T) {
 		})
 	}
 }
+
+func TestDivideDoesNotDependOnQueueOrder(t *testing.T) {
+	specs := []struct {
+		id                string
+		deserved, request float64
+		weight            float64
+	}{
+		{"q0", 2, 4, 1},
+		{"q1", 0, 2, 3},
+		{"q2", 1, 6, 2},
+	}
+	expected := map[string]float64{"q0": 3, "q1": 2, "q2": 2}
+	for _, order := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+		queues := make([]*Queue, 0, len(order))
+		for _, i := range order {
+			s := specs[i]
+			queues = append(queues, queue(s.id, 1, s.deserved, s.weight, s.request))
+		}
+		Divide(7, 0, queues)
+		for i, q := range queues {
+			if q.ID != specs[order[i]].id {
+				t.Errorf("order %v: Divide reordered the caller's slice at %d to %s", order, i, q.ID)
+			}
+			if q.FairShare != expected[q.ID] {
+				t.Errorf("order %v: %s fair share %v, expected %v", order, q.ID, q.FairShare, expected[q.ID])
+			}
+		}
+	}
+}
