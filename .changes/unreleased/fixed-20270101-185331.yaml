@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Keep Ray worker group sizes within minReplicas and maxReplicas, as KubeRay does, so the PodGroup asks for the Pods KubeRay creates
+custom:
+  Author: "anishmehta24"
+  Issue: "3242"

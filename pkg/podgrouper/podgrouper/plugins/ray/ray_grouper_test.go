@@ -4,6 +4,7 @@
 package ray
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	rayv1 "github.com/ray-project/kuberay/ray-operator/apis/ray/v1"
+	"github.com/ray-project/kuberay/ray-operator/controllers/ray/utils"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgrouper/podgrouper/plugins/defaultgrouper"
 	schedulingv2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
@@ -66,6 +68,58 @@ func TestRayAutoscalingWorkerMinimum(t *testing.T) {
 			assert.Equal(t, "elastic", groups[1].Name)
 			assert.Equal(t, tt.wantWorkers, groups[1].MinAvailable)
 			assert.Equal(t, int32(2), groups[2].MinAvailable)
+		})
+	}
+}
+
+// KubeRay keeps the number of worker Pods between minReplicas and maxReplicas
+// whatever replicas says, so the PodGroup has to ask for the same number.
+func TestRayWorkerMinimumFollowsKubeRayReplicaBounds(t *testing.T) {
+	tests := []struct {
+		name        string
+		autoscaling bool
+		replicas    int32
+		minimum     int32
+		maximum     int32
+		hosts       int32
+		wantWorkers int32
+	}{
+		{"replicas below minReplicas", false, 0, 2, 4, 1, 2},
+		{"replicas below minReplicas with multiple hosts", false, 1, 2, 4, 2, 4},
+		{"replicas above maxReplicas", false, 5, 0, 2, 1, 2},
+		{"replicas above maxReplicas with multiple hosts", false, 5, 0, 2, 2, 4},
+		{"minReplicas above maxReplicas", false, 3, 3, 1, 1, 1},
+		{"minReplicas above maxReplicas with autoscaling", true, 3, 3, 1, 1, 1},
+		{"replicas within bounds", false, 3, 0, 4, 1, 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			group := rayv1.WorkerGroupSpec{
+				GroupName:   "workers",
+				Replicas:    ptr.To(tt.replicas),
+				MinReplicas: ptr.To(tt.minimum),
+				MaxReplicas: ptr.To(tt.maximum),
+				NumOfHosts:  tt.hosts,
+			}
+			cluster := &rayv1.RayCluster{Spec: rayv1.RayClusterSpec{
+				EnableInTreeAutoscaling: ptr.To(tt.autoscaling),
+				WorkerGroupSpecs:        []rayv1.WorkerGroupSpec{group},
+			}}
+			if !tt.autoscaling {
+				// KubeRay creates this many worker Pods.
+				assert.Equal(t, tt.wantWorkers, utils.GetWorkerGroupDesiredReplicas(context.Background(), group))
+			}
+			obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(cluster)
+			if !assert.NoError(t, err) {
+				return
+			}
+
+			minimum, groups, err := calcJobNumOfPodsAndSubGroups(&unstructured.Unstructured{Object: obj})
+			if !assert.NoError(t, err) || !assert.Len(t, groups, 2) {
+				return
+			}
+			assert.Equal(t, tt.wantWorkers+1, minimum)
+			assert.Equal(t, tt.wantWorkers, groups[1].MinAvailable)
 		})
 	}
 }

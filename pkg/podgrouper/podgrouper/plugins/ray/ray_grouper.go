@@ -6,6 +6,7 @@ package ray
 import (
 	"context"
 	"fmt"
+	"math"
 
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -208,7 +209,7 @@ func calcJobNumOfPodsAndSubGroups(topOwner *unstructured.Unstructured) (int32, [
 	}
 
 	for groupIndex, groupSpec := range workerGroupSpecs {
-		groupMinReplicas, groupDesiredReplicas, err := getReplicaCountersForWorkerGroup(groupSpec, groupIndex)
+		groupMinReplicas, groupDesiredReplicas, err := getReplicaCountersForWorkerGroup(groupSpec)
 		if err != nil {
 			return 0, nil, err
 		}
@@ -325,7 +326,7 @@ func getGroupNumOfHosts(groupSpec interface{}) (int64, error) {
 	return numOfHosts, nil
 }
 
-func getReplicaCountersForWorkerGroup(groupSpec interface{}, groupIndex int) (
+func getReplicaCountersForWorkerGroup(groupSpec interface{}) (
 	minReplicas int64, desiredReplicas int64, err error) {
 	var found bool
 	workerGroupSpec := groupSpec.(map[string]interface{})
@@ -355,11 +356,17 @@ func getReplicaCountersForWorkerGroup(groupSpec interface{}, groupIndex int) (
 	if !found {
 		minReplicas = 0
 	}
-	if minReplicas > desiredReplicas {
-		return 0, 0, fmt.Errorf(
-			"ray-cluster replicas for a workerGroupsSpec can't be less than minReplicas. "+
-				"Given %v replicas and %v minReplicas. Please fix the replicas field for group number %v",
-			desiredReplicas, minReplicas, groupIndex)
+
+	maxReplicas := int64(math.MaxInt32)
+	if value, found, _ := unstructured.NestedFieldNoCopy(workerGroupSpec, "maxReplicas"); found && value != nil {
+		if maxReplicas, _, err = unstructured.NestedInt64(workerGroupSpec, "maxReplicas"); err != nil {
+			return 0, 0, err
+		}
 	}
+
+	// KubeRay keeps the number of worker Pods within [minReplicas, maxReplicas]
+	// and uses maxReplicas when minReplicas is larger.
+	minReplicas = min(minReplicas, maxReplicas)
+	desiredReplicas = max(min(desiredReplicas, maxReplicas), minReplicas)
 	return minReplicas, desiredReplicas, nil
 }
