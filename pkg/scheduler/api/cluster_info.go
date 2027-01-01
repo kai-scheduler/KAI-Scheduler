@@ -36,6 +36,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/storageclaim_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/storageclass_info"
 	kaiv1alpha1 "github.com/kai-scheduler/api/kai/v1alpha1"
+	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
 	resourceapi "k8s.io/api/resource/v1"
 	"k8s.io/dynamic-resource-allocation/deviceclass/extendedresourcecache"
 )
@@ -50,15 +51,17 @@ type ClusterInfo struct {
 	DeviceClasses              []*resourceapi.DeviceClass
 	BindRequests               bindrequest_info.BindRequestMap
 	FailedBindRequestsForShard []*bindrequest_info.BindRequestInfo
-	Queues                     map[common_info.QueueID]*queue_info.QueueInfo
-	QueueResourceUsage         queue_info.ClusterUsage
-	Departments                map[common_info.QueueID]*queue_info.QueueInfo
-	StorageClaims              map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo
-	StorageCapacities          map[common_info.StorageCapacityID]*storagecapacity_info.StorageCapacityInfo
-	CSIDrivers                 map[common_info.CSIDriverID]*csidriver_info.CSIDriverInfo
-	StorageClasses             map[common_info.StorageClassID]*storageclass_info.StorageClassInfo
-	ConfigMaps                 map[common_info.ConfigMapID]*configmap_info.ConfigMapInfo
-	Topologies                 []*kaiv1alpha1.Topology
+	// PipelineRequests are the saved placements by pod UID, kept up to date during the session.
+	PipelineRequests   map[common_info.PodID]*schedulingv1alpha2.PipelineRequest
+	Queues             map[common_info.QueueID]*queue_info.QueueInfo
+	QueueResourceUsage queue_info.ClusterUsage
+	Departments        map[common_info.QueueID]*queue_info.QueueInfo
+	StorageClaims      map[storageclaim_info.Key]*storageclaim_info.StorageClaimInfo
+	StorageCapacities  map[common_info.StorageCapacityID]*storagecapacity_info.StorageCapacityInfo
+	CSIDrivers         map[common_info.CSIDriverID]*csidriver_info.CSIDriverInfo
+	StorageClasses     map[common_info.StorageClassID]*storageclass_info.StorageClassInfo
+	ConfigMaps         map[common_info.ConfigMapID]*configmap_info.ConfigMapInfo
+	Topologies         []*kaiv1alpha1.Topology
 
 	MinNodeGPUMemoryMiB *int64 // nil if no node has GPUs
 	MaxNodeGPUMemoryMiB *int64 // nil if no node has GPUs

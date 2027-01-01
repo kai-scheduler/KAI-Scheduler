@@ -56,6 +56,8 @@ type Cache interface {
 		) ([]*common_info.TasksFitError, error),
 	) error
 	TaskPipelined(task *pod_info.PodInfo, message string)
+	SavePipelineRequest(task *pod_info.PodInfo, spec schedulingv1alpha2.PipelineRequestSpec) (*schedulingv1alpha2.PipelineRequest, error)
+	DeletePipelineRequest(request *schedulingv1alpha2.PipelineRequest) error
 	KubeClient() kubernetes.Interface
 	KubeInformerFactory() informers.SharedInformerFactory
 	SnapshotSharedLister() ksf.NodeInfoLister

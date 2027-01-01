@@ -53,6 +53,12 @@ func (ssn *Session) AddPrePredicateFn(pf api.PrePredicateFn) {
 	ssn.PrePredicateFns = append(ssn.PrePredicateFns, pf)
 }
 
+// AddRecordedDevicesFitFn adds a check that the devices already recorded on a task are free on a node.
+// Predicates only check that some devices are.
+func (ssn *Session) AddRecordedDevicesFitFn(fn api.PredicateFn) {
+	ssn.RecordedDevicesFitFns = append(ssn.RecordedDevicesFitFns, fn)
+}
+
 func (ssn *Session) AddVictimInvariantPrePredicateFn(pf api.VictimInvariantPrePredicateFn) {
 	ssn.VictimInvariantPrePredicateFns = append(ssn.VictimInvariantPrePredicateFns, pf)
 }
@@ -511,6 +517,17 @@ func logNodeSetsPluginResult(subsetNodesFn api.SubsetNodesFn, podGroup *podgroup
 			"Result of plugin func <%v> on podGroup <%s/%s> is %v", subsetNodesFn, podGroup.Namespace, podGroup.Namespace,
 			nodeSetNames)
 	})
+}
+
+func (ssn *Session) RecordedDevicesFit(
+	task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo, node *node_info.NodeInfo,
+) error {
+	for _, fn := range ssn.RecordedDevicesFitFns {
+		if err := fn(task, job, node); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (ssn *Session) PrePredicateFn(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo) error {

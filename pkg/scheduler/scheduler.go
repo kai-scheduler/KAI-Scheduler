@@ -31,6 +31,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/restore"
 	schedcache "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb"
 	api "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
@@ -104,6 +105,7 @@ func NewScheduler(
 		DiscoveryClient:             discoveryClient,
 		EvictionActionNames:         evictionActionNames,
 		NoActions:                   schedulerConf.NoActions(),
+		PersistentPipelines:         schedulerParams.PersistentPipelines,
 	}
 
 	schedulerCache, err := schedcache.New(schedulerCacheParams)
@@ -158,15 +160,22 @@ func (s *Scheduler) runOnce() {
 	}
 	defer framework.CloseSession(ssn)
 
+	if ssn.PersistentPipelinesEnabled() && !s.config.NoActions() {
+		runAction(restore.Name, func() { restore.Execute(ssn) })
+	}
 	actions, _ := conf_util.GetActionsFromConfig(s.config)
 	for _, action := range actions {
-		log.InfraLogger.SetAction(string(action.Name()))
-		metrics.SetCurrentAction(string(action.Name()))
-		actionStartTime := time.Now()
-		action.Execute(ssn)
-		metrics.UpdateActionDuration(string(action.Name()), metrics.Duration(actionStartTime))
+		runAction(string(action.Name()), func() { action.Execute(ssn) })
 	}
 	log.InfraLogger.RemoveActionLogger()
+}
+
+func runAction(name string, execute func()) {
+	log.InfraLogger.SetAction(name)
+	metrics.SetCurrentAction(name)
+	startTime := time.Now()
+	execute()
+	metrics.UpdateActionDuration(name, metrics.Duration(startTime))
 }
 
 func newClients(config *rest.Config) (kubernetes.Interface, kubeaischedulerver.Interface) {

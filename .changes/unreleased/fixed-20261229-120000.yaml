@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Keep a pod that only had a tentative (pipelined) placement when it is evicted, instead of deleting it from the cluster
+custom:
+  Author: "gshaibi"
+  Issue: "3184"
