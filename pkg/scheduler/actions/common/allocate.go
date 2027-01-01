@@ -11,6 +11,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
@@ -22,7 +23,8 @@ func AllocateJob(ssn *framework.Session, stmt *framework.Statement, nodes []*nod
 	job *podgroup_info.PodGroupInfo, allocationMode podgroup_info.TaskAllocationMode) bool {
 	ssn.PreJobAllocation(job)
 
-	tasksToAllocate := podgroup_info.GetTasksToAllocate(job, ssn.SubGroupOrderFn, ssn.TaskOrderFn, allocationMode)
+	tasksToAllocate := podgroup_info.GetTasksToAllocate(
+		job, ssn.SubGroupOrderFn, ssn.TaskOrderForAllocation(allocationMode), allocationMode)
 	if len(tasksToAllocate) == 0 {
 		return false
 	}
@@ -30,23 +32,22 @@ func AllocateJob(ssn *framework.Session, stmt *framework.Statement, nodes []*nod
 	if job.IsResizeStandIn() {
 		return isResizeStandInAllocatable(nodes, tasksToAllocate)
 	}
-	isSimulation := allocationMode != podgroup_info.RealTaskAllocation
 
 	result := ssn.IsJobOverQueueCapacityFn(job, tasksToAllocate)
 	if !result.IsSchedulable {
-		if !isSimulation {
+		if allocationMode == podgroup_info.RealTaskAllocation {
 			job.AddJobFitError(common_info.NewJobFitErrorWithQueueContext(
 				job.Name, podgroup_info.DefaultSubGroup, job.Namespace,
 				result.Reason, result.Message, result.Details))
 		}
 		return false
 	}
-	return allocateSubGroupSet(ssn, stmt, nodes, job, job.RootSubGroupSet, tasksToAllocate, isSimulation)
+	return allocateSubGroupSet(ssn, stmt, nodes, job, job.RootSubGroupSet, tasksToAllocate, allocationMode)
 }
 
 func allocateSubGroupSet(ssn *framework.Session, stmt *framework.Statement, nodes []*node_info.NodeInfo,
 	job *podgroup_info.PodGroupInfo, subGroupSet *subgroup_info.SubGroupSet, subtreeTasksToAllocate []*pod_info.PodInfo,
-	isSimulation bool,
+	allocationMode podgroup_info.TaskAllocationMode,
 ) bool {
 	if len(subtreeTasksToAllocate) == 0 {
 		return true
@@ -61,7 +62,7 @@ func allocateSubGroupSet(ssn *framework.Session, stmt *framework.Statement, node
 
 	for _, nodeSet := range nodeSets {
 		cp := stmt.Checkpoint()
-		if allocateMembersOnNodes(ssn, stmt, nodeSet, job, subGroupSet, subtreeTasksToAllocate, isSimulation) {
+		if allocateMembersOnNodes(ssn, stmt, nodeSet, job, subGroupSet, subtreeTasksToAllocate, allocationMode) {
 			return true
 		}
 		if err := stmt.Rollback(cp); err != nil {
@@ -77,18 +78,18 @@ func allocateSubGroupSet(ssn *framework.Session, stmt *framework.Statement, node
 // All members that do have tasks must succeed for this function to return true.
 func allocateMembersOnNodes(ssn *framework.Session, stmt *framework.Statement, nodes node_info.NodeSet,
 	job *podgroup_info.PodGroupInfo, subGroupSet *subgroup_info.SubGroupSet, subtreeTasksToAllocate []*pod_info.PodInfo,
-	isSimulation bool,
+	allocationMode podgroup_info.TaskAllocationMode,
 ) bool {
 	for _, memberGeneric := range orderedMembers(ssn, subGroupSet.GetMembers()) {
 		switch member := memberGeneric.(type) {
 		case *subgroup_info.PodSet:
 			if !allocatePodSet(ssn, stmt, nodes, job, member,
-				filterTasksForPodSet(member, subtreeTasksToAllocate), isSimulation) {
+				filterTasksForPodSet(member, subtreeTasksToAllocate), allocationMode) {
 				return false
 			}
 		case *subgroup_info.SubGroupSet:
 			if !allocateSubGroupSet(ssn, stmt, nodes, job, member,
-				filterTasksForPodSets(member.GetDescendantPodSets(), subtreeTasksToAllocate), isSimulation) {
+				filterTasksForPodSets(member.GetDescendantPodSets(), subtreeTasksToAllocate), allocationMode) {
 				return false
 			}
 		}
@@ -114,7 +115,7 @@ func subtreePodSetsContainingTasks(subGroupSet *subgroup_info.SubGroupSet, tasks
 
 func allocatePodSet(ssn *framework.Session, stmt *framework.Statement, nodes node_info.NodeSet,
 	job *podgroup_info.PodGroupInfo, podSet *subgroup_info.PodSet, podsetTasksToAllocate []*pod_info.PodInfo,
-	isSimulation bool,
+	allocationMode podgroup_info.TaskAllocationMode,
 ) bool {
 	if len(podsetTasksToAllocate) == 0 {
 		return true
@@ -131,7 +132,7 @@ func allocatePodSet(ssn *framework.Session, stmt *framework.Statement, nodes nod
 
 	for _, nodeSet := range nodeSets {
 		cp := stmt.Checkpoint()
-		if allocateTasksOnNodeSet(ssn, stmt, nodeSet, job, podsetTasksToAllocate, isSimulation) {
+		if allocateTasksOnNodeSet(ssn, stmt, nodeSet, job, podsetTasksToAllocate, allocationMode) {
 			return true
 		}
 		if err := stmt.Rollback(cp); err != nil {
@@ -142,9 +143,9 @@ func allocatePodSet(ssn *framework.Session, stmt *framework.Statement, nodes nod
 }
 
 func allocateTasksOnNodeSet(ssn *framework.Session, stmt *framework.Statement, nodes node_info.NodeSet,
-	job *podgroup_info.PodGroupInfo, tasksToAllocate []*pod_info.PodInfo, isSimulation bool) bool {
+	job *podgroup_info.PodGroupInfo, tasksToAllocate []*pod_info.PodInfo, allocationMode podgroup_info.TaskAllocationMode) bool {
 	for index, task := range tasksToAllocate {
-		success := allocateTask(ssn, stmt, nodes, task, isSimulation)
+		success := allocateTask(ssn, stmt, nodes, task, allocationMode)
 		if !success {
 			handleFailedTaskAllocation(job, task, index)
 			return false
@@ -154,7 +155,7 @@ func allocateTasksOnNodeSet(ssn *framework.Session, stmt *framework.Statement, n
 }
 
 func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*node_info.NodeInfo,
-	task *pod_info.PodInfo, isSimulation bool) (success bool) {
+	task *pod_info.PodInfo, allocationMode podgroup_info.TaskAllocationMode) (success bool) {
 	job := ssn.ClusterInfo.PodGroupInfos[task.Job]
 	if job == nil {
 		log.InfraLogger.Errorf("Failed to find job <%s> in session <%s>", task.Job, ssn.ID)
@@ -177,6 +178,12 @@ func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*no
 		log.InfraLogger.Infof("Looking for best node for task - Task: <%s/%s>, init requested: <%v>.",
 			task.Namespace, task.Name, task.ResReqVector)
 	})
+
+	isSimulation := allocationMode != podgroup_info.RealTaskAllocation
+	if allocationMode == podgroup_info.VictimReallocationPreferOriginalNode &&
+		returnVictimToOwnNode(ssn, stmt, nodes, task, isSimulation) {
+		return true
+	}
 
 	orderedNodes := ssn.OrderedNodesByTask(nodes, task)
 	for _, node := range orderedNodes {
@@ -206,6 +213,21 @@ func allocateTask(ssn *framework.Session, stmt *framework.Statement, nodes []*no
 	}
 
 	return success
+}
+
+// returnVictimToOwnNode places a virtually evicted task back on the node it runs on, if it still fits there.
+// Any other node means a real eviction.
+func returnVictimToOwnNode(ssn *framework.Session, stmt *framework.Statement, nodes []*node_info.NodeInfo,
+	task *pod_info.PodInfo, isSimulation bool) bool {
+	if task.Status != pod_status.Releasing || !task.IsVirtualStatus {
+		return false
+	}
+	node := ssn.ClusterInfo.Nodes[task.NodeName]
+	if node == nil || !slices.Contains(nodes, node) {
+		return false
+	}
+	fits, mustPipeline := ssn.FittingNode(task, node, isSimulation)
+	return fits && allocateTaskToNode(ssn, stmt, task, node, isSimulation, mustPipeline)
 }
 
 func allocateTaskToNode(ssn *framework.Session, stmt *framework.Statement, task *pod_info.PodInfo, node *node_info.NodeInfo,

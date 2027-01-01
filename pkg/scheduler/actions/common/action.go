@@ -80,6 +80,7 @@ func TryToVirtuallyAllocatePreemptor(
 	jobsToAllocate *utils.JobsOrderByQueues,
 	preempteeTasks []*pod_info.PodInfo,
 	preemptorAllocationMode podgroup_info.TaskAllocationMode,
+	actionType framework.ActionType,
 ) bool {
 	preemptorAllocated := false
 
@@ -94,11 +95,12 @@ func TryToVirtuallyAllocatePreemptor(
 		if _, exists := potentialVictimsMap[jobToAllocate.UID]; !exists && jobToAllocate.UID != preemptor.UID {
 			continue
 		}
-		allocationMode := taskAllocationModeForPipelining(jobToAllocate, preemptor, preemptorAllocationMode)
+		allocationMode := taskAllocationModeForPipelining(jobToAllocate, preemptor, preemptorAllocationMode,
+			preemptorAllocated, actionType)
 
-		resReq := podgroup_info.GetTasksToAllocateInitResourceVector(
-			jobToAllocate, ssn.SubGroupOrderFn, ssn.TaskOrderFn, allocationMode, ssn.ClusterInfo.MinNodeGPUMemoryMiB)
 		log.InfraLogger.V(6).Do(func() {
+			resReq := podgroup_info.GetTasksToAllocateInitResourceVector(jobToAllocate, ssn.SubGroupOrderFn,
+				ssn.TaskOrderForAllocation(allocationMode), allocationMode, ssn.ClusterInfo.MinNodeGPUMemoryMiB)
 			log.InfraLogger.Infof("Trying to pipeline job: <%s/%s>. resources required: %v",
 				jobToAllocate.Namespace, jobToAllocate.Name, resReq)
 		})
@@ -118,9 +120,14 @@ func TryToVirtuallyAllocatePreemptor(
 
 func taskAllocationModeForPipelining(
 	jobToAllocate, preemptor *podgroup_info.PodGroupInfo, preemptorAllocationMode podgroup_info.TaskAllocationMode,
+	preemptorAllocated bool, actionType framework.ActionType,
 ) podgroup_info.TaskAllocationMode {
 	if jobToAllocate.UID == preemptor.UID {
 		return preemptorAllocationMode
+	}
+	// Consolidation moves victims to defragment nodes, so it keeps the regular node order.
+	if preemptorAllocated && (actionType == framework.Preempt || actionType == framework.Reclaim) {
+		return podgroup_info.VictimReallocationPreferOriginalNode
 	}
 	return podgroup_info.VictimReallocation
 }

@@ -469,3 +469,32 @@ func TestCapacityFnsTryAllPlugins(t *testing.T) {
 		})
 	}
 }
+
+func TestVictimNodePreferenceBreaksTaskOrderTies(t *testing.T) {
+	ssn := &Session{ClusterInfo: &api.ClusterInfo{Nodes: map[string]*node_info.NodeInfo{
+		"target": {UsedVector: resource_info.ResourceVector{3}, AllocatableVector: resource_info.ResourceVector{2}},
+		"other":  {UsedVector: resource_info.ResourceVector{2}, AllocatableVector: resource_info.ResourceVector{2}},
+	}}}
+	first := &pod_info.PodInfo{UID: "a", NodeName: "target", Pod: &v1.Pod{}, Status: pod_status.Releasing, IsVirtualStatus: true}
+	second := &pod_info.PodInfo{UID: "b", NodeName: "other", Pod: &v1.Pod{}, Status: pod_status.Releasing, IsVirtualStatus: true}
+
+	require.True(t, ssn.TaskOrderFn(first, second))
+	victimOrder := ssn.TaskOrderForAllocation(podgroup_info.VictimReallocationPreferOriginalNode)
+	require.True(t, victimOrder(second, first))
+	require.False(t, victimOrder(first, second))
+	require.True(t, ssn.TaskOrderForAllocation(podgroup_info.VictimReallocation)(first, second))
+	require.True(t, ssn.TaskOrderFn(first, second))
+
+	// An explicit task order still wins over the node preference.
+	ssn.AddTaskOrderFn(func(l, r interface{}) int {
+		if l == first && r == second {
+			return -1
+		}
+		if l == second && r == first {
+			return 1
+		}
+		return 0
+	})
+	require.True(t, victimOrder(first, second))
+	require.False(t, victimOrder(second, first))
+}

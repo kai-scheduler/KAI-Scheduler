@@ -125,6 +125,20 @@ func TestAddVictimsLeftStale_RecordedVictimsNotAddedAgain(t *testing.T) {
 	require.ElementsMatch(t, []string{"core-node1-a", "core-node1-b", "core-node3"}, potentialVictimNames(sn))
 }
 
+func TestAddVictimsLeftStale_OnlyRecordedVictims(t *testing.T) {
+	coreA := newStaleTestTask("core-node1-a", "node1")
+	coreB := newStaleTestTask("core-node1-b", "node1")
+	other := newStaleTestTask("core-node2", "node2")
+	job := podgroup_info.NewPodGroupInfo("n1/elastic", coreA, coreB, other)
+	job.GetAllPodSets()[podgroup_info.DefaultSubGroup].SetMinAvailable(2)
+	ssn := newStaleTestSession(job)
+	recorded := []*podgroup_info.PodGroupInfo{job.CloneWithTasks([]*pod_info.PodInfo{coreA, coreB})}
+
+	sn := newStaleTestScenario(ssn, recorded)
+	addVictimsLeftStale(ssn, sn)
+	require.ElementsMatch(t, []string{"core-node2"}, potentialVictimNames(sn))
+}
+
 // MultiNodeGang picks victim batches by node too, so its sub-scenarios get the same check.
 func TestAddVictimsLeftStale_MultiNodeGangSubScenario(t *testing.T) {
 	ssn, sub, _ := newMultiNodeGangCoreOnlySubScenario(t)

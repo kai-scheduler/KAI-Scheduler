@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Preempt and reclaim try each victim on its own node first, so fewer pods are evicted
+custom:
+  Author: "gshaibi"
+  Issue: "2426"

@@ -29,6 +29,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info/subgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
@@ -378,16 +379,43 @@ func startedAt(job *podgroup_info.PodGroupInfo) time.Time {
 }
 
 func (ssn *Session) TaskOrderFn(l, r interface{}) bool {
+	return ssn.taskOrder(l, r, false)
+}
+
+// TaskOrderForAllocation returns the task order to use with GetTasksToAllocate for the same allocation mode.
+func (ssn *Session) TaskOrderForAllocation(mode podgroup_info.TaskAllocationMode) common_info.LessFn {
+	if mode == podgroup_info.VictimReallocationPreferOriginalNode {
+		return func(l, r interface{}) bool { return ssn.taskOrder(l, r, true) }
+	}
+	return ssn.TaskOrderFn
+}
+
+func (ssn *Session) taskOrder(l, r interface{}, preferOriginalNode bool) bool {
 	for _, compareTasks := range ssn.TaskOrderFns {
 		if comparison := compareTasks(l, r); comparison != 0 {
 			return comparison < 0
 		}
 	}
 
-	// As a fallback, order tasks by CreationTimestamp first, then by UID.
 	lv := l.(*pod_info.PodInfo)
 	rv := r.(*pod_info.PodInfo)
 
+	// After explicit task priorities, prefer victims on nodes that can still
+	// accommodate all current occupants. UsedVector counts releasing pods and
+	// pipelined replacements. Normal placement checks still decide eligibility.
+	if preferOriginalNode {
+		prefer := func(t *pod_info.PodInfo) bool {
+			if !t.IsVirtualStatus || t.Status != pod_status.Releasing {
+				return false
+			}
+			n := ssn.ClusterInfo.Nodes[t.NodeName]
+			return n != nil && n.UsedVector.LessEqual(n.AllocatableVector)
+		}
+		if left, right := prefer(lv), prefer(rv); left != right {
+			return left
+		}
+	}
+	// Break ties by creation time and UID.
 	if lv.Pod.CreationTimestamp.Equal(&rv.Pod.CreationTimestamp) {
 		return lv.UID < rv.UID
 	} else {
