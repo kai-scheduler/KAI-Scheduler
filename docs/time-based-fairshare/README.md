@@ -130,6 +130,8 @@ kubectl edit schedulingshard default
       memoryCapacityMetric: sum(kube_node_status_capacity{resource=\"memory\"})
 ```
 
+The default `gpuCapacityMetric` counts only GPUs that nodes report as `nvidia.com/gpu`, while `kai_queue_allocated_gpus` also counts GPUs allocated through DRA claims. In clusters with DRA GPUs, set `gpuCapacityMetric` to a query that counts those GPUs too. Otherwise the usage of queues is normalized to a capacity that is too small, and is too high.
+
 ###  Prometheus configurations
 
 > Using a kai-operated prometheus assumes that the [prometheus operator](https://prometheus-operator.dev/docs/getting-started/installation/) is installed in the cluster

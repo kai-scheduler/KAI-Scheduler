@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	v2 "github.com/kai-scheduler/api/scheduling/v2"
+	"github.com/kai-scheduler/api/utilities/resources"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto" // auto-registry collectors in default registry
@@ -349,13 +350,21 @@ func megabytesToBytes(megabytes float64) float64 {
 	return megabytes * megabytesToBytesMultiplier
 }
 
-func getGpus(resources v1.ResourceList) float64 {
-	for resourceName, quantity := range resources {
-		if strings.HasSuffix(string(resourceName), gpuResourceNameSuffix) {
-			return roundResourceQuantity(quantity)
+func getGpus(resourceList v1.ResourceList) float64 {
+	total := resource.Quantity{}
+	for resourceName, quantity := range resourceList {
+		if isGpuResource(string(resourceName)) {
+			total.Add(quantity)
 		}
 	}
-	return 0
+	return roundResourceQuantity(total)
+}
+
+// isGpuResource matches GPU extended resources, such as nvidia.com/gpu, and GPUs of DRA claims, which
+// are reported by the name of their device class. Unlike an extended resource, that name has no slash.
+func isGpuResource(resourceName string) bool {
+	return strings.HasSuffix(resourceName, gpuResourceNameSuffix) ||
+		(!strings.Contains(resourceName, "/") && resources.IsGPUDeviceClass(resourceName))
 }
 
 func getCpuCores(resources v1.ResourceList) float64 {

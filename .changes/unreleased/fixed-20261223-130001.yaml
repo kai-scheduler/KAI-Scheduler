@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Include GPUs allocated through DRA claims in the queue GPU metrics, which time-based fair share reads as usage
+custom:
+  Author: "YichenZhou113"
+  Issue: "3015"

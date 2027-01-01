@@ -94,6 +94,24 @@ var _ = Describe("Queue Metrics", Ordered, func() {
 		expectMetricValue(queueLimitMemory, labels, 16000000)
 	})
 
+	It("should count GPUs allocated through DRA claims, which are reported by device class", func() {
+		queue = &v2.Queue{
+			ObjectMeta: metav1.ObjectMeta{Name: "test-queue"},
+			Status: v2.QueueStatus{
+				Allocated: map[v1.ResourceName]resource.Quantity{
+					"nvidia.com/gpu":         resource.MustParse("1"),
+					"gpu.nvidia.com":         resource.MustParse("250m"),
+					"gpu.amd.com":            resource.MustParse("2"),
+					"nvidia.com/mig-1g.10gb": resource.MustParse("4"),
+					"example.com/gpu-memory": resource.MustParse("8"),
+				},
+			},
+		}
+		SetQueueMetrics(queue)
+
+		Expect(testutil.ToFloat64(queueAllocatedGpus)).To(Equal(3.25))
+	})
+
 	It("should report unlimited limits as -1", func() {
 		queue = &v2.Queue{
 			ObjectMeta: metav1.ObjectMeta{
