@@ -5,8 +5,8 @@ package patcher
 
 import (
 	"context"
-	"reflect"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/podgroupcontroller/controllers/metadata"
@@ -17,22 +17,17 @@ func ShouldUpdatePodGroupStatus(
 	podGroup *v2alpha2.PodGroup, podGroupMetadata *metadata.PodGroupMetadata,
 ) bool {
 	updatedStatus := getStatusWithMetadata(podGroupMetadata, podGroup.Status)
-	return !reflect.DeepEqual(&podGroup.Status, updatedStatus)
+	return !equality.Semantic.DeepEqual(&podGroup.Status, updatedStatus)
 }
 
 func UpdatePodGroupStatus(
 	ctx context.Context, podGroup *v2alpha2.PodGroup, podGroupMetadata *metadata.PodGroupMetadata,
 	kubeClient client.Client,
 ) error {
-	updatedStatus := getStatusWithMetadata(podGroupMetadata, podGroup.Status)
+	updatedPodGroup := podGroup.DeepCopy()
+	updatedPodGroup.Status = *getStatusWithMetadata(podGroupMetadata, podGroup.Status)
 
-	return kubeClient.Status().Patch(
-		ctx,
-		&v2alpha2.PodGroup{
-			TypeMeta:   podGroup.TypeMeta,
-			ObjectMeta: podGroup.ObjectMeta,
-			Status:     *updatedStatus,
-		}, client.MergeFrom(podGroup))
+	return kubeClient.Status().Patch(ctx, updatedPodGroup, client.MergeFrom(podGroup))
 }
 
 func getStatusWithMetadata(
@@ -51,11 +46,7 @@ func getStatusWithMetadata(
 	case v2alpha2.NonPreemptible:
 		updatedStatus.ResourcesStatus.AllocatedNonPreemptible = metaData.Allocated
 	default:
-		// Only a non-empty value is cleared: ShouldUpdatePodGroupStatus compares with
-		// reflect.DeepEqual, so writing nil over an empty map would patch on every reconcile.
-		if len(updatedStatus.ResourcesStatus.AllocatedNonPreemptible) > 0 {
-			updatedStatus.ResourcesStatus.AllocatedNonPreemptible = nil
-		}
+		updatedStatus.ResourcesStatus.AllocatedNonPreemptible = nil
 	}
 
 	return updatedStatus

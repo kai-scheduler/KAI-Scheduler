@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  podgroup-controller no longer sends status patches when the PodGroup status did not change.
+custom:
+  Author: "Amir-Inbar"
+  Issue: "3238"
