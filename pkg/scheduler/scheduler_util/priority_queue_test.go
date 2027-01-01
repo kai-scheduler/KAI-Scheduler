@@ -107,6 +107,88 @@ func TestPriorityQueue_PushAndPop(t *testing.T) {
 	}
 }
 
+func TestPriorityQueue_LimitedSizeKeepsMostPrioritized(t *testing.T) {
+	ascending := func(l, r interface{}) bool { return l.(int) < r.(int) }
+	tests := []struct {
+		name             string
+		lessFn           common_info.LessFn
+		maxQueueSize     int
+		pushed           []interface{}
+		popThenPushAgain int
+		want             []interface{}
+	}{
+		{
+			name:         "lowest priority item is not in the last heap slot",
+			lessFn:       ascending,
+			maxQueueSize: 3,
+			pushed:       []interface{}{1, 2, 10, 3},
+			want:         []interface{}{1, 2, 3},
+		},
+		{
+			name:         "descending order",
+			lessFn:       ascending,
+			maxQueueSize: 4,
+			pushed:       []interface{}{8, 7, 6, 5, 4, 3, 2, 1},
+			want:         []interface{}{1, 2, 3, 4},
+		},
+		{
+			name:             "item popped and pushed again",
+			lessFn:           ascending,
+			maxQueueSize:     3,
+			pushed:           []interface{}{5, 1, 4, 2, 3},
+			popThenPushAgain: 6,
+			want:             []interface{}{2, 3, 6},
+		},
+		{
+			name:         "equal priorities",
+			lessFn:       ascending,
+			maxQueueSize: 3,
+			pushed:       []interface{}{2, 2, 1, 2, 1},
+			want:         []interface{}{1, 1, 2},
+		},
+		{
+			name:         "limit of one",
+			lessFn:       ascending,
+			maxQueueSize: 1,
+			pushed:       []interface{}{3, 1, 2},
+			want:         []interface{}{1},
+		},
+		{
+			name:         "limit of zero",
+			lessFn:       ascending,
+			maxQueueSize: 0,
+			pushed:       []interface{}{2, 1},
+			want:         nil,
+		},
+		{
+			name:         "no order function keeps the first items",
+			maxQueueSize: 2,
+			pushed:       []interface{}{3, 1, 2},
+			want:         []interface{}{3, 1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q := NewPriorityQueue(tt.lessFn, tt.maxQueueSize)
+			for _, item := range tt.pushed {
+				q.Push(item)
+			}
+			if tt.popThenPushAgain != 0 {
+				q.Pop()
+				q.Push(tt.popThenPushAgain)
+			}
+
+			var got []interface{}
+			for !q.Empty() {
+				got = append(got, q.Pop())
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPriorityQueue_Peek(t *testing.T) {
 	type fields struct {
 		lessFn       common_info.LessFn

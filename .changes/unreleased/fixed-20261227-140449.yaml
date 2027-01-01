@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Keep the highest priority jobs of a queue when queueDepthPerAction is set, instead of dropping an arbitrary one.
+custom:
+  Author: "axm0"
+  Issue: "3177"
