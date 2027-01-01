@@ -58,7 +58,7 @@ func TestTopologyPlugin_subsetNodesFn_requiredLevelAboveCommonDomain(t *testing.
 				ObjectMeta: metav1.ObjectMeta{Name: "t"},
 				Spec: kaiv1alpha1.TopologySpec{Levels: []kaiv1alpha1.TopologyLevel{
 					{NodeLabel: "zone"}, {NodeLabel: "domain"}, {NodeLabel: "kubernetes.io/hostname"}}},
-			}}, nodes)
+			}}, nodes, vectorMap)
 			subsets, err := plugin.subSetNodesFn(j, &j.RootSubGroupSet.SubGroupInfo, j.RootSubGroupSet.GetDescendantPodSets(),
 				podgroup_info.GetTasksToAllocate(j, nil, nil, podgroup_info.RealTaskAllocation), maps.Values(nodes))
 			if err != nil {

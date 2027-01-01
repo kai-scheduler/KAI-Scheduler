@@ -161,6 +161,7 @@ func TestTopologyPlugin_initializeTopologyTree(t *testing.T) {
 		SchedulerParams: schedulerParams,
 		Cache:           schedulerCache,
 		ClusterInfo: &api.ClusterInfo{
+			ResourceVectorMap: topologyVectorMap,
 			Nodes: map[string]*node_info.NodeInfo{
 				testNodes[0].Name: {
 					Node:              testNodes[0],
