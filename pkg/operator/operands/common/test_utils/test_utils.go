@@ -4,8 +4,14 @@
 package test_utils
 
 import (
+	"strconv"
+
+	"github.com/onsi/gomega"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -30,6 +36,32 @@ func FindTypesInObjects[T client.Object](objects []client.Object) []T {
 	}
 
 	return result
+}
+
+// ExpectWebhookTargetPort asserts that desired-state objects bind the webhook
+// listener, container port, and Service targetPort to targetPort. The container
+// port name stays "webhook" even when the Service port name is longer than 15
+// characters.
+func ExpectWebhookTargetPort(objects []client.Object, targetPort int32, servicePortName string) {
+	deployment := FindTypeInObjects[*appsv1.Deployment](objects)
+	gomega.Expect(deployment).NotTo(gomega.BeNil())
+	gomega.Expect((*deployment).Spec.Template.Spec.Containers[0].Args).To(gomega.ContainElements(
+		"--webhook-addr", strconv.Itoa(int(targetPort)),
+	))
+	gomega.Expect((*deployment).Spec.Template.Spec.Containers[0].Ports).To(gomega.ContainElement(
+		corev1.ContainerPort{Name: "webhook", ContainerPort: targetPort},
+	))
+
+	service := FindTypeInObjects[*corev1.Service](objects)
+	gomega.Expect(service).NotTo(gomega.BeNil())
+	gomega.Expect((*service).Spec.Ports).To(gomega.ContainElement(
+		corev1.ServicePort{
+			Name:       servicePortName,
+			Port:       443,
+			Protocol:   corev1.ProtocolTCP,
+			TargetPort: intstr.FromInt32(targetPort),
+		},
+	))
 }
 
 // ClusterPolicyCRD returns the part of the GPU Operator ClusterPolicy CRD that CDI
