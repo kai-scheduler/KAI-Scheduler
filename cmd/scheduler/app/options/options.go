@@ -135,7 +135,7 @@ func (s *ServerOption) AddFlags(fs *pflag.FlagSet) {
 	fs.DurationVar(&s.GlobalDefaultStalenessGracePeriod, "default-staleness-grace-period", defaultStalenessGracePeriod, "Global default staleness grace period duration. Negative values means infinite. Defaults to 60s")
 	fs.DurationVar(&s.StuckInReleasingThreshold, "stuck-in-releasing-threshold", constants.DefaultStuckInReleasingThreshold, "Duration after a Running pod's deletionTimestamp before its resources are excluded from pipelining. Defaults to 2m.")
 	fs.StringToStringVar(&s.MinFailedSearchBackoff, conf.MinFailedSearchBackoffFlag, nil,
-		"After a reclaim, preempt or consolidation search finds no solution for a job, the action skips it for this long, doubling after each further failure. action=duration pairs; actions are default, reclaim, preempt and consolidation, and an action without its own value uses default. Off when unset or 0.")
+		"After a reclaim, preempt or consolidation search finds no solution for a job, the action skips it, and the jobs of the same search shape, for this long, doubling after each further failure. action=duration pairs; actions are default, reclaim, preempt and consolidation, and an action without its own value uses default. Off when unset or 0.")
 	fs.StringToStringVar(&s.MaxFailedSearchBackoff, conf.MaxFailedSearchBackoffFlag, nil,
 		"Upper bound of --min-failed-search-backoff, as action=duration pairs. Defaults to, and is at least, the minimum.")
 	fs.IntVar(&s.PluginServerPort, "plugin-server-port", 8081, "The port to bind for plugin server requests")

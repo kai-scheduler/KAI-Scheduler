@@ -329,7 +329,7 @@ func (sc *SchedulerCache) RecordFailedSearch(
 }
 
 func (sc *SchedulerCache) ClearFailedSearch(action string, job *podgroup_info.PodGroupInfo) {
-	sc.failedSearches.clear(action, job.UID)
+	sc.failedSearches.clear(action, job)
 }
 
 func (sc *SchedulerCache) Run(stopCh <-chan struct{}) {

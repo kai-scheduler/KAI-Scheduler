@@ -12,7 +12,7 @@ import (
 
 // RecordSearchOutcome reports a scenario search for job to the cache when action has a failed-search
 // backoff configured: a search that exhausted its scenarios without a solution starts or extends the
-// job's backoff, and a solved one ends it. Searches stopped by a budget are not reported.
+// backoff of the job's search shape, and a solved one ends it. Searches stopped by a budget are not reported.
 func RecordSearchOutcome(
 	ssn *framework.Session, action framework.ActionType, job *podgroup_info.PodGroupInfo, result *SearchResult,
 ) {

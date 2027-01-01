@@ -114,9 +114,6 @@ func TestFailedSearchesMark(t *testing.T) {
 			if job := snapshotJob(fs, changed); len(job.SearchBackoffUntil) != 0 {
 				t.Errorf("changed job still in backoff: %v", job.SearchBackoffUntil)
 			}
-			if job := snapshotJob(fs, testJob("job", "queue", "1")); len(job.SearchBackoffUntil) != 0 {
-				t.Errorf("backoff of the job's former shape kept: %v", job.SearchBackoffUntil)
-			}
 			fs.record(reclaim, changed, 10*time.Second, time.Minute)
 			if got := snapshotJob(fs, changed).SearchBackoffUntil[reclaim]; !got.Equal(now.Add(10 * time.Second)) {
 				t.Errorf("backoff until %v, want the minimum %v", got, now.Add(10*time.Second))
@@ -152,17 +149,6 @@ func TestFailedSearchesMark(t *testing.T) {
 		}
 	})
 
-	t.Run("a job that left the cluster is forgotten", func(t *testing.T) {
-		now = time.Unix(1000, 0)
-		fs := newFailedSearches(clock)
-		fs.record(reclaim, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
-
-		fs.mark(map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{})
-		if job := snapshotJob(fs, testJob("job", "queue", "1")); len(job.SearchBackoffUntil) != 0 {
-			t.Errorf("job back in the cluster still in backoff: %v", job.SearchBackoffUntil)
-		}
-	})
-
 	t.Run("a cleared job starts over", func(t *testing.T) {
 		now = time.Unix(1000, 0)
 		fs := newFailedSearches(clock)
@@ -170,7 +156,7 @@ func TestFailedSearchesMark(t *testing.T) {
 		fs.record(reclaim, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
 		fs.record(preempt, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
 
-		fs.clear(reclaim, testJob("job", "queue", "1").UID)
+		fs.clear(reclaim, testJob("job", "queue", "1"))
 		job := snapshotJob(fs, testJob("job", "queue", "1"))
 		if _, found := job.SearchBackoffUntil[reclaim]; found {
 			t.Errorf("cleared job still in backoff for %s", reclaim)
@@ -181,6 +167,98 @@ func TestFailedSearchesMark(t *testing.T) {
 		fs.record(reclaim, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
 		if got := snapshotJob(fs, testJob("job", "queue", "1")).SearchBackoffUntil[reclaim]; !got.Equal(now.Add(10 * time.Second)) {
 			t.Errorf("backoff until %v, want the minimum %v", got, now.Add(10*time.Second))
+		}
+	})
+}
+
+// Jobs of one search shape search alike, so a search that failed for one holds for the others: twins a
+// workload submits together, and the PodGroup a controller creates in place of one it gave up on.
+func TestFailedSearchesShareABackoffAmongJobsOfOneShape(t *testing.T) {
+	now := time.Unix(1000, 0)
+	clock := func() time.Time { return now }
+	noJobs := map[common_info.PodGroupID]*podgroup_info.PodGroupInfo{}
+
+	t.Run("a job of the same shape is in the backoff", func(t *testing.T) {
+		now = time.Unix(1000, 0)
+		fs := newFailedSearches(clock)
+		fs.record(reclaim, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
+
+		if got := snapshotJob(fs, testJob("twin", "queue", "1")).SearchBackoffUntil[reclaim]; !got.Equal(now.Add(10 * time.Second)) {
+			t.Errorf("backoff until %v, want %v", got, now.Add(10*time.Second))
+		}
+	})
+
+	t.Run("a failed search for a job of the same shape doubles the backoff", func(t *testing.T) {
+		now = time.Unix(1000, 0)
+		fs := newFailedSearches(clock)
+		fs.record(reclaim, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
+		fs.record(reclaim, testJob("twin", "queue", "1"), 10*time.Second, time.Minute)
+
+		if got := snapshotJob(fs, testJob("job", "queue", "1")).SearchBackoffUntil[reclaim]; !got.Equal(now.Add(20 * time.Second)) {
+			t.Errorf("backoff until %v, want it doubled to %v", got, now.Add(20*time.Second))
+		}
+	})
+
+	t.Run("a job of the same shape that is cleared ends the backoff", func(t *testing.T) {
+		now = time.Unix(1000, 0)
+		fs := newFailedSearches(clock)
+		fs.record(reclaim, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
+
+		fs.clear(reclaim, testJob("twin", "queue", "1"))
+		if job := snapshotJob(fs, testJob("job", "queue", "1")); len(job.SearchBackoffUntil) != 0 {
+			t.Errorf("job still in backoff: %v", job.SearchBackoffUntil)
+		}
+	})
+
+	t.Run("a job created while the backoff lasts is in it", func(t *testing.T) {
+		now = time.Unix(1000, 0)
+		fs := newFailedSearches(clock)
+		fs.record(reclaim, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
+		until := now.Add(10 * time.Second)
+
+		fs.mark(noJobs)
+		now = now.Add(5 * time.Second)
+		if got := snapshotJob(fs, testJob("recreated", "queue", "1")).SearchBackoffUntil[reclaim]; !got.Equal(until) {
+			t.Errorf("backoff until %v, want %v", got, until)
+		}
+	})
+
+	t.Run("a shape no job has keeps its failures for a maximum backoff after its backoff ends", func(t *testing.T) {
+		now = time.Unix(1000, 0)
+		fs := newFailedSearches(clock)
+		fs.record(reclaim, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
+
+		now = now.Add(10*time.Second + time.Minute - time.Nanosecond)
+		fs.mark(noJobs)
+		fs.record(reclaim, testJob("recreated", "queue", "1"), 10*time.Second, time.Minute)
+		if got := snapshotJob(fs, testJob("recreated", "queue", "1")).SearchBackoffUntil[reclaim]; !got.Equal(now.Add(20 * time.Second)) {
+			t.Errorf("backoff until %v, want it doubled to %v", got, now.Add(20*time.Second))
+		}
+	})
+
+	t.Run("a shape no job has is forgotten a maximum backoff after its backoff ends", func(t *testing.T) {
+		now = time.Unix(1000, 0)
+		fs := newFailedSearches(clock)
+		fs.record(reclaim, testJob("job", "queue", "1"), 10*time.Second, time.Minute)
+
+		now = now.Add(10*time.Second + time.Minute)
+		fs.mark(noJobs)
+		fs.record(reclaim, testJob("recreated", "queue", "1"), 10*time.Second, time.Minute)
+		if got := snapshotJob(fs, testJob("recreated", "queue", "1")).SearchBackoffUntil[reclaim]; !got.Equal(now.Add(10 * time.Second)) {
+			t.Errorf("backoff until %v, want the minimum %v", got, now.Add(10*time.Second))
+		}
+	})
+
+	t.Run("a shape no job has, with a maximum too large to add, is kept", func(t *testing.T) {
+		now = time.Unix(1000, 0)
+		fs := newFailedSearches(clock)
+		fs.record(reclaim, testJob("job", "queue", "1"), time.Hour, math.MaxInt64)
+
+		now = now.Add(24 * time.Hour)
+		fs.mark(noJobs)
+		fs.record(reclaim, testJob("recreated", "queue", "1"), time.Hour, math.MaxInt64)
+		if got := snapshotJob(fs, testJob("recreated", "queue", "1")).SearchBackoffUntil[reclaim]; !got.Equal(now.Add(2 * time.Hour)) {
+			t.Errorf("backoff until %v, want it doubled to %v", got, now.Add(2*time.Hour))
 		}
 	})
 }

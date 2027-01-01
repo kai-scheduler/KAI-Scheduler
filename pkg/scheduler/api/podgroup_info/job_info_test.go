@@ -2011,6 +2011,11 @@ func TestPodGroupInfo_GetSearchShapeKey(t *testing.T) {
 	withDeletion := func(pod *v1.Pod) { pod.DeletionTimestamp = &metav1.Time{} }
 	withCPU := func(pod *v1.Pod) { pod.Spec.Containers[0].Resources.Requests[v1.ResourceCPU] = resource.MustParse("2") }
 	base := job("uid", "queue", pendingA(), pendingB())
+	modified := func(modify func(*PodGroupInfo)) *PodGroupInfo {
+		pgi := job("uid", "queue", pendingA(), pendingB())
+		modify(pgi)
+		return pgi
+	}
 
 	tests := []struct {
 		name  string
@@ -2026,8 +2031,13 @@ func TestPodGroupInfo_GetSearchShapeKey(t *testing.T) {
 		{"a gated pod", job("uid", "queue", pendingA(), pendingB(), task("c", v1.PodPending, "4", withGate)), true},
 		{"a pending pod being deleted", job("uid", "queue", pendingA(), pendingB(),
 			task("c", v1.PodPending, "4", withDeletion)), true},
-		{"another PodGroup", job("other-uid", "queue", pendingA(), pendingB()), false},
+		{"another PodGroup of the same spec", job("other-uid", "queue", pendingA(), pendingB()), true},
 		{"another queue", job("uid", "other-queue", pendingA(), pendingB()), false},
+		{"another namespace", modified(func(pgi *PodGroupInfo) { pgi.Namespace = "other-ns" }), false},
+		{"another priority", modified(func(pgi *PodGroupInfo) { pgi.Priority = 100 }), false},
+		{"another preemptibility", modified(func(pgi *PodGroupInfo) {
+			pgi.Preemptibility = enginev2alpha2.NonPreemptible
+		}), false},
 		{"one more pending pod like one already waiting", job("uid", "queue", pendingA(), pendingB(),
 			task("c", v1.PodPending, "1")), true},
 		{"one more pending pod of another shape", job("uid", "queue", pendingA(), pendingB(),
@@ -2052,10 +2062,10 @@ func TestPodGroupInfo_GetSearchShapeKey(t *testing.T) {
 		assert.NotEqual(t, less.GetSearchShapeKey(), more.GetSearchShapeKey())
 	})
 
-	t.Run("a new PodGroup generation", func(t *testing.T) {
+	t.Run("a PodGroup update that changes nothing a search reads", func(t *testing.T) {
 		other := job("uid", "queue", pendingA(), pendingB())
 		other.PodGroup = &enginev2alpha2.PodGroup{ObjectMeta: metav1.ObjectMeta{Generation: 2}}
-		assert.NotEqual(t, base.GetSearchShapeKey(), other.GetSearchShapeKey())
+		assert.Equal(t, base.GetSearchShapeKey(), other.GetSearchShapeKey())
 	})
 
 	// A search places a gang's missing members together, or one more pod once the gang is complete, so
@@ -2082,6 +2092,21 @@ func TestPodGroupInfo_GetSearchShapeKey(t *testing.T) {
 	t.Run("replicas of a complete gang come and go", func(t *testing.T) {
 		assert.Equal(t, gang(1, replicas(2, 3)...).GetSearchShapeKey(), gang(1, replicas(4, 1)...).GetSearchShapeKey())
 		assert.Equal(t, gang(2, replicas(2, 2)...).GetSearchShapeKey(), gang(2, replicas(3, 1)...).GetSearchShapeKey())
+	})
+
+	t.Run("another topology constraint", func(t *testing.T) {
+		inTopology := func(requiredLevel string) *PodGroupInfo {
+			pgi := NewPodGroupInfo("pg", replicas(0, 2)...)
+			pgi.SetPodGroup(&enginev2alpha2.PodGroup{
+				ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: "ns", UID: "uid"},
+				Spec: enginev2alpha2.PodGroupSpec{MinMember: ptr.To(int32(2)), Queue: "queue",
+					TopologyConstraint: enginev2alpha2.TopologyConstraint{
+						Topology: "network", RequiredTopologyLevel: requiredLevel}},
+			})
+			return pgi
+		}
+		assert.NotEqual(t, gang(2, replicas(0, 2)...).GetSearchShapeKey(), inTopology("rack").GetSearchShapeKey())
+		assert.NotEqual(t, inTopology("rack").GetSearchShapeKey(), inTopology("zone").GetSearchShapeKey())
 	})
 
 	t.Run("a gang one member short searches like a complete one", func(t *testing.T) {

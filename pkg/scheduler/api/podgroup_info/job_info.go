@@ -688,12 +688,13 @@ func (pgi *PodGroupInfo) GetSchedulingConstraintsSignature() common_info.Schedul
 	return pgi.schedulingConstraintsSignature
 }
 
-// GetSearchShapeKey identifies what a scenario search depends on in the job itself: its PodGroup and
-// queue, the constraints and resource requests of its pods that the API shows waiting for a node
-// (pending, unbound, ungated and not being deleted), and how many pods a search places at once in each
-// PodSet. Identical waiting pods count once, so a workload whose replicas come and go keeps its key.
-// It ignores the session's own placements, so it does not change within a session, and resource
-// vector layouts, which every snapshot rebuilds.
+// GetSearchShapeKey identifies what a scenario search depends on in the job itself: its namespace, queue,
+// priority and preemptibility, the constraints and resource requests of its pods that the API shows
+// waiting for a node (pending, unbound, ungated and not being deleted), and, for each PodSet, its
+// topology constraints and how many pods a search places at once. Jobs with the same key search alike,
+// whichever PodGroup they belong to. Identical waiting pods count once, so a workload whose replicas come
+// and go keeps its key. It ignores the session's own placements, so it does not change within a session,
+// and resource vector layouts, which every snapshot rebuilds.
 func (pgi *PodGroupInfo) GetSearchShapeKey() string {
 	var pendingPods []string
 	for _, task := range pgi.GetAllPodsMap() {
@@ -707,16 +708,24 @@ func (pgi *PodGroupInfo) GetSearchShapeKey() string {
 	}
 	slices.Sort(pendingPods)
 	pendingPods = slices.Compact(pendingPods)
-	var batches []string
+	var podSets []string
 	for name, podSet := range pgi.PodSets {
-		batches = append(batches, fmt.Sprintf("%s:%d", name, searchBatchSize(podSet)))
+		podSets = append(podSets, fmt.Sprintf("%s:%d:%v", name, searchBatchSize(podSet), topologySignatures(podSet)))
 	}
-	slices.Sort(batches)
-	var generation int64
-	if pgi.PodGroup != nil {
-		generation = pgi.PodGroup.Generation
+	slices.Sort(podSets)
+	return fmt.Sprintf("%s|%s|%d|%s|%v|%v",
+		pgi.Namespace, pgi.Queue, pgi.Priority, pgi.Preemptibility, pendingPods, podSets)
+}
+
+// topologySignatures lists the topology constraints the PodSet's pods are placed under: its own, then its
+// parents' up to the PodGroup's.
+func topologySignatures(podSet *subgroup_info.PodSet) []common_info.SchedulingConstraintsSignature {
+	signatures := []common_info.SchedulingConstraintsSignature{
+		podSet.GetTopologyConstraint().GetSchedulingConstraintsSignature()}
+	for parent := podSet.GetParent(); parent != nil; parent = parent.GetParent() {
+		signatures = append(signatures, parent.GetTopologyConstraint().GetSchedulingConstraintsSignature())
 	}
-	return fmt.Sprintf("%s|%d|%s|%v|%v", pgi.PodGroupUID, generation, pgi.Queue, pendingPods, batches)
+	return signatures
 }
 
 // searchBatchSize is how many of the PodSet's pods a search places at once: the members it lacks to
