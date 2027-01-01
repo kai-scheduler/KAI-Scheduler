@@ -12,6 +12,7 @@ import (
 	resourceapi "k8s.io/api/resource/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
 	"k8s.io/dynamic-resource-allocation/cel"
 	"k8s.io/dynamic-resource-allocation/deviceclass/extendedresourcecache"
@@ -60,6 +61,8 @@ type draPlugin struct {
 	allocator           structured.Allocator
 	allocatorTask       common_info.PodID
 	allocatorGeneration uint64
+
+	maxCelCacheEntries int
 }
 
 // generationTracker is a ResourceClaimTracker that reports when its allocated state changes.
@@ -90,11 +93,7 @@ func New(pluginArgs framework.PluginArguments) framework.Plugin {
 			maxCelCacheEntriesKey, err, defaultMaxCelCacheEntries)
 	}
 
-	features := k8s_utils.GetK8sFeatures()
-	return &draPlugin{
-		celCache:          cel.NewCache(maxCelCacheEntries, cel.Features{EnableConsumableCapacity: features.EnableDRAConsumableCapacity}),
-		allocatorFeatures: allocatorFeatures(features),
-	}
+	return &draPlugin{maxCelCacheEntries: maxCelCacheEntries}
 }
 
 func (drap *draPlugin) Name() string {
@@ -107,6 +106,14 @@ func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 
 	k8sPlugins := ssn.InternalK8sPlugins()
 	if k8sPlugins != nil && k8sPlugins.ResourceSliceTracker != nil {
+		// Detect at session boundaries, before constructing the tracker: upstream
+		// captures the capacity gate when indexing the session's claims. Rechecking
+		// each session also picks up ResourceSlices published after startup.
+		if slices, err := k8sPlugins.ResourceSliceTracker.ListPatchedResourceSlices(); err != nil {
+			log.InfraLogger.Errorf("Failed to list resource slices for DRA feature gates: %v", err)
+		} else if err := enableSliceFeatureGates(feature.DefaultMutableFeatureGate, slices); err != nil {
+			log.InfraLogger.Errorf("Failed to enable DRA feature gates from resource slices: %v", err)
+		}
 		drap.manager = k8s_utils.NewSessionDRAManager(
 			ssn.ClusterInfo.ResourceClaims,
 			k8sPlugins.ResourceSliceTracker,
@@ -114,6 +121,11 @@ func (drap *draPlugin) OnSessionOpen(ssn *framework.Session) {
 		)
 		k8sPlugins.SessionDRAManager = drap.manager
 	}
+
+	features := allocatorFeatures(k8s_utils.GetK8sFeatures())
+	drap.allocatorFeatures = features
+	drap.celCache = cel.NewCache(drap.maxCelCacheEntries,
+		cel.Features{EnableConsumableCapacity: features.ConsumableCapacity})
 
 	ssn.AddEventHandler(&framework.EventHandler{
 		AllocateFunc:   drap.allocateHandlerFn(ssn),

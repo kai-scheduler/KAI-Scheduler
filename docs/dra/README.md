@@ -13,6 +13,8 @@ KAI Scheduler supports DRA through its [Binder controller](https://github.com/ka
 
 - The cluster must serve the `resource.k8s.io` API, `v1beta1` or newer. Kubernetes 1.34 and later serve it by default. KAI Scheduler needs no extra flags: the scheduler and the binder look for this API when they start and turn DRA support on if they find it. If you enable DRA on a cluster that already runs KAI Scheduler, restart both.
 
+- The scheduler turns on the DRA allocator features `DRAPartitionableDevices` and `DRAConsumableCapacity` when a ResourceSlice in the cluster uses them (shared counters, devices that consume counters, per-device node selection, devices that allow multiple allocations, or capacity request policies), so partitionable devices such as dynamic MIG work without extra flags on any Kubernetes version that serves these fields. A value set explicitly through `--feature-gates` always wins, for example `--feature-gates=DRAPartitionableDevices=false`.
+
 ### DRA IMEX POD
 To submit a pod that requests an IMEX channel, run this command:
 ```

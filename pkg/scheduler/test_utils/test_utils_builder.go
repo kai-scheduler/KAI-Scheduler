@@ -435,6 +435,7 @@ func getResourceClaims(testMetadata TestTopologyBasic) []*resourceapi.ResourceCl
 								DeviceClassName: resourceClaim.DeviceClassName,
 								AllocationMode:  resourceapi.DeviceAllocationModeExactCount,
 								Count:           resourceClaim.Count,
+								Capacity:        resourceClaim.Capacity.DeepCopy(),
 							},
 						},
 					},
@@ -504,6 +505,15 @@ func getResourceSlices(testMetadata TestTopologyBasic) []*resourceapi.ResourceSl
 			}
 		}
 		resourceSliceObject.Spec.Devices = devices
+		if resourceSlice.Driver != "" {
+			resourceSliceObject.Spec.Driver = resourceSlice.Driver
+		}
+		if resourceSlice.Devices != nil {
+			resourceSliceObject.Spec.Devices = make([]resourceapi.Device, len(resourceSlice.Devices))
+			for i := range resourceSlice.Devices {
+				resourceSlice.Devices[i].DeepCopyInto(&resourceSliceObject.Spec.Devices[i])
+			}
+		}
 
 		objects = append(objects, &resourceSliceObject)
 	}

@@ -9,8 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	resourceapi "k8s.io/api/resource/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/dynamic-resource-allocation/structured"
@@ -96,4 +98,58 @@ func TestSessionClaimTrackerGenerationChangesOnEveryMutation(t *testing.T) {
 	_, err = tracker.Get("test", "claim")
 	require.NoError(t, err)
 	assert.Equal(t, before, tracker.Generation(), "reads keep the generation")
+}
+
+func TestSessionClaimTrackerConsumableCapacity(t *testing.T) {
+	oldMutable, oldGate := feature.DefaultMutableFeatureGate, feature.DefaultFeatureGate
+	gate := oldMutable.DeepCopy()
+	feature.DefaultMutableFeatureGate, feature.DefaultFeatureGate = gate, gate
+	t.Cleanup(func() { feature.DefaultMutableFeatureGate, feature.DefaultFeatureGate = oldMutable, oldGate })
+	require.NoError(t, gate.Set("DRAConsumableCapacity=true"))
+	shared := structured.MakeDeviceID("driver", "node0", "shared")
+	dedicated := structured.MakeDeviceID("driver", "node0", "dedicated")
+	claim := func(name string, results ...resourceapi.DeviceRequestAllocationResult) *resourceapi.ResourceClaim {
+		return &resourceapi.ResourceClaim{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "test", UID: types.UID(name), ResourceVersion: "1"},
+			Status: resourceapi.ResourceClaimStatus{Allocation: &resourceapi.AllocationResult{
+				Devices: resourceapi.DeviceAllocationResult{Results: results},
+			}},
+		}
+	}
+	share := func(id string) resourceapi.DeviceRequestAllocationResult {
+		return resourceapi.DeviceRequestAllocationResult{
+			Driver: "driver", Pool: "node0", Device: "shared", ShareID: ptr.To(types.UID(id)),
+			ConsumedCapacity: map[resourceapi.QualifiedName]resource.Quantity{"memory": resource.MustParse("4Gi")},
+		}
+	}
+	holder := claim("holder", share("a"),
+		resourceapi.DeviceRequestAllocationResult{Driver: "driver", Pool: "node0", Device: "dedicated"})
+	manager := NewSessionDRAManager([]*resourceapi.ResourceClaim{holder}, nil,
+		informers.NewSharedInformerFactory(fake.NewSimpleClientset(), 0))
+	tracker, ok := manager.ResourceClaims().(*SessionClaimTracker)
+	require.True(t, ok)
+
+	state, err := tracker.GatherAllocatedState()
+	require.NoError(t, err)
+	assert.False(t, state.AllocatedDevices.Has(shared), "a share does not take the device")
+	assert.True(t, state.AllocatedDevices.Has(dedicated))
+	memory := state.AggregatedCapacity[shared]["memory"]
+	require.NotNil(t, memory)
+	assert.Zero(t, memory.Cmp(resource.MustParse("4Gi")))
+
+	// In-flight shares count until they are removed.
+	inFlight := claim("in-flight", share("b"))
+	require.NoError(t, tracker.SignalClaimPendingAllocation(inFlight.UID, inFlight))
+	state, err = tracker.GatherAllocatedState()
+	require.NoError(t, err)
+	memory = state.AggregatedCapacity[shared]["memory"]
+	require.NotNil(t, memory)
+	assert.Zero(t, memory.Cmp(resource.MustParse("8Gi")))
+
+	assert.True(t, tracker.RemoveClaimPendingAllocation(inFlight.UID))
+	state, err = tracker.GatherAllocatedState()
+	require.NoError(t, err)
+	memory = state.AggregatedCapacity[shared]["memory"]
+	require.NotNil(t, memory)
+	assert.Zero(t, memory.Cmp(resource.MustParse("4Gi")))
 }
