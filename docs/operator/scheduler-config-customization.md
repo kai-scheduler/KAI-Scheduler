@@ -77,7 +77,7 @@ This option is disabled by default.
 |--------|----------|-------------|
 | predicates | 1900 | Node filtering |
 | proportion | 1800 | Fair-share quota allocation |
-| priority | 1700 | Job priority scoring |
+| [priority](../plugins/priority.md) | 1700 | Job priority ordering within a queue |
 | nodeavailability | 1600 | Node availability filtering |
 | [resourcetype](../plugins/resourcetype.md) | 1500 | Resource type matching |
 | podaffinity | 1400 | Pod affinity/anti-affinity |
