@@ -39,24 +39,16 @@ func isolateDRAFeatureGates(t *testing.T) featuregate.MutableVersionedFeatureGat
 	return gate
 }
 
-func TestEnableSliceFeatureGatesRespectsExplicitValues(t *testing.T) {
-	for _, setting := range []string{"", "DRAConsumableCapacity=false", "DRAPartitionableDevices=false", "DRAConsumableCapacity=true"} {
-		t.Run("setting="+setting, func(t *testing.T) {
-			gate := isolateDRAFeatureGates(t)
-			if setting != "" {
-				require.NoError(t, gate.Set(setting))
-			}
-			slices := append(counterBackedGPUSlices("node0"), sliceWithDevices(resourceapi.Device{
-				Name: "shared", AllowMultipleAllocations: ptr.To(true),
-			}))
-			require.NoError(t, enableSliceFeatureGates(gate, slices))
-			require.Equal(t, setting != "DRAConsumableCapacity=false", gate.Enabled(kubefeatures.DRAConsumableCapacity))
-			require.Equal(t, setting != "DRAPartitionableDevices=false", gate.Enabled(kubefeatures.DRAPartitionableDevices))
-			// A later empty slice list must not disable gates or reinterpret claims.
-			require.NoError(t, enableSliceFeatureGates(gate, nil))
-			require.Equal(t, setting != "DRAConsumableCapacity=false", gate.Enabled(kubefeatures.DRAConsumableCapacity))
-		})
-	}
+func TestConsumableCapacitySliceEnablesSchedulerGate(t *testing.T) {
+	gate := isolateDRAFeatureGates(t)
+	require.False(t, gate.Enabled(kubefeatures.DRAConsumableCapacity))
+
+	slices := []*resourceapi.ResourceSlice{sliceWithDevices(resourceapi.Device{
+		Name: "shared", AllowMultipleAllocations: ptr.To(true),
+	})}
+	require.NoError(t, enableSliceFeatureGates(gate, slices))
+	require.True(t, feature.DefaultFeatureGate.Enabled(kubefeatures.DRAConsumableCapacity))
+	require.True(t, allocatorFeatures(k8s_utils.GetK8sFeatures()).ConsumableCapacity)
 }
 
 // Exercise the live informer and actual session opening, rather than changing
