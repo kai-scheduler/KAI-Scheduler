@@ -35,7 +35,8 @@ type nodeAssignmentPlugin struct {
 	labelKey string
 	ssn      *framework.Session
 	// owners maps an assigned node's name to its owning queue. Unassigned nodes are absent.
-	owners map[string]common_info.QueueID
+	owners       map[string]common_info.QueueID
+	nodesByQueue map[common_info.QueueID]map[string]*node_info.NodeInfo
 }
 
 func New(arguments framework.PluginArguments) framework.Plugin {
@@ -52,18 +53,27 @@ func (p *nodeAssignmentPlugin) Name() string {
 
 func (p *nodeAssignmentPlugin) OnSessionOpen(ssn *framework.Session) {
 	p.ssn = ssn
-	p.owners = p.buildOwners(ssn)
+	p.owners, p.nodesByQueue = p.buildOwners(ssn)
 	ssn.AddNodeOrderFn(p.nodeOrderFn)
 	ssn.AddPredicateFn(p.predicateFn)
+	ssn.AddAssignedNodesFn(p.assignedNodes)
 }
 
 func (p *nodeAssignmentPlugin) OnSessionClose(_ *framework.Session) {
 	p.ssn = nil
 	p.owners = nil
+	p.nodesByQueue = nil
 }
 
-func (p *nodeAssignmentPlugin) buildOwners(ssn *framework.Session) map[string]common_info.QueueID {
+func (p *nodeAssignmentPlugin) assignedNodes(queueID common_info.QueueID) map[string]*node_info.NodeInfo {
+	return p.nodesByQueue[queueID]
+}
+
+func (p *nodeAssignmentPlugin) buildOwners(ssn *framework.Session) (
+	map[string]common_info.QueueID, map[common_info.QueueID]map[string]*node_info.NodeInfo,
+) {
 	owners := map[string]common_info.QueueID{}
+	nodesByQueue := make(map[common_info.QueueID]map[string]*node_info.NodeInfo)
 	var invalid []string
 	for name, node := range ssn.ClusterInfo.Nodes {
 		if node.Node == nil {
@@ -80,6 +90,10 @@ func (p *nodeAssignmentPlugin) buildOwners(ssn *framework.Session) map[string]co
 			continue
 		}
 		owners[name] = queueID
+		if nodesByQueue[queueID] == nil {
+			nodesByQueue[queueID] = make(map[string]*node_info.NodeInfo)
+		}
+		nodesByQueue[queueID][name] = node
 	}
 
 	if len(invalid) > 0 {
@@ -88,7 +102,7 @@ func (p *nodeAssignmentPlugin) buildOwners(ssn *framework.Session) map[string]co
 			"%d nodes are assigned to a queue that is not a leaf queue in this shard; no queue is preferred on them: %s",
 			len(invalid), strings.Join(invalid, ", "))
 	}
-	return owners
+	return owners, nodesByQueue
 }
 
 func (p *nodeAssignmentPlugin) nodeOrderFn(task *pod_info.PodInfo, node *node_info.NodeInfo) (float64, error) {

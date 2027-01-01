@@ -28,6 +28,7 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
@@ -165,13 +166,22 @@ func (ra *reclaimAction) attemptToReclaimForSpecificJob(
 
 	ssn.OnJobSolutionStart()
 
+	var scopedVictimsQueue solvers.GenerateVictimsQueue
+	if nodes := ssn.AssignedNodes(reclaimer.Queue); len(nodes) > 0 {
+		scopedVictimsQueue = newVictimsQueueGenerator(ssn, func() map[common_info.PodGroupID]*podgroup_info.PodGroupInfo {
+			return getReclaimVictimCandidates(ssn, reclaimer, activeJobsOnNodes(ssn, nodes))
+		})
+	}
+
 	feasibleNodes := common.FeasibleNodesForJob(maps.Values(ssn.ClusterInfo.Nodes), reclaimer)
-	solver := solvers.NewJobsSolver(
+	solver := solvers.NewJobsSolverWithScopedVictims(
 		feasibleNodes,
 		ssn.ReclaimScenarioValidatorFn,
 		getOrderedVictimsQueue(ssn, reclaimer),
+		scopedVictimsQueue,
 		framework.Reclaim,
-		actionBudget)
+		actionBudget,
+	)
 	return solver.SolveWithResult(ssn, reclaimer)
 }
 
@@ -186,7 +196,7 @@ func shouldStopActionForSearchResult(result *solvers.SearchResult) bool {
 
 func getOrderedVictimsQueue(ssn *framework.Session, reclaimer *podgroup_info.PodGroupInfo) solvers.GenerateVictimsQueue {
 	return newVictimsQueueGenerator(ssn, func() map[common_info.PodGroupID]*podgroup_info.PodGroupInfo {
-		return getReclaimVictimCandidates(ssn, reclaimer)
+		return getReclaimVictimCandidates(ssn, reclaimer, ssn.ClusterInfo.PodGroupInfos)
 	})
 }
 
@@ -194,7 +204,7 @@ func getOrderedVictimsQueueOnNode(
 	ssn *framework.Session, reclaimer *podgroup_info.PodGroupInfo, nodeName string,
 ) solvers.GenerateVictimsQueue {
 	return newVictimsQueueGenerator(ssn, func() map[common_info.PodGroupID]*podgroup_info.PodGroupInfo {
-		candidates := getReclaimVictimCandidates(ssn, reclaimer)
+		candidates := getReclaimVictimCandidates(ssn, reclaimer, ssn.ClusterInfo.PodGroupInfos)
 		for uid, job := range candidates {
 			if !deferredresize.HasActiveAllocatedTaskOnNode(job, nodeName) {
 				delete(candidates, uid)
@@ -217,12 +227,25 @@ func newVictimsQueueGenerator(
 	)
 }
 
+func activeJobsOnNodes(ssn *framework.Session, nodes map[string]*node_info.NodeInfo) map[common_info.PodGroupID]*podgroup_info.PodGroupInfo {
+	jobs := make(map[common_info.PodGroupID]*podgroup_info.PodGroupInfo)
+	for _, node := range nodes {
+		for _, task := range node.PodInfos {
+			if job := ssn.ClusterInfo.PodGroupInfos[task.Job]; job != nil && pod_status.IsActiveAllocatedStatus(task.Status) {
+				jobs[job.UID] = job
+			}
+		}
+	}
+	return jobs
+}
+
 func getReclaimVictimCandidates(
 	ssn *framework.Session,
 	reclaimer *podgroup_info.PodGroupInfo,
+	candidates map[common_info.PodGroupID]*podgroup_info.PodGroupInfo,
 ) map[common_info.PodGroupID]*podgroup_info.PodGroupInfo {
 	jobs := make(map[common_info.PodGroupID]*podgroup_info.PodGroupInfo)
-	for _, job := range ssn.ClusterInfo.PodGroupInfos {
+	for _, job := range candidates {
 		if job.Queue == reclaimer.Queue {
 			continue
 		}

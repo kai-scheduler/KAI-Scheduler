@@ -84,6 +84,7 @@ func InitDefaultPlugins() {
 	// Other Plugins
 	framework.RegisterPluginBuilder("snapshot", snapshot.New)
 	framework.RegisterPluginBuilder(backgroundpods.Name, backgroundpods.New)
+	framework.RegisterPluginBuilder(multinodegang.AssignedName, multinodegang.NewAssigned)
 	framework.RegisterPluginBuilder(nodelocalgreedy.Name, nodelocalgreedy.New)
 	framework.RegisterPluginBuilder(multinodegang.Name, multinodegang.New)
 

@@ -50,7 +50,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 			recordedVictimsJobs := []*podgroup_info.PodGroupInfo{}
 			victimsQueue := utils.GetVictimsQueue(ssn, nil)
 
-			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes)
+			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes, nil)
 		})
 		It("Reclaimer has pods, NewIdleGpusFilter irrelevant, no victims scenario is valid", func() {
 			Expect(scenarioBuilder.GetValidScenario()).To(Not(BeNil()))
@@ -70,7 +70,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 			recordedVictimsJobs := []*podgroup_info.PodGroupInfo{}
 			victimsQueue := utils.GetVictimsQueue(ssn, nil)
 
-			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes)
+			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes, nil)
 		})
 		It("Empty victimsQueue, no valid scenario", func() {
 			Expect(scenarioBuilder.GetValidScenario()).To(BeNil())
@@ -87,7 +87,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 
 		It("returns scenario with all tasks in single groups when minAvailable is 1", func() {
 			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, []*podgroup_info.PodGroupInfo{},
-				utils.GetVictimsQueue(ssn, nil), ssn.ClusterInfo.Nodes)
+				utils.GetVictimsQueue(ssn, nil), ssn.ClusterInfo.Nodes, nil)
 
 			var lastScenario *scenario.ByNodeScenario
 			for tempScenario := scenarioBuilder.GetValidScenario(); tempScenario != nil; tempScenario =
@@ -111,7 +111,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 				podGroupInfo.PodGroup.Spec.MinMember = ptr.To(int32(len(podGroupInfo.GetAllPodsMap())))
 			}
 			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, []*podgroup_info.PodGroupInfo{},
-				utils.GetVictimsQueue(ssn, nil), ssn.ClusterInfo.Nodes)
+				utils.GetVictimsQueue(ssn, nil), ssn.ClusterInfo.Nodes, nil)
 
 			var lastScenario *scenario.ByNodeScenario
 			for tempScenario := scenarioBuilder.GetValidScenario(); tempScenario != nil; tempScenario =
@@ -153,7 +153,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 
 			victimsQueue := utils.GetVictimsQueue(ssn, nil)
 
-			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes)
+			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes, nil)
 
 			numberOfGeneratedScenarios := 0
 			for sn := scenarioBuilder.GetValidScenario(); sn != nil; sn = scenarioBuilder.GetNextScenario() {
@@ -187,7 +187,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 
 			victimsQueue := utils.GetVictimsQueue(ssn, nil)
 
-			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes)
+			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes, nil)
 
 			numberOfGeneratedScenarios := 0
 			potentialVictimsPerScenario := []int{0, 2}
@@ -231,7 +231,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 
 			victimsQueue := utils.GetVictimsQueue(ssn, nil)
 
-			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes)
+			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes, nil)
 
 			numberOfGeneratedScenarios := 0
 			for sn := scenarioBuilder.GetValidScenario(); sn != nil; sn = scenarioBuilder.GetNextScenario() {
@@ -272,7 +272,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 
 			victimsQueue := utils.GetVictimsQueue(ssn, nil)
 
-			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes)
+			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes, nil)
 
 			numberOfGeneratedScenarios := 0
 			potentialVictimsPerScenario := []int{0, 1, 3}
@@ -295,7 +295,7 @@ var _ = Describe("PodAccumulatedScenarioBuilder", func() {
 			recordedVictimsJobs := []*podgroup_info.PodGroupInfo{}
 			victimsQueue := utils.GetVictimsQueue(ssn, nil)
 
-			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes)
+			scenarioBuilder = NewPodAccumulatedScenarioBuilder(ssn, reclaimerJob, recordedVictimsJobs, victimsQueue, ssn.ClusterInfo.Nodes, nil)
 		})
 		It("does not panic and yields no scenario", func() {
 			Expect(scenarioBuilder.GetValidScenario()).To(BeNil())

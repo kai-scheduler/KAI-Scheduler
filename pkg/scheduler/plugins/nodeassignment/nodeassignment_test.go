@@ -216,15 +216,37 @@ func scoreTiers(t *testing.T) []int64 {
 	return tiers
 }
 
+func TestAssignedNodes(t *testing.T) {
+	const key = "example.com/owner"
+	first := newNode("first", map[string]string{key: "team-a"})
+	second := newNode("second", map[string]string{key: "team-b"})
+	ssn := newSession([]*node_info.NodeInfo{
+		first, second,
+		newNode("parent", map[string]string{key: "department"}),
+		newNode("unknown", map[string]string{key: "missing"}),
+		newNode("unassigned", map[string]string{DefaultLabelKey: "team-a"}),
+	})
+	plugin := New(framework.PluginArguments{labelKeyArg: key})
+	plugin.OnSessionOpen(ssn)
+	defer plugin.OnSessionClose(ssn)
+	require.Equal(t, map[string]*node_info.NodeInfo{first.Name: first}, ssn.AssignedNodes("team-a"))
+	require.Equal(t, map[string]*node_info.NodeInfo{second.Name: second}, ssn.AssignedNodes("team-b"))
+	require.Nil(t, ssn.AssignedNodes("department"))
+	require.Nil(t, ssn.AssignedNodes("missing"))
+	require.Nil(t, ssn.AssignedNodes(unknownQueue))
+}
+
 func TestOnSessionCloseClearsState(t *testing.T) {
 	ssn := newSession([]*node_info.NodeInfo{newNode("node-1", map[string]string{DefaultLabelKey: "team-a"})})
 	plugin := New(nil).(*nodeAssignmentPlugin)
 
 	plugin.OnSessionOpen(ssn)
 	require.Len(t, plugin.owners, 1)
+	require.Len(t, plugin.nodesByQueue, 1)
 
 	plugin.OnSessionClose(ssn)
 	require.Nil(t, plugin.owners)
+	require.Nil(t, plugin.nodesByQueue)
 	require.Nil(t, plugin.ssn)
 }
 

@@ -20,6 +20,7 @@ limitations under the License.
 package api
 
 import (
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
@@ -28,6 +29,9 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 	"github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
+
+// AssignedNodesFn returns the nodes assigned to a queue, keyed by node name.
+type AssignedNodesFn func(queueID common_info.QueueID) map[string]*node_info.NodeInfo
 
 // SubsetNodesFn is used to divide the nodes into sets
 type SubsetNodesFn func(podGroup *podgroup_info.PodGroupInfo, subGroup *subgroup_info.SubGroupInfo,

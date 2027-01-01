@@ -31,7 +31,7 @@ func TestNodeLocalCapacityMatchesTheEmitterRule(t *testing.T) {
 	ssn.ClusterInfo.PodGroupInfos[pendingJob.UID] = pendingJob
 
 	builder := NewPodAccumulatedScenarioBuilder(ssn, pendingJob, []*podgroup_info.PodGroupInfo{recorded},
-		generatorTestVictimsQueue(ssn, gang, first, second), ssn.ClusterInfo.Nodes)
+		generatorTestVictimsQueue(ssn, gang, first, second), ssn.ClusterInfo.Nodes, nil)
 	var capacity *NodeLocalCapacity
 	outcomes := map[bool]int{}
 	for base := builder.GetValidAccumulatedScenario(); base != nil; base = builder.GetNextAccumulatedScenario() {

@@ -8,20 +8,32 @@ import (
 	"github.com/kai-scheduler/api/constants"
 )
 
-const Name = "sg-multinodegang"
+const (
+	Name                  = "sg-multinodegang"
+	AssignedName          = "sg-assignednodereclaim"
+	AssignedGeneratorName = "AssignedNodeReclaim"
+)
 
-type multiNodeGangPlugin struct{}
+type multiNodeGangPlugin struct {
+	name      string
+	generator string
+	factory   framework.ScenarioGeneratorFactory
+}
 
 func New(_ framework.PluginArguments) framework.Plugin {
-	return &multiNodeGangPlugin{}
+	return &multiNodeGangPlugin{Name, constants.GeneratorMultiNodeGang, NewMultiNodeGangGenerator}
+}
+
+func NewAssigned(_ framework.PluginArguments) framework.Plugin {
+	return &multiNodeGangPlugin{AssignedName, AssignedGeneratorName, newAssignedGenerator}
 }
 
 func (p *multiNodeGangPlugin) Name() string {
-	return Name
+	return p.name
 }
 
 func (p *multiNodeGangPlugin) OnSessionOpen(ssn *framework.Session) {
-	addScenarioGenerator(ssn, constants.GeneratorMultiNodeGang, NewMultiNodeGangGenerator)
+	addScenarioGenerator(ssn, p.generator, p.factory)
 }
 
 func (p *multiNodeGangPlugin) OnSessionClose(_ *framework.Session) {}

@@ -35,6 +35,8 @@ type PodAccumulatedScenarioBuilder struct {
 	// scenario emitter uses it to compute "baseline capacity" already available to
 	// the simulation regardless of which potential victims it chooses.
 	feasibleNodes map[string]*node_info.NodeInfo
+	// Limits eviction batches only. Nil allows all nodes.
+	victimNodes map[string]*node_info.NodeInfo
 
 	// subEmitter, when non-nil, owns the active sub-scenario emission for the current
 	// outer state. Each Get*Scenario call drains one sub-scenario from it; when it
@@ -44,7 +46,7 @@ type PodAccumulatedScenarioBuilder struct {
 
 func NewPodAccumulatedScenarioBuilder(
 	session *framework.Session, pendingJob *podgroup_info.PodGroupInfo, recordedVictimsJobs []*podgroup_info.PodGroupInfo,
-	victimsJobsQueue *utils.JobsOrderByQueues, feasibleNodes map[string]*node_info.NodeInfo,
+	victimsJobsQueue *utils.JobsOrderByQueues, feasibleNodes, victimNodes map[string]*node_info.NodeInfo,
 ) *PodAccumulatedScenarioBuilder {
 
 	var scenario *solverscenario.ByNodeScenario = nil
@@ -92,6 +94,7 @@ func NewPodAccumulatedScenarioBuilder(
 		lastScenario:         scenario,
 		scenarioFilters:      scenarioFilters,
 		feasibleNodes:        feasibleNodes,
+		victimNodes:          victimNodes,
 	}
 }
 
@@ -215,8 +218,12 @@ func (asb *PodAccumulatedScenarioBuilder) outerScenarioValid() bool {
 func (asb *PodAccumulatedScenarioBuilder) addNextPotentialVictims() bool {
 	nextVictimJob := asb.victimsJobsQueue.PopNextJob()
 
+	order := asb.session.TaskOrderFn
+	if asb.victimNodes != nil && nextVictimJob.IsPreemptibleJob() {
+		order = asb.victimTaskOrder
+	}
 	potentialVictimTasks, jobHasMoreTasks := podgroup_info.GetTasksToEvict(
-		nextVictimJob, asb.session.SubGroupOrderFn, asb.session.TaskOrderFn,
+		nextVictimJob, asb.session.SubGroupOrderFn, order,
 	)
 
 	// Jump over recorded victims in potential victims generation
@@ -239,6 +246,12 @@ func (asb *PodAccumulatedScenarioBuilder) addNextPotentialVictims() bool {
 		}
 	}
 
+	if asb.victimNodes != nil && !slices.ContainsFunc(potentialVictimTasks, func(task *pod_info.PodInfo) bool {
+		return asb.victimNodes[task.NodeName] != nil
+	}) {
+		return false
+	}
+
 	// A job that yielded no victims will yield none again, so re-pushing it would leave the queue
 	// unable to drain. Semi-preemptible jobs sitting at their core are the case that hits this.
 	if jobHasMoreTasks && len(potentialVictimTasks) > 0 {
@@ -257,6 +270,15 @@ func (asb *PodAccumulatedScenarioBuilder) addNextPotentialVictims() bool {
 		asb.lastScenario.AddPotentialVictimsTasks(potentialVictimTasks)
 	}
 	return true
+}
+
+func (asb *PodAccumulatedScenarioBuilder) victimTaskOrder(l, r interface{}) bool {
+	left := asb.victimNodes[l.(*pod_info.PodInfo).NodeName] != nil
+	right := asb.victimNodes[r.(*pod_info.PodInfo).NodeName] != nil
+	if left != right {
+		return !left
+	}
+	return asb.session.TaskOrderFn(l, r)
 }
 
 func (asb *PodAccumulatedScenarioBuilder) isScenarioValid() (bool, string) {
