@@ -84,7 +84,7 @@ This option is disabled by default.
 | elastic | 1300 | Elastic job support |
 | kubeflow | 1200 | Kubeflow job support |
 | ray | 1100 | Ray job support |
-| subgrouporder | 1000 | Subgroup ordering |
+| [subgrouporder](../plugins/subgrouporder.md) | 1000 | Subgroup ordering |
 | taskorder | 900 | Task ordering |
 | nominatednode | 800 | Nominated node preference |
 | dynamicresources | 700 | DRA resource handling |
@@ -93,7 +93,7 @@ This option is disabled by default.
 | snapshot | 400 | Cluster state snapshot |
 | gpupack / gpuspread | 300 | GPU device packing or spreading (based on `placementStrategy.gpu`) |
 | nodeplacement | 200 | Node-level placement strategy |
-| gpusharingorder | 100 | GPU sharing order (binpack only) |
+| [gpusharingorder](../plugins/gpusharingorder.md) | 100 | GPU sharing order (binpack only) |
 
 ## Optional Plugins
 
@@ -108,6 +108,8 @@ spec:
   plugins:
     tainttoleration: {}
 ```
+
+The [gpujoborder](../plugins/gpujoborder.md) plugin is also off by default. It breaks ties between equal-priority eviction candidates by their GPU count, and takes a `mode` argument.
 
 ## Default Actions
 
