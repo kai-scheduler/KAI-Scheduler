@@ -75,7 +75,7 @@ This option is disabled by default.
 
 | Plugin | Priority | Description |
 |--------|----------|-------------|
-| predicates | 1900 | Node filtering |
+| [predicates](../plugins/predicates.md) | 1900 | Node filtering |
 | proportion | 1800 | Fair-share quota allocation |
 | priority | 1700 | Job priority scoring |
 | nodeavailability | 1600 | Node availability filtering |
