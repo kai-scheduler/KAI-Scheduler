@@ -10,12 +10,13 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
+	commonresources "github.com/kai-scheduler/KAI-scheduler/pkg/common/resources"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/k8s_internal"
 )
 
 const (
 	GPUResourceName    = "nvidia.com/gpu"
-	amdGpuResourceName = "amd.com/gpu"
+	amdGpuResourceName = commonresources.AmdGpuResource
 	PodsResourceName   = v1.ResourcePods
 )
 
