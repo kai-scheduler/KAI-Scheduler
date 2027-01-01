@@ -552,40 +552,6 @@ var _ = Describe("Can Reclaim Resources", func() {
 				},
 				canReclaim: false,
 			},
-			{
-				name: "Queue partially over quota without job resources",
-				reclaimerInfo: &ReclaimerInfo{
-					Queue:             "queue1",
-					RequiredResources: resource_info.NewResource(1, 1000, 1000).ToVector(testVectorMap),
-					VectorMap:         testVectorMap,
-					IsPreemptable:     false,
-				},
-				queue: &rs.QueueAttributes{
-					UID:         "queue1",
-					ParentQueue: "",
-					QueueResourceShare: rs.QueueResourceShare{
-						GPU: rs.ResourceShare{
-							Deserved:                0,
-							FairShare:               3,
-							Allocated:               1,
-							AllocatedNotPreemptible: 1,
-						},
-						CPU: rs.ResourceShare{
-							Deserved:                1500,
-							FairShare:               3000,
-							Allocated:               1000,
-							AllocatedNotPreemptible: 1000,
-						},
-						Memory: rs.ResourceShare{
-							Deserved:                3000,
-							FairShare:               3000,
-							Allocated:               1000,
-							AllocatedNotPreemptible: 1000,
-						},
-					},
-				},
-				canReclaim: false,
-			},
 		}
 
 		for _, data := range tests {

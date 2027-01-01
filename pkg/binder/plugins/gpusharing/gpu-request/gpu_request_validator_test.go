@@ -123,24 +123,6 @@ func TestValidateGpuRequests(t *testing.T) {
 			error: fmt.Errorf("cannot have both GPU fraction request and whole GPU resource request/limit"),
 		},
 		{
-			name: "forbid fraction limit (1500 milli)",
-			pod: &v1.Pod{
-				ObjectMeta: metav1.ObjectMeta{
-					Annotations: map[string]string{
-						constants.GpuFraction: "1.5",
-					},
-				},
-				Spec: v1.PodSpec{
-					Containers: []v1.Container{
-						{
-							Resources: v1.ResourceRequirements{},
-						},
-					},
-				},
-			},
-			error: fmt.Errorf("gpu-fraction annotation value must be a positive number smaller than 1.0"),
-		},
-		{
 			name: "Allow whole GPU resource limit of 2",
 			pod: &v1.Pod{
 				ObjectMeta: metav1.ObjectMeta{

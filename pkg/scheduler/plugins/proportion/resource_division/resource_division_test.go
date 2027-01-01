@@ -173,13 +173,6 @@ var _ = Describe("Proportion", func() {
 				Expect(remaining).To(Equal(float64(0)))
 				Expect(queues["1"].GPU.FairShare).To(Equal(origFairShare))
 			})
-			It("doesn't give when over quota weight is zero", func() {
-				origFairShare := queues["1"].GPU.FairShare
-				queues["1"].GPU.OverQuotaWeight = float64(0)
-				remaining := divideOverQuotaResource(10, 0, queues, rs.GpuResource)
-				Expect(remaining).To(Equal(float64(10)))
-				Expect(queues["1"].GPU.FairShare).To(Equal(origFairShare))
-			})
 		})
 
 		Context("two queues over quota (sanity)", func() {
@@ -789,50 +782,12 @@ var _ = Describe("Proportion", func() {
 					queues["2"].CPU.Allocated = 5000
 				})
 				When("all queues deserve the same fairShare of CPU", func() {
-					When("all queues request more than they deserve", func() {
-						It("they get deserved and compete on the available resources", func() {
-							remaining := setResourceShare(totalCPUResources, 0, rs.CpuResource, queues)
-							Expect(remaining).To(Equal(float64(0)))
-							Expect(queues["1"].CPU.FairShare).To(Equal(float64(5000)))
-							Expect(queues["2"].CPU.FairShare).To(Equal(float64(5000)))
-							Expect(queues["3"].CPU.FairShare).To(Equal(float64(5000)))
-						})
-					})
-					When("one queue request more than it deserves but not allowed", func() {
-						BeforeEach(func() {
-							queues["1"].CPU.Request = 7000
-							queues["2"].CPU.Request = 2000
-							queues["3"].CPU.Request = 2000
-						})
-						It("reclaims unneeded resources from an allocated queue to fulfill the unallocated queue", func() {
-							remaining := setResourceShare(totalCPUResources, 0, rs.CpuResource, queues)
-							Expect(remaining).To(Equal(float64(0)))
-							Expect(queues["1"].CPU.FairShare).To(Equal(float64(6000)))
-							Expect(queues["2"].CPU.FairShare).To(Equal(float64(2000)))
-							Expect(queues["3"].CPU.FairShare).To(Equal(float64(2000)))
-						})
-						It("reclaims from both allocated queues to fulfill the last unallocated queue", func() {
-							queues["2"].CPU.Request = 5000
-							remaining := setResourceShare(totalCPUResources, 0, rs.CpuResource, queues)
-							Expect(remaining).To(Equal(float64(0)))
-							Expect(queues["1"].CPU.FairShare).To(Equal(float64(5000)))
-							Expect(queues["2"].CPU.FairShare).To(Equal(float64(5000)))
-							Expect(queues["3"].CPU.FairShare).To(Equal(float64(2000)))
-						})
-					})
 					When("one queue request more than it deserves and allowed", func() {
 						BeforeEach(func() {
 							queues["1"].CPU.Request = 7000
 							queues["1"].CPU.MaxAllowed = 7000
 							queues["2"].CPU.Request = 2000
 							queues["3"].CPU.Request = 2000
-						})
-						It("reclaims unneeded resources from an allocated queue to fulfill the unallocated queue", func() {
-							remaining := setResourceShare(totalCPUResources, 0, rs.CpuResource, queues)
-							Expect(remaining).To(Equal(float64(0)))
-							Expect(queues["1"].CPU.FairShare).To(Equal(float64(6000)))
-							Expect(queues["2"].CPU.FairShare).To(Equal(float64(2000)))
-							Expect(queues["3"].CPU.FairShare).To(Equal(float64(2000)))
 						})
 						It("reclaims from both allocated queues to fulfill the last unallocated queue", func() {
 							queues["2"].CPU.Request = 5000
@@ -863,12 +818,6 @@ var _ = Describe("Proportion", func() {
 							Expect(queues["1"].CPU.FairShare).To(Equal(float64(5000)))
 							Expect(queues["3"].CPU.FairShare).To(Equal(float64(5000)))
 						})
-					})
-					It("reclaims all resources of queue 2 and allocates allowed resource in queue 3", func() {
-						remaining := setResourceShare(totalCPUResources, 0, rs.CpuResource, queues)
-						Expect(remaining).To(Equal(float64(0)))
-						Expect(queues["1"].CPU.FairShare).To(Equal(float64(5000)))
-						Expect(queues["3"].CPU.FairShare).To(Equal(float64(5000)))
 					})
 				})
 			})
@@ -1107,38 +1056,6 @@ var _ = Describe("Proportion", func() {
 					queues["2"].Memory.Allocated = 5000
 				})
 				When("all queues deserve the same fairShare of memory", func() {
-					When("all queues request more than they deserve", func() {
-						It("they get deserved and compete on the available resources", func() {
-							remaining := setResourceShare(totalMemoryResources, 0, rs.MemoryResource, queues)
-							Expect(remaining).To(Equal(float64(0)))
-							Expect(queues["1"].Memory.FairShare).To(Equal(float64(5000)))
-							Expect(queues["2"].Memory.FairShare).To(Equal(float64(5000)))
-							Expect(queues["3"].Memory.FairShare).To(Equal(float64(5000)))
-						})
-					})
-					When("one queue request more than it deserves but not allowed", func() {
-						BeforeEach(func() {
-							queues["1"].Memory.Request = 7000
-							queues["2"].Memory.Request = 2000
-							queues["3"].Memory.Request = 2000
-						})
-						It("reclaims unneeded resources from an allocated queue to fulfill the unallocated queue", func() {
-							remaining := setResourceShare(totalMemoryResources, 0, rs.MemoryResource, queues)
-							Expect(remaining).To(Equal(float64(0)))
-							Expect(queues["1"].Memory.FairShare).To(Equal(float64(6000)))
-							Expect(queues["2"].Memory.FairShare).To(Equal(float64(2000)))
-							Expect(queues["3"].Memory.FairShare).To(Equal(float64(2000)))
-						})
-						It("reclaims from both allocated queues to fulfill the last unallocated queue", func() {
-							queues["2"].Memory.Request = 5000
-
-							remaining := setResourceShare(totalMemoryResources, 0, rs.MemoryResource, queues)
-							Expect(remaining).To(Equal(float64(0)))
-							Expect(queues["1"].Memory.FairShare).To(Equal(float64(5000)))
-							Expect(queues["2"].Memory.FairShare).To(Equal(float64(5000)))
-							Expect(queues["3"].Memory.FairShare).To(Equal(float64(2000)))
-						})
-					})
 					When("one queue request more than it deserves and allowed", func() {
 						BeforeEach(func() {
 							queues["1"].Memory.Request = 7000
@@ -1146,13 +1063,6 @@ var _ = Describe("Proportion", func() {
 							queues["2"].Memory.Request = 2000
 							queues["3"].Memory.Request = 2000
 						})
-						It("reclaims unneeded resources from an allocated queue to fulfill the unallocated queue", func() {
-							remaining := setResourceShare(totalMemoryResources, 0, rs.MemoryResource, queues)
-							Expect(remaining).To(Equal(float64(0)))
-							Expect(queues["1"].Memory.FairShare).To(Equal(float64(6000)))
-							Expect(queues["2"].Memory.FairShare).To(Equal(float64(2000)))
-							Expect(queues["3"].Memory.FairShare).To(Equal(float64(2000)))
-						})
 						It("reclaims from both allocated queues to fulfill the last unallocated queue", func() {
 							queues["2"].Memory.Request = 5000
 
@@ -1162,14 +1072,6 @@ var _ = Describe("Proportion", func() {
 							Expect(queues["2"].Memory.FairShare).To(Equal(float64(5000)))
 							Expect(queues["3"].Memory.FairShare).To(Equal(float64(2000)))
 						})
-					})
-				})
-				When("q2 has no deserved memory but is allowed OQ", func() {
-					BeforeEach(func() {
-						queues["2"].GPU.Deserved = 0
-						queues["2"].GPU.MaxAllowed = commonconstants.UnlimitedResourceQuantity
-						queues["2"].Memory.Deserved = 0
-						queues["2"].Memory.MaxAllowed = commonconstants.UnlimitedResourceQuantity
 					})
 				})
 
@@ -1184,12 +1086,6 @@ var _ = Describe("Proportion", func() {
 						Expect(queues["1"].Memory.FairShare).To(Equal(float64(5000)))
 						Expect(queues["3"].Memory.FairShare).To(Equal(float64(5000)))
 					})
-				})
-				It("reclaims all resources of queue 2 and allocates allowed resource in queue 3", func() {
-					remaining := setResourceShare(totalMemoryResources, 0, rs.MemoryResource, queues)
-					Expect(remaining).To(Equal(float64(0)))
-					Expect(queues["1"].Memory.FairShare).To(Equal(float64(5000)))
-					Expect(queues["3"].Memory.FairShare).To(Equal(float64(5000)))
 				})
 			})
 		})

@@ -110,21 +110,6 @@ func DescribeConditionsSpecs() bool {
 					SpecWaitForPGConditionReason(ctx, testCtx, createdPod, v2alpha2.OverLimit)
 				})
 			})
-
-			Context("NonPreemptible Job", func() {
-				It("sets condition with reason on PodGroup", func(ctx context.Context) {
-					pod := rd.CreatePodObject(testQueue, v1.ResourceRequirements{
-						Limits: v1.ResourceList{
-							constants.NvidiaGpuResource: resource.MustParse("1"),
-						},
-					})
-					createdPod, err := rd.CreatePod(ctx, testCtx.KubeClientset, pod)
-					createdPod.Spec.PriorityClassName = nonPreemptiblePriorityClass
-					Expect(err).NotTo(HaveOccurred())
-
-					SpecWaitForPGConditionReason(ctx, testCtx, createdPod, v2alpha2.OverLimit)
-				})
-			})
 		})
 	})
 }

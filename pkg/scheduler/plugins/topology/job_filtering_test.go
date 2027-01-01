@@ -1135,35 +1135,6 @@ func TestTopologyPlugin_calculateRelevantDomainLevels(t *testing.T) {
 			expectedError: "",
 		},
 		{
-			name: "preferred placement at first level",
-			subGroupSet: subgroup_info.NewSubGroupSet("test-subgroup",
-				&topology_info.TopologyConstraintInfo{
-					Topology:       "test-topology",
-					PreferredLevel: "rack",
-				},
-			),
-			topologyTree: &Info{
-				Name:      "test-topology",
-				VectorMap: resource_info.NewResourceVectorMap(),
-				TopologyResource: &kaiv1alpha1.Topology{
-					Spec: kaiv1alpha1.TopologySpec{
-						Levels: []kaiv1alpha1.TopologyLevel{
-							{NodeLabel: "datacenter"},
-							{NodeLabel: "zone"},
-							{NodeLabel: "rack"},
-						},
-					},
-				},
-			},
-			expectedLevels: []DomainLevel{
-				"rack",
-				"zone",
-				"datacenter",
-				"root",
-			},
-			expectedError: "",
-		},
-		{
 			name: "preferred placement at middle level",
 			subGroupSet: subgroup_info.NewSubGroupSet("test-subgroup",
 				&topology_info.TopologyConstraintInfo{

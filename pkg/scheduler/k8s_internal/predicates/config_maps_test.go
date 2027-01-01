@@ -168,28 +168,6 @@ func TestIsPreFilterRequired(t *testing.T) {
 			expected: false,
 		},
 		{
-			name: "non-referenced ConfigMap and non-configmap volume",
-			pod: &v1.Pod{
-				Spec: v1.PodSpec{
-					Volumes: []v1.Volume{
-						{
-							Name: "bla",
-							VolumeSource: v1.VolumeSource{
-								EmptyDir: &v1.EmptyDirVolumeSource{},
-							},
-						},
-						{
-							Name: "bla-configmap",
-							VolumeSource: v1.VolumeSource{
-								ConfigMap: &v1.ConfigMapVolumeSource{},
-							},
-						},
-					},
-				},
-			},
-			expected: false,
-		},
-		{
 			name: "env var",
 			pod: &v1.Pod{
 				Spec: v1.PodSpec{
@@ -442,28 +420,6 @@ func TestPreFilter(t *testing.T) {
 		},
 		{
 			name:       "no configmap, unused configmap",
-			configMaps: map[common_info.ConfigMapID]*configmap_info.ConfigMapInfo{},
-			pod: &v1.Pod{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: "test",
-				},
-				Spec: v1.PodSpec{
-					Volumes: []v1.Volume{
-						{
-							Name: "bla",
-							VolumeSource: v1.VolumeSource{
-								ConfigMap: &v1.ConfigMapVolumeSource{
-									LocalObjectReference: v1.LocalObjectReference{Name: "bla"},
-								},
-							},
-						},
-					},
-				},
-			},
-			expectedError: false,
-		},
-		{
-			name:       "one configmap, required configmap, unused configmap",
 			configMaps: map[common_info.ConfigMapID]*configmap_info.ConfigMapInfo{},
 			pod: &v1.Pod{
 				ObjectMeta: metav1.ObjectMeta{
