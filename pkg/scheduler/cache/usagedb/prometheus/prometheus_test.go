@@ -4,15 +4,19 @@
 package prometheus
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/aptible/supercronic/cronexpr"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache/usagedb/api"
+	commonconstants "github.com/kai-scheduler/api/constants"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
+	promv1 "github.com/prometheus/client_golang/api/prometheus/v1"
 	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -417,6 +421,78 @@ func TestGetLatestUsageResetTime_TumblingWindow(t *testing.T) {
 			timeSinceStart := result.Sub(tt.startTime.Time)
 			assert.Equal(t, int64(0), int64(timeSinceStart)%int64(tt.windowSize),
 				"Result should be aligned with window boundaries")
+		})
+	}
+}
+
+func TestGetResourceUsage_MissingCapacity(t *testing.T) {
+	capacity := map[string]float64{
+		"gpu-capacity": 4,
+		"cpu-capacity": 100,
+		"mem-capacity": 1000,
+	}
+	usage := map[string]float64{
+		"gpu-usage": 2,
+		"cpu-usage": 50,
+		"mem-usage": 250,
+	}
+
+	tests := []struct {
+		name            string
+		missingCapacity string
+		want            map[v1.ResourceName]float64
+	}{
+		{
+			name: "all capacities present",
+			want: map[v1.ResourceName]float64{
+				commonconstants.NvidiaGpuResource: 0.5,
+				v1.ResourceCPU:                    0.5,
+				v1.ResourceMemory:                 0.25,
+			},
+		},
+		{
+			name:            "no GPU capacity series",
+			missingCapacity: "gpu-capacity",
+			want: map[v1.ResourceName]float64{
+				commonconstants.NvidiaGpuResource: 2,
+				v1.ResourceCPU:                    0.5,
+				v1.ResourceMemory:                 0.25,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query := func(_ context.Context, metric string) (model.Value, promv1.Warnings, error) {
+				if v, ok := capacity[metric]; ok && metric != tt.missingCapacity {
+					return model.Vector{{Value: model.SampleValue(v)}}, nil, nil
+				}
+				if v, ok := usage[metric]; ok {
+					return model.Vector{{Metric: model.Metric{queueNameLabel: "queue-a"}, Value: model.SampleValue(v)}}, nil, nil
+				}
+				return model.Vector{}, nil, nil
+			}
+			client := &PrometheusClient{
+				usageParams:       &api.UsageParams{},
+				usageQueryTimeout: time.Second,
+				usageWindowQuery:  query,
+				capacityMetricsMap: map[string]string{
+					"nvidia.com/gpu": "gpu-capacity",
+					"cpu":            "cpu-capacity",
+					"memory":         "mem-capacity",
+				},
+				allocationMetricsMap: map[string]string{
+					"nvidia.com/gpu": "gpu-usage",
+					"cpu":            "cpu-usage",
+					"memory":         "mem-usage",
+				},
+			}
+
+			got, err := client.GetResourceUsage()
+			require.NoError(t, err)
+			for resource, want := range tt.want {
+				assert.InDelta(t, want, got.Queues["queue-a"][resource], 1e-9, resource)
+			}
 		})
 	}
 }

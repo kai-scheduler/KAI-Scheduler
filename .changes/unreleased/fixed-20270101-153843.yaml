@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Time-based fair share now computes usage when the cluster has no nvidia.com/gpu capacity series
+custom:
+  Author: "sandy0509187"
+  Issue: "3236"
