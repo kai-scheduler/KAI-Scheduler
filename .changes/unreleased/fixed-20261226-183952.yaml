@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Prevent stale eviction decisions from marking or deleting replacement Pods with the same name.
+custom:
+  Author: "QIW9"
+  Issue: ""

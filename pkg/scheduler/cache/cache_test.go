@@ -42,6 +42,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/eviction_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
@@ -49,6 +50,7 @@ import (
 	kubeaischedulerfake "github.com/kai-scheduler/api/client/clientset/versioned/fake"
 	fakeschedulingv1alpha2 "github.com/kai-scheduler/api/client/clientset/versioned/typed/scheduling/v1alpha2/fake"
 	schedulingv1alpha2 "github.com/kai-scheduler/api/scheduling/v1alpha2"
+	schedulingv2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 )
 
 func TestCache(t *testing.T) {
@@ -321,6 +323,25 @@ var _ = Describe("Cache", func() {
 				Expect(storedPod.Spec.RuntimeClassName).NotTo(BeNil())
 				Expect(*storedPod.Spec.RuntimeClassName).To(Equal("nvidia"))
 			})
+		})
+	})
+	Describe("Evict", func() {
+		It("rejects an eviction when the informer has a replacement Pod", func() {
+			selected := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "trainer-0", UID: "original"}}
+			replacement := selected.DeepCopy()
+			replacement.UID = "replacement"
+			pg := &schedulingv2alpha2.PodGroup{ObjectMeta: metav1.ObjectMeta{Namespace: selected.Namespace, Name: "trainer"}}
+			cache, stopCh := setupCacheWithObjects(false, []runtime.Object{replacement}, pg)
+			defer close(stopCh)
+
+			group := &podgroup_info.PodGroupInfo{Namespace: pg.Namespace, Name: pg.Name}
+			err := cache.Evict(selected, group, eviction_info.EvictionMetadata{}, "")
+			cache.WaitForWorkers(stopCh)
+
+			Expect(err).To(MatchError(ContainSubstring("UID")))
+			live, err := cache.KubeClient().CoreV1().Pods(selected.Namespace).Get(context.Background(), selected.Name, metav1.GetOptions{})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(live.UID).To(Equal(replacement.UID))
 		})
 	})
 	Describe("Bind", func() {
