@@ -138,6 +138,17 @@ The pod-grouper serves these metrics on its metrics endpoint (`--metrics-bind-ad
 
 ---
 
+## Admission Metrics
+
+Metrics exposed by the admission webhooks. Like the other metrics, they carry the metrics namespace prefix (`kai_` by default).
+
+| Metric Name | Type | Labels | Description |
+|---|---|---|---|
+| `admission_requests_total` | Counter | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `webhook`, `operation`, `result` | Total number of admission requests handled by the KAI webhooks. Every request the webhook receives is counted, including pods that belong to other schedulers, which the webhooks admit unchanged. The request rate can be used as a load signal. |
+| `admission_rejections_total` | Counter | `endpoint`, `instance`, `job`, `namespace`, `pod`, `service`, `webhook`, `reason` | Total number of admission requests rejected by the KAI webhooks. |
+
+---
+
 ## Common Label Definitions
 
 All metrics include these standard Prometheus scrape labels:
@@ -154,12 +165,14 @@ Business/Resource Labels:
 - **`queue_display_name`**: The Queue's `spec.displayName`. Empty string when unset.
 - **`action`**: Scheduling action name
 - **`generator`**: Scenario generator name
-- **`result`**: Scenario search result (`solved`, `deadline_exhausted`, `generators_exhausted`, `no_generator`, `not_attempted`, `unsolved`, or `validator_rejected`, depending on the metric); for binder metrics, the BindRequest or reservation pod outcome
-- **`reason`**: Why a BindRequest attempt ended as it did (binder metrics only)
+- **`result`**: Scenario search result (`solved`, `deadline_exhausted`, `generators_exhausted`, `no_generator`, `not_attempted`, `unsolved`, or `validator_rejected`, depending on the metric); for binder metrics, the BindRequest or reservation pod outcome; for admission metrics, `allowed` or `rejected`
+- **`reason`**: Why a BindRequest attempt ended as it did (binder metrics), or why an admission request was rejected (admission metrics). For `pod-mutator` and `pod-validator` rejections this is the name of the admission plugin that rejected the pod. Other admission rejections use `mutation_failed`, `validation_failed`, `resize_rejected` (`pod-resize-validator`) or `invalid_topology` (`topology-validator`).
 - **`reduced_budget`**: Whether the scenario search ran after the action budget was reduced (`true` or `false`)
 - **`state`**: Scenario lifecycle state (`emitted`, `simulated`, or `validator_rejected`)
 - **`plugin`**: Plugin name
 - **`owner_gvk`**: API version and kind of the top-level workload object, formatted as `<apiVersion>/<kind>` (e.g., `apps/v1/Deployment`)
+- **`webhook`**: Admission webhook that handled the request (`pod-mutator`, `pod-validator`, `pod-resize-validator` or `topology-validator`)
+- **`operation`**: Admission operation (`create`, `update` or `delete`). The `pod-mutator` webhook only handles `create`.
 - **`OnSession`**: Session lifecycle phase (`OnSessionOpen` or `OnSessionClose`)
 - **`podgroup`**: PodGroup resource identifier
 - **`nodepool`**: Node pool identifier for resource allocation
