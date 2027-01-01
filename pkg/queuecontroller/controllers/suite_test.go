@@ -18,7 +18,9 @@ package controllers
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -191,6 +193,63 @@ var _ = Describe("QueueController", Ordered, func() {
 				}
 				return updatedParentQueue.Status.ChildQueues
 			}, timeout, interval).Should(ContainElements("child-queue-1", "child-queue-2"))
+		})
+	})
+
+	Context("When a parent queue has many child queues", func() {
+		const parentName = "many-children-parent"
+		var childNames []string
+		for i := range 12 {
+			childNames = append(childNames, fmt.Sprintf("many-children-child-%02d", 11-i))
+		}
+
+		AfterAll(func() {
+			for _, name := range childNames {
+				deleteQueue(ctx, k8sClient, name)
+			}
+			deleteQueue(ctx, k8sClient, parentName)
+		})
+
+		It("Should keep childQueues sorted and not patch the parent when nothing changed", func() {
+			Expect(k8sClient.Create(ctx, &v2.Queue{
+				ObjectMeta: metav1.ObjectMeta{Name: parentName},
+			})).Should(Succeed())
+			for _, name := range childNames {
+				Expect(k8sClient.Create(ctx, &v2.Queue{
+					ObjectMeta: metav1.ObjectMeta{Name: name},
+					Spec:       v2.QueueSpec{ParentQueue: parentName},
+				})).Should(Succeed())
+			}
+
+			getParent := func() *v2.Queue {
+				parent := &v2.Queue{}
+				if err := k8sClient.Get(ctx, types.NamespacedName{Name: parentName}, parent); err != nil {
+					return nil
+				}
+				return parent
+			}
+			Eventually(func() []string {
+				if parent := getParent(); parent != nil {
+					return parent.Status.ChildQueues
+				}
+				return nil
+			}, timeout, interval).Should(Equal(slices.Sorted(slices.Values(childNames))))
+			resourceVersion := getParent().ResourceVersion
+
+			// Each child update enqueues the parent; with an unchanged set of children the
+			// parent status must not be rewritten.
+			for i, name := range childNames {
+				child := &v2.Queue{}
+				Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name}, child)).Should(Succeed())
+				child.Labels = map[string]string{"touch": fmt.Sprint(i)}
+				Expect(k8sClient.Update(ctx, child)).Should(Succeed())
+			}
+			Consistently(func() string {
+				if parent := getParent(); parent != nil {
+					return parent.ResourceVersion
+				}
+				return ""
+			}, 3*time.Second, interval).Should(Equal(resourceVersion))
 		})
 	})
 
