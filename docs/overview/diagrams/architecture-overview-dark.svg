@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 545" width="1200" height="545" role="img" aria-label="KAI Scheduler architecture">
+  <defs>
+    <style>
+      text{font-family:Arial,sans-serif;fill:#e6edf3;text-anchor:middle}
+      .t{font-size:14px;font-weight:bold}
+      .s{font-size:11px;fill:#9da7b3}
+      .l{font-size:12px;font-weight:bold;fill:#9da7b3}
+      .svc{fill:#1f2a37;stroke:#6b8fb3;stroke-width:2;rx:8}
+      .op{fill:#243447;stroke:#8bb0d4;stroke-width:2.5;rx:8}
+      .res{fill:#21262d;stroke:#8b949e;stroke-width:2;rx:28}
+      .cont{fill:none;stroke:#6e7681;stroke-width:1.5;stroke-dasharray:7,4;rx:10}
+      .opt{fill:#21262d;stroke:#6e7681;stroke-width:1.5;stroke-dasharray:5,3;rx:6}
+      .ar{stroke:#9da7b3;stroke-width:2;fill:none;marker-end:url(#h)}
+      .ard{stroke:#9da7b3;stroke-width:2;fill:none;stroke-dasharray:5,4;marker-end:url(#h)}
+    </style>
+    <marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9da7b3"/></marker>
+  </defs>
+  <rect class="op" x="470" y="16" width="340" height="58"/>
+  <text class="t" x="640.0" y="42.0">KAI operator</text>
+  <text class="s" x="640.0" y="59.0">Deploys and updates the services</text>
+  <path class="ar" d="M640,74 L640,104"/>
+  <text class="l" x="672" y="94" style="text-anchor:start">deploys</text>
+  <rect class="cont" x="250" y="104" width="780" height="420"/>
+  <text class="l" x="1018" y="126" style="text-anchor:end">kai-scheduler namespace</text>
+  <rect class="svc" x="275" y="132" width="170" height="48"/>
+  <text class="t" x="360.0" y="153.0">Admission webhooks</text>
+  <text class="s" x="360.0" y="170.0">validate and mutate pods</text>
+  <path class="ard" d="M275,156 L195,156 L195,190"/>
+  <rect class="res" x="20" y="190" width="100" height="60"/>
+  <text class="t" x="70.0" y="217.0">Workload</text>
+  <text class="s" x="70.0" y="234.0">e.g. a Job</text>
+  <path class="ar" d="M120,220 L150,220"/>
+  <rect class="res" x="150" y="190" width="90" height="60"/>
+  <text class="t" x="195.0" y="225.0">Pod</text>
+  <path class="ar" d="M240,220 L275,220"/>
+  <rect class="svc" x="275" y="190" width="130" height="60"/>
+  <text class="t" x="340.0" y="217.0">Pod Grouper</text>
+  <text class="s" x="340.0" y="234.0">creates PodGroups</text>
+  <path class="ar" d="M405,220 L435,220"/>
+  <rect class="res" x="435" y="190" width="110" height="60"/>
+  <text class="t" x="490.0" y="225.0">PodGroup</text>
+  <path class="ar" d="M545,220 L575,220"/>
+  <rect class="svc" x="575" y="190" width="150" height="60"/>
+  <text class="t" x="650.0" y="217.0">Scheduler</text>
+  <text class="s" x="650.0" y="234.0">one per shard</text>
+  <path class="ar" d="M725,220 L748,220"/>
+  <rect class="res" x="748" y="190" width="106" height="60"/>
+  <text class="t" x="801.0" y="225.0">BindRequest</text>
+  <path class="ar" d="M854,220 L880,220"/>
+  <rect class="svc" x="880" y="190" width="130" height="60"/>
+  <text class="t" x="945.0" y="217.0">Binder</text>
+  <text class="s" x="945.0" y="234.0">binds pods to nodes</text>
+  <path class="ar" d="M1010,220 L1050,220"/>
+  <rect class="res" x="1050" y="190" width="130" height="60"/>
+  <text class="t" x="1115.0" y="225.0">Node</text>
+  <rect class="svc" x="395" y="330" width="160" height="56"/>
+  <text class="t" x="475.0" y="355.0">Pod group controller</text>
+  <text class="s" x="475.0" y="372.0">records resource figures</text>
+  <path class="ar" d="M490,330 L490,250"/>
+  <rect class="res" x="600" y="330" width="100" height="56"/>
+  <text class="t" x="650.0" y="363.0">Queue</text>
+  <path class="ar" d="M650,330 L650,250"/>
+  <rect class="svc" x="575" y="440" width="150" height="56"/>
+  <text class="t" x="650.0" y="465.0">Queue controller</text>
+  <text class="s" x="650.0" y="482.0">records queue totals</text>
+  <path class="ar" d="M650,440 L650,386"/>
+  <rect class="svc" x="20" y="440" width="34" height="20"/>
+  <text class="s" x="64" y="454" style="text-anchor:start">Service</text>
+  <rect class="res" x="20" y="472" width="34" height="20" style="rx:10"/>
+  <text class="s" x="64" y="486" style="text-anchor:start">Kubernetes resource</text>
+</svg>
