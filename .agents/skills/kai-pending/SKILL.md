@@ -88,6 +88,14 @@ When the pod / PodGroup don't answer, read the owning component's logs - find it
 
 `kubectl logs` keeps only recent lines.
 
+## See also
+
+Asking who is borrowing, who is starved or where quota sits idle across **all** queues, not why one
+job is Pending -> `kai-audit-queue-quota`. It reads the same PodGroup verdicts as this skill. If one
+of its starved <- borrowing pairs looks wrong, come back here and read that PodGroup's verdict: an
+affinity/selector or node-fit reason means the pod's own placement rule is the cause, not another
+queue's borrowing.
+
 ## RBAC
 
 The verdict and fit errors are in your own PodGroup. fair-share needs cluster-scoped `get queues`;

@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Add kai-audit-queue-quota agent skill to audit borrowing, starved and idle queues across the queue hierarchy
+custom:
+  Author: "shraavb"
+  Issue: "2057"
