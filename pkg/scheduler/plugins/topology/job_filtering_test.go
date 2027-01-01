@@ -72,6 +72,48 @@ func newTaskFromVector(vectorMap *resource_info.ResourceVectorMap, vector resour
 	return pod_info.NewTaskInfo(pod, vectorMap, opts...)
 }
 
+func TestGetTasksAllocationMetadataSharedDRAGPUs(t *testing.T) {
+	vm := resource_info.NewResourceVectorMap()
+	consumer := func(pool, device string) *pod_info.PodInfo {
+		task := newTaskFromVector(vm, resource_info.ResourceVector{1000, 16, 1, 1}, true)
+		task.ResourceClaimInfo["gpu"].Allocation = &resourceapi.AllocationResult{
+			Devices: resourceapi.DeviceAllocationResult{Results: []resourceapi.DeviceRequestAllocationResult{
+				{Driver: "gpu.nvidia.com", Pool: pool, Device: device},
+			}},
+		}
+		return task
+	}
+	mismatched := consumer("node0", "0")
+	devices := &mismatched.ResourceClaimInfo["gpu"].Allocation.Devices
+	for _, id := range []string{"1", "2"} {
+		devices.Results = append(devices.Results, resourceapi.DeviceRequestAllocationResult{
+			Driver: "gpu.nvidia.com", Pool: "node0", Device: id,
+		})
+	}
+	first := consumer("node0", "0")
+	shared := consumer("node0", "0")
+	unallocated := newTaskFromVector(vm, resource_info.ResourceVector{1000, 16, 1, 1}, true)
+	regular := newTaskFromVector(vm, resource_info.ResourceVector{2000, 32, 1, 1}, false)
+	for _, tc := range []struct {
+		name  string
+		tasks []*pod_info.PodInfo
+		want  resource_info.ResourceVector
+	}{
+		{"more devices than requested", []*pod_info.PodInfo{mismatched, mismatched}, resource_info.ResourceVector{2000, 32, 2, 2}},
+		{"shared device", []*pod_info.PodInfo{first, shared}, resource_info.ResourceVector{2000, 32, 1, 2}},
+		{"different devices", []*pod_info.PodInfo{first, consumer("node0", "1")}, resource_info.ResourceVector{2000, 32, 2, 2}},
+		{"different pools", []*pod_info.PodInfo{first, consumer("node1", "0")}, resource_info.ResourceVector{2000, 32, 2, 2}},
+		{"mixed requests", []*pod_info.PodInfo{first, shared, unallocated, regular}, resource_info.ResourceVector{5000, 80, 3, 4}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, count := getTasksAllocationMetadata(tc.tasks)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, len(tc.tasks), count)
+			assert.Equal(t, 1.0, first.ResReqVector.Get(resource_info.GPUIndex))
+		})
+	}
+}
+
 func TestUseRepresentorPodsAccounting(t *testing.T) {
 	tests := []struct {
 		name     string
