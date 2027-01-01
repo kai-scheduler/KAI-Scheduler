@@ -114,6 +114,9 @@ type Session struct {
 	SchedulerParams conf.SchedulerParams
 	mux             *http.ServeMux
 
+	// PreferVictimsOwnNodes makes the simulation try each victim on its own node first.
+	PreferVictimsOwnNodes bool
+
 	k8sResourceStateCache  sync.Map
 	terminatingPods        *terminatingPods
 	nodeScoringPool        *ants.Pool
