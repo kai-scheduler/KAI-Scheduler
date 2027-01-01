@@ -23,8 +23,8 @@ func (ssn *Session) terminatingPodsMatterForAffinity(pod *v1.Pod) bool {
 }
 
 // removeFromAffinityState subtracts the terminating pods from a copy of the pod's affinity counts.
-// Rerunning the prefilter could return Skip, which the predicates plugin keeps for the whole
-// session (possibly a bug).
+// Rerunning the prefilter could return Skip, which the predicates plugin keeps until the pod's
+// next prefilter.
 func (ssn *Session) removeFromAffinityState(pod *v1.Pod) (restore func()) {
 	extensions := ssn.podAffinityExtensions()
 	if extensions == nil {

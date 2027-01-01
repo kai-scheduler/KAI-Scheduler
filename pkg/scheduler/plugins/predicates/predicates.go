@@ -78,7 +78,12 @@ func newPrePredicateError(name string, Status ksf.Status) prePredicateError {
 
 type SkipPredicates map[common_info.PodID]map[k8s_internal.PredicateName]bool
 
-func (sp SkipPredicates) Add(podID common_info.PodID, predicateName k8s_internal.PredicateName) {
+// Set records the latest prefilter result. It can change within a session, because simulations evict and place pods.
+func (sp SkipPredicates) Set(podID common_info.PodID, predicateName k8s_internal.PredicateName, skip bool) {
+	if !skip {
+		delete(sp[podID], predicateName)
+		return
+	}
 	if _, found := sp[podID]; !found {
 		sp[podID] = map[k8s_internal.PredicateName]bool{}
 	}
@@ -168,9 +173,7 @@ func (pp *predicatesPlugin) evaluateSinglePrePredicate(
 	shouldCache := isVictimInvariantPrePredicateCandidate(predicateName)
 	if shouldCache {
 		if cachedResult, found := pp.prePredicateCache[cacheKey]; found {
-			if cachedResult.status != nil && cachedResult.status.IsSkip() {
-				pp.skipPredicates.Add(task.UID, predicateName)
-			}
+			pp.skipPredicates.Set(task.UID, predicateName, cachedResult.status.IsSkip())
 			return cachedResult.nodes, cachedResult.status, cachedResult.required
 		}
 	}
@@ -183,9 +186,7 @@ func (pp *predicatesPlugin) evaluateSinglePrePredicate(
 	}
 
 	nodes, status := predicate.PreFilter(task.Pod)
-	if status != nil && status.IsSkip() {
-		pp.skipPredicates.Add(task.UID, predicateName)
-	}
+	pp.skipPredicates.Set(task.UID, predicateName, status.IsSkip())
 	if shouldCache {
 		pp.storePrePredicateResult(cacheKey, cachedPrePredicateResult{
 			required: true,

@@ -1,0 +1,5 @@
+kind: Fixed
+body: |-
+  The scheduler checks required anti-affinity again for a pod after a simulation evicted or placed other pods. It could evict a running pod for a gang that rejects it, or count on placing it next to a pod that rejects it
+custom:
+  Author: "axm0"
