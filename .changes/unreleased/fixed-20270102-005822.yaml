@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Do not count the admin device of the NVIDIA DRA driver as a GPU
+custom:
+  Author: "MiguelGarrido02"
+  Issue: "3151"
