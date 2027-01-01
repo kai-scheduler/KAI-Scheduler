@@ -801,6 +801,26 @@ func TestIsTaskAllocatable(t *testing.T) {
 			expectedMessageContains: []string{"CPU cores", "memory"},
 			expectOverheadMessage:   false,
 		},
+		"pod that requests no batch-cpu on a node over-committed on batch-cpu": {
+			node: common_info.BuildNode("n1", v1.ResourceList{
+				v1.ResourceCPU: resource.MustParse("2000m"), v1.ResourceMemory: resource.MustParse("2G"),
+				v1.ResourcePods: resource.MustParse("110"), "kubernetes.io/batch-cpu": resource.MustParse("500"),
+			}),
+			podsResources:           []v1.ResourceList{{"kubernetes.io/batch-cpu": resource.MustParse("1000")}},
+			podResourcesToAllocate:  common_info.BuildResourceList("1000m", "1G"),
+			expected:                true,
+			expectedMessageContains: []string{},
+		},
+		"pod that requests batch-cpu on a node over-committed on batch-cpu": {
+			node: common_info.BuildNode("n1", v1.ResourceList{
+				v1.ResourceCPU: resource.MustParse("2000m"), v1.ResourceMemory: resource.MustParse("2G"),
+				v1.ResourcePods: resource.MustParse("110"), "kubernetes.io/batch-cpu": resource.MustParse("500"),
+			}),
+			podsResources:           []v1.ResourceList{{"kubernetes.io/batch-cpu": resource.MustParse("1000")}},
+			podResourcesToAllocate:  v1.ResourceList{"kubernetes.io/batch-cpu": resource.MustParse("1")},
+			expected:                false,
+			expectedMessageContains: []string{},
+		},
 		"pod with overhead that fits with overhead": {
 			node:                    common_info.BuildNode("n1", common_info.BuildResourceList("2000m", "2G")),
 			podsResources:           []v1.ResourceList{common_info.BuildResourceList("1000m", "1G")},

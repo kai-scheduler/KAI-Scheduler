@@ -422,6 +422,13 @@ func (ni *NodeInfo) lessEqualVectorsExcludingGPU(a, b resource_info.ResourceVect
 			continue
 		}
 
+		// A task that requests none of a resource fits however much of it the node has left, as in the
+		// kube-scheduler NodeResourcesFit plugin. The node's idle amount is below zero when its allocatable
+		// shrank under what its pods request, as Koordinator's batch-cpu does when production pods use more CPU.
+		if a.Get(i) <= 0 {
+			continue
+		}
+
 		// Skip dims backed by DRA: the node has zero allocatable for them
 		// and the DRA plugin handles fit-checking for those resources.
 		if ni.AllocatableVector.Get(i) == 0 &&
