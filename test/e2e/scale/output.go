@@ -12,6 +12,8 @@ import (
 
 const (
 	outputFileName = "kwok_scale_test.json"
+	resultFailure  = "failure"
+	resultSuccess  = "success"
 )
 
 type TestResult struct {
@@ -28,14 +30,14 @@ type SuiteResult struct {
 func writeTestResults(testName string, success bool, data interface{}) error {
 	testResult := TestResult{
 		TestName: testName,
-		Status:   "failure",
+		Status:   resultFailure,
 		Details:  data,
 	}
 
-	suiteResult := "failure"
+	suiteResult := resultFailure
 	if success {
-		testResult.Status = "success"
-		suiteResult = "success"
+		testResult.Status = resultSuccess
+		suiteResult = resultSuccess
 	}
 
 	// write to file
@@ -70,7 +72,9 @@ func writeTestResults(testName string, success bool, data interface{}) error {
 		}
 	}
 
-	previousData.Status = suiteResult
+	if previousData.Status != resultFailure {
+		previousData.Status = suiteResult
+	}
 	if testName != "" {
 		previousData.Tests = append(previousData.Tests, testResult)
 	}
