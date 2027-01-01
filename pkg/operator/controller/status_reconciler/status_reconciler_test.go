@@ -124,7 +124,7 @@ var _ = Describe("Status Controller", func() {
 				Client:     fakeClient,
 			}
 			err := statusReconciler.ReconcileStatus(
-				context.TODO(), object,
+				context.TODO(), object, nil,
 			)
 			Expect(err).ToNot(HaveOccurred())
 
@@ -148,6 +148,80 @@ var _ = Describe("Status Controller", func() {
 			Entry("scheduling shard - no errors, not deployed not avaialbe", func() objectWithConditions { return &SchedulingShardWithStatusWrapper{SchedulingShard: shard} }, false, true, false, false),
 			Entry("scheduling shard - error isDeployed", func() objectWithConditions { return &SchedulingShardWithStatusWrapper{SchedulingShard: shard} }, true, false, false, false),
 			Entry("scheduling shard - error isAvailable", func() objectWithConditions { return &SchedulingShardWithStatusWrapper{SchedulingShard: shard} }, false, false, true, false),
+		)
+
+		DescribeTable("should not report success when the reconcile loop failed", func(
+			getObject func() objectWithConditions,
+		) {
+			object := getObject()
+			reconcileErr := fmt.Errorf("Deploy failed")
+			staleSuccess := []metav1.Condition{
+				{
+					Type:               string(kaiv1.ConditionTypeDeployed),
+					Status:             metav1.ConditionTrue,
+					Reason:             string(kaiv1.Deployed),
+					Message:            "Resources deployed",
+					ObservedGeneration: object.GetGeneration(),
+				},
+				{
+					Type:               string(kaiv1.ConditionTypeAvailable),
+					Status:             metav1.ConditionTrue,
+					Reason:             string(kaiv1.Available),
+					Message:            "System available",
+					ObservedGeneration: object.GetGeneration(),
+				},
+				{
+					Type:               string(kaiv1.ConditionTypeReady),
+					Status:             metav1.ConditionTrue,
+					Reason:             string(kaiv1.Ready),
+					Message:            "System is ready",
+					ObservedGeneration: object.GetGeneration(),
+				},
+				{
+					Type:               string(kaiv1.ConditionTypeReconciling),
+					Status:             metav1.ConditionFalse,
+					Reason:             string(kaiv1.Reconciled),
+					Message:            "Reconciliation completed successfully",
+					ObservedGeneration: object.GetGeneration(),
+				},
+			}
+			object.SetConditions(staleSuccess)
+			Expect(fakeClient.Status().Update(context.TODO(), object.GetInternalObject())).To(Succeed())
+
+			statusReconciler := &StatusReconciler{
+				deployable: &fakeDeployable{isDeployed: true, isAvailable: true},
+				Client:     fakeClient,
+			}
+			err := statusReconciler.ReconcileStatus(context.TODO(), object, reconcileErr)
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(fakeClient.Get(context.TODO(), client.ObjectKeyFromObject(object), object.GetInternalObject())).To(Succeed())
+			Expect(checkIsDeployed(object.GetConditions())).To(BeFalse())
+			Expect(checkIsAvailable(object.GetConditions())).To(BeFalse())
+			Expect(checkIsReady(object.GetConditions())).To(BeFalse())
+			Expect(checkIsReconciling(object.GetConditions())).To(BeFalse())
+
+			for _, conditionType := range []string{
+				string(kaiv1.ConditionTypeDeployed),
+				string(kaiv1.ConditionTypeAvailable),
+				string(kaiv1.ConditionTypeReady),
+				string(kaiv1.ConditionTypeReconciling),
+			} {
+				condition := getConditionByType(object.GetConditions(), conditionType)
+				Expect(condition).NotTo(BeNil())
+				Expect(condition.Message).To(Equal(reconcileErr.Error()))
+				Expect(condition.Message).NotTo(Equal("Reconciliation completed successfully"))
+			}
+
+			reconcilingCondition := getConditionByType(object.GetConditions(), string(kaiv1.ConditionTypeReconciling))
+			Expect(reconcilingCondition.Reason).To(Equal(reconcileFailedReason))
+			readyCondition := getConditionByType(object.GetConditions(), string(kaiv1.ConditionTypeReady))
+			Expect(readyCondition.Reason).To(Equal(string(kaiv1.NotReady)))
+		},
+			Entry("kai config", func() objectWithConditions { return &KAIConfigWithStatusWrapper{Config: kaiConfig} }),
+			Entry("scheduling shard", func() objectWithConditions {
+				return &SchedulingShardWithStatusWrapper{SchedulingShard: shard}
+			}),
 		)
 	})
 })
