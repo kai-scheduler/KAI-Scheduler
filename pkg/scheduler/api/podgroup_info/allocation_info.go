@@ -4,7 +4,6 @@
 package podgroup_info
 
 import (
-	"math"
 	"sort"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -270,13 +269,20 @@ func getTasksFromQueue(priorityQueue *scheduler_util.PriorityQueue, maxNumTasks 
 }
 
 func getNumTasksToAllocate(subGroup *subgroup_info.PodSet, isRealAllocation bool) int {
-	numAllocatedTasks := subGroup.GetNumActiveAllocatedTasks()
-	if numAllocatedTasks >= int(subGroup.GetMinAvailable()) {
-		numTasksToAllocate := getNumAllocatableTasks(subGroup, isRealAllocation)
-		return int(math.Min(float64(numTasksToAllocate), 1))
-	} else {
-		return int(subGroup.GetMinAvailable()) - numAllocatedTasks
+	if shortfall := minAvailableShortfall(subGroup, subGroup.GetNumActiveAllocatedTasks()); shortfall > 0 {
+		return shortfall
 	}
+	return min(getNumAllocatableTasks(subGroup, isRealAllocation), 1)
+}
+
+// MaxTasksReallocatedInOneStep is the most tasks of podSet that one VictimReallocation step places back after
+// evicted of its active tasks were evicted: the tasks its minAvailable then lacks, or one.
+func MaxTasksReallocatedInOneStep(podSet *subgroup_info.PodSet, evicted int) int {
+	return max(minAvailableShortfall(podSet, podSet.GetNumActiveAllocatedTasks()-evicted), 1)
+}
+
+func minAvailableShortfall(podSet *subgroup_info.PodSet, activeAllocated int) int {
+	return max(int(podSet.GetMinAvailable())-activeAllocated, 0)
 }
 
 func getNumAllocatableTasks(subGroup *subgroup_info.PodSet, isRealAllocation bool) int {

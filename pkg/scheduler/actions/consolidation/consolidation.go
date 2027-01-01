@@ -115,6 +115,8 @@ func attemptToConsolidatePreemptor(
 	ssn *framework.Session, preemptor *podgroup_info.PodGroupInfo, actionBudget *solvers.ActionSearchBudget,
 ) (bool, *framework.Statement, *solvers.SearchResult) {
 	feasibleNodes := common.FeasibleNodesForJob(maps.Values(ssn.ClusterInfo.Nodes), preemptor)
+	// allPodsReallocated needs every victim placed again, which no scenario that fails
+	// VictimsReallocatableInOnePass can do, so those are rejected without simulating them.
 	solver := solvers.NewJobsSolver(
 		feasibleNodes,
 		func(scenario api.ScenarioInfo) bool {
@@ -122,7 +124,7 @@ func attemptToConsolidatePreemptor(
 		},
 		getOrderedVictimsQueue(ssn, preemptor),
 		framework.Consolidation,
-		actionBudget)
+		actionBudget).WithScenarioPrecheck(solvers.VictimsReallocatableInOnePass)
 
 	isScenarioFeasible, stmt, victimsTasksNames, searchResult := solver.SolveWithResult(ssn, preemptor)
 	if isScenarioFeasible {

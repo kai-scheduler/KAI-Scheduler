@@ -27,6 +27,7 @@ type GenerateVictimsQueue func() *utils.JobsOrderByQueues
 type JobSolver struct {
 	feasibleNodes        []*node_info.NodeInfo
 	solutionValidator    SolutionValidator
+	scenarioPrecheck     SolutionValidator
 	generateVictimsQueue GenerateVictimsQueue
 	actionType           framework.ActionType
 	actionBudget         *ActionSearchBudget
@@ -56,6 +57,13 @@ func NewJobsSolver(
 		actionType:           action,
 		actionBudget:         budget,
 	}
+}
+
+// WithScenarioPrecheck rejects, without simulating them, the scenarios precheck fails. precheck must fail only
+// scenarios the solution validator would reject: they count as rejected by it.
+func (s *JobSolver) WithScenarioPrecheck(precheck SolutionValidator) *JobSolver {
+	s.scenarioPrecheck = precheck
+	return s
 }
 
 func newUnlimitedActionSearchBudget(action framework.ActionType) *ActionSearchBudget {
@@ -367,6 +375,18 @@ func (s *JobSolver) solvePartialJob(
 				portfolio.ObserveCurrentAttempt(scenarioStateDuplicate)
 				continue
 			}
+		}
+
+		if s.scenarioPrecheck != nil && !s.scenarioPrecheck(scenarioToSolve) {
+			log.InfraLogger.V(5).Do(func() {
+				log.InfraLogger.Infof("Rejecting scenario without simulating it: %s", scenarioToSolve)
+			})
+			metrics.IncScenarioSearchScenario(s.actionType, generatorName, scenarioSearchResultValidatorRejected)
+			if s.failedScenarios != nil {
+				s.failedScenarios.Insert(fingerprint)
+			}
+			portfolio.ObserveCurrentAttempt(scenarioSearchResultValidatorRejected)
+			continue
 		}
 
 		validatorRejected := false

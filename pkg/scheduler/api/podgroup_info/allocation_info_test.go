@@ -823,6 +823,54 @@ func Test_getNumTasksToAllocate(t *testing.T) {
 	}
 }
 
+// One VictimReallocation step places back at most MaxTasksReallocatedInOneStep of a PodSet's evicted tasks:
+// the consolidation search skips the scenarios that evict more, so the bound must match what the step selects.
+func Test_MaxTasksReallocatedInOneStep(t *testing.T) {
+	tests := []struct {
+		name         string
+		minAvailable int
+		running      int
+		evicted      int
+		want         int
+	}{
+		{name: "elastic, one of four evicted", minAvailable: 1, running: 4, evicted: 1, want: 1},
+		{name: "elastic, three of four evicted", minAvailable: 1, running: 4, evicted: 3, want: 1},
+		{name: "elastic, all evicted", minAvailable: 1, running: 4, evicted: 4, want: 1},
+		{name: "gang, all evicted", minAvailable: 4, running: 4, evicted: 4, want: 4},
+		{name: "gang, half evicted", minAvailable: 4, running: 4, evicted: 2, want: 2},
+		{name: "above minAvailable, evicted to one below it", minAvailable: 2, running: 5, evicted: 4, want: 1},
+		{name: "above minAvailable, all evicted", minAvailable: 2, running: 5, evicted: 5, want: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pg := NewPodGroupInfo("pg")
+			podSet := pg.GetAllPodSets()[DefaultSubGroup]
+			podSet.SetMinAvailable(int32(tt.minAvailable))
+			var tasks []*pod_info.PodInfo
+			for i := 0; i < tt.running; i++ {
+				task := simpleTask(fmt.Sprintf("task-%d", i), "", pod_status.Running)
+				pg.AddTaskInfo(task)
+				tasks = append(tasks, task)
+			}
+
+			if got := MaxTasksReallocatedInOneStep(podSet, tt.evicted); got != tt.want {
+				t.Errorf("MaxTasksReallocatedInOneStep() = %d, want %d", got, tt.want)
+			}
+
+			for _, task := range tasks[:tt.evicted] {
+				task.IsVirtualStatus = true
+				if err := pg.UpdateTaskStatus(task, pod_status.Releasing); err != nil {
+					t.Fatal(err)
+				}
+			}
+			selected := GetTasksToAllocate(pg, subGroupOrderFn, tasksOrderFn, VictimReallocation)
+			if len(selected) != tt.want {
+				t.Errorf("a VictimReallocation step selects %d tasks, want %d", len(selected), tt.want)
+			}
+		})
+	}
+}
+
 func Test_getNumAllocatableTasks(t *testing.T) {
 	tests := []struct {
 		name             string

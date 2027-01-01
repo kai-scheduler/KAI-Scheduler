@@ -1,0 +1,5 @@
+kind: Performance
+body: |-
+  Consolidation rejects, without simulating them, scenarios that evict more tasks of a victim PodSet than one reallocation step can place back, such as two replicas of an elastic job
+custom:
+  Author: "sam-huang1223"
