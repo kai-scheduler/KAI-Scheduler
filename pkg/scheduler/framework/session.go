@@ -115,6 +115,7 @@ type Session struct {
 	mux             *http.ServeMux
 
 	k8sResourceStateCache  sync.Map
+	nodeAffinityCache      nodeAffinityCache
 	terminatingPods        *terminatingPods
 	nodeScoringPool        *ants.Pool
 	scoringPoolWorkerCount int
@@ -502,6 +503,7 @@ func (ssn *Session) clear() {
 	ssn.PreJobAllocationFns = nil
 	ssn.Config = nil
 	ssn.k8sResourceStateCache = sync.Map{}
+	ssn.nodeAffinityCache = nodeAffinityCache{}
 }
 
 func (ssn *Session) releaseNodeScoringPool() {

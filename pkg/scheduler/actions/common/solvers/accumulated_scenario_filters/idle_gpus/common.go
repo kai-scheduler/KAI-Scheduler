@@ -121,23 +121,16 @@ func (tree maxSegmentTree) update(index int, value float64) {
 // iterateNewVictims calls fn for each victim task not yet in processedCache.
 // Tasks with no assigned node are skipped. Each new task is added to processedCache before
 // fn is called, preventing double-counting when the same victim appears across multiple calls.
-// Returns the number of cache hits (tasks that were already processed).
 func iterateNewVictims(
 	victimTasks []*pod_info.PodInfo,
 	processedCache map[common_info.PodID]bool,
 	fn func(*pod_info.PodInfo),
-) int {
-	numCacheHits := 0
+) {
 	for _, task := range victimTasks {
-		if task.NodeName == "" {
-			continue
-		}
-		if processedCache[task.UID] {
-			numCacheHits++
+		if task.NodeName == "" || processedCache[task.UID] {
 			continue
 		}
 		processedCache[task.UID] = true
 		fn(task)
 	}
-	return numCacheHits
 }
