@@ -43,6 +43,7 @@ type byPodSolver struct {
 	feasibleNodes            map[string]*node_info.NodeInfo
 	solutionValidator        SolutionValidator
 	allowVictimConsolidation bool
+	allowNoVictims           bool
 	actionType               framework.ActionType
 }
 
@@ -72,7 +73,7 @@ func (s *byPodSolver) solve(session *framework.Session, scenario *scenario.ByNod
 
 	allVictims := getVictimTasks(scenario.RecordedVictimsTasks(), scenario.PotentialVictimsTasks())
 
-	if len(allVictims) == 0 {
+	if len(allVictims) == 0 && !s.allowNoVictims {
 		statement.Discard()
 		return &solutionResult{false, nil, nil, nil}
 	}

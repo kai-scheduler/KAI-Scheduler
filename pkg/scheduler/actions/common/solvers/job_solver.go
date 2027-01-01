@@ -36,6 +36,7 @@ type JobSolver struct {
 type solvingState struct {
 	recordedVictimsJobs  []*podgroup_info.PodGroupInfo
 	recordedVictimsTasks []*pod_info.PodInfo
+	partialProbe         bool
 }
 
 func NewJobsSolver(
@@ -312,6 +313,7 @@ func (s *JobSolver) probeAtK(
 ) *SearchResult {
 	pendingTasks := tasksToAllocate[:k]
 	partialPendingJob := getPartialJobRepresentative(pendingJob, pendingTasks)
+	state.partialProbe = k < len(tasksToAllocate)
 	return s.solvePartialJob(ssn, state, partialPendingJob, jobBudget, availableGenerator, generatorBudget, k)
 }
 
@@ -373,6 +375,8 @@ func (s *JobSolver) solvePartialJob(
 		scenarioSolver := newByPodSolver(feasibleNodeMap, s.solutionValidatorWithMetrics(generatorName, &validatorRejected),
 			ssn.AllowConsolidatingReclaim(),
 			s.actionType)
+		// The first pods of the job may fit without victims, and only the later ones need them.
+		scenarioSolver.allowNoVictims = state.partialProbe
 
 		log.InfraLogger.V(5).Do(func() {
 			log.InfraLogger.Infof("Trying to solve scenario: %s", scenarioToSolve)
