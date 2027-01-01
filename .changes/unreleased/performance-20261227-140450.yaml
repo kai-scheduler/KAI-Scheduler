@@ -1,0 +1,6 @@
+kind: Performance
+body: |-
+  Compile the MIG resource name pattern once instead of on every GPU count.
+custom:
+  Author: "axm0"
+  Issue: "3176"
