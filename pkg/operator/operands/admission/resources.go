@@ -396,17 +396,11 @@ func (a *Admission) upsertKAIAdmissionCertSecret(ctx context.Context, runtimeCli
 }
 
 func updateSelfSigned(secret *v1.Secret, serviceUrl string) error {
-	if _, found := secret.Data[certKey]; found {
-		return nil
-	}
-	cert, key, err := generate.GenerateSelfSignedCert(serviceUrl, []string{serviceUrl})
+	data, err := generate.EnsureTLSData(secret.Data, serviceUrl)
 	if err != nil {
 		return err
 	}
-	secret.Data = map[string][]byte{
-		certKey: cert,
-		keyKey:  key,
-	}
+	secret.Data = data
 	return nil
 }
 

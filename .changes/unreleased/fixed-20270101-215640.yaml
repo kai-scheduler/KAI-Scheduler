@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Reissue webhook TLS secrets when the cert is expired, the SAN no longer matches, or the key is missing
+custom:
+  Author: "dttung2905"
+  Issue: "3250"

@@ -13,8 +13,22 @@ import (
 	"time"
 )
 
+const (
+	// CertKey and KeyKey are the Kubernetes TLS secret data keys.
+	CertKey = "tls.crt"
+	KeyKey  = "tls.key"
+)
+
 // Generate self signed certificate.
 func GenerateSelfSignedCert(commonName string, dnsNames []string) (certBytes, keyBytes []byte, err error) {
+	now := time.Now()
+	return GenerateSelfSignedCertWithValidity(commonName, dnsNames, now, now.AddDate(10, 0, 0))
+}
+
+// GenerateSelfSignedCertWithValidity generates a self-signed certificate for the given validity window.
+func GenerateSelfSignedCertWithValidity(
+	commonName string, dnsNames []string, notBefore, notAfter time.Time,
+) (certBytes, keyBytes []byte, err error) {
 	// Generate private key
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -29,8 +43,8 @@ func GenerateSelfSignedCert(commonName string, dnsNames []string) (certBytes, ke
 		},
 		DNSNames: dnsNames,
 
-		NotBefore: time.Now(),
-		NotAfter:  time.Now().AddDate(10, 0, 0),
+		NotBefore: notBefore,
+		NotAfter:  notAfter,
 	}
 
 	// Self sign certificate
