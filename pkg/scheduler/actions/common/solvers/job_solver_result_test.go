@@ -29,7 +29,7 @@ import (
 )
 
 func TestNewJobsSolverDefaultsNilBudgetToUnlimited(t *testing.T) {
-	solver := NewJobsSolver(nil, nil, nil, framework.Reclaim, nil)
+	solver := NewJobsSolver(nil, nil, nil, framework.Reclaim, nil, false)
 
 	require.NotNil(t, solver.actionBudget)
 	require.False(t, solver.actionBudget.Exhausted())
@@ -37,7 +37,7 @@ func TestNewJobsSolverDefaultsNilBudgetToUnlimited(t *testing.T) {
 }
 
 func TestSolveWithResultReturnsTerminalResultWhenNoTasksToAllocate(t *testing.T) {
-	solver := NewJobsSolver(nil, nil, nil, framework.Reclaim, nil)
+	solver := NewJobsSolver(nil, nil, nil, framework.Reclaim, nil, false)
 	pendingJob := podgroup_info.NewPodGroupInfo("pending-job")
 
 	solved, statement, victims, result := solver.SolveWithResult(&framework.Session{}, pendingJob)
@@ -56,7 +56,7 @@ func TestSolveWithResultRecordsNoSearchMetricAsNotAttempted(t *testing.T) {
 		"reduced_budget": "false",
 	}
 	before := scenarioSearchCounterValue(t, "scenario_search_jobs_total", labels)
-	solver := NewJobsSolver(nil, nil, nil, framework.Reclaim, nil)
+	solver := NewJobsSolver(nil, nil, nil, framework.Reclaim, nil, false)
 	pendingJob := podgroup_info.NewPodGroupInfo("pending-job")
 
 	_, _, _, result := solver.SolveWithResult(&framework.Session{}, pendingJob)
@@ -67,7 +67,7 @@ func TestSolveWithResultRecordsNoSearchMetricAsNotAttempted(t *testing.T) {
 
 func TestSolveWithResultReturnsNoGeneratorWhenGeneratorFuncIsNil(t *testing.T) {
 	ssn, pendingJob := newJobSolverResultTestSession(t, 1)
-	solver := NewJobsSolver(nil, nil, nil, framework.Reclaim, nil)
+	solver := NewJobsSolver(nil, nil, nil, framework.Reclaim, nil, false)
 
 	solved, statement, victims, result := solver.SolveWithResult(ssn, pendingJob)
 
@@ -88,6 +88,7 @@ func TestSolveWithResultReturnsNoGeneratorWhenGeneratorReturnsNil(t *testing.T) 
 		},
 		framework.Reclaim,
 		nil,
+		false,
 	)
 
 	solved, statement, victims, result := solver.SolveWithResult(ssn, pendingJob)
@@ -114,7 +115,7 @@ func TestSolveWithResultUsesMinJobBudgetAfterActionBudgetExpired(t *testing.T) {
 	)
 	require.NoError(t, err)
 	ssn, pendingJob := newJobSolverResultTestSession(t, 1)
-	solver := NewJobsSolver(nil, nil, nil, framework.Reclaim, actionBudget)
+	solver := NewJobsSolver(nil, nil, nil, framework.Reclaim, actionBudget, false)
 
 	clock.Advance(10 * time.Millisecond)
 	solved, statement, victims, result := solver.SolveWithResult(ssn, pendingJob)
@@ -159,6 +160,7 @@ func TestSolveWithResultReportsDeadlineWhenBudgetExhaustsDuringScenarioSearch(t 
 		},
 		framework.Reclaim,
 		actionBudget,
+		false,
 	)
 
 	solved, statement, victims, result := solver.SolveWithResult(ssn, pendingJob)
@@ -186,6 +188,7 @@ func TestSolveWithResultRecordsGeneratorExhaustedMetricAfterGeneratorAttempt(t *
 		},
 		framework.Reclaim,
 		nil,
+		false,
 	)
 
 	_, _, _, result := solver.SolveWithResult(ssn, pendingJob)
@@ -222,6 +225,7 @@ func TestSolveWithResultRecordsUnsolvedScenarioDurationAfterSimulation(t *testin
 		},
 		framework.Reclaim,
 		nil,
+		false,
 	)
 
 	solver.SolveWithResult(ssn, pendingJob)
@@ -266,6 +270,7 @@ func TestSolveWithResultRunsCompletePartialSearchForOneGeneratorBeforeNext(t *te
 		generatorTestVictimsQueueFactory(ssn, victimJob),
 		framework.Reclaim,
 		nil,
+		false,
 	)
 
 	solved, statement, _, result := solver.SolveWithResult(ssn, pendingJob)
@@ -339,7 +344,7 @@ func TestSolveWithResultUsesJobGeneratorOrderAcrossProbesAndFallback(t *testing.
 				})
 			}
 			solver := NewJobsSolver(
-				jobSolverResultTestFeasibleNodes(ssn), nil, generatorTestVictimsQueueFactory(ssn, victimJob), framework.Reclaim, nil,
+				jobSolverResultTestFeasibleNodes(ssn), nil, generatorTestVictimsQueueFactory(ssn, victimJob), framework.Reclaim, nil, false,
 			)
 
 			solved, statement, _, result := solver.SolveWithResult(ssn, pendingJob)
@@ -397,6 +402,7 @@ func TestSolveWithResultStillSolvesWhenGeneratorRepeatsScenarios(t *testing.T) {
 		generatorTestVictimsQueueFactory(ssn, victimJob),
 		framework.Reclaim,
 		nil,
+		false,
 	)
 
 	solved, statement, _, result := solver.SolveWithResult(ssn, pendingJob)

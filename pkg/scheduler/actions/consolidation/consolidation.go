@@ -122,7 +122,8 @@ func attemptToConsolidatePreemptor(
 		},
 		getOrderedVictimsQueue(ssn, preemptor),
 		framework.Consolidation,
-		actionBudget)
+		actionBudget,
+		true)
 
 	isScenarioFeasible, stmt, victimsTasksNames, searchResult := solver.SolveWithResult(ssn, preemptor)
 	if isScenarioFeasible {
