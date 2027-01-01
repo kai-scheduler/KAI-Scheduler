@@ -1,0 +1,78 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+
+name: Auto-approve dependency backports
+
+# workflow_run always executes the default-branch copy, so this does not need to be backported.
+# The approval only counts toward the required review if "Allow GitHub Actions to create and approve
+# pull requests" is enabled in the repository (and organization) Actions settings.
+on:
+  workflow_run:
+    workflows: ["KAI Scheduler - Pull Request"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  approve:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@v9
+        env:
+          BOT_LOGIN: KaiPilotBot
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const run = context.payload.workflow_run;
+            const allowed = [/^go\.mod$/, /^go\.sum$/, /^\.changes\/unreleased\/[^/]+\.yaml$/];
+            const isAllowed = name => allowed.some(re => re.test(name));
+            // Context lines and hunk offsets differ between branches; the added and removed lines must not.
+            const changedLines = patch => patch.split('\n').filter(l => /^[+-]/.test(l)).join('\n');
+            const listFiles = pull_number => github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number, per_page: 100 });
+
+            for (const { number } of run.pull_requests) {
+              const pr = (await github.rest.pulls.get({ owner, repo, pull_number: number })).data;
+
+              const match = /^backport-(\d+)-to-v\d+\.\d+$/.exec(pr.head.ref);
+              if (pr.user.login !== process.env.BOT_LOGIN || !match || !/^v\d+\.\d+$/.test(pr.base.ref)) continue;
+              if (pr.head.repo?.full_name !== `${owner}/${repo}` || pr.head.sha !== run.head_sha) continue;
+
+              const source = (await github.rest.pulls.get({ owner, repo, pull_number: Number(match[1]) })).data;
+              if (!source.merged || source.base.ref !== 'main') continue;
+
+              const files = await listFiles(number);
+              // The list-files API stops at 3000 files.
+              if (files.length !== pr.changed_files) continue;
+              const outside = files.flatMap(f => [f.filename, f.previous_filename]).filter(name => name && !isAllowed(name));
+              if (outside.length) {
+                core.info(`#${number}: not auto-approving, touches ${outside.join(', ')}`);
+                continue;
+              }
+
+              // Anyone with write access can push to the backport branch (e.g. to resolve a conflict),
+              // so only approve changes that were already reviewed and merged in the source PR.
+              const sourceFiles = new Map((await listFiles(source.number)).map(f => [f.filename, f]));
+              const differs = files.filter(f => {
+                const s = sourceFiles.get(f.filename);
+                return !s || s.status !== f.status || s.previous_filename !== f.previous_filename ||
+                  f.patch === undefined || s.patch === undefined || changedLines(s.patch) !== changedLines(f.patch);
+              });
+              if (differs.length || files.length !== sourceFiles.size) {
+                core.info(`#${number}: not auto-approving, diff differs from #${source.number}: ${differs.map(f => f.filename).join(', ') || 'file set'}`);
+                continue;
+              }
+
+              const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: number, per_page: 100 });
+              if (reviews.some(r => r.user?.login === 'github-actions[bot]' && r.state === 'APPROVED' && r.commit_id === pr.head.sha)) continue;
+
+              await github.rest.pulls.createReview({
+                owner, repo, pull_number: number, commit_id: pr.head.sha, event: 'APPROVE',
+                body: `Auto-approved: backport of #${source.number} touching only dependency files and changelog fragments, with the same changes as the source PR.`,
+              });
+            }
