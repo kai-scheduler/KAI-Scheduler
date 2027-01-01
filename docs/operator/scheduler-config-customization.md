@@ -94,6 +94,7 @@ This option is disabled by default.
 | gpupack / gpuspread | 300 | GPU device packing or spreading (based on `placementStrategy.gpu`) |
 | nodeplacement | 200 | Node-level placement strategy |
 | gpusharingorder | 100 | GPU sharing order (binpack only) |
+| backgroundpods | 50 | [Background pods](../background-pods/README.md). Opens after the plugins above, whatever its priority |
 
 ## Optional Plugins
 

@@ -23,6 +23,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/samber/lo"
+
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
@@ -55,11 +57,14 @@ func OpenSession(cache cache.Cache, config *conf.SchedulerConfiguration,
 			plugin := pb(pluginOption.Arguments)
 			ssn.plugins[plugin.Name()] = plugin
 			ssn.pluginsInOrder = append(ssn.pluginsInOrder, plugin)
-
-			onSessionOpenPluginStart := time.Now()
-			plugin.OnSessionOpen(ssn)
-			metrics.UpdatePluginDuration(plugin.Name(), metrics.OnSessionOpen, metrics.Duration(onSessionOpenPluginStart))
 		}
+	}
+	ssn.pluginsInOrder = moveLastOpenersToEnd(ssn.pluginsInOrder)
+
+	for _, plugin := range ssn.pluginsInOrder {
+		onSessionOpenPluginStart := time.Now()
+		plugin.OnSessionOpen(ssn)
+		metrics.UpdatePluginDuration(plugin.Name(), metrics.OnSessionOpen, metrics.Duration(onSessionOpenPluginStart))
 	}
 
 	if err := ssn.ValidateScenarioGeneratorBudgetKeys(); err != nil {
@@ -67,6 +72,14 @@ func OpenSession(cache cache.Cache, config *conf.SchedulerConfiguration,
 	}
 
 	return ssn, nil
+}
+
+func moveLastOpenersToEnd(plugins []Plugin) []Plugin {
+	last, rest := lo.FilterReject(plugins, func(plugin Plugin, _ int) bool {
+		_, ok := plugin.(LastOpener)
+		return ok
+	})
+	return append(rest, last...)
 }
 
 func CloseSession(ssn *Session) {

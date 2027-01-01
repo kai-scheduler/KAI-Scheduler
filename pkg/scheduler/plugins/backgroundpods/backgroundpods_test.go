@@ -4,16 +4,24 @@
 package backgroundpods_test
 
 import (
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+	v1 "k8s.io/api/core/v1"
 
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_status"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/conf"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/backgroundpods"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/numa"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/reflectjoborder"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/nodes_fake"
@@ -342,4 +350,87 @@ func TestCustomSelector(t *testing.T) {
 
 	require.Equal(t, 0.0, node.ReleasingVector.Get(resource_info.GPUIndex),
 		"a selector that matches nothing should evict nothing")
+}
+
+// TestIdleBackgroundPodIsLeftAloneInAnyPluginOrder runs whole sessions in which nothing needs the background pod's
+// capacity. The numa plugin has to be live at both ends: it must see the virtual eviction, or it still counts the pod
+// and finds no zone for it, and it must not be closed yet when the pod is restored.
+func TestIdleBackgroundPodIsLeftAloneInAnyPluginOrder(t *testing.T) {
+	framework.RegisterPluginBuilder(backgroundpods.Name, backgroundpods.New)
+	framework.RegisterPluginBuilder("numa", numa.New)
+
+	for _, order := range [][]string{{backgroundpods.Name, "numa"}, {"numa", backgroundpods.Name}} {
+		t.Run(strings.Join(order, " before "), func(t *testing.T) {
+			// Each NUMA zone has 4 GPUs, 3 of them in use.
+			ssn := buildSession(t, []*jobs_fake.TestJobBasic{
+				backgroundJob("background-job", 3),
+				userJob("user-job", 3, pod_status.Running),
+			})
+			observePlacement(podByName(t, ssn, "background-job-0"), "node-0")
+			observePlacement(podByName(t, ssn, "user-job-0"), "node-1")
+			gpus := map[v1.ResourceName]string{constants.NvidiaGpuResource: "4"}
+			ssn.ClusterInfo.Nodes[nodeName].NumaTopology = nodes_fake.NewNumaTopologyWithMap(
+				node_info.TopologyPolicyRestricted, node_info.TopologyScopePod, ssn.ClusterInfo.ResourceVectorMap,
+				nodes_fake.NewNumaZone("node-0", gpus), nodes_fake.NewNumaZone("node-1", gpus))
+
+			schedulerCache := cache.NewMockCache(gomock.NewController(t)) // fails the test on an eviction
+			schedulerCache.EXPECT().Snapshot().Return(ssn.ClusterInfo, nil)
+			schedulerCache.EXPECT().RecordJobStatusEvent(gomock.Any(), gomock.Any()).AnyTimes()
+			schedulerCache.EXPECT().WaitForWorkers(gomock.Any())
+
+			config := &conf.SchedulerConfiguration{Actions: "allocate", Tiers: []conf.Tier{{
+				Plugins: []conf.PluginOption{{Name: order[0]}, {Name: order[1]}},
+			}}}
+			opened, err := framework.OpenSession(schedulerCache, config, &conf.SchedulerParams{}, "id", http.NewServeMux())
+			require.NoError(t, err)
+
+			background := podByName(t, opened, "background-job-0")
+			require.Equal(t, pod_status.Releasing, background.Status)
+			framework.CloseSession(opened)
+		})
+	}
+}
+
+// TestReportedJobOrderLeavesOutBackgroundPods checks that reflectjoborder, with its default priority below this
+// plugin's, still reports the order allocate uses: a background pod doesn't push its queue back.
+func TestReportedJobOrderLeavesOutBackgroundPods(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	jobs := []*jobs_fake.TestJobBasic{
+		backgroundJob("background-job", 3),
+		userJob("running-b", 1, pod_status.Running),
+		pendingUserJob("pending-a", 1, nil),
+		pendingUserJob("pending-b", 1, nil),
+	}
+	for i, queue := range []string{"queue-a", "queue-b", "queue-a", "queue-b"} {
+		jobs[i].QueueName = queue
+	}
+	ssn := test_utils.BuildSession(test_utils.TestTopologyBasic{
+		Name: t.Name(), Jobs: jobs,
+		Nodes: map[string]nodes_fake.TestNodeBasic{nodeName: nodeInZone(nodeName)},
+		Queues: []test_utils.TestQueueBasic{
+			{Name: "queue-a", DeservedGPUs: 4, GPUOverQuotaWeight: 1},
+			{Name: "queue-b", DeservedGPUs: 4, GPUOverQuotaWeight: 1},
+		},
+	}, gomock.NewController(t))
+	podByName(t, ssn, "background-job-0").Pod.Labels = map[string]string{backgroundLabel: "true"}
+
+	schedulerCache := cache.NewMockCache(gomock.NewController(t))
+	schedulerCache.EXPECT().Snapshot().Return(ssn.ClusterInfo, nil)
+	reflected := reflectjoborder.New(nil).(*reflectjoborder.JobOrderPlugin)
+	framework.RegisterPluginBuilder("reflectjoborder", func(framework.PluginArguments) framework.Plugin { return reflected })
+
+	config := &conf.SchedulerConfiguration{Tiers: []conf.Tier{{
+		Plugins: []conf.PluginOption{{Name: "proportion"}, {Name: backgroundpods.Name}, {Name: "reflectjoborder"}},
+	}}}
+	_, err := framework.OpenSession(schedulerCache, config, &conf.SchedulerParams{}, "id", http.NewServeMux())
+	require.NoError(t, err)
+
+	order := reflected.ReflectJobOrder.GlobalOrder
+	require.Len(t, order, 2)
+	require.Contains(t, string(order[0].ID), "pending-a")
+}
+
+func observePlacement(pod *pod_info.PodInfo, zone string) {
+	pod.Pod.Annotations[constants.NumaPlacementObserved] =
+		`[{"zone":"` + zone + `","amount":{"nvidia.com/gpu":"3"}}]`
 }

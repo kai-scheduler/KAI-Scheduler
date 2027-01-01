@@ -55,6 +55,9 @@ func (p *backgroundPodsPlugin) Name() string {
 	return Name
 }
 
+// OpensLast implements framework.LastOpener.
+func (p *backgroundPodsPlugin) OpensLast() {}
+
 // OnSessionOpen virtually evicts every background pod from the in-memory session.
 func (p *backgroundPodsPlugin) OnSessionOpen(ssn *framework.Session) {
 	p.statement = nil
