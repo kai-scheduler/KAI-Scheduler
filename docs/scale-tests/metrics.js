@@ -72,12 +72,24 @@ function renderChartCards() {
     <section class="chart-card">
       <h3 class="chart-title">${esc(config.title)}</h3>
       ${renderTestInfo(ScaleTestInfo.INFO[config.id])}
+      <p class="chart-legend-note" id="chart-note-${config.id}" hidden>Solid line: total. Dashed: p95 and dotted: p50 latency per PodGroup (or per sample), same colour per series.</p>
       <div class="chart-wrapper"><canvas id="chart-${config.id}"></canvas></div>
     </section>`).join('');
 }
 
 function tooltipDetails(context) {
   return ScaleTestMetrics.buildTooltipLines(context.raw.observation);
+}
+
+// Clicking a series in the legend also toggles its p50/p95 lines.
+function toggleSeries(_event, item, legend) {
+  const { chart } = legend;
+  const label = chart.data.datasets[item.datasetIndex].label;
+  const visible = !chart.isDatasetVisible(item.datasetIndex);
+  chart.data.datasets.forEach((dataset, index) => {
+    if (dataset.label === label || dataset.parentLabel === label) chart.setDatasetVisibility(index, visible);
+  });
+  chart.update();
 }
 
 function createChart(config, observations, migrationTimestamp) {
@@ -87,20 +99,41 @@ function createChart(config, observations, migrationTimestamp) {
 
   chartInstances.get(config.id)?.destroy();
   const groups = ScaleTestMetrics.groupCompatibleObservations(observations);
-  const datasets = groups.map((group, index) => ({
-    label: group.seriesLabel,
-    data: group.observations.map(observation => ({
-      x: Date.parse(observation.timestamp),
-      y: observation.timingSeconds,
-      observation,
-    })),
-    borderColor: CHART_COLORS[index % CHART_COLORS.length],
-    backgroundColor: `${CHART_COLORS[index % CHART_COLORS.length]}20`,
-    borderWidth: 2,
-    pointRadius: 4,
-    pointHoverRadius: 6,
-    tension: 0.1,
-  }));
+  // Every series gets a solid main line plus dashed p95 and dotted p50 lines in the same colour (when reported).
+  const datasets = groups.flatMap((group, index) => {
+    const color = CHART_COLORS[index % CHART_COLORS.length];
+    const main = {
+      label: group.seriesLabel,
+      data: group.observations.map(observation => ({
+        x: Date.parse(observation.timestamp),
+        y: observation.timingSeconds,
+        observation,
+      })),
+      borderColor: color,
+      backgroundColor: `${color}20`,
+      borderWidth: 2,
+      pointRadius: 4,
+      pointHoverRadius: 6,
+      tension: 0.1,
+    };
+    const percentiles = ScaleTestMetrics.buildPercentileSeries(group.observations).map(series => ({
+      label: `${group.seriesLabel} · ${series.name}`,
+      data: series.points,
+      percentileName: series.name,
+      parentLabel: group.seriesLabel,
+      borderColor: color,
+      backgroundColor: color,
+      borderWidth: 1.5,
+      borderDash: series.kind === 'p95' ? [6, 3] : [2, 3],
+      pointRadius: 2,
+      pointHoverRadius: 4,
+      pointStyle: series.kind === 'p95' ? 'triangle' : 'rectRot',
+      tension: 0.1,
+    }));
+    return [main, ...percentiles];
+  });
+  const hasPercentiles = datasets.some(dataset => dataset.percentileName);
+  document.getElementById(`chart-note-${config.id}`).hidden = !hasPercentiles;
 
   const chart = new Chart(canvas.getContext('2d'), {
     type: 'line',
@@ -116,7 +149,11 @@ function createChart(config, observations, migrationTimestamp) {
         legend: {
           display: true,
           position: 'bottom',
-          labels: { color: '#c9d1d9', boxWidth: 18, boxHeight: 2, font: { size: 10 } },
+          labels: {
+            color: '#c9d1d9', boxWidth: 18, boxHeight: 2, font: { size: 10 },
+            filter: item => !datasets[item.datasetIndex].percentileName,
+          },
+          onClick: toggleSeries,
         },
         migrationLine: { timestamp: migrationTimestamp },
         tooltip: {
@@ -126,7 +163,10 @@ function createChart(config, observations, migrationTimestamp) {
           bodyFont: { size: 11 },
           callbacks: {
             title: items => items.length ? new Date(items[0].raw.x).toLocaleString() : '',
-            label: context => ScaleTestMetrics.formatDuration(context.raw.y),
+            label: context => {
+              const duration = ScaleTestMetrics.formatDuration(context.raw.y);
+              return context.dataset.percentileName ? `${context.dataset.percentileName} latency: ${duration}` : duration;
+            },
             afterLabel: tooltipDetails,
           },
         },
