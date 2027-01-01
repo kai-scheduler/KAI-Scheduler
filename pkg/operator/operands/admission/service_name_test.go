@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admissionregistration/v1"
@@ -19,6 +20,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	generate "github.com/kai-scheduler/KAI-scheduler/pkg/operator/cert-utils"
 	nvidiav1 "github.com/kai-scheduler/KAI-scheduler/third_party/nvidia/gpu-operator/api/nvidia/v1"
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
 )
@@ -120,4 +122,117 @@ func TestAdmissionServiceIdentity(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAdmissionReissuesCertWhenServiceNameChanges(t *testing.T) {
+	ctx := context.Background()
+	testScheme := runtime.NewScheme()
+	require.NoError(t, scheme.AddToScheme(testScheme))
+	require.NoError(t, kaiv1.AddToScheme(testScheme))
+	require.NoError(t, nvidiav1.AddToScheme(testScheme))
+
+	config := kaiConfigForAdmission()
+	config.Spec.Namespace = "runai"
+	config.Spec.Admission.ServiceName = ptr.To("engine-admission")
+
+	oldDNS := "engine-admission.runai.svc"
+	oldSecret := &v1.Secret{ObjectMeta: metav1.ObjectMeta{Name: kaiAdmissionWebhookSecretName, Namespace: "runai"}}
+	require.NoError(t, updateSelfSigned(oldSecret, oldDNS))
+
+	kubeClient := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(oldSecret).Build()
+	a := &Admission{}
+
+	config.Spec.Admission.ServiceName = ptr.To("renamed-admission")
+	objects, err := a.DesiredState(ctx, kubeClient, config)
+	require.NoError(t, err)
+
+	var secret *v1.Secret
+	var webhooks []admissionv1.WebhookClientConfig
+	for _, object := range objects {
+		switch obj := object.(type) {
+		case *v1.Secret:
+			secret = obj
+		case *admissionv1.MutatingWebhookConfiguration:
+			for _, webhook := range obj.Webhooks {
+				webhooks = append(webhooks, webhook.ClientConfig)
+			}
+		case *admissionv1.ValidatingWebhookConfiguration:
+			for _, webhook := range obj.Webhooks {
+				webhooks = append(webhooks, webhook.ClientConfig)
+			}
+		}
+	}
+	require.NotNil(t, secret)
+	require.NotEqual(t, oldSecret.Data[certKey], secret.Data[certKey])
+
+	pair, err := tls.X509KeyPair(secret.Data[certKey], secret.Data[keyKey])
+	require.NoError(t, err)
+	cert, err := x509.ParseCertificate(pair.Certificate[0])
+	require.NoError(t, err)
+	require.NoError(t, cert.VerifyHostname("renamed-admission.runai.svc"))
+	require.Error(t, cert.VerifyHostname(oldDNS))
+	require.Len(t, webhooks, 4)
+	for _, webhook := range webhooks {
+		require.Equal(t, "renamed-admission", webhook.Service.Name)
+		require.Equal(t, secret.Data[certKey], webhook.CABundle)
+	}
+}
+
+func TestAdmissionReissuesExpiredOrBrokenCert(t *testing.T) {
+	ctx := context.Background()
+	testScheme := runtime.NewScheme()
+	require.NoError(t, scheme.AddToScheme(testScheme))
+	require.NoError(t, kaiv1.AddToScheme(testScheme))
+	require.NoError(t, nvidiav1.AddToScheme(testScheme))
+
+	config := kaiConfigForAdmission()
+	dnsName := "admission." + config.Spec.Namespace + ".svc"
+
+	t.Run("expired certificate", func(t *testing.T) {
+		secret := expiredAdmissionSecret(t, config.Spec.Namespace, dnsName)
+		assertAdmissionReissuesSecret(t, ctx, testScheme, config, secret, dnsName)
+	})
+	t.Run("missing private key", func(t *testing.T) {
+		secret := &v1.Secret{ObjectMeta: metav1.ObjectMeta{Name: kaiAdmissionWebhookSecretName, Namespace: config.Spec.Namespace}}
+		require.NoError(t, updateSelfSigned(secret, dnsName))
+		delete(secret.Data, keyKey)
+		assertAdmissionReissuesSecret(t, ctx, testScheme, config, secret, dnsName)
+	})
+}
+
+func expiredAdmissionSecret(t *testing.T, namespace, dnsName string) *v1.Secret {
+	t.Helper()
+	now := time.Now()
+	cert, key, err := generate.GenerateSelfSignedCertWithValidity(dnsName, []string{dnsName}, now.Add(-2*time.Hour), now.Add(-time.Hour))
+	require.NoError(t, err)
+	return &v1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: kaiAdmissionWebhookSecretName, Namespace: namespace},
+		Data: map[string][]byte{
+			certKey: cert,
+			keyKey:  key,
+		},
+	}
+}
+
+func assertAdmissionReissuesSecret(
+	t *testing.T, ctx context.Context, testScheme *runtime.Scheme, config *kaiv1.Config, existing *v1.Secret, dnsName string,
+) {
+	t.Helper()
+	kubeClient := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(existing).Build()
+	objects, err := (&Admission{}).DesiredState(ctx, kubeClient, config)
+	require.NoError(t, err)
+
+	var secret *v1.Secret
+	for _, object := range objects {
+		if next, ok := object.(*v1.Secret); ok {
+			secret = next
+		}
+	}
+	require.NotNil(t, secret)
+	require.NotEqual(t, existing.Data[certKey], secret.Data[certKey])
+	pair, err := tls.X509KeyPair(secret.Data[certKey], secret.Data[keyKey])
+	require.NoError(t, err)
+	cert, err := x509.ParseCertificate(pair.Certificate[0])
+	require.NoError(t, err)
+	require.NoError(t, cert.VerifyHostname(dnsName))
 }

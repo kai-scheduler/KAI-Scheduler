@@ -155,17 +155,12 @@ func (p *PodGroupController) secretForKAIConfig(ctx context.Context, runtimeClie
 		APIVersion: "v1",
 	}
 
-	if _, found := secret.Data[certKey]; !found {
-		serviceUrl := fmt.Sprintf("%s.%s.svc", p.BaseResourceName, kaiConfig.Spec.Namespace)
-		cert, key, err := generate.GenerateSelfSignedCert(serviceUrl, []string{serviceUrl})
-		if err != nil {
-			return nil, err
-		}
-		secret.Data = map[string][]byte{
-			certKey: cert,
-			keyKey:  key,
-		}
+	serviceUrl := fmt.Sprintf("%s.%s.svc", p.BaseResourceName, kaiConfig.Spec.Namespace)
+	data, err := generate.EnsureTLSData(secret.Data, serviceUrl)
+	if err != nil {
+		return nil, err
 	}
+	secret.Data = data
 	return []client.Object{secret}, nil
 }
 

@@ -6,6 +6,7 @@ package queue_controller
 import (
 	"context"
 	"testing"
+	"time"
 
 	v1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -19,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	generate "github.com/kai-scheduler/KAI-scheduler/pkg/operator/cert-utils"
 	test_utils "github.com/kai-scheduler/KAI-scheduler/pkg/operator/operands/common/test_utils"
 	"github.com/kai-scheduler/api/constants"
 	kaiv1 "github.com/kai-scheduler/api/kai/v1"
@@ -136,6 +138,37 @@ var _ = Describe("QueueController", func() {
 					// Check that the service name is correct
 					Expect(webhookConfig.Webhooks[0].ClientConfig.Service.Name).To(Equal("queue-controller"))
 				}
+			})
+
+			It("should reissue an expired webhook certificate", func(ctx context.Context) {
+				dnsName := "queue-controller." + kaiConfig.Spec.Namespace + ".svc"
+				now := time.Now()
+				cert, key, err := generate.GenerateSelfSignedCertWithValidity(
+					dnsName, []string{dnsName}, now.Add(-2*time.Hour), now.Add(-time.Hour),
+				)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(fakeKubeClient.Create(ctx, &corev1.Secret{
+					ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: kaiConfig.Spec.Namespace},
+					Data:       map[string][]byte{certKey: cert, keyKey: key},
+				})).To(Succeed())
+
+				objects, err := qc.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				secret := *test_utils.FindTypeInObjects[*corev1.Secret](objects)
+				Expect(secret.Data[certKey]).NotTo(Equal(cert))
+				Expect(generate.TLSUsable(secret.Data[certKey], secret.Data[keyKey], dnsName)).To(BeTrue())
+			})
+
+			It("should keep a still-valid webhook certificate", func(ctx context.Context) {
+				objects, err := qc.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				secret := *test_utils.FindTypeInObjects[*corev1.Secret](objects)
+				Expect(fakeKubeClient.Create(ctx, secret.DeepCopy())).To(Succeed())
+
+				nextObjects, err := qc.DesiredState(ctx, fakeKubeClient, kaiConfig)
+				Expect(err).To(BeNil())
+				nextSecret := *test_utils.FindTypeInObjects[*corev1.Secret](nextObjects)
+				Expect(nextSecret.Data).To(Equal(secret.Data))
 			})
 
 			It("should name validating webhooks from WebhookConfigurationNamePrefix", func(ctx context.Context) {
