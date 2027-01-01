@@ -15,6 +15,8 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
 )
 
 const fakeNodeName = "node"
@@ -93,6 +95,51 @@ var _ = Describe("GpuSpread scoring", func() {
 			}
 		})
 	}
+})
+
+var _ = Describe("GpuSpread plugin", func() {
+	var (
+		previousInfraLogger  log.SchedulerLogger
+		previousStatusLogger log.SchedulerLogger
+	)
+
+	BeforeEach(func() {
+		// Level 7 enables the estimate log. The loggers are process-wide, so
+		// other specs need the previous ones restored afterwards.
+		previousInfraLogger = log.InfraLogger
+		previousStatusLogger = log.StatusUpdaterLogger
+		Expect(log.InitLoggers(7, true)).To(Succeed())
+	})
+
+	AfterEach(func() {
+		log.InfraLogger = previousInfraLogger
+		log.StatusUpdaterLogger = previousStatusLogger
+	})
+
+	It("registers the GPU order function and logs a fractional score", func() {
+		plugin := New(framework.PluginArguments{})
+		Expect(plugin.Name()).To(Equal("gpuspread"))
+
+		ssn := &framework.Session{}
+		plugin.OnSessionOpen(ssn)
+		Expect(ssn.GpuOrderFns).To(HaveLen(1))
+
+		task := pod_info.NewTaskInfo(&v1.Pod{}, resource_info.NewResourceVectorMap())
+		task.Namespace = "team-a"
+		task.Name = "train"
+		nodeInfo := createFakeSingleGpuNodeInfo(1024, 768)
+
+		score, err := ssn.GpuOrderFns[0](task, nodeInfo, "1000")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(score).To(Equal(0.25))
+
+		wholeScore, err := ssn.GpuOrderFns[0](task, nodeInfo, pod_info.WholeGpuIndicator)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(wholeScore).To(Equal(float64(1)))
+
+		plugin.OnSessionClose(ssn)
+		Expect(ssn.GpuOrderFns).To(HaveLen(1))
+	})
 })
 
 func createFakeSingleGpuNodeInfo(totalGpuMem int64, usedGpuMem int64) *node_info.NodeInfo {
