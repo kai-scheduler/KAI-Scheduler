@@ -157,7 +157,7 @@ Business/Resource Labels:
 - **`result`**: Scenario search result (`solved`, `deadline_exhausted`, `generators_exhausted`, `no_generator`, `not_attempted`, `unsolved`, or `validator_rejected`, depending on the metric); for binder metrics, the BindRequest or reservation pod outcome
 - **`reason`**: Why a BindRequest attempt ended as it did (binder metrics only)
 - **`reduced_budget`**: Whether the scenario search ran after the action budget was reduced (`true` or `false`)
-- **`state`**: Scenario lifecycle state (`emitted`, `simulated`, or `validator_rejected`)
+- **`state`**: Scenario lifecycle state (`emitted`, `simulated`, or `validator_rejected`). A scenario an action's precheck rejects counts as `validator_rejected` without being `simulated`: consolidation rejects this way the scenarios whose victims one reallocation pass cannot all place back
 - **`plugin`**: Plugin name
 - **`owner_gvk`**: API version and kind of the top-level workload object, formatted as `<apiVersion>/<kind>` (e.g., `apps/v1/Deployment`)
 - **`OnSession`**: Session lifecycle phase (`OnSessionOpen` or `OnSessionClose`)

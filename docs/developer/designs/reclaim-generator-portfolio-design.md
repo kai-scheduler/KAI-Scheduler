@@ -326,7 +326,7 @@ Production metrics to add:
 - `scenario_search_generator_budget_configured_seconds{generator}`: configured generator budget.
 - `scenario_search_action_budget_exhausted_total{action}`: count action-level budget exhaustion.
 - `scenario_search_duration_seconds{action,generator,result}`: Prometheus histogram of elapsed generator-search duration. `result` uses the same result-reason values as `scenario_search_jobs_total` when the attempt maps to a whole-job outcome.
-- `scenario_search_scenarios_total{action,generator,state}`: count scenarios by `state`. `state` values: `emitted`, `simulated`, `validator_rejected`, `duplicate`.
+- `scenario_search_scenarios_total{action,generator,state}`: count scenarios by `state`. `state` values: `emitted`, `simulated`, `validator_rejected`, `duplicate`. A scenario the solver's precheck rejects (a necessary condition of the validator, checked before simulating) counts as `validator_rejected` without `simulated`.
 
 The `scenario_search_duration_seconds` histogram `_sum` and `_count` series are cumulative and are expected to grow after each scheduling session. Dashboards should use `rate()` or `increase()`. The histogram `_count` is the per-generator attempt count. Sum by `action` to get total generator-search time spent by an action.
 
