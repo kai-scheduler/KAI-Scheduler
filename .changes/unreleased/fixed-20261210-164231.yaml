@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  A pod sharing a DRA claim no longer brings back a device another claim took after a statement rollback
+custom:
+  Author: "spicysharkco"
+  Issue: "2950"
