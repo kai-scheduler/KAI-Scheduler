@@ -81,7 +81,7 @@ This option is disabled by default.
 | nodeavailability | 1600 | Node availability filtering |
 | [resourcetype](../plugins/resourcetype.md) | 1500 | Resource type matching |
 | podaffinity | 1400 | Pod affinity/anti-affinity |
-| elastic | 1300 | Elastic job support |
+| [elastic](../plugins/elastic.md) | 1300 | Elastic job support |
 | kubeflow | 1200 | Kubeflow job support |
 | ray | 1100 | Ray job support |
 | subgrouporder | 1000 | Subgroup ordering |
