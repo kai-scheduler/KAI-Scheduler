@@ -72,10 +72,11 @@ func TestReconcileRecordsBindRequestMetrics(t *testing.T) {
 			expectedReason: metrics.ReasonAlreadyBound,
 		},
 		{
-			name:           "pod not found",
-			objects:        []client.Object{newNode()},
-			expectedResult: metrics.ResultFailed,
-			expectedReason: metrics.ReasonPodLookupFailed,
+			name:            "pod not found",
+			objects:         []client.Object{newNode()},
+			expectedResult:  metrics.ResultFailed,
+			expectedReason:  metrics.ReasonPodLookupFailed,
+			expectedRetries: 1,
 		},
 		{
 			name:           "node not found",
