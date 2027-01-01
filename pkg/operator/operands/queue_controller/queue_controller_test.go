@@ -233,6 +233,26 @@ var _ = Describe("QueueController", func() {
 				Expect(err).To(MatchError(ContainSubstring("already exists and is owned by Deployment/other-app")))
 			})
 		})
+		Context("buildArgsList", func() {
+			It("should not pass over-subscription flag when mode is none (default)", func() {
+				args := buildArgsList(kaiConfig)
+				Expect(args).NotTo(ContainElement("--limit-descendents-over-subscription"))
+			})
+
+			It("should pass over-subscription flag when mode is warning", func() {
+				cfg := kaiConfig.DeepCopy()
+				cfg.Spec.QueueController.LimitDescendentsOverSubscription = ptr.To("warning")
+				args := buildArgsList(cfg)
+				Expect(args).To(ContainElements("--limit-descendents-over-subscription", "warning"))
+			})
+
+			It("should pass over-subscription flag when mode is block", func() {
+				cfg := kaiConfig.DeepCopy()
+				cfg.Spec.QueueController.LimitDescendentsOverSubscription = ptr.To("block")
+				args := buildArgsList(cfg)
+				Expect(args).To(ContainElements("--limit-descendents-over-subscription", "block"))
+			})
+		})
 
 		Context("PodDisruptionBudget", func() {
 			It("includes PDB when HA and enabled with matching deployment selector", func(ctx context.Context) {
