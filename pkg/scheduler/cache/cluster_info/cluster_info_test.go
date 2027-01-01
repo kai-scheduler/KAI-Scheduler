@@ -2687,6 +2687,24 @@ func TestSnapshotNodesWithDRAGPUs(t *testing.T) {
 			expectedDRAGPUs: map[string]float64{"node-1": 6},
 			hasDRAGPUs:      map[string]bool{"node-1": true},
 		},
+		"Admin device is not counted as a GPU": {
+			nodes: []*corev1.Node{
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "node-1"},
+					Status:     corev1.NodeStatus{Allocatable: corev1.ResourceList{}},
+				},
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "node-2"},
+					Status:     corev1.NodeStatus{Allocatable: corev1.ResourceList{}},
+				},
+			},
+			resourceSlices: []*resourceapi.ResourceSlice{
+				createTestResourceSliceWithTypes("slice-1", "node-1", "gpu.nvidia.com", "gpu", "gpu", "admin"),
+				createTestResourceSliceWithTypes("slice-2", "node-2", "gpu.nvidia.com", "admin"),
+			},
+			expectedDRAGPUs: map[string]float64{"node-1": 2, "node-2": 0},
+			hasDRAGPUs:      map[string]bool{"node-1": true, "node-2": false},
+		},
 	}
 
 	for name, test := range tests {
@@ -2789,4 +2807,14 @@ func createTestResourceSlice(name, nodeName, driver string, deviceCount int) *re
 			Devices:  devices,
 		},
 	}
+}
+
+func createTestResourceSliceWithTypes(name, nodeName, driver string, deviceTypes ...string) *resourceapi.ResourceSlice {
+	slice := createTestResourceSlice(name, nodeName, driver, len(deviceTypes))
+	for i, deviceType := range deviceTypes {
+		slice.Spec.Devices[i].Attributes = map[resourceapi.QualifiedName]resourceapi.DeviceAttribute{
+			"type": {StringValue: ptr.To(deviceType)},
+		}
+	}
+	return slice
 }

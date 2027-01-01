@@ -76,6 +76,9 @@ const (
 	ProjectLevelFairness FairnessLevelType = "projectLevelFairness"
 
 	noNodeName = ""
+
+	deviceTypeAttribute = "type"
+	adminDeviceType     = "admin"
 )
 
 func New(
@@ -349,7 +352,11 @@ func (c *ClusterInfo) populateDRAGPUs(nodes map[string]*node_info.NodeInfo) {
 			if !resources.IsGPUDeviceClass(slice.Spec.Driver) {
 				continue
 			}
-			draGPUCount += int64(len(slice.Spec.Devices))
+			for _, device := range slice.Spec.Devices {
+				if !isAdminDevice(device) {
+					draGPUCount++
+				}
+			}
 		}
 
 		if draGPUCount > 0 {
@@ -363,6 +370,13 @@ func (c *ClusterInfo) populateDRAGPUs(nodes map[string]*node_info.NodeInfo) {
 			nodeInfo.HasDRAGPUs = true
 		}
 	}
+}
+
+// isAdminDevice reports whether the device is the one the NVIDIA DRA driver publishes on each node for admin access
+// claims. It gives access to the GPUs of the node, but it is not a GPU.
+func isAdminDevice(device resourceapi.Device) bool {
+	deviceType := device.Attributes[deviceTypeAttribute].StringValue
+	return deviceType != nil && *deviceType == adminDeviceType
 }
 
 func (c *ClusterInfo) addTasksToNodes(allPods []*v1.Pod, existingPodsMap map[common_info.PodID]*pod_info.PodInfo,
