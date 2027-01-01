@@ -77,6 +77,8 @@ func GPUPredicate(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo, node 
 }
 ```
 
+> Note: until the allocate action places a job, it skips jobs with the same queue, requests and scheduling constraints signature as one that did not fit. The signature leaves out pod labels, annotations, the namespace and volumes such as `hostPath`. If a predicate decides on one of these, run the scheduler with `--use-scheduling-signatures=false`.
+
 ### 3. Scoring Functions
 
 #### Node Scoring

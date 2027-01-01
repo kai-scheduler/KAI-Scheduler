@@ -1,0 +1,6 @@
+kind: Performance
+body: |-
+  Skip jobs in the allocate action when an identical job already did not fit on any node
+custom:
+  Author: "axm0"
+  Issue: "3157"

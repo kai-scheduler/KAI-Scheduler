@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/pointer"
+	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
@@ -125,7 +126,7 @@ func TestPodSchedulingConstraintsSignature(t *testing.T) {
 	}
 	key := podInfo.GetSchedulingConstraintsSignature()
 
-	assert.Equal(t, common_info.SchedulingConstraintsSignature("1631890d56291a89b90d0895e154119a3e92ea9e6457aa1d45870945caa579c2"), key)
+	assert.Equal(t, common_info.SchedulingConstraintsSignature("cca2600fcaded6d4ff6667c802dd5194f94f627f0a0c28307c3346c077b63861"), key)
 }
 
 func TestPodSchedulingConstraintsSignature_NodeSelector(t *testing.T) {
@@ -313,6 +314,7 @@ func TestPodSchedulingConstraintsSignature_TopologySpreadConstraints_PodLabels(t
 func TestPodSchedulingConstraintsSignature_NoTopologySpreadConstraints_NamespaceAndLabelsIgnored(t *testing.T) {
 	pod := getRandomPod()
 	pod.Spec.TopologySpreadConstraints = nil
+	pod.Spec.Affinity = nil
 
 	podInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	key := podInfo.GetSchedulingConstraintsSignature()
@@ -321,7 +323,7 @@ func TestPodSchedulingConstraintsSignature_NoTopologySpreadConstraints_Namespace
 	pod.Labels = map[string]string{"app": randomString(8)}
 	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
-	assert.Equalf(t, key, newKey, "Expected namespace and labels not to affect signature without topology spread constraints")
+	assert.Equalf(t, key, newKey, "Expected namespace and labels not to affect signature without affinity and topology spread constraints")
 }
 
 func TestPodSchedulingConstraintsSignature_ContainerPorts(t *testing.T) {
@@ -334,6 +336,9 @@ func TestPodSchedulingConstraintsSignature_ContainerPorts(t *testing.T) {
 	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
 	assert.NotEqualf(t, key, newKey, "Expected container ports to affect signature, got same")
+	pod.Spec.Containers[0].Ports[0].HostIP = "127.0.0.1"
+	withHostIP := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
+	assert.NotEqual(t, newKey, withHostIP.GetSchedulingConstraintsSignature())
 }
 
 func TestPodSchedulingConstraintsSignature_InitContainerPorts(t *testing.T) {
@@ -345,7 +350,21 @@ func TestPodSchedulingConstraintsSignature_InitContainerPorts(t *testing.T) {
 	pod.Spec.InitContainers[0].Ports[0].HostPort = rand.Int31()
 	newPodInfo := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
 	newKey := newPodInfo.GetSchedulingConstraintsSignature()
-	assert.NotEqualf(t, key, newKey, "Expected init container ports to affect signature, got same")
+	assert.Equal(t, key, newKey, "ports of an init container that ends before the pod runs are not reserved")
+
+	pod.Spec.InitContainers[0].RestartPolicy = ptr.To(v1.ContainerRestartPolicyAlways)
+	sidecar := NewTaskInfo(&pod, resource_info.NewResourceVectorMap())
+	assert.NotEqual(t, key, sidecar.GetSchedulingConstraintsSignature())
+}
+
+func TestPodSchedulingConstraintsSignature_GPUVendor(t *testing.T) {
+	signature := func(gpu v1.ResourceName) common_info.SchedulingConstraintsSignature {
+		pod := &v1.Pod{Spec: v1.PodSpec{Containers: []v1.Container{{Resources: v1.ResourceRequirements{
+			Requests: v1.ResourceList{gpu: resource.MustParse("1")},
+		}}}}}
+		return NewTaskInfo(pod, resource_info.NewResourceVectorMap()).GetSchedulingConstraintsSignature()
+	}
+	assert.NotEqual(t, signature("nvidia.com/gpu"), signature("amd.com/gpu"))
 }
 
 // GenerateRandomString generates a random string of given length

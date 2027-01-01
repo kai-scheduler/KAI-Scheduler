@@ -56,13 +56,18 @@ func (alloc *allocateAction) Execute(ssn *framework.Session) {
 
 	log.InfraLogger.V(2).Infof("There are <%d> PodGroupInfos and <%d> Queues in total for scheduling",
 		jobsOrderByQueues.Len(), ssn.CountLeafQueues())
+	failedAllocations := common.NewFailedAllocations(ssn)
 	for !jobsOrderByQueues.IsEmpty() {
 		job := jobsOrderByQueues.PopNextJob()
+		if failedAllocations.Skip(job) {
+			continue
+		}
 		stmt := ssn.Statement()
 		alreadyAllocated := job.GetNumAllocatedTasks() > 0
 		if ok, pipelined := attemptToAllocateJob(ssn, stmt, job); ok {
 			metrics.IncPodgroupScheduledByAction()
 			err := stmt.Commit()
+			failedAllocations.Forget()
 			if err == nil && !pipelined && !alreadyAllocated {
 				if job.LastStartTimestamp == nil {
 					observeTimeToFirstAllocation(ssn, job)
@@ -75,6 +80,7 @@ func (alloc *allocateAction) Execute(ssn *framework.Session) {
 			}
 		} else {
 			stmt.Discard()
+			failedAllocations.Add(job)
 		}
 	}
 }

@@ -1494,6 +1494,18 @@ func TestPodGroupInfo_GetSchedulingConstraintsSignature(t *testing.T) {
 	}
 }
 
+func TestPodGroupInfo_SchedulingConstraintsSignatureFollowsTaskStatus(t *testing.T) {
+	pods := []*pod_info.PodInfo{}
+	for _, name := range []string{"pod-0", "pod-1"} {
+		pods = append(pods, pod_info.NewTaskInfo(&v1.Pod{ObjectMeta: metav1.ObjectMeta{UID: types.UID(name), Name: name}},
+			resource_info.NewResourceVectorMap()))
+	}
+	pgi := NewPodGroupInfo("pg", pods...)
+	signature := pgi.GetSchedulingConstraintsSignature()
+	assert.NoError(t, pgi.UpdateTaskStatus(pods[0], pod_status.Allocated))
+	assert.NotEqual(t, signature, pgi.GetSchedulingConstraintsSignature())
+}
+
 // addRunningTasks adds count Running pods labelled for subGroup.
 func addRunningTasks(pgi *PodGroupInfo, subGroup string, count int) {
 	for i := 0; i < count; i++ {
