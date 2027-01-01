@@ -89,6 +89,10 @@ type PodGroupInfo struct {
 	// for semi-preemptible jobs. Filled at session close; nil for all other jobs.
 	CorePodNames []string
 
+	// SearchBackoffUntil maps each action that skips the job, because its scenario searches for the
+	// job found no solution, to the time the skip ends.
+	SearchBackoffUntil map[string]time.Time
+
 	StalenessInfo
 
 	schedulingConstraintsSignature common_info.SchedulingConstraintsSignature
@@ -709,6 +713,72 @@ func (pgi *PodGroupInfo) GetSchedulingConstraintsSignature() common_info.Schedul
 	}
 
 	return pgi.schedulingConstraintsSignature
+}
+
+// GetSearchShapeKey identifies what a scenario search depends on in the job itself: its namespace, queue,
+// priority and preemptibility, the constraints and resource requests of its pods that the API shows
+// waiting for a node (pending, unbound, ungated and not being deleted), and, for each PodSet, its
+// topology constraints and how many pods a search places at once. Jobs with the same key search alike,
+// whichever PodGroup they belong to. Identical waiting pods count once, so a workload whose replicas come
+// and go keeps its key. It ignores the session's own placements, so it does not change within a session,
+// and resource vector layouts, which every snapshot rebuilds.
+func (pgi *PodGroupInfo) GetSearchShapeKey() string {
+	var pendingPods []string
+	for _, task := range pgi.GetAllPodsMap() {
+		pod := task.Pod
+		if pod.Status.Phase != v1.PodPending || pod.Spec.NodeName != "" || pod.DeletionTimestamp != nil ||
+			len(pod.Spec.SchedulingGates) > 0 {
+			continue
+		}
+		pendingPods = append(pendingPods,
+			fmt.Sprint(task.GetSchedulingConstraintsSignature(), requestedResources(task), task.GpuRequirement))
+	}
+	slices.Sort(pendingPods)
+	pendingPods = slices.Compact(pendingPods)
+	var podSets []string
+	for name, podSet := range pgi.PodSets {
+		podSets = append(podSets, fmt.Sprintf("%s:%d:%v", name, searchBatchSize(podSet), topologySignatures(podSet)))
+	}
+	slices.Sort(podSets)
+	return fmt.Sprintf("%s|%s|%d|%s|%v|%v",
+		pgi.Namespace, pgi.Queue, pgi.Priority, pgi.Preemptibility, pendingPods, podSets)
+}
+
+// topologySignatures lists the topology constraints the PodSet's pods are placed under: its own, then its
+// parents' up to the PodGroup's.
+func topologySignatures(podSet *subgroup_info.PodSet) []common_info.SchedulingConstraintsSignature {
+	signatures := []common_info.SchedulingConstraintsSignature{
+		podSet.GetTopologyConstraint().GetSchedulingConstraintsSignature()}
+	for parent := podSet.GetParent(); parent != nil; parent = parent.GetParent() {
+		signatures = append(signatures, parent.GetTopologyConstraint().GetSchedulingConstraintsSignature())
+	}
+	return signatures
+}
+
+// searchBatchSize is how many of the PodSet's pods a search places at once: the members it lacks to
+// reach its minimum, or one more pod once it has them. It counts the members the API shows bound or
+// running and not being deleted, as the session counts Bound and Running pods.
+func searchBatchSize(podSet *subgroup_info.PodSet) int {
+	bound := 0
+	for _, task := range podSet.GetPodInfos() {
+		pod := task.Pod
+		if pod.Spec.NodeName != "" && pod.DeletionTimestamp == nil &&
+			(pod.Status.Phase == v1.PodPending || pod.Status.Phase == v1.PodRunning) {
+			bound++
+		}
+	}
+	return max(int(podSet.GetMinAvailable())-bound, 1)
+}
+
+// requestedResources names the task's non-zero resource requests. A resource's position in the
+// vector depends on the order its snapshot first saw the cluster's resource names in.
+func requestedResources(task *pod_info.PodInfo) map[v1.ResourceName]float64 {
+	if task.VectorMap == nil {
+		return nil
+	}
+	requests := task.ResReqVector.ToResourceQuantities(task.VectorMap)
+	maps.DeleteFunc(requests, func(_ v1.ResourceName, quantity float64) bool { return quantity == 0 })
+	return requests
 }
 
 func (pgi *PodGroupInfo) generateSchedulingConstraintsSignature() common_info.SchedulingConstraintsSignature {

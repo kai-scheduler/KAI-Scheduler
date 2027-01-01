@@ -27,6 +27,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
@@ -1975,6 +1976,208 @@ func TestSetPodGroupLastEvictionTimestamp(t *testing.T) {
 			assert.Equal(t, tt.expected, pgi.LastEvictionTimestamp)
 		})
 	}
+}
+
+func TestPodGroupInfo_GetSearchShapeKey(t *testing.T) {
+	task := func(name string, phase v1.PodPhase, gpus string, modify ...func(*v1.Pod)) *pod_info.PodInfo {
+		pod := &v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        name,
+				Namespace:   "ns",
+				UID:         types.UID(name),
+				Annotations: map[string]string{commonconstants.PodGroupAnnotationForPod: "pg"},
+			},
+			Spec: v1.PodSpec{Containers: []v1.Container{{Resources: v1.ResourceRequirements{
+				Requests: v1.ResourceList{resource_info.GPUResourceName: resource.MustParse(gpus)},
+			}}}},
+			Status: v1.PodStatus{Phase: phase},
+		}
+		if phase == v1.PodRunning {
+			pod.Spec.NodeName = "node"
+		}
+		for _, m := range modify {
+			m(pod)
+		}
+		return pod_info.NewTaskInfo(pod, resource_info.NewResourceVectorMap())
+	}
+	job := func(podGroupUID, queue string, tasks ...*pod_info.PodInfo) *PodGroupInfo {
+		pgi := NewPodGroupInfo("pg", tasks...)
+		pgi.PodGroupUID = types.UID(podGroupUID)
+		pgi.Queue = common_info.QueueID(queue)
+		return pgi
+	}
+	pendingA := func() *pod_info.PodInfo { return task("a", v1.PodPending, "1") }
+	pendingB := func() *pod_info.PodInfo { return task("b", v1.PodPending, "2") }
+	withNodeSelector := func(pod *v1.Pod) { pod.Spec.NodeSelector = map[string]string{"zone": "a"} }
+	withNodeName := func(pod *v1.Pod) { pod.Spec.NodeName = "node" }
+	withGate := func(pod *v1.Pod) { pod.Spec.SchedulingGates = []v1.PodSchedulingGate{{Name: "gate"}} }
+	withDeletion := func(pod *v1.Pod) { pod.DeletionTimestamp = &metav1.Time{} }
+	withCPU := func(pod *v1.Pod) { pod.Spec.Containers[0].Resources.Requests[v1.ResourceCPU] = resource.MustParse("2") }
+	base := job("uid", "queue", pendingA(), pendingB())
+	modified := func(modify func(*PodGroupInfo)) *PodGroupInfo {
+		pgi := job("uid", "queue", pendingA(), pendingB())
+		modify(pgi)
+		return pgi
+	}
+
+	tests := []struct {
+		name  string
+		other *PodGroupInfo
+		equal bool
+	}{
+		{"the same job, rebuilt", job("uid", "queue", pendingA(), pendingB()), true},
+		{"pending pods added in another order", job("uid", "queue", pendingB(), pendingA()), true},
+		{"a pod that is not pending", job("uid", "queue", pendingA(), pendingB(), task("c", v1.PodRunning, "4")), true},
+		{"a pod that failed unbound", job("uid", "queue", pendingA(), pendingB(), task("c", v1.PodFailed, "4")), true},
+		{"a bound pod that is not running yet", job("uid", "queue", pendingA(), pendingB(),
+			task("c", v1.PodPending, "4", withNodeName)), true},
+		{"a gated pod", job("uid", "queue", pendingA(), pendingB(), task("c", v1.PodPending, "4", withGate)), true},
+		{"a pending pod being deleted", job("uid", "queue", pendingA(), pendingB(),
+			task("c", v1.PodPending, "4", withDeletion)), true},
+		{"another PodGroup of the same spec", job("other-uid", "queue", pendingA(), pendingB()), true},
+		{"another queue", job("uid", "other-queue", pendingA(), pendingB()), false},
+		{"another namespace", modified(func(pgi *PodGroupInfo) { pgi.Namespace = "other-ns" }), false},
+		{"another priority", modified(func(pgi *PodGroupInfo) { pgi.Priority = 100 }), false},
+		{"another preemptibility", modified(func(pgi *PodGroupInfo) {
+			pgi.Preemptibility = enginev2alpha2.NonPreemptible
+		}), false},
+		{"one more pending pod like one already waiting", job("uid", "queue", pendingA(), pendingB(),
+			task("c", v1.PodPending, "1")), true},
+		{"one more pending pod of another shape", job("uid", "queue", pendingA(), pendingB(),
+			task("c", v1.PodPending, "4")), false},
+		{"a pending pod requesting more GPUs", job("uid", "queue", pendingA(), task("b", v1.PodPending, "3")), false},
+		{"a pending pod requesting more CPU", job("uid", "queue", pendingA(), task("b", v1.PodPending, "2", withCPU)), false},
+		{"a pending pod with a node selector", job("uid", "queue", pendingA(),
+			task("b", v1.PodPending, "2", withNodeSelector)), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.equal, base.GetSearchShapeKey() == tt.other.GetSearchShapeKey())
+		})
+	}
+
+	t.Run("a pending pod requesting more GPU memory", func(t *testing.T) {
+		withGPUMemory := func(mib string) func(*v1.Pod) {
+			return func(pod *v1.Pod) { pod.Annotations[commonconstants.GpuMemory] = mib }
+		}
+		less := job("uid", "queue", task("a", v1.PodPending, "0", withGPUMemory("1024")))
+		more := job("uid", "queue", task("a", v1.PodPending, "0", withGPUMemory("2048")))
+		assert.NotEqual(t, less.GetSearchShapeKey(), more.GetSearchShapeKey())
+	})
+
+	t.Run("a PodGroup update that changes nothing a search reads", func(t *testing.T) {
+		other := job("uid", "queue", pendingA(), pendingB())
+		other.PodGroup = &enginev2alpha2.PodGroup{ObjectMeta: metav1.ObjectMeta{Generation: 2}}
+		assert.Equal(t, base.GetSearchShapeKey(), other.GetSearchShapeKey())
+	})
+
+	// A search places a gang's missing members together, or one more pod once the gang is complete, so
+	// the key follows that batch rather than how many identical replicas wait or run.
+	gang := func(minMember int32, tasks ...*pod_info.PodInfo) *PodGroupInfo {
+		pgi := NewPodGroupInfo("pg", tasks...)
+		pgi.SetPodGroup(&enginev2alpha2.PodGroup{
+			ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: "ns", UID: "uid"},
+			Spec:       enginev2alpha2.PodGroupSpec{MinMember: ptr.To(minMember), Queue: "queue"},
+		})
+		return pgi
+	}
+	replicas := func(running, waiting int) []*pod_info.PodInfo {
+		var tasks []*pod_info.PodInfo
+		for i := range running {
+			tasks = append(tasks, task(fmt.Sprintf("running-%d", i), v1.PodRunning, "1"))
+		}
+		for i := range waiting {
+			tasks = append(tasks, task(fmt.Sprintf("waiting-%d", i), v1.PodPending, "1"))
+		}
+		return tasks
+	}
+
+	t.Run("replicas of a complete gang come and go", func(t *testing.T) {
+		assert.Equal(t, gang(1, replicas(2, 3)...).GetSearchShapeKey(), gang(1, replicas(4, 1)...).GetSearchShapeKey())
+		assert.Equal(t, gang(2, replicas(2, 2)...).GetSearchShapeKey(), gang(2, replicas(3, 1)...).GetSearchShapeKey())
+	})
+
+	t.Run("another topology constraint", func(t *testing.T) {
+		inTopology := func(requiredLevel string) *PodGroupInfo {
+			pgi := NewPodGroupInfo("pg", replicas(0, 2)...)
+			pgi.SetPodGroup(&enginev2alpha2.PodGroup{
+				ObjectMeta: metav1.ObjectMeta{Name: "pg", Namespace: "ns", UID: "uid"},
+				Spec: enginev2alpha2.PodGroupSpec{MinMember: ptr.To(int32(2)), Queue: "queue",
+					TopologyConstraint: enginev2alpha2.TopologyConstraint{
+						Topology: "network", RequiredTopologyLevel: requiredLevel}},
+			})
+			return pgi
+		}
+		assert.NotEqual(t, gang(2, replicas(0, 2)...).GetSearchShapeKey(), inTopology("rack").GetSearchShapeKey())
+		assert.NotEqual(t, inTopology("rack").GetSearchShapeKey(), inTopology("zone").GetSearchShapeKey())
+	})
+
+	t.Run("a gang one member short searches like a complete one", func(t *testing.T) {
+		assert.Equal(t, gang(4, replicas(3, 1)...).GetSearchShapeKey(), gang(4, replicas(4, 1)...).GetSearchShapeKey())
+	})
+
+	t.Run("a gang member bound or lost", func(t *testing.T) {
+		assert.NotEqual(t, gang(4, replicas(0, 4)...).GetSearchShapeKey(), gang(4, replicas(1, 3)...).GetSearchShapeKey())
+		assert.NotEqual(t, gang(4, replicas(4, 1)...).GetSearchShapeKey(), gang(4, replicas(2, 3)...).GetSearchShapeKey())
+	})
+
+	// Only the members KAI counts toward the minimum: bound and alive, as the API shows them.
+	t.Run("a gang member that no longer counts", func(t *testing.T) {
+		withPhase := func(phase v1.PodPhase) func(*v1.Pod) { return func(pod *v1.Pod) { pod.Status.Phase = phase } }
+		gone := map[string]*pod_info.PodInfo{
+			"being deleted": task("gone", v1.PodRunning, "1", withDeletion),
+			"succeeded":     task("gone", v1.PodSucceeded, "1", withNodeName),
+			"failed":        task("gone", v1.PodFailed, "1", withNodeName),
+			"unknown":       task("gone", v1.PodPending, "1", withNodeName, withPhase(v1.PodUnknown)),
+		}
+		for name, member := range gone {
+			t.Run(name, func(t *testing.T) {
+				assert.Equal(t, gang(4, replicas(2, 2)...).GetSearchShapeKey(),
+					gang(4, append(replicas(2, 2), member)...).GetSearchShapeKey())
+			})
+		}
+	})
+
+	t.Run("the session's own placements in a gang", func(t *testing.T) {
+		placed := gang(4, replicas(0, 4)...)
+		before := placed.GetSearchShapeKey()
+		for _, task := range placed.GetAllPodsMap() {
+			task.NodeName = "node"
+			assert.NoError(t, placed.UpdateTaskStatus(task, pod_status.Pipelined))
+		}
+		assert.Equal(t, before, placed.GetSearchShapeKey())
+	})
+
+	t.Run("another snapshot's resource vector layout", func(t *testing.T) {
+		withRDMA := func(pod *v1.Pod) {
+			pod.Spec.Containers[0].Resources.Requests["rdma/hca_shared_devices_a"] = resource.MustParse("8")
+		}
+		layout := func(names ...v1.ResourceName) *resource_info.ResourceVectorMap {
+			vectorMap := resource_info.NewResourceVectorMap()
+			for _, name := range names {
+				vectorMap.AddResource(name)
+			}
+			return vectorMap
+		}
+		inLayout := func(vectorMap *resource_info.ResourceVectorMap) string {
+			pod := task("a", v1.PodPending, "8", withRDMA).Pod
+			return job("uid", "queue", pod_info.NewTaskInfo(pod, vectorMap)).GetSearchShapeKey()
+		}
+		key := inLayout(layout("rdma/hca_shared_devices_a", "example.com/fpga"))
+		assert.Equal(t, key, inLayout(layout("example.com/fpga", "rdma/hca_shared_devices_a")), "reordered")
+		assert.Equal(t, key, inLayout(layout("example.com/fpga", "rdma/hca_shared_devices_a", "example.com/nic")),
+			"one more resource type")
+	})
+
+	t.Run("the session's own placements", func(t *testing.T) {
+		placed := job("uid", "queue", pendingA(), pendingB())
+		before := placed.GetSearchShapeKey()
+		for _, task := range placed.GetAllPodsMap() {
+			task.NodeName = "node"
+			assert.NoError(t, placed.UpdateTaskStatus(task, pod_status.Pipelined))
+		}
+		assert.Equal(t, before, placed.GetSearchShapeKey())
+	})
 }
 
 func TestIsResizeStandIn(t *testing.T) {

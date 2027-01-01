@@ -18,6 +18,7 @@
   - [Driver Loop and Budget](#driver-loop-and-budget)
   - [Initial Shipped Plugin Policy](#initial-shipped-plugin-policy)
   - [Scenario Deduplication Cache](#scenario-deduplication-cache)
+  - [Failed-Search Backoff](#failed-search-backoff)
   - [Future Enhancements](#future-enhancements)
     - [Smart Generator Selection](#smart-generator-selection)
     - [Generator Checkpointing Across Scheduling Sessions](#generator-checkpointing-across-scheduling-sessions)
@@ -255,6 +256,25 @@ Generators can rediscover the same effective victim set — within one generator
 - The solver computes the fingerprint as soon as a candidate is emitted, since generators may mutate a returned scenario object during later accumulation. A duplicate candidate is skipped without simulation and recorded as the `duplicate` state in `scenario_search_scenarios_total` plus a `duplicate` result observation in `scenario_search_duration_seconds`; skipped candidates still count as `emitted`, so `emitted - simulated` equals the duplicate count.
 - The cache lives for one job solve and is shared across that job's probes and generators; it is never global scheduler state.
 - Only scenarios that were simulated and failed (unsolved or validator-rejected) are recorded. Solved scenarios must remain re-emittable because search probes discard their statements and the final probe re-runs the generator to rebuild the winning statement. Skipping repeated failures relies on in-session simulation determinism for identical fingerprint inputs; to keep that premise sound, the solver rolls back its per-scenario feasible-node additions on every failed simulation, including validator-rejected and error results, so the probe's feasible-node set stays derived from the recorded victims covered by the fingerprint.
+
+### Failed-Search Backoff
+
+The scheduler keeps no state between sessions, so a pending job that no scenario can place, such as a gang that needs more whole nodes than its zone can free, gets its full search repeated every session. The opt-in failed-search backoff bounds that cost. After a search for a job ends with `generators_exhausted`, the action skips the job for an interval. The interval doubles with each further such search, up to a maximum.
+
+- **Configuration.** Two scheduler flags, `--min-failed-search-backoff` and `--max-failed-search-backoff`, set per shard through the SchedulingShard's `args`. Each takes `action=duration` pairs keyed by action name, with `default` as the fallback, like `maxActionSearchDuration`; for example `default=10s` and `default=2m`. The scheduler rejects unknown actions, negative or unparsable durations, and a maximum below the minimum at startup.
+  - The backoff is disabled for an action unless its `--min-failed-search-backoff` resolves to a non-zero duration.
+  - `--max-failed-search-backoff` defaults to it.
+- **What counts as a failed search.** Only a search that `scenario_search_jobs_total` reports as `generators_exhausted` starts or extends a backoff, and `solved` ends it. Searches stopped by a budget (`deadline_exhausted`, `not_attempted`) or without a generator run again next session, as before.
+- **Where the state lives.** The scheduler cache keeps the records in memory, per action and search shape.
+  - Each snapshot marks the jobs whose shape is still in a backoff in `PodGroupInfo.SearchBackoffUntil`.
+  - The actions skip those jobs with the same kind of job filter as preemption delay.
+  - Allocate is unaffected.
+- **Search shape.** A job's shape is what its search depends on in the job itself: its namespace, queue, priority and preemptibility; the scheduling constraints and resource requests of its pods waiting for a node; and, per PodSet, its topology constraints and how many pods a search places at once: the members it lacks to reach its minimum, or one more pod once it has them. A pod waits for a node when the API shows it pending, unbound, ungated and not being deleted. Identical waiting pods count once, so a workload whose replicas come and go, such as a Deployment scaled past its minimum, keeps its shape. The key reads the pods' API state, so the session's own placements do not change it.
+- **Shared by the jobs of a shape.** Jobs of one shape search alike, so they share the backoff: a failed search for one extends it for all of them, and a solved one ends it. This covers a workload that submits many identical jobs, and a controller that deletes a pod it could not get placed and creates another PodGroup in its place. A shape that no job has any more is remembered until a maximum backoff after its backoff ends, so a job of that shape created in that time continues the doubling.
+- **Retry on change.** A job whose shape changes to one without a backoff is searched again at once.
+- **Observability.** Skipped jobs count as the `backoff` result of `scenario_search_jobs_total`.
+- **Trade-off.** A change elsewhere that would let the search succeed is noticed only when the backoff ends, at most `--max-failed-search-backoff` later. Examples: a victim's min-runtime ending, another job finishing, a queue weight changing. A scheduler restart forgets every backoff.
+- **Relation to checkpointing.** Unlike generator checkpointing (below), the backoff does not resume a search. It only avoids repeating one that found nothing, and it never extends a search beyond its budgets.
 
 ### Future Enhancements
 
