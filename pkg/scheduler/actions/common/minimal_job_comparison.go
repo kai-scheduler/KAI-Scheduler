@@ -4,12 +4,12 @@
 package common
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/pod_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
-	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
 )
 
 type MinimalJobRepresentatives struct {
@@ -56,19 +56,14 @@ func jobEasierToScheduleComparison(podGroup1, podGroup2 *podgroup_info.PodGroupI
 		return true
 	}
 
-	pg1TasksResources := extractSortedResourceRequests(pendingTasks1)
-	pg2TasksResources := extractSortedResourceRequests(pendingTasks2)
-
-	for index := range pg1TasksResources {
-		if index >= len(pg2TasksResources) {
-			// If we reached until this point, pg1 is harder to schedule then pg2
-			// for every pod in pg2, pg1 has at least one pod that is "not easier to schedule"
-			return false
+	sortPendingTasks(pendingTasks1)
+	sortPendingTasks(pendingTasks2)
+	for i, failed := range pendingTasks2 {
+		task := pendingTasks1[i]
+		if task.GetSchedulingConstraintsSignature() != failed.GetSchedulingConstraintsSignature() {
+			return true
 		}
-		if pg1TasksResources[index].LessEqual(pg2TasksResources[index]) {
-			if pg2TasksResources[index].LessEqual(pg1TasksResources[index]) {
-				continue // They are equal
-			}
+		if task.ResReqVector.LessEqual(failed.ResReqVector) && !failed.ResReqVector.LessEqual(task.ResReqVector) {
 			return true
 		}
 	}
@@ -88,11 +83,12 @@ func isPodGroupFootprintSmaller(podGroup1, podGroup2 *podgroup_info.PodGroupInfo
 		return false
 	}
 
-	pg1TasksResources := extractSortedResourceRequests(pendingTasks1)
-	pg2TasksResources := extractSortedResourceRequests(pendingTasks2)
-
-	for index := range pg1TasksResources {
-		if !pg1TasksResources[index].LessEqual(pg2TasksResources[index]) {
+	sortPendingTasks(pendingTasks1)
+	sortPendingTasks(pendingTasks2)
+	for i, task := range pendingTasks1 {
+		other := pendingTasks2[i]
+		if task.GetSchedulingConstraintsSignature() != other.GetSchedulingConstraintsSignature() ||
+			!task.ResReqVector.LessEqual(other.ResReqVector) {
 			return false
 		}
 	}
@@ -100,13 +96,12 @@ func isPodGroupFootprintSmaller(podGroup1, podGroup2 *podgroup_info.PodGroupInfo
 	return true
 }
 
-func extractSortedResourceRequests(tasks []*pod_info.PodInfo) []resource_info.ResourceVector {
-	tasksResources := make([]resource_info.ResourceVector, len(tasks))
-	for i, task := range tasks {
-		tasksResources[i] = task.ResReqVector
-	}
-	sort.Slice(tasksResources, func(i, j int) bool {
-		return tasksResources[i].LessEqual(tasksResources[j])
+// Requests are interchangeable only among pods with the same placement constraints.
+func sortPendingTasks(tasks []*pod_info.PodInfo) {
+	slices.SortFunc(tasks, func(a, b *pod_info.PodInfo) int {
+		if order := cmp.Compare(a.GetSchedulingConstraintsSignature(), b.GetSchedulingConstraintsSignature()); order != 0 {
+			return order
+		}
+		return slices.Compare(a.ResReqVector, b.ResReqVector)
 	})
-	return tasksResources
 }

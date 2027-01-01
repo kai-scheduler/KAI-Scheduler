@@ -154,6 +154,30 @@ var _ = Describe("MinimalJobComparison", func() {
 			}
 		})
 
+		It("compares GPU requests within each node pool", func() {
+			pod := func(pool, gpus string) *pod_info.PodInfo {
+				request := v1.ResourceList{resource_info.GPUResourceName: resource.MustParse(gpus)}
+				p := common_info.BuildPod("test", pool, "", v1.PodPending, request, nil, nil, nil)
+				p.Spec.NodeSelector = map[string]string{"pool": pool}
+				return pod_info.NewTaskInfo(p, resource_info.NewResourceVectorMap())
+			}
+			gang := func(special, general string) *podgroup_info.PodGroupInfo {
+				return podgroup_info.NewPodGroupInfo("test", pod("special", special), pod("general", general))
+			}
+
+			failed := gang("2", "1")
+			smallestFailedJobs.UpdateRepresentative(failed)
+
+			easier, representative := smallestFailedJobs.IsEasierToSchedule(gang("1", "4"))
+			Expect(representative).To(BeIdenticalTo(failed))
+			Expect(easier).To(BeTrue())
+
+			smallestFailedJobs.UpdateRepresentative(gang("1", "2"))
+			easier, representative = smallestFailedJobs.IsEasierToSchedule(gang("2", "4"))
+			Expect(representative).To(BeIdenticalTo(failed))
+			Expect(easier).To(BeFalse())
+		})
+
 		Context("multiple pods", func() {
 			for testName, testCase := range map[string]struct {
 				representativeResources []v1.ResourceList

@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Keep gang GPU requests tied to their node pools when comparing jobs after a scheduling failure.
+custom:
+  Author: "deepujain"
+  Issue: "3104"
