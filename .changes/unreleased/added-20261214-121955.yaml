@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Expose GPU allocation and shared GPU memory gauges from the scheduler
+custom:
+  Author: "yw0nam"
+  Issue: "2906"

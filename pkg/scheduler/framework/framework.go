@@ -66,6 +66,7 @@ func OpenSession(cache cache.Cache, config *conf.SchedulerConfiguration,
 		return nil, err
 	}
 
+	publishGPULedger(ssn)
 	return ssn, nil
 }
 

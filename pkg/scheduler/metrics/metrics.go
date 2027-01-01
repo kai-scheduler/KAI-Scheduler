@@ -20,6 +20,7 @@ limitations under the License.
 package metrics
 
 import (
+	"math"
 	"strconv"
 	"time"
 
@@ -80,6 +81,13 @@ var (
 	scenarioSearchActionBudgetExhaustedTotal       *prometheus.CounterVec
 	scenarioSearchDurationSeconds                  *prometheus.HistogramVec
 	scenarioSearchScenariosTotal                   *prometheus.CounterVec
+	nodeGPUsAllocatable                            *prometheus.GaugeVec
+	nodeGPUsFree                                   *prometheus.GaugeVec
+	nodeGPUsAllocated                              *prometheus.GaugeVec
+	nodeGPUMemoryCapacityBytes                     *prometheus.GaugeVec
+	gpuMemoryCapacityBytes                         *prometheus.GaugeVec
+	gpuMemoryAllocatedBytes                        *prometheus.GaugeVec
+	gpuMemoryFreeBytes                             *prometheus.GaugeVec
 )
 
 func init() {
@@ -345,6 +353,55 @@ func InitMetrics(namespace string) {
 			Name:      "scenario_search_scenarios_total",
 			Help:      "Count of bounded-search scenarios by state.",
 		}, []string{"action", "generator", "state"})
+
+	nodeGPUsAllocatable = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "node_gpus_allocatable",
+			Help:      "GPUs the node advertises as allocatable",
+		}, []string{"node", "nodepool"})
+
+	nodeGPUsFree = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "node_gpus_free",
+			Help:      "GPUs on the node that hold no whole or fractional allocation",
+		}, []string{"node", "nodepool"})
+
+	nodeGPUsAllocated = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "node_gpus_allocated",
+			Help:      "GPUs on the node that hold an allocation, by mode: whole or fractional",
+		}, []string{"node", "nodepool", "mode"})
+
+	nodeGPUMemoryCapacityBytes = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "node_gpu_memory_capacity_bytes",
+			Help:      "Memory capacity of one GPU on the node, in bytes",
+		}, []string{"node", "nodepool"})
+
+	gpuMemoryCapacityBytes = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "gpu_memory_capacity_bytes",
+			Help:      "Memory capacity of a shared GPU, in bytes",
+		}, []string{"node", "nodepool", "gpu_uuid"})
+
+	gpuMemoryAllocatedBytes = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "gpu_memory_allocated_bytes",
+			Help:      "GPU memory allocated to the pods that share the GPU, in bytes",
+		}, []string{"node", "nodepool", "gpu_uuid"})
+
+	gpuMemoryFreeBytes = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "gpu_memory_free_bytes",
+			Help:      "GPU memory of a shared GPU that is not allocated, in bytes",
+		}, []string{"node", "nodepool", "gpu_uuid"})
 }
 
 // UpdateOpenSessionDuration updates latency for open session, including all plugins
@@ -425,6 +482,36 @@ func ResetQueueFairShare() {
 	queueFairShareCPU.Reset()
 	queueFairShareMemory.Reset()
 	queueFairShareGPU.Reset()
+}
+
+// UpdateNodeGPUs sets the node's GPU counts.
+func UpdateNodeGPUs(node, nodePool string, allocatable, whole, fractional float64) {
+	nodeGPUsAllocatable.WithLabelValues(node, nodePool).Set(allocatable)
+	nodeGPUsAllocated.WithLabelValues(node, nodePool, "whole").Set(whole)
+	nodeGPUsAllocated.WithLabelValues(node, nodePool, "fractional").Set(fractional)
+	nodeGPUsFree.WithLabelValues(node, nodePool).Set(math.Max(0, allocatable-whole-fractional))
+}
+
+// UpdateNodeGPUMemoryCapacity sets the memory capacity of one GPU on the node.
+func UpdateNodeGPUMemoryCapacity(node, nodePool string, capacityBytes float64) {
+	nodeGPUMemoryCapacityBytes.WithLabelValues(node, nodePool).Set(capacityBytes)
+}
+
+// UpdateGPUMemory sets the memory capacity and allocation of a shared GPU.
+func UpdateGPUMemory(node, nodePool, gpuUUID string, capacityBytes, allocatedBytes float64) {
+	gpuMemoryCapacityBytes.WithLabelValues(node, nodePool, gpuUUID).Set(capacityBytes)
+	gpuMemoryAllocatedBytes.WithLabelValues(node, nodePool, gpuUUID).Set(allocatedBytes)
+	gpuMemoryFreeBytes.WithLabelValues(node, nodePool, gpuUUID).Set(math.Max(0, capacityBytes-allocatedBytes))
+}
+
+func ResetGPULedger() {
+	nodeGPUsAllocatable.Reset()
+	nodeGPUsFree.Reset()
+	nodeGPUsAllocated.Reset()
+	nodeGPUMemoryCapacityBytes.Reset()
+	gpuMemoryCapacityBytes.Reset()
+	gpuMemoryAllocatedBytes.Reset()
+	gpuMemoryFreeBytes.Reset()
 }
 
 // UpdateQueueUsage updates usage of queue for a resource.
