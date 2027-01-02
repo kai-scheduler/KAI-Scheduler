@@ -5,6 +5,7 @@ package controller
 
 import (
 	"context"
+	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -15,6 +16,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	vpav1 "k8s.io/autoscaler/vertical-pod-autoscaler/pkg/apis/autoscaling.k8s.io/v1"
@@ -144,3 +146,48 @@ var _ = Describe("SchedulingShardReconciler", Ordered, func() {
 		)
 	})
 })
+
+func TestReconcileMissingConfigDoesNotSetReadyFalse(t *testing.T) {
+	s := scheme.Scheme
+	if err := kaiv1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+
+	shard := &kaiv1.SchedulingShard{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       "default",
+			Generation: 1,
+		},
+	}
+	fakeClient := fake.NewClientBuilder().
+		WithScheme(s).
+		WithStatusSubresource(&kaiv1.SchedulingShard{}).
+		WithObjects(shard).
+		Build()
+
+	controller := NewSchedulingShardReconciler(fakeClient, s)
+	controller.SetOperands(OperandsForShard)
+
+	_, err := controller.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Name: shard.Name},
+	})
+	if err == nil {
+		t.Fatal("expected NotFound so the controller requeues until Config exists")
+	}
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("expected Config NotFound, got %v", err)
+	}
+
+	got := &kaiv1.SchedulingShard{}
+	if err := fakeClient.Get(context.Background(), client.ObjectKeyFromObject(shard), got); err != nil {
+		t.Fatal(err)
+	}
+	for _, condition := range got.Status.Conditions {
+		if condition.Type == string(kaiv1.ConditionTypeReady) && condition.Status == metav1.ConditionFalse {
+			t.Fatalf("Ready=False on missing Config blocks helm --wait: %+v", condition)
+		}
+		if condition.Reason == "reconcile_failed" {
+			t.Fatalf("reconcile_failed status on missing Config blocks helm --wait: %+v", condition)
+		}
+	}
+}

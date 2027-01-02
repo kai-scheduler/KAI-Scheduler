@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Failed Config and SchedulingShard reconcile now sets Ready=False instead of reporting success
+custom:
+  Author: "dttung2905"
+  Issue: "2856"

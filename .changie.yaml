@@ -11,6 +11,7 @@ changeFormat: '- {{.Body}}{{if .Custom.Issue}} [#{{.Custom.Issue}}](https://gith
 kinds:
   - label: Added
   - label: Changed
+  - label: Performance
   - label: Fixed
   - label: Removed
 custom:

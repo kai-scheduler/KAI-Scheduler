@@ -26,13 +26,16 @@ const (
 	// JobNameLabel is the label the k8s Job controller sets on every pod it creates.
 	JobNameLabel = "batch.kubernetes.io/job-name"
 
-	podGroupFetchTimeout = 30 * time.Second
-	podGroupFetchPoll    = 250 * time.Millisecond
+	defaultJobWaitTimeout = 30 * time.Second
+	podGroupFetchPoll     = 250 * time.Millisecond
 )
 
 // DistributedBatchJobOptions configures CreateDistributedBatchJob. Every field is optional
 // — pass DistributedBatchJobOptions{} to get a single-pod gang Job with no resource requests.
 type DistributedBatchJobOptions struct {
+	// WaitTimeout applies separately to PodGroup creation and pod creation in
+	// CreateDistributedBatchJob. Defaults to 30 seconds per step.
+	WaitTimeout time.Duration
 	// Parallelism is the number of pods the Job spawns. nil means 1.
 	Parallelism *int32
 	// MinMember is the PodGroup MinAvailable. nil means Parallelism (gang).
@@ -79,7 +82,11 @@ func CreateDistributedBatchJob(
 		return nil, err
 	}
 
-	return waitForDistributedBatchJob(ctx, kubeClient, job)
+	timeout := opts.WaitTimeout
+	if timeout <= 0 {
+		timeout = defaultJobWaitTimeout
+	}
+	return waitForDistributedBatchJob(ctx, kubeClient, job, timeout)
 }
 
 // SubmitDistributedBatchJob submits a batch Job annotated with kai.scheduler/batch-min-member.
@@ -104,13 +111,14 @@ func waitForDistributedBatchJob(
 	ctx context.Context,
 	kubeClient runtimeClient.Client,
 	job *batchv1.Job,
+	timeout time.Duration,
 ) (*JobResult, error) {
-	podGroup, err := waitForPodGroup(ctx, kubeClient, job)
+	podGroup, err := waitForPodGroup(ctx, kubeClient, job, timeout)
 	if err != nil {
 		return &JobResult{Job: job}, err
 	}
 
-	pods, err := waitForJobPods(ctx, kubeClient, job, ptr.Deref(job.Spec.Parallelism, 1))
+	pods, err := waitForJobPods(ctx, kubeClient, job, ptr.Deref(job.Spec.Parallelism, 1), timeout)
 	if err != nil {
 		return &JobResult{Job: job, PodGroup: podGroup}, err
 	}
@@ -162,13 +170,13 @@ func buildDistributedBatchJob(
 }
 
 func waitForPodGroup(
-	ctx context.Context, kubeClient runtimeClient.Client, job *batchv1.Job,
+	ctx context.Context, kubeClient runtimeClient.Client, job *batchv1.Job, timeout time.Duration,
 ) (*v2alpha2.PodGroup, error) {
 	name := PodGroupNameForJob(job)
 	pg := &v2alpha2.PodGroup{}
 	key := types.NamespacedName{Namespace: job.Namespace, Name: name}
 
-	err := wait.PollUntilContextTimeout(ctx, podGroupFetchPoll, podGroupFetchTimeout, true,
+	err := wait.PollUntilContextTimeout(ctx, podGroupFetchPoll, timeout, true,
 		func(ctx context.Context) (bool, error) {
 			err := kubeClient.Get(ctx, key, pg)
 			if errors.IsNotFound(err) {
@@ -187,9 +195,10 @@ func waitForJobPods(
 	kubeClient runtimeClient.Client,
 	job *batchv1.Job,
 	expected int32,
+	timeout time.Duration,
 ) ([]*v1.Pod, error) {
 	var pods []*v1.Pod
-	err := wait.PollUntilContextTimeout(ctx, podGroupFetchPoll, podGroupFetchTimeout, true,
+	err := wait.PollUntilContextTimeout(ctx, podGroupFetchPoll, timeout, true,
 		func(ctx context.Context) (bool, error) {
 			list := &v1.PodList{}
 			err := kubeClient.List(ctx, list,

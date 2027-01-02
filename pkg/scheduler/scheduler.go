@@ -98,10 +98,12 @@ func NewScheduler(
 		ScheduleCSIStorage:          schedulerParams.ScheduleCSIStorage,
 		FullHierarchyFairness:       schedulerParams.FullHierarchyFairness,
 		NumOfStatusRecordingWorkers: schedulerParams.NumOfStatusRecordingWorkers,
+		MaxStatusUpdateRetries:      schedulerParams.MaxStatusUpdateRetries,
 		UpdatePodEvictionCondition:  schedulerParams.UpdatePodEvictionCondition,
 		StuckInReleasingThreshold:   schedulerParams.StuckInReleasingThreshold,
 		DiscoveryClient:             discoveryClient,
 		EvictionActionNames:         evictionActionNames,
+		NoActions:                   schedulerConf.NoActions(),
 	}
 
 	schedulerCache, err := schedcache.New(schedulerCacheParams)

@@ -43,11 +43,13 @@ const (
 	unschedulableDistributedReclaimProportion unschedulableDistributedReclaimFailureMode = iota
 	unschedulableDistributedReclaimAntiAffinity
 	unschedulableDistributedReclaimTopology
+	unschedulableDistributedReclaimNodeCapacity
 )
 
 const (
-	unschedulableDistributedJobName = "unschedulable-distributed-job"
-	unschedulableDistributedRackKey = "benchmark.kai.scheduler/rack"
+	unschedulableDistributedJobName     = "unschedulable-distributed-job"
+	unschedulableDistributedRackKey     = "benchmark.kai.scheduler/rack"
+	unschedulableDistributedCPUFullNode = "node-cpu-full"
 )
 
 func BenchmarkReclaimUnschedulableDistributedJob_10Node(b *testing.B) {
@@ -76,6 +78,10 @@ func BenchmarkReclaimUnschedulableDistributedJob_Topology100Node(b *testing.B) {
 		(params.PodsPerDistributedJob * params.GPUsPerNode)
 	params.FailureMode = unschedulableDistributedReclaimTopology
 	benchmarkReclaimUnschedulableDistributedJobWithParams(b, params)
+}
+
+func BenchmarkReclaimUnschedulableDistributedJob_NodeCapacity100Node(b *testing.B) {
+	benchmarkReclaimUnschedulableDistributedJobWithParams(b, nodeCapacityUnschedulableDistributedReclaimBenchmarkParams(100))
 }
 
 func BenchmarkReclaimUnschedulableDistributedJob_200Node(b *testing.B) {
@@ -138,6 +144,26 @@ func TestReclaimSkipsDuplicateScenariosBeforeSimulation(t *testing.T) {
 	require.Greater(t, reclaimScenarioStateTotals(t, "duplicate")["duplicate"], duplicateBefore)
 }
 
+func TestReclaimSkipsNodesThatCannotHostAPendingTask(t *testing.T) {
+	defer gock.Off()
+
+	test_utils.InitTestingInfrastructure()
+	params := nodeCapacityUnschedulableDistributedReclaimBenchmarkParams(50)
+	topology := buildUnschedulableDistributedReclaimBenchmarkTopology(params)
+	action := reclaim.New()
+	simulatedBefore := reclaimScenarioStateTotals(t, "simulated")["simulated"]
+
+	// The mocked cache expects no eviction: no node can host a pod of the job.
+	controller := NewController(t)
+	ssn := test_utils.BuildSession(topology, controller)
+	action.Execute(ssn)
+	controller.Finish()
+
+	// Without the per-node check, NodeLocalGreedy simulated a scenario for each pod of the elastic victim it added.
+	simulated := reclaimScenarioStateTotals(t, "simulated")["simulated"] - simulatedBefore
+	require.Less(t, simulated, float64(params.NumNodes))
+}
+
 func reclaimScenarioStateTotals(tb testing.TB, states ...string) map[string]float64 {
 	tb.Helper()
 
@@ -179,6 +205,20 @@ func defaultUnschedulableDistributedReclaimBenchmarkParams(numNodes int) unsched
 	}
 }
 
+// nodeCapacityUnschedulableDistributedReclaimBenchmarkParams spreads an elastic victim job over the nodes, one GPU on
+// each, beside GPUs of the reclaimer's own queue, which reclaim never evicts, so no node can free room for a pod of
+// the job. One more node has idle GPUs but no free CPU; its GPUs let the accumulated idle-GPU filter pass from the
+// first victim on.
+func nodeCapacityUnschedulableDistributedReclaimBenchmarkParams(numNodes int) unschedulableDistributedReclaimBenchmarkParams {
+	params := defaultUnschedulableDistributedReclaimBenchmarkParams(numNodes)
+	params.RunningJobsPerNode = 0
+	params.PodsPerDistributedJob = 2
+	params.Queue0DeservedGPUs = 0
+	params.Queue1DeservedGPUs = numNodes*(params.GPUsPerNode-1) + params.PodsPerDistributedJob*params.GPUsPerNode
+	params.FailureMode = unschedulableDistributedReclaimNodeCapacity
+	return params
+}
+
 func buildUnschedulableDistributedReclaimBenchmarkTopology(
 	params unschedulableDistributedReclaimBenchmarkParams,
 ) test_utils.TestTopologyBasic {
@@ -209,6 +249,39 @@ func buildUnschedulableDistributedReclaimBenchmarkTopology(
 					NodeName: fmt.Sprintf("node%d", i%params.NumNodes),
 					State:    pod_status.Running,
 				},
+			},
+		})
+	}
+
+	if params.FailureMode == unschedulableDistributedReclaimNodeCapacity {
+		elasticVictim := &jobs_fake.TestJobBasic{
+			Name:                "elastic-victim-job",
+			RequiredGPUsPerTask: 1,
+			Priority:            constants.PriorityTrainNumber,
+			QueueName:           "queue-0",
+			RootSubGroupSet:     jobs_fake.DefaultSubGroup(1),
+		}
+		for i := 0; i < params.NumNodes; i++ {
+			nodeName := fmt.Sprintf("node%d", i)
+			elasticVictim.Tasks = append(elasticVictim.Tasks,
+				&tasks_fake.TestTaskBasic{NodeName: nodeName, State: pod_status.Running})
+			jobs = append(jobs, &jobs_fake.TestJobBasic{
+				Name:                fmt.Sprintf("reclaimer-queue-job-%d", i),
+				RequiredGPUsPerTask: float64(params.GPUsPerNode - 1),
+				Priority:            constants.PriorityTrainNumber,
+				QueueName:           "queue-1",
+				Tasks:               []*tasks_fake.TestTaskBasic{{NodeName: nodeName, State: pod_status.Running}},
+			})
+		}
+		jobs = append(jobs, elasticVictim)
+		nodes[unschedulableDistributedCPUFullNode] = nodes_fake.TestNodeBasic{GPUs: params.GPUsPerNode, CPUMillis: 1}
+		jobs = append(jobs, &jobs_fake.TestJobBasic{
+			Name:                "cpu-only-job",
+			RequiredCPUsPerTask: 1,
+			Priority:            constants.PriorityTrainNumber,
+			QueueName:           "queue-1",
+			Tasks: []*tasks_fake.TestTaskBasic{
+				{NodeName: unschedulableDistributedCPUFullNode, State: pod_status.Running},
 			},
 		})
 	}

@@ -114,8 +114,8 @@ func newGPUSharingPlugin(buildContext PluginBuildContext, arguments map[string]s
 	return gpusharing.New(buildContext.KubeClient, cdiEnabled, nriPluginEnabled), nil
 }
 
-func newHamiCorePlugin(buildContext PluginBuildContext, _ map[string]string) (Plugin, error) {
-	return hamicore.New(buildContext.KubeClient), nil
+func newHamiCorePlugin(_ PluginBuildContext, _ map[string]string) (Plugin, error) {
+	return hamicore.New(), nil
 }
 
 func newNvFractionsPlugin(_ PluginBuildContext, arguments map[string]string) (Plugin, error) {

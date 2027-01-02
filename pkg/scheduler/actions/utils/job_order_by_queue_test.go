@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,7 +30,11 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/elastic"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/priority"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/queue_order"
+	rs "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/proportion/resource_share"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/scheduler_util"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/jobs_fake"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/test_utils/tasks_fake"
 	enginev2alpha2 "github.com/kai-scheduler/api/scheduling/v2alpha2"
 	"k8s.io/client-go/kubernetes/fake"
 )
@@ -858,4 +863,75 @@ func TestInitializeWithJobs_PreemptionDelayFilter(t *testing.T) {
 	jobsOrder.InitializeWithJobs(jobs)
 	popped := []string{jobsOrder.PopNextJob().Name, jobsOrder.PopNextJob().Name}
 	assert.ElementsMatch(t, []string{"delayed", "regular"}, popped)
+}
+
+func TestQueueOrderRefreshesRepresentativeBeforeParentComparison(t *testing.T) {
+	// Queue hierarchy (the top-level heap is not a queue):
+	//
+	// top-level heap
+	// ├── ancestor
+	// │   └── parent
+	// │       ├── a
+	// │       └── b
+	// └── c
+	//
+	// Initial GPU accounting and pending jobs:
+	// Queue    | GPU share (quota/fair/max) | Allocated | Pending jobs (GPUs, priority)
+	// a        | 8                         | 0         | a-first (2, 100), a-next (4, 90)
+	// b        | 2                         | 0         | b (1, 100)
+	// parent   | 10                        | 0         | Representative from a or b
+	// ancestor | 10                        | 0         | Representative from parent
+	// c        | 10                        | 2         | c (2, 100)
+	//
+	// The correct allocation order is a-first, b, c, a-next.
+	// Without proper calculation for the representative job, you would get a-first, c, b, a-next.
+	ssn := newPrioritySession(t)
+	ssn.ClusterInfo.Queues = map[common_info.QueueID]*queue_info.QueueInfo{
+		"ancestor": {UID: "ancestor", ChildQueues: []common_info.QueueID{"parent"}},
+		"parent":   {UID: "parent", ParentQueue: "ancestor", ChildQueues: []common_info.QueueID{"a", "b"}},
+		"a":        {UID: "a", ParentQueue: "parent"},
+		"b":        {UID: "b", ParentQueue: "parent"},
+		"c":        {UID: "c"},
+	}
+
+	attributes := map[common_info.QueueID]*rs.QueueAttributes{}
+	for id, quota := range map[common_info.QueueID]float64{"a": 8, "b": 2, "parent": 10, "ancestor": 10, "c": 10} {
+		attributes[id] = &rs.QueueAttributes{QueueResourceShare: rs.QueueResourceShare{
+			CPU:    rs.ResourceShare{Deserved: 1e12, FairShare: 1e12, MaxAllowed: 1e12},
+			Memory: rs.ResourceShare{Deserved: 1e15, FairShare: 1e15, MaxAllowed: 1e15},
+			GPU:    rs.ResourceShare{Deserved: quota, FairShare: quota, MaxAllowed: quota},
+		}}
+	}
+	attributes["c"].GPU.Allocated = 2
+	ssn.AddQueueOrderFn(func(l, r *queue_info.QueueInfo, lj, rj *podgroup_info.PodGroupInfo,
+		lv, rv []*podgroup_info.PodGroupInfo, minMemory *int64) int {
+		return queue_order.GetQueueOrderResult(attributes[l.UID], attributes[r.UID], lj, rj, lv, rv,
+			ssn.SubGroupOrderFn, ssn.TaskOrderFn, rs.ResourceQuantities{rs.GpuResource: 20}, minMemory, false)
+	})
+	jobs, _, _ := jobs_fake.BuildJobsAndTasksMaps([]*jobs_fake.TestJobBasic{
+		{Name: "a-first", QueueName: "a", RequiredGPUsPerTask: 2, Priority: 100, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}},
+		{Name: "a-next", QueueName: "a", RequiredGPUsPerTask: 4, Priority: 90, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}},
+		{Name: "b", QueueName: "b", RequiredGPUsPerTask: 1, Priority: 100, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}},
+		{Name: "c", QueueName: "c", RequiredGPUsPerTask: 2, Priority: 100, Tasks: []*tasks_fake.TestTaskBasic{{State: pod_status.Pending}}},
+	}, testVectorMap)
+	order := NewJobsOrderByQueues(ssn, JobsOrderInitOptions{MaxJobsQueueDepth: scheduler_util.QueueCapacityInfinite})
+	// Insert A's first candidate before its next candidate so construction
+	// does not depend on map iteration or an improving buried heap entry.
+	for _, name := range []string{"a-first", "a-next", "b", "c"} {
+		order.PushJob(jobs[common_info.NewPodGroupID("", name)])
+	}
+	require.Equal(t, "a-first", order.PopNextJob().Name)
+
+	// Simulate allocation accounting along A's ancestor chain. B now wins within
+	// Parent: 1/2 < (2+4)/8. Parent must use B's request against C:
+	// (2+1)/10 < (2+2)/10; stale A would instead yield (2+4)/10.
+	for _, id := range []common_info.QueueID{"a", "parent", "ancestor"} {
+		attributes[id].GPU.Allocated += 2
+	}
+	for _, expected := range []string{"b", "c", "a-next"} {
+		job := order.PopNextJob()
+		require.NotNil(t, job)
+		require.Equal(t, expected, job.Name)
+	}
+	require.True(t, order.IsEmpty())
 }

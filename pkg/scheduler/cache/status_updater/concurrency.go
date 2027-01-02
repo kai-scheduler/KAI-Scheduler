@@ -9,7 +9,6 @@ import (
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/log"
@@ -43,7 +42,7 @@ func (su *defaultStatusUpdater) processPayload(ctx context.Context, payload *upd
 
 	switch payload.objectType {
 	case podType:
-		su.updatePod(ctx, payload.key, updateData.patchData, updateData.subResources, updateData.object)
+		su.updatePod(ctx, payload.key, updateData)
 	case podGroupType:
 		su.updatePodGroup(ctx, payload.key, updateData)
 	}
@@ -66,11 +65,11 @@ func (su *defaultStatusUpdater) loadInflightUpdate(payload *updatePayload) (*inf
 }
 
 func (su *defaultStatusUpdater) updatePod(
-	ctx context.Context, key updatePayloadKey, patchData []byte, subResources []string, object runtime.Object,
+	ctx context.Context, key updatePayloadKey, updateData *inflightUpdate,
 ) {
-	pod := object.(*v1.Pod)
+	pod := updateData.object.(*v1.Pod)
 	_, err := su.kubeClient.CoreV1().Pods(pod.Namespace).Patch(
-		ctx, pod.Name, types.StrategicMergePatchType, patchData, metav1.PatchOptions{}, subResources...,
+		ctx, pod.Name, types.StrategicMergePatchType, updateData.patchData, metav1.PatchOptions{}, updateData.subResources...,
 	)
 
 	if err != nil {
@@ -82,6 +81,7 @@ func (su *defaultStatusUpdater) updatePod(
 			return
 		}
 		log.StatusUpdaterLogger.V(1).Errorf("Failed to patch pod %s/%s: %v", pod.Namespace, pod.Name, err)
+		su.retryUpdate(&updatePayload{key: key, objectType: podType}, updateData)
 		return
 	}
 
@@ -99,9 +99,7 @@ func (su *defaultStatusUpdater) updatePodGroup(
 	var statusErr, patchErr error
 	if updateData.updateStatus {
 		var updated *enginev2alpha2.PodGroup
-		updated, statusErr = su.kaiClient.SchedulingV2alpha2().PodGroups(podGroup.Namespace).UpdateStatus(
-			ctx, podGroup, metav1.UpdateOptions{},
-		)
+		updated, statusErr = su.updatePodGroupStatus(ctx, podGroup, updateData.statusPatch)
 		if statusErr == nil {
 			updateData.writtenResourceVersions = append(updateData.writtenResourceVersions, updated.ResourceVersion)
 		}
@@ -110,7 +108,7 @@ func (su *defaultStatusUpdater) updatePodGroup(
 	if len(updateData.patchData) > 0 {
 		var patched *enginev2alpha2.PodGroup
 		patched, patchErr = su.kaiClient.SchedulingV2alpha2().PodGroups(podGroup.Namespace).Patch(
-			ctx, podGroup.Name, types.JSONPatchType, updateData.patchData, metav1.PatchOptions{}, updateData.subResources...,
+			ctx, podGroup.Name, types.MergePatchType, updateData.patchData, metav1.PatchOptions{}, updateData.subResources...,
 		)
 		if patchErr == nil {
 			updateData.writtenResourceVersions = append(updateData.writtenResourceVersions, patched.ResourceVersion)
@@ -145,7 +143,7 @@ func (su *defaultStatusUpdater) updatePodGroup(
 				podGroup.Namespace, podGroup.Name, patchErr)
 		}
 
-		su.pushToUpdateQueue(
+		su.retryUpdate(
 			&updatePayload{
 				key:        key,
 				objectType: podGroupType,
@@ -164,9 +162,27 @@ func (su *defaultStatusUpdater) updatePodGroup(
 	}
 }
 
+// updatePodGroupStatus patches the status so a write to unrelated fields since the snapshot doesn't
+// conflict. A failed patch test (422) falls back to updating the snapshot, which still conflicts if the
+// pod group really changed but goes through if the test only failed on a serialization difference.
+func (su *defaultStatusUpdater) updatePodGroupStatus(
+	ctx context.Context, podGroup *enginev2alpha2.PodGroup, statusPatch []byte,
+) (*enginev2alpha2.PodGroup, error) {
+	podGroups := su.kaiClient.SchedulingV2alpha2().PodGroups(podGroup.Namespace)
+	if len(statusPatch) > 0 {
+		patched, err := podGroups.Patch(ctx, podGroup.Name, types.JSONPatchType, statusPatch, metav1.PatchOptions{}, "status")
+		if !apierrors.IsInvalid(err) {
+			return patched, err
+		}
+		log.StatusUpdaterLogger.V(5).Infof("Status patch for pod group %s/%s was rejected, updating instead: %v",
+			podGroup.Namespace, podGroup.Name, err)
+	}
+	return podGroups.UpdateStatus(ctx, podGroup, metav1.UpdateOptions{})
+}
+
 // isTerminalUpdateError reports whether an update error can never succeed on retry.
 func isTerminalUpdateError(err error) bool {
-	return apierrors.IsNotFound(err) || apierrors.IsConflict(err)
+	return apierrors.IsNotFound(err) || apierrors.IsConflict(err) || apierrors.IsForbidden(err)
 }
 
 func (su *defaultStatusUpdater) updateInFlightObject(key updatePayloadKey, objectType string, object *inflightUpdate) {
@@ -180,6 +196,26 @@ func (su *defaultStatusUpdater) updateInFlightObject(key updatePayloadKey, objec
 
 func (su *defaultStatusUpdater) pushToUpdateQueue(payload *updatePayload, update *inflightUpdate) {
 	su.updateInFlightObject(payload.key, payload.objectType, update)
+	su.updateQueueIn <- payload
+}
+
+// A retry belongs to the original update. Do not restore it over a newer update
+// or resurrect a status patch cancelled by PreBind.
+func (su *defaultStatusUpdater) retryUpdate(payload *updatePayload, update *inflightUpdate) {
+	current, found := su.loadInflightUpdate(payload)
+	if !found || current != update {
+		return
+	}
+	if update.retries.Add(1) > int64(su.maxUpdateRetries) {
+		updates := &su.inFlightPods
+		if payload.objectType == podGroupType {
+			updates = &su.inFlightPodGroups
+		}
+		if updates.CompareAndDelete(payload.key, update) {
+			log.StatusUpdaterLogger.Warningf("Dropping %s update %s after exhausting %d retries", payload.objectType, payload.key, su.maxUpdateRetries)
+		}
+		return
+	}
 	su.updateQueueIn <- payload
 }
 

@@ -195,9 +195,9 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 		})
 
 		AfterAll(func(ctx context.Context) {
-			Expect(testCtx.ControllerClient.Delete(ctx, &clusterTopology)).To(Succeed(), "Failed to delete cluster topology")
+			Expect(deleteObjectWithRetries(ctx, testCtx.ControllerClient, &clusterTopology)).To(Succeed(), "Failed to delete cluster topology")
 
-			Expect(testCtx.ControllerClient.DeleteAllOf(ctx, &kwok.NodePool{},
+			Expect(deleteAllOfWithRetries(ctx, testCtx.ControllerClient, &kwok.NodePool{},
 				runtimeClient.MatchingLabels{"test": "topology-e2e"})).
 				To(Succeed(), "Failed to delete topology node pools")
 
@@ -209,7 +209,9 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 				originalNodeCount += int(nodePool.Spec.NodeCount)
 				baseNodePool := nodePool.DeepCopy()
 				baseNodePool.Spec.NodeCount = 0
-				Expect(testCtx.ControllerClient.Patch(ctx, &nodePool, runtimeClient.MergeFrom(baseNodePool))).To(Succeed(), "Failed to restore node pool", "nodePool", nodePool.Name)
+				Expect(retryScaleWrite(ctx, func() error {
+					return testCtx.ControllerClient.Patch(ctx, &nodePool, runtimeClient.MergeFrom(baseNodePool))
+				})).To(Succeed(), "Failed to restore node pool %s", nodePool.Name)
 				wait.ForKWOKOperatorNodePool(ctx, testCtx.ControllerClient, nodePool.Name)
 			}
 			wait.ForAtLeastNNodes(ctx, testCtx.ControllerClient, map[string]string{"type": "kwok"}, originalNodeCount)
@@ -276,10 +278,11 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 			}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
 
 			It("workload scale scenario: zone-constrained hero job reclaim", func(ctx context.Context) {
-				fillClusterWithJobs(ctx, testCtx, sanityTestQueue, true, totalNodes, SingleGPURequirement)
+				_, _, fillerJobs, _ := fillClusterWithJobs(
+					ctx, testCtx, sanityTestQueue, true, totalNodes, SingleGPURequirement)
 				heroJobReclaim(
 					ctx, testCtx, sanityTestQueue, topologyReclaimQueue,
-					topologyConfig.nodesPerZone(), topologyName)
+					topologyConfig.nodesPerZone(), fillerJobs, topologyName)
 			}, SpecTimeout(maxFlowTimeoutMinutes*time.Minute))
 		})
 	})
@@ -441,7 +444,7 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 						})
 
 						It("measure time for reclaim to fail on distributed job last pod", func(ctx context.Context) {
-							averageTimeToUnschedulable := measureUnschedulableDelayInSeconds(
+							averageTimeToUnschedulable, samples := measureUnschedulableDelayInSeconds(
 								ctx, testCtx, reclaimSingleGPUJobsQueue,
 								func(ctx context.Context, testCtx *testcontext.TestContext, queue *v2.Queue) (*rd.JobResult, error) {
 									return createDistributedJobForKwok(
@@ -457,12 +460,12 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 							)
 							Expect(writeTestResults(
 								"Average time to unschedulable for distributed job", true,
-								map[string]interface{}{
+								mergeDetails(map[string]interface{}{
 									"nodes":                numberOfNodes,
 									"pods":                 defaultPodsPerDistributedJob,
 									"total requested gpus": defaultPodsPerDistributedJob * gpusPerNode,
 									"average time to unschedulable (seconds)": averageTimeToUnschedulable,
-								},
+								}, sampleLatencyDetails(samples)),
 							)).To(Succeed())
 						})
 					})
@@ -513,7 +516,7 @@ var _ = Describe("Kwok scale test", Ordered, Label(labels.Scale), func() {
 
 						It("consolidates for many large jobs", func(ctx context.Context) {
 							GinkgoLogr.Info("delete jobs from each node.", "queue", sanityTestQueue.Name)
-							deleteJobsFromAllNodes(ctx, testCtx, sanityTestQueue)
+							deleteJobsFromAllNodes(ctx, testCtx, sanityTestQueue, numberOfNodes)
 
 							GinkgoLogr.Info("running consolidate test")
 							consolidateScaleTest(ctx, testCtx, reclaimMultiNodeQueue, numberOfNodes)
@@ -763,7 +766,9 @@ func patchQueueGPU(ctx context.Context, testCtx *testcontext.TestContext, queue 
 	if err != nil {
 		return err
 	}
-	return testCtx.ControllerClient.Patch(ctx, queue, runtimeClient.RawPatch(types.MergePatchType, patch))
+	return retryScaleWrite(ctx, func() error {
+		return testCtx.ControllerClient.Patch(ctx, queue, runtimeClient.RawPatch(types.MergePatchType, patch))
+	})
 }
 
 func updateFakeGPUOperatorGPUsPerNode(ctx context.Context, testCtx *testcontext.TestContext) {

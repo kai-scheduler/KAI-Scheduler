@@ -1,0 +1,36 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+
+name: Release — Weekly Patch Preparation
+
+on:
+  schedule:
+    - cron: '0 9 * * 4'
+      timezone: Europe/Berlin
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-weekly
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare patches for supported versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test release selection
+        run: python3 -m unittest discover -s hack -p 'weekly_patch_release_test.py' -v
+
+      - name: Dispatch changelog preparation for changed branches
+        env:
+          GH_TOKEN: ${{ secrets.KAIBOT_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 hack/weekly_patch_release.py

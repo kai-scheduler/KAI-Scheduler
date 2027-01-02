@@ -104,6 +104,31 @@ test('keeps research workload runs in one series when only derived metrics diffe
   assert.equal(first.seriesLabel, second.seriesLabel);
 });
 
+test('keeps PodGroup and sample latency runs in one series, with or without the new fields', () => {
+  const cases = [
+    ['Fill Cluster with single GPU Jobs', { nodes: 500, jobs: 4000, time: '6m37s' }, p95 => ({
+      podgroups: 4000, podgroup_latency_p50_seconds: p95 / 2, podgroup_latency_p95_seconds: p95,
+      podgroup_latency_max_seconds: p95 + 1, scheduler_startup_seconds: 12,
+    })],
+    ['Disaggregated inference allocation', { nodes: 500, duration_seconds: 90 }, p95 => ({
+      podgroups: 8, podgroup_latency_p95_seconds: p95, scheduler_startup_seconds: 12,
+    })],
+    ['Measuring reclaim time for single GPU', { 'running jobs': 4000, 'average time to reclaim single GPU (seconds)': 3 }, p95 => ({
+      samples: 10, sample_latency_p50_seconds: 2, sample_latency_p95_seconds: p95,
+    })],
+  ];
+  cases.forEach(([testName, base, extra]) => {
+    const runFor = details => loadRun({
+      metadata: { kai_scheduler_ref: 'main', kwok_node_count: 500 },
+      results: { status: 'success', tests: [{ test_name: testName, status: 'success', details }] },
+    }, meta);
+    const observations = extractChartObservations([runFor(base), runFor({ ...base, ...extra(30) }), runFor({ ...base, ...extra(35) })]);
+
+    assert.equal(observations.length, 3, testName);
+    assert.equal(groupCompatibleObservations(observations).length, 1, testName);
+  });
+});
+
 test('charts bind time after the last allocation for the scheduling saturation series', () => {
   const run = loadRun({
     metadata: { kai_scheduler_ref: 'main', service_resources: { scheduler: { limits: { cpu: '5' } } } },

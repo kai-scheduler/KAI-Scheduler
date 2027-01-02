@@ -4,11 +4,9 @@
 package reclaimable
 
 import (
-	"fmt"
 	"maps"
 	"math"
 	"slices"
-	"strings"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
@@ -26,6 +24,12 @@ const queuePathStackSize = 8
 type Reclaimable struct {
 	saturationMultiplier        float64
 	queuePriorityInQuotaReclaim bool
+}
+
+// VictimResources is one indivisible batch, split by allocation before simulation.
+type VictimResources struct {
+	NonPipelined resource_info.ResourceVector
+	Pipelined    resource_info.ResourceVector
 }
 
 func New(multiplier float64, queuePriorityInQuotaReclaim bool) *Reclaimable {
@@ -64,7 +68,7 @@ func (r *Reclaimable) CanReclaimResources(
 func (r *Reclaimable) Reclaimable(
 	queues map[common_info.QueueID]*rs.QueueAttributes,
 	reclaimer *ReclaimerInfo,
-	reclaimeeResourcesByQueue map[common_info.QueueID][]resource_info.ResourceVector,
+	reclaimeeResourcesByQueue map[common_info.QueueID][]VictimResources,
 ) bool {
 	reclaimable, reclaimedQueuesRemainingResources, involvedResources :=
 		r.reclaimResourcesFromReclaimees(queues, reclaimer, reclaimeeResourcesByQueue)
@@ -74,67 +78,104 @@ func (r *Reclaimable) Reclaimable(
 	return r.reclaimingQueuesRemainWithinBoundaries(queues, reclaimer, reclaimedQueuesRemainingResources, involvedResources)
 }
 
+type queueUsage struct {
+	allocated rs.ResourceQuantities
+	pipelined rs.ResourceQuantities
+}
+
+func remainingQueueUsage(remaining map[common_info.QueueID]queueUsage, queue *rs.QueueAttributes) queueUsage {
+	if usage, found := remaining[queue.UID]; found {
+		return usage
+	}
+	usage := queueUsage{allocated: queue.GetAllocatedShare(), pipelined: queue.GetPipelinedShare()}
+	remaining[queue.UID] = usage
+	return usage
+}
+
 func (r *Reclaimable) reclaimResourcesFromReclaimees(
 	queues map[common_info.QueueID]*rs.QueueAttributes,
 	reclaimer *ReclaimerInfo,
-	reclaimeesResourcesByQueue map[common_info.QueueID][]resource_info.ResourceVector,
+	reclaimeesResourcesByQueue map[common_info.QueueID][]VictimResources,
 ) (
-	bool, map[common_info.QueueID]rs.ResourceQuantities, map[common_info.QueueID]map[rs.ResourceName]any,
+	bool, map[common_info.QueueID]queueUsage, map[common_info.QueueID]map[rs.ResourceName]any,
 ) {
 	involvedResourcesByQueue := map[common_info.QueueID]map[rs.ResourceName]any{}
-	remainingResourcesMap := map[common_info.QueueID]rs.ResourceQuantities{}
-	for reclaimeeQueueID, reclaimeeQueueReclaimedResources := range reclaimeesResourcesByQueue {
+	remaining := map[common_info.QueueID]queueUsage{}
+	for reclaimeeQueueID, batches := range reclaimeesResourcesByQueue {
 		reclaimerQueue, reclaimeeQueue := r.getLeveledQueues(queues, reclaimer.Queue, reclaimeeQueueID)
+		usage := remainingQueueUsage(remaining, reclaimeeQueue)
+		involvedResources := map[rs.ResourceName]any{}
 
-		involvedResourcesByQueue[reclaimeeQueueID] = getInvolvedResourcesNames(reclaimeeQueueReclaimedResources, reclaimer.VectorMap)
-
-		if _, found := remainingResourcesMap[reclaimeeQueue.UID]; !found {
-			remainingResourcesMap[reclaimeeQueue.UID] = queues[reclaimeeQueue.UID].GetAllocatedShare()
-		}
-		remainingResources := remainingResourcesMap[reclaimeeQueue.UID]
-
-		for _, reclaimeeResources := range reclaimeeQueueReclaimedResources {
-			if !strategies.FitsReclaimStrategy(reclaimer.RequiredResources, reclaimer.VectorMap, reclaimerQueue, reclaimeeQueue,
-				remainingResources, r.queuePriorityInQuotaReclaim) {
-				log.InfraLogger.V(7).Do(func() {
-					log.InfraLogger.Infof("queue <%s>，shouldn't be reclaimed, for %s resources"+
-						" remaining reosurces: <%s>, deserved: <%s>, fairShare: <%s>",
-						reclaimeeQueue.Name, stringVectorArray(reclaimeeQueueReclaimedResources, reclaimer.VectorMap),
-						remainingResources, reclaimeeQueue.GetDeservedShare(),
-						reclaimeeQueue.GetFairShare())
-				})
+		for _, batch := range batches {
+			if !r.canReclaimBatch(reclaimer, reclaimerQueue, reclaimeeQueue, usage, batch) {
 				return false, nil, nil
 			}
 
-			r.subtractReclaimedResources(queues, remainingResourcesMap, reclaimeeQueueID, reclaimeeResources, reclaimer.VectorMap, involvedResourcesByQueue)
+			subtractReclaimedResources(queues, remaining, reclaimeeQueueID, batch, reclaimer.VectorMap)
+			addInvolvedResources(involvedResources, batch.NonPipelined, batch.Pipelined)
+		}
+
+		involvedResourcesByQueue[reclaimeeQueueID] = involvedResources
+		if len(batches) == 0 {
+			continue
+		}
+		// The final saturation check only needs the union of resource names.
+		parentID := queues[reclaimeeQueueID].ParentQueue
+		for queue, ok := queues[parentID]; ok; queue, ok = queues[queue.ParentQueue] {
+			if involved, found := involvedResourcesByQueue[queue.UID]; found {
+				maps.Copy(involved, involvedResources)
+			} else {
+				involvedResourcesByQueue[queue.UID] = maps.Clone(involvedResources)
+			}
 		}
 	}
 
-	return true, remainingResourcesMap, involvedResourcesByQueue
+	return true, remaining, involvedResourcesByQueue
 }
 
-func (r *Reclaimable) subtractReclaimedResources(
+func (r *Reclaimable) canReclaimBatch(
+	reclaimer *ReclaimerInfo,
+	reclaimerQueue, reclaimeeQueue *rs.QueueAttributes,
+	usage queueUsage,
+	batch VictimResources,
+) bool {
+	eligibleUsage := usage.allocated
+	if batch.NonPipelined != nil && usage.pipelined != nil {
+		eligibleUsage = usage.allocated.Clone()
+		eligibleUsage.Sub(usage.pipelined)
+	}
+	if strategies.FitsReclaimStrategy(reclaimer.RequiredResources, reclaimer.VectorMap, reclaimerQueue, reclaimeeQueue,
+		eligibleUsage, r.queuePriorityInQuotaReclaim) {
+		return true
+	}
+
+	log.InfraLogger.V(7).Do(func() {
+		log.InfraLogger.Infof("Queue <%s> cannot be reclaimed: eligible usage <%s>, total usage <%s>, deserved <%s>, fair share <%s>",
+			reclaimeeQueue.Name, eligibleUsage, usage.allocated, reclaimeeQueue.GetDeservedShare(), reclaimeeQueue.GetFairShare())
+	})
+	return false
+}
+
+func subtractReclaimedResources(
 	queues map[common_info.QueueID]*rs.QueueAttributes,
-	remainingResourcesMap map[common_info.QueueID]rs.ResourceQuantities,
+	remaining map[common_info.QueueID]queueUsage,
 	reclaimeeQueueID common_info.QueueID,
-	reclaimedResources resource_info.ResourceVector,
+	batch VictimResources,
 	vectorMap *resource_info.ResourceVectorMap,
-	involvedResourcesByQueue map[common_info.QueueID]map[rs.ResourceName]any,
 ) {
+	nonPipelined := utils.QuantifyVector(batch.NonPipelined, vectorMap)
+	var pipelined rs.ResourceQuantities
+	if batch.Pipelined != nil {
+		pipelined = utils.QuantifyVector(batch.Pipelined, vectorMap)
+	}
 	for queue, ok := queues[reclaimeeQueueID]; ok; queue, ok = queues[queue.ParentQueue] {
-		if _, found := remainingResourcesMap[queue.UID]; !found {
-			remainingResourcesMap[queue.UID] = queues[queue.UID].GetAllocatedShare()
-		}
-
-		remainingResources := remainingResourcesMap[queue.UID]
-		activeAllocatedQuota := utils.QuantifyVector(reclaimedResources, vectorMap)
-		remainingResources.Sub(activeAllocatedQuota)
-
-		_, found := involvedResourcesByQueue[queue.UID]
-		if found {
-			maps.Copy(involvedResourcesByQueue[queue.UID], involvedResourcesByQueue[reclaimeeQueueID])
-		} else {
-			involvedResourcesByQueue[queue.UID] = maps.Clone(involvedResourcesByQueue[reclaimeeQueueID])
+		balance := remainingQueueUsage(remaining, queue)
+		balance.allocated.Sub(nonPipelined)
+		if pipelined != nil {
+			balance.allocated.Sub(pipelined)
+			if balance.pipelined != nil {
+				balance.pipelined.Sub(pipelined)
+			}
 		}
 	}
 }
@@ -142,16 +183,17 @@ func (r *Reclaimable) subtractReclaimedResources(
 func (r *Reclaimable) reclaimingQueuesRemainWithinBoundaries(
 	queues map[common_info.QueueID]*rs.QueueAttributes,
 	reclaimer *ReclaimerInfo,
-	remainingResourcesMap map[common_info.QueueID]rs.ResourceQuantities,
+	remainingResourcesMap map[common_info.QueueID]queueUsage,
 	involvedResourcesByQueue map[common_info.QueueID]map[rs.ResourceName]any,
 ) bool {
 
 	requestedQuota := utils.QuantifyVector(reclaimer.RequiredResources, reclaimer.VectorMap)
-	reclaimerInvolvedResources := getInvolvedResourcesNames([]resource_info.ResourceVector{reclaimer.RequiredResources}, reclaimer.VectorMap)
+	reclaimerInvolvedResources := map[rs.ResourceName]any{}
+	addInvolvedResources(reclaimerInvolvedResources, reclaimer.RequiredResources)
 
 	for reclaimingQueue, found := queues[reclaimer.Queue]; found; reclaimingQueue, found = queues[reclaimingQueue.ParentQueue] {
-		remainingResources, foundRemaining := remainingResourcesMap[reclaimingQueue.UID]
-		if !foundRemaining {
+		remainingResources := remainingResourcesMap[reclaimingQueue.UID].allocated
+		if remainingResources == nil {
 			remainingResources = reclaimingQueue.GetAllocatedShare()
 		}
 		remainingResources.Add(requestedQuota)
@@ -162,10 +204,7 @@ func (r *Reclaimable) reclaimingQueuesRemainWithinBoundaries(
 				continue
 			}
 
-			siblingQueueRemainingResources, foundSib := remainingResourcesMap[sibling.UID]
-			if !foundSib {
-				siblingQueueRemainingResources = sibling.GetAllocatedShare()
-			}
+			siblingQueueRemainingResources := remainingResourcesMap[siblingID].allocated
 
 			involvedResources := maps.Clone(involvedResourcesByQueue[siblingID])
 			maps.Copy(involvedResources, reclaimerInvolvedResources)
@@ -280,8 +319,7 @@ func appendHierarchyPath(path []*rs.QueueAttributes,
 	return path
 }
 
-func getInvolvedResourcesNames(resources []resource_info.ResourceVector, vectorMap *resource_info.ResourceVectorMap) map[rs.ResourceName]any {
-	involvedResources := map[rs.ResourceName]any{}
+func addInvolvedResources(involvedResources map[rs.ResourceName]any, resources ...resource_info.ResourceVector) {
 	for _, vec := range resources {
 		if vec == nil {
 			continue
@@ -300,16 +338,4 @@ func getInvolvedResourcesNames(resources []resource_info.ResourceVector, vectorM
 		}
 	}
 
-	return involvedResources
-}
-
-func stringVectorArray(vectors []resource_info.ResourceVector, vectorMap *resource_info.ResourceVectorMap) string {
-	if len(vectors) == 0 {
-		return ""
-	}
-	parts := make([]string, 0, len(vectors))
-	for _, vec := range vectors {
-		parts = append(parts, fmt.Sprintf("%v", utils.QuantifyVector(vec, vectorMap)))
-	}
-	return strings.Join(parts, ",")
 }

@@ -136,6 +136,11 @@ func (pp *predicatesPlugin) OnSessionOpen(ssn *framework.Session) {
 		return pp.evaluateTaskOnVictimInvariantPrePredicates(task, k8sPredicates)
 	})
 
+	topologySpreadValidator := pp.topologySpreadScenarioValidator(k8sPredicates)
+	ssn.AddReclaimScenarioValidatorFn(topologySpreadValidator)
+	ssn.AddPreemptScenarioValidatorFn(topologySpreadValidator)
+	ssn.AddConsolidationScenarioValidatorFn(topologySpreadValidator)
+
 	ssn.AddPredicateFn(func(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo, node *node_info.NodeInfo) error {
 		return pp.evaluateTaskOnPredicates(task, job, node, k8sPredicates,
 			ssn.IsTaskAllocationOnNodeOverCapacityFn, ssn.IsRestrictNodeSchedulingEnabled, pp.skipPredicates)
@@ -376,7 +381,7 @@ func (pp *predicatesPlugin) evaluateTaskOnPredicates(
 	if isRestrictNodeSchedulingEnabled() {
 		gpuWorkerLabelKey := conf.GetConfig().GPUWorkerNodeLabelKey
 		cpuWorkerLabelKey := conf.GetConfig().CPUWorkerNodeLabelKey
-		if task.IsRequireAnyKindOfGPU() {
+		if task.RequiresGPUNode() {
 			if _, found := node.Node.Labels[gpuWorkerLabelKey]; !found {
 				log.InfraLogger.V(6).Do(func() {
 					log.InfraLogger.Infof("Task <%s/%s> is a GPU job and will not be allocated to a non GPU <%s>",

@@ -16,19 +16,24 @@ To build and deploy KAI Scheduler from source, follow these steps:
    DOCKER_REPO_BASE=<REGISTRY-URL> make build
    ```
 
-3. Package the Helm chart:
+3. Fetch the Helm chart dependencies:
+   ```sh
+   helm dep update ./deployments/kai-scheduler
+   ```
+
+4. Package the Helm chart:
    ```sh
    helm package ./deployments/kai-scheduler -d ./charts
    ```
    
-4. Make sure the images are accessible from cluster nodes, either by pushing the images to a private registry or loading them to nodes cache.
+5. Make sure the images are accessible from cluster nodes, either by pushing the images to a private registry or loading them to nodes cache.
    For example, you can load the images to kind cluster with this command:
    ```sh
    for img in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep kai-scheduler); 
       do kind load docker-image $img --name <KIND-CLUSTER-NAME>; done
    ```
 
-5. Install on your cluster:
+6. Install on your cluster:
    ```sh
    helm upgrade -i kai-scheduler -n kai-scheduler --create-namespace ./charts/kai-scheduler-0.0.0.tgz
    ```

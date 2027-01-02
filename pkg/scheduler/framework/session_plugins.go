@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"time"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/common_info"
@@ -108,6 +109,10 @@ func (ssn *Session) AddPreemptVictimFilterFn(pf api.VictimFilterFn) {
 	ssn.PreemptVictimFilterFns = append(ssn.PreemptVictimFilterFns, pf)
 }
 
+func (ssn *Session) AddConsolidationVictimFilterFn(cf api.VictimFilterFn) {
+	ssn.ConsolidationVictimFilterFns = append(ssn.ConsolidationVictimFilterFns, cf)
+}
+
 func (ssn *Session) AddCanReclaimResourcesFn(crf api.CanReclaimResourcesFn) {
 	ssn.CanReclaimResourcesFns = append(ssn.CanReclaimResourcesFns, crf)
 }
@@ -118,6 +123,10 @@ func (ssn *Session) AddReclaimScenarioValidatorFn(rf api.ScenarioValidatorFn) {
 
 func (ssn *Session) AddPreemptScenarioValidatorFn(rf api.ScenarioValidatorFn) {
 	ssn.PreemptScenarioValidatorFns = append(ssn.PreemptScenarioValidatorFns, rf)
+}
+
+func (ssn *Session) AddConsolidationScenarioValidatorFn(rf api.ScenarioValidatorFn) {
+	ssn.ConsolidationScenarioValidatorFns = append(ssn.ConsolidationScenarioValidatorFns, rf)
 }
 
 func (ssn *Session) AddReclaimVictimFilterFn(rf api.VictimFilterFn) {
@@ -212,11 +221,33 @@ func (ssn *Session) PreemptVictimFilter(preemptor *podgroup_info.PodGroupInfo, v
 	return true
 }
 
+func (ssn *Session) ConsolidationVictimFilter(preemptor *podgroup_info.PodGroupInfo, victim *podgroup_info.PodGroupInfo) bool {
+	for _, cf := range ssn.ConsolidationVictimFilterFns {
+		if !cf(preemptor, victim) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func (ssn *Session) PreemptScenarioValidator(
 	scenario api.ScenarioInfo,
 ) bool {
 	for _, pf := range ssn.PreemptScenarioValidatorFns {
 		if !pf(scenario) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func (ssn *Session) ConsolidationScenarioValidator(
+	scenario api.ScenarioInfo,
+) bool {
+	for _, cf := range ssn.ConsolidationScenarioValidatorFns {
+		if !cf(scenario) {
 			return false
 		}
 	}
@@ -299,7 +330,7 @@ func (ssn *Session) JobOrderFn(l, r interface{}) bool {
 			return j < 0
 		}
 	}
-	return jobOrderCreationFallback(l, r)
+	return jobAgeFallback(l, r)
 }
 
 // VictimOrderFn reports whether l should be evicted before r.
@@ -319,7 +350,31 @@ func (ssn *Session) VictimOrderFn(l, r interface{}) bool {
 			return v < 0
 		}
 	}
-	return !jobOrderCreationFallback(l, r)
+	return !jobAgeFallback(l, r)
+}
+
+func jobAgeFallback(l, r interface{}) bool {
+	lv := l.(*podgroup_info.PodGroupInfo)
+	rv := r.(*podgroup_info.PodGroupInfo)
+
+	lStarted, rStarted := lv.HasRunningPod(), rv.HasRunningPod()
+	if lStarted != rStarted {
+		return lStarted
+	}
+	if lStarted {
+		lStart, rStart := startedAt(lv), startedAt(rv)
+		if !lStart.Equal(rStart) {
+			return lStart.Before(rStart)
+		}
+	}
+	return jobOrderCreationFallback(l, r)
+}
+
+func startedAt(job *podgroup_info.PodGroupInfo) time.Time {
+	if job.LastStartTimestamp == nil || job.LastStartTimestamp.IsZero() {
+		return job.CreationTimestamp.Time
+	}
+	return *job.LastStartTimestamp
 }
 
 func (ssn *Session) TaskOrderFn(l, r interface{}) bool {
@@ -372,7 +427,9 @@ func (ssn *Session) IsNonPreemptibleJobOverQueueQuotaFn(job *podgroup_info.PodGr
 	tasksToAllocate []*pod_info.PodInfo) *api.SchedulableResult {
 
 	for _, fn := range ssn.IsNonPreemptibleJobOverQueueQuotaFns {
-		return fn(job, tasksToAllocate)
+		if result := fn(job, tasksToAllocate); !result.IsSchedulable {
+			return result
+		}
 	}
 
 	return &api.SchedulableResult{
@@ -386,7 +443,9 @@ func (ssn *Session) IsNonPreemptibleJobOverQueueQuotaFn(job *podgroup_info.PodGr
 func (ssn *Session) IsJobOverQueueCapacityFn(job *podgroup_info.PodGroupInfo,
 	tasksToAllocate []*pod_info.PodInfo) *api.SchedulableResult {
 	for _, fn := range ssn.IsJobOverCapacityFns {
-		return fn(job, tasksToAllocate)
+		if result := fn(job, tasksToAllocate); !result.IsSchedulable {
+			return result
+		}
 	}
 
 	return &api.SchedulableResult{
@@ -400,8 +459,9 @@ func (ssn *Session) IsJobOverQueueCapacityFn(job *podgroup_info.PodGroupInfo,
 func (ssn *Session) IsTaskAllocationOnNodeOverCapacityFn(task *pod_info.PodInfo, job *podgroup_info.PodGroupInfo,
 	node *node_info.NodeInfo) *api.SchedulableResult {
 	for _, fn := range ssn.IsTaskAllocationOnNodeOverCapacityFns {
-		return fn(task, job, node)
-
+		if result := fn(task, job, node); !result.IsSchedulable {
+			return result
+		}
 	}
 
 	return &api.SchedulableResult{

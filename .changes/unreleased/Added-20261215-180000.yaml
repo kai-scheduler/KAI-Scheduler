@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Add an optional PodDisruptionBudget for the podgroup-controller (`podgroupcontroller.podDisruptionBudget`, off by default).
+custom:
+  Author: "sandeepvijayarao09"
+  Issue: "3011"

@@ -11,6 +11,17 @@ import (
 )
 
 var _ = Describe("GpuResourceRequirement mechanism", func() {
+	Context("GetGpusQuota", func() {
+		It("Counts MIG profiles with attributes like the plain profile", func() {
+			gpuResource := NewGpuResourceRequirementWithMig(map[v1.ResourceName]int64{
+				"nvidia.com/mig-2g.48gb":     1,
+				"nvidia.com/mig-2g.48gb.me":  1,
+				"nvidia.com/mig-1g.24gb.gfx": 2,
+				"nvidia.com/mig-1g.24gb-me":  1,
+			})
+			Expect(gpuResource.GetGpusQuota()).To(Equal(float64(7)))
+		})
+	})
 	Context("IsEmpty", func() {
 		It("Whole number of GPU", func() {
 			gpuResource := NewGpuResourceRequirementWithGpus(1, 0)

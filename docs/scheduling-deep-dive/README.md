@@ -182,11 +182,12 @@ All the rules described in this guide apply **independently within each shard**.
 Each scheduling cycle executes these actions in order:
 
 1. **Allocate** — Schedule workloads to available resources. No evictions.
-2. **Consolidate** — Repack workloads to reduce fragmentation. Temporary eviction only if the workload can be relocated.
+2. **Consolidate** — Repack workloads to reduce fragmentation. Temporary eviction only if the workload can be relocated. Workloads can opt out of being moved (see [Safe to Disrupt](../safe-to-disrupt/README.md)).
 3. **Reclaim** — Inter-queue resource recovery. Evicts over-quota preemptible workloads from other queues.
 4. **Preempt** — Intra-queue priority enforcement. Evicts lower-priority preemptible workloads in the same queue.
 5. **StaleGangEviction** — Enforce gang scheduling requirements. Evict jobs that violate their minMember count.
 
 This is the default order: non-disruptive actions run first (allocate, consolidate), and disruptive actions run only when needed (reclaim, preempt). The action set, execution order, and which actions are enabled can be customized per shard via the `actions` field on the `SchedulingShard` CRD — see [Scheduler Configuration Customization](../developer/designs/scheduler-config-customization.md).
+Reclaim can also relocate running workloads as part of its solution, so disabling the consolidate action alone does not stop all consolidation; see [Fully disable consolidation](../operator/scheduler-config-customization.md#fully-disable-consolidation).
 
 For implementation details, see [Action Framework](../developer/action-framework.md).

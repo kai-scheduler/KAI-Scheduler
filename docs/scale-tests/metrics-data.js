@@ -41,21 +41,31 @@
     'preprocess_decision_p95_seconds',
   ];
 
+  // Per-run latency summaries; they change every run and must not split chart lines.
+  const PODGROUP_LATENCY_FIELDS = [
+    'podgroups', 'podgroup_latency_p50_seconds', 'podgroup_latency_p95_seconds', 'podgroup_latency_max_seconds',
+    'scheduler_startup_seconds',
+  ];
+  const SAMPLE_LATENCY_FIELDS = ['samples', 'sample_latency_p50_seconds', 'sample_latency_p95_seconds'];
+
   const TEST_CASES = [
     {
       id: 'fill-cluster-disabled', chartId: 'fill-cluster', timingField: 'time',
+      ignoredSeriesFields: PODGROUP_LATENCY_FIELDS,
       scale: name => name === 'Fill Cluster with single GPU Jobs',
       legacy: (name, hierarchy) => /^fill cluster with single gpu jobs$/i.test(name)
         && hierarchy.some(value => /scheduler disabled/i.test(value)),
     },
     {
       id: 'fill-cluster-running', chartId: 'fill-cluster', timingField: 'time',
+      ignoredSeriesFields: PODGROUP_LATENCY_FIELDS,
       scale: name => name === 'Fill Cluster with single GPU Jobs - scheduler is running while submitting jobs',
       legacy: (name, hierarchy) => /^fill cluster with single gpu jobs$/i.test(name)
         && hierarchy.some(value => /all services are running/i.test(value)),
     },
     {
       id: 'fill-cluster-pending', chartId: 'fill-cluster-pending', timingField: 'time',
+      ignoredSeriesFields: PODGROUP_LATENCY_FIELDS,
       scale: name => /^Fill Cluster with single GPU Jobs with \d+ pending tasks in background$/i.test(name),
       legacy: name => /schedules jobs with pending tasks in background/i.test(name),
     },
@@ -73,6 +83,7 @@
     },
     {
       id: 'unschedulable-delay', chartId: 'unschedulable-delay', timingField: 'average time to unschedulable (seconds)',
+      ignoredSeriesFields: SAMPLE_LATENCY_FIELDS,
       scale: name => name === 'Average time to unschedulable for distributed job',
       legacy: name => /measure time for reclaim to fail on distributed job last pod/i.test(name),
     },
@@ -83,21 +94,25 @@
     },
     {
       id: 'reclaim-single-gpu', chartId: 'reclaim-single-gpu', timingField: 'average time to reclaim single GPU (seconds)',
+      ignoredSeriesFields: SAMPLE_LATENCY_FIELDS,
       scale: name => name === 'Measuring reclaim time for single GPU',
       legacy: name => /reclaims single GPU Jobs at intervals to measure latency/i.test(name),
     },
     {
       id: 'reclaim-all-single-gpu', chartId: 'reclaim-all-single-gpu', timingField: 'time',
+      ignoredSeriesFields: PODGROUP_LATENCY_FIELDS,
       scale: name => /^Reclaim \d+ single GPU Jobs$/i.test(name),
       legacy: name => /reclaims many single GPU Jobs/i.test(name),
     },
     {
       id: 'reclaim-distributed', chartId: 'reclaim-distributed', timingField: 'time',
+      ignoredSeriesFields: PODGROUP_LATENCY_FIELDS,
       scale: name => name === 'Multi Node Reclaim for distributed jobs',
       legacy: name => /reclaims with distributed jobs/i.test(name),
     },
     {
       id: 'consolidation', chartId: 'consolidation', timingField: 'time',
+      ignoredSeriesFields: PODGROUP_LATENCY_FIELDS,
       scale: name => name === 'Consolidation to run multiple distributed jobs',
       legacy: name => /consolidates for many large jobs/i.test(name),
     },
@@ -110,7 +125,7 @@
     {
       id: 'inference-allocation', chartId: 'inference-allocation', timingField: 'duration_seconds',
       detailLabels: { nodes: 'topology KWOK nodes' },
-      ignoredSeriesFields: ['decode_block_spread_by_deployment'],
+      ignoredSeriesFields: ['decode_block_spread_by_deployment', ...PODGROUP_LATENCY_FIELDS],
       scale: name => name === 'Disaggregated inference allocation',
       legacy: () => false,
     },
@@ -129,6 +144,7 @@
     },
     {
       id: 'elastic-job-reclaim', chartId: 'elastic-job-reclaim', timingField: 'duration_seconds',
+      ignoredSeriesFields: PODGROUP_LATENCY_FIELDS,
       scale: name => name === 'Elastic distributed job reclaim',
       legacy: () => false,
     },

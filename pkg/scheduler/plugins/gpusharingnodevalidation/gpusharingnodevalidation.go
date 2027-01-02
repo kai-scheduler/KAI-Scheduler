@@ -5,7 +5,6 @@ package gpusharingnodevalidation
 
 import (
 	"fmt"
-	"strconv"
 
 	v1 "k8s.io/api/core/v1"
 
@@ -83,56 +82,56 @@ func checkMaxPodsWithGpuGroupReservation(
 		return common_info.NewFitError(task.Name, task.Namespace, node.Name, api.NodePodNumberExceeded)
 	}
 
-	needsNewGpuGroup := willCreateNewGpuGroup(task, node, ssn)
-	if !needsNewGpuGroup {
+	newGpuGroups := newGpuGroupsCount(task, node, ssn)
+	if newGpuGroups == 0 {
 		return nil
 	}
 
-	if availablePods < 2 {
+	// The binder creates one reservation pod per new GPU group, on top of the task pod itself.
+	if availablePods < float64(1+newGpuGroups) {
 		return common_info.NewFitError(task.Name, task.Namespace, node.Name, api.NodePodNumberExceeded)
 	}
 
 	return nil
 }
 
-// willCreateNewGpuGroup determines if allocating this task will create a new GPU group
-// and thus require a new reservation pod.
-func willCreateNewGpuGroup(task *pod_info.PodInfo, node *node_info.NodeInfo, ssn *framework.Session) bool {
+// newGpuGroupsCount returns how many new GPU groups, and thus new reservation pods,
+// allocating this task on the node would create.
+func newGpuGroupsCount(task *pod_info.PodInfo, node *node_info.NodeInfo, ssn *framework.Session) int {
+	// Without a concrete assignment, assume every requested device opens a new group.
+	upperBound := int(task.GpuRequirement.GetNumOfGpuDevices())
+	if upperBound < 1 {
+		upperBound = 1
+	}
+
 	if ssn == nil {
-		return true
+		return upperBound
 	}
 
 	fittingGPUs := ssn.FittingGPUs(node, task)
 	gpuForSharingImmediate := gpu_sharing.GetNodePreferableGpuForSharing(fittingGPUs, node, task, false)
 
 	if gpuForSharingImmediate != nil && !gpuForSharingImmediate.IsReleasing {
-		return containsNewGpuGroup(gpuForSharingImmediate.GroupIDs())
+		return countNewGpuGroups(gpuForSharingImmediate.GroupIDs(), node)
 	}
 
 	gpuForSharingPipelined := gpu_sharing.GetNodePreferableGpuForSharing(fittingGPUs, node, task, true)
 
 	if gpuForSharingPipelined != nil {
-		return containsNewGpuGroup(gpuForSharingPipelined.GroupIDs())
+		return countNewGpuGroups(gpuForSharingPipelined.GroupIDs(), node)
 	}
 
-	// No GPU assignment possible - conservatively assume new group would be needed
-	return true
+	return upperBound
 }
 
-// containsNewGpuGroup checks if any of the GPU groups is a newly created one (UUID format).
-func containsNewGpuGroup(groups []string) bool {
+func countNewGpuGroups(groups []string, node *node_info.NodeInfo) int {
+	count := 0
 	for _, gpuGroup := range groups {
-		if isNewGpuGroup(gpuGroup) {
-			return true
+		// KAI creates every group with a UUID and keeps it on reuse.
+		if node.UsedSharedGPUsMemory[gpuGroup] != 0 {
+			continue
 		}
+		count++
 	}
-	return false
-}
-
-// isNewGpuGroup determines if a GPU group ID represents a new group (UUID) vs an existing one (numeric).
-func isNewGpuGroup(gpuGroup string) bool {
-	// New GPU groups are UUIDs (e.g., "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
-	// Existing GPU groups are numeric strings ("0", "1", "2", etc.)
-	_, err := strconv.Atoi(gpuGroup)
-	return err != nil // If not a number, it's a UUID = new group
+	return count
 }

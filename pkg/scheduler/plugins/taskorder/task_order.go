@@ -42,13 +42,15 @@ func TaskOrderFn(l, r interface{}) int {
 		return 0
 	}
 
-	lPodPriority, err := strconv.Atoi(lPodPriorityString)
-	if err != nil {
+	lPodPriority, lErr := strconv.Atoi(lPodPriorityString)
+	rPodPriority, rErr := strconv.Atoi(rPodPriorityString)
+	if lErr != nil && rErr != nil {
+		return 0
+	}
+	if lErr != nil {
 		return 1
 	}
-
-	rPodPriority, err := strconv.Atoi(rPodPriorityString)
-	if err != nil {
+	if rErr != nil {
 		return -1
 	}
 

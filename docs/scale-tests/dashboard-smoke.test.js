@@ -136,7 +136,7 @@ test('opens the metrics tab by default', () => {
 test('versions local dashboard assets with the deployed commit', () => {
   const html = readFileSync(join(__dirname, 'index.html'), 'utf8');
   const workflow = readFileSync(join(__dirname, '../../.github/workflows/deploy-scale-tests-page.yaml'), 'utf8');
-  const assets = ['styles.css', 'results.js', 'results-view.js', 'metrics-data.js', 'app.js', 'metrics.js'];
+  const assets = ['styles.css', 'results.js', 'results-view.js', 'metrics-data.js', 'test-info.js', 'app.js', 'metrics.js'];
 
   assets.forEach(asset => assert.ok(html.includes(`${asset}?v=__ASSET_VERSION__`), asset));
   assert.match(workflow, /__ASSET_VERSION__.*GITHUB_SHA/);
@@ -147,7 +147,7 @@ test('renders both result formats and fifteen unified charts', async () => {
   const ginkgoPayload = JSON.parse(readFileSync(join(__dirname, 'example-report.json'), 'utf8'));
   const browser = createBrowserContext(scalePayload, ginkgoPayload);
 
-  for (const file of ['results.js', 'results-view.js', 'metrics-data.js', 'app.js']) {
+  for (const file of ['results.js', 'results-view.js', 'metrics-data.js', 'test-info.js', 'app.js']) {
     vm.runInContext(readFileSync(join(__dirname, file), 'utf8'), browser.context, { filename: file });
   }
 
@@ -163,6 +163,10 @@ test('renders both result formats and fifteen unified charts', async () => {
   assert.match(browser.elements.get('main').innerHTML, /service_resources/);
   assert.doesNotMatch(browser.elements.get('main').innerHTML, /kai_commit_hash/);
   assert.doesNotMatch(browser.elements.get('main').innerHTML, /test_focus/);
+
+  const grid = browser.elements.get('metrics-grid').innerHTML;
+  assert.equal(grid.match(/<details class="test-info">/g).length, 19);
+  assert.match(grid, /<details class="test-info setup-info">/);
 
   assert.equal(browser.renderedCharts.length, 19);
   assert.ok(browser.renderedCharts.every(chart => (

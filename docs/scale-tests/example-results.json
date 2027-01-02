@@ -88,7 +88,12 @@
         "details": {
           "jobs": 4000,
           "nodes": 500,
-          "time": "6m37.770565662s"
+          "time": "6m37.770565662s",
+          "podgroups": 4000,
+          "podgroup_latency_p50_seconds": 190.0,
+          "podgroup_latency_p95_seconds": 380.0,
+          "podgroup_latency_max_seconds": 396.0,
+          "scheduler_startup_seconds": 14.2
         }
       },
       {
@@ -97,7 +102,11 @@
         "details": {
           "jobs": 4000,
           "nodes": 500,
-          "time": "7m40.527539676s"
+          "time": "7m40.527539676s",
+          "podgroups": 4000,
+          "podgroup_latency_p50_seconds": 210.0,
+          "podgroup_latency_p95_seconds": 430.0,
+          "podgroup_latency_max_seconds": 455.0
         }
       },
       {
@@ -106,7 +115,12 @@
         "details": {
           "jobs": 4000,
           "nodes": 500,
-          "time": "6m38.070285147s"
+          "time": "6m38.070285147s",
+          "podgroups": 4000,
+          "podgroup_latency_p50_seconds": 192.0,
+          "podgroup_latency_p95_seconds": 381.0,
+          "podgroup_latency_max_seconds": 397.0,
+          "scheduler_startup_seconds": 14.5
         }
       },
       {

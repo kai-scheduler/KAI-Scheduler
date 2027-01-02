@@ -4,13 +4,19 @@
 package dynamicresources_test
 
 import (
+	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	. "go.uber.org/mock/gomock"
 	"gopkg.in/h2non/gock.v1"
 	resourceapi "k8s.io/api/resource/v1"
+	"k8s.io/dynamic-resource-allocation/cel"
+	"k8s.io/dynamic-resource-allocation/structured"
 
 	featuregates "github.com/kai-scheduler/KAI-scheduler/pkg/common/feature_gates"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/bindrequest_info"
@@ -744,6 +750,85 @@ func TestStatementPipelineUnpipeline_WithDRAClaims(t *testing.T) {
 	}
 }
 
+func TestStatementRollback_SharedClaimReallocatedOnAnotherNode(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	controller := NewController(t)
+	defer controller.Finish()
+	defer gock.Off()
+
+	sharer := func(name string) *tasks_fake.TestTaskBasic {
+		return &tasks_fake.TestTaskBasic{
+			Name:               name,
+			State:              pod_status.Pending,
+			ResourceClaimNames: []string{"shared-claim"},
+		}
+	}
+	topology := test_utils.TestTopologyBasic{
+		Queues: []test_utils.TestQueueBasic{{Name: "q-1"}},
+		Jobs: []*jobs_fake.TestJobBasic{
+			{
+				Name:      "job-test",
+				Namespace: "test",
+				QueueName: "q-1",
+				Tasks:     []*tasks_fake.TestTaskBasic{sharer("pod-1"), sharer("pod-2"), sharer("pod-3")},
+			},
+		},
+		Nodes: map[string]nodes_fake.TestNodeBasic{
+			"node-a": {GPUs: 1},
+			"node-b": {GPUs: 1},
+		},
+		TestDRAObjects: dra_fake.TestDRAObjects{
+			DeviceClasses: []string{"nvidia.com/gpu"},
+			ResourceSlices: []*dra_fake.TestResourceSlice{
+				{Name: "node-a-gpu", DeviceClassName: "nvidia.com/gpu", NodeName: "node-a", Count: 1},
+				{Name: "node-b-gpu", DeviceClassName: "nvidia.com/gpu", NodeName: "node-b", Count: 1},
+			},
+			ResourceClaims: []*dra_fake.TestResourceClaim{
+				{
+					Name:            "shared-claim",
+					Namespace:       "test",
+					DeviceClassName: "nvidia.com/gpu",
+					Count:           1,
+					Labels:          map[string]string{constants.DefaultQueueLabel: "q-1"},
+				},
+			},
+		},
+	}
+
+	ssn := setupTestSession(t, topology, controller)
+	job := ssn.ClusterInfo.PodGroupInfos[common_info.NewPodGroupID("test", "job-test")]
+	tasks := job.GetAllPodsMap()
+	sharers := make([]*pod_info.PodInfo, 0, len(tasks))
+	for _, task := range tasks {
+		sharers = append(sharers, task)
+	}
+	slices.SortFunc(sharers, func(a, b *pod_info.PodInfo) int { return strings.Compare(a.Name, b.Name) })
+
+	allocateAll := func(stmt *framework.Statement, nodeName string) {
+		node := ssn.ClusterInfo.Nodes[nodeName]
+		for _, task := range sharers {
+			assert.NoError(t, ssn.PredicateFn(task, job, node), "%s should fit on %s", task.Name, nodeName)
+			assert.NoError(t, stmt.Allocate(task, nodeName))
+		}
+	}
+
+	stmt := ssn.Statement()
+	cp := stmt.Checkpoint()
+	allocateAll(stmt, "node-a")
+	assert.NoError(t, stmt.Rollback(cp))
+
+	allocateAll(stmt, "node-b")
+
+	claim, err := ssn.InternalK8sPlugins().SessionDRAManager.ResourceClaims().Get("test", "shared-claim")
+	assert.NoError(t, err)
+	assert.NotNil(t, claim.Status.Allocation)
+	assert.Equal(t, "node-b", claim.Status.Allocation.Devices.Results[0].Pool)
+	for _, task := range sharers {
+		assert.Equal(t, "node-b", task.ResourceClaimInfo["shared-claim"].Allocation.Devices.Results[0].Pool,
+			"%s should remember the node-b allocation", task.Name)
+	}
+}
+
 type taskState struct {
 	nodeName       string
 	status         pod_status.PodStatus
@@ -836,4 +921,92 @@ func assertClaimAllocationsExist(t *testing.T, task *pod_info.PodInfo) {
 			assert.NotEmpty(t, deviceResult.Driver, "Claim %s driver should not be empty", claimName)
 		}
 	}
+}
+
+// The predicate reuses one allocator while claims are unchanged; every statement operation and
+// rollback must leave it agreeing with an allocator built for the node from scratch.
+func TestStatementOperations_PredicateMatchesPerNodeAllocator(t *testing.T) {
+	test_utils.InitTestingInfrastructure()
+	controller := NewController(t)
+	defer controller.Finish()
+	defer gock.Off()
+
+	draTestJob := func(name string, status pod_status.PodStatus, nodeName, claim string) *jobs_fake.TestJobBasic {
+		return &jobs_fake.TestJobBasic{
+			Name: name, Namespace: "test", QueueName: "q-1",
+			Tasks: []*tasks_fake.TestTaskBasic{{State: status, NodeName: nodeName, ResourceClaimNames: []string{claim}}},
+		}
+	}
+	topology := test_utils.TestTopologyBasic{
+		Queues: []test_utils.TestQueueBasic{{Name: "q-1"}},
+		Jobs: []*jobs_fake.TestJobBasic{
+			draTestJob("job-running", pod_status.Running, "node0", "running-claim"),
+			draTestJob("job-a", pod_status.Pending, "", "claim-a"),
+			draTestJob("job-b", pod_status.Pending, "", "claim-b"),
+		},
+		Nodes: map[string]nodes_fake.TestNodeBasic{"node0": {GPUs: 1}, "node1": {GPUs: 1}},
+		TestDRAObjects: dra_fake.TestDRAObjects{
+			DeviceClasses: []string{"nvidia.com/gpu"},
+			ResourceSlices: []*dra_fake.TestResourceSlice{
+				{Name: "node0-gpu", DeviceClassName: "nvidia.com/gpu", NodeName: "node0", Count: 1},
+				{Name: "node1-gpu", DeviceClassName: "nvidia.com/gpu", NodeName: "node1", Count: 1},
+			},
+			ResourceClaims: []*dra_fake.TestResourceClaim{
+				dra_fake.NewTestResourceClaim("running-claim", "test", "q-1").WithAllocation("node0", "0", "job-running-0"),
+				dra_fake.NewTestResourceClaim("claim-a", "test", "q-1"),
+				dra_fake.NewTestResourceClaim("claim-b", "test", "q-1"),
+			},
+		},
+	}
+	ssn := setupTestSession(t, topology, controller)
+	manager := ssn.InternalK8sPlugins().SessionDRAManager
+	running := getTaskByStatus(t, ssn, "job-running", pod_status.Running)
+	taskA := getTaskByStatus(t, ssn, "job-a", pod_status.Pending)
+	taskB := getTaskByStatus(t, ssn, "job-b", pod_status.Pending)
+
+	fitsFresh := func(task *pod_info.PodInfo, nodeName string) bool {
+		claim, err := manager.ResourceClaims().Get("test", *task.Pod.Spec.ResourceClaims[0].ResourceClaimName)
+		require.NoError(t, err)
+		if claim.Status.Allocation != nil {
+			return true
+		}
+		state, err := manager.ResourceClaims().GatherAllocatedState()
+		require.NoError(t, err)
+		slices, err := manager.ResourceSlices().ListWithDeviceTaintRules()
+		require.NoError(t, err)
+		allocator, err := structured.NewAllocator(context.Background(), structured.Features{}, *state,
+			manager.DeviceClasses(), slices, cel.NewCache(10, cel.Features{}))
+		require.NoError(t, err)
+		results, err := allocator.Allocate(context.Background(), ssn.ClusterInfo.Nodes[nodeName].Node,
+			[]*resourceapi.ResourceClaim{claim})
+		require.NoError(t, err)
+		return len(results) == 1
+	}
+	expectFits := func(step string, task *pod_info.PodInfo, expected map[string]bool) {
+		t.Helper()
+		job := ssn.ClusterInfo.PodGroupInfos[task.Job]
+		for nodeName, fits := range expected {
+			require.Equal(t, fits, fitsFresh(task, nodeName), "%s: fresh allocator on %s", step, nodeName)
+			err := ssn.PredicateFn(task, job, ssn.ClusterInfo.Nodes[nodeName])
+			require.Equal(t, fits, err == nil, "%s: predicate on %s: %v", step, nodeName, err)
+		}
+	}
+
+	require.NoError(t, ssn.PrePredicateFn(taskA, ssn.ClusterInfo.PodGroupInfos[taskA.Job]))
+	expectFits("initial", taskA, map[string]bool{"node0": false, "node1": true})
+	expectFits("initial", taskB, map[string]bool{"node0": false, "node1": true})
+
+	stmt := ssn.Statement()
+	require.NoError(t, stmt.Allocate(taskA, "node1"))
+	expectFits("allocate a", taskB, map[string]bool{"node0": false, "node1": false})
+
+	cp := stmt.Checkpoint()
+	require.NoError(t, stmt.Evict(running, "", eviction_info.EvictionMetadata{}))
+	expectFits("evict running", taskB, map[string]bool{"node0": true, "node1": false})
+
+	require.NoError(t, stmt.Rollback(cp))
+	expectFits("roll back eviction", taskB, map[string]bool{"node0": false, "node1": false})
+
+	stmt.Discard()
+	expectFits("discard", taskB, map[string]bool{"node0": false, "node1": true})
 }

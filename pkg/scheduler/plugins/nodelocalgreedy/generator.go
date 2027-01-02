@@ -21,6 +21,7 @@ type nodeLocalGreedyGenerator struct {
 	solveCtx                         *solvers.SolveContext
 	generateVictimsQueue             solvers.GenerateVictimsQueue
 	builder                          *solvers.PodAccumulatedScenarioBuilder
+	capacity                         *solvers.NodeLocalCapacity
 	scenarios                        []*scenario.ByNodeScenario
 	shouldAdvanceAccumulatedScenario bool
 }
@@ -52,7 +53,10 @@ func (g *nodeLocalGreedyGenerator) Next() api.ScenarioInfo {
 		if accumulated == nil {
 			return nil
 		}
-		g.scenarios = nodeLocalScenarios(g.solveCtx.Session, accumulated)
+		if g.capacity == nil {
+			g.capacity = solvers.NewNodeLocalCapacity(g.solveCtx.Session, accumulated)
+		}
+		g.scenarios = nodeLocalScenarios(g.solveCtx.Session, accumulated, g.capacity)
 	}
 }
 
@@ -92,7 +96,9 @@ func (g *nodeLocalGreedyGenerator) nextValidAccumulatedScenario() *scenario.ByNo
 	return g.builder.GetValidAccumulatedScenario()
 }
 
-func nodeLocalScenarios(session *framework.Session, base *scenario.ByNodeScenario) []*scenario.ByNodeScenario {
+func nodeLocalScenarios(
+	session *framework.Session, base *scenario.ByNodeScenario, capacity *solvers.NodeLocalCapacity,
+) []*scenario.ByNodeScenario {
 	if base == nil {
 		return nil
 	}
@@ -106,6 +112,10 @@ func nodeLocalScenarios(session *framework.Session, base *scenario.ByNodeScenari
 	var scenarios []*scenario.ByNodeScenario
 	seen := map[string]struct{}{}
 	for _, nodeName := range nodeNamesOfJob(base.LatestPotentialVictim()) {
+		// The sub-scenario emitter drops the same nodes for MultiNodeGang.
+		if !capacity.CanHostPendingTask(base, nodeName) {
+			continue
+		}
 		victimTasks := base.VictimsTasksFromNodes([]string{nodeName})
 		if len(victimTasks) == 0 {
 			continue
