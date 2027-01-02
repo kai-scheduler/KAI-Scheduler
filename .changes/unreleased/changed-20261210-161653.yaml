@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  Short-circuit GPU capacity checks using available whole GPUs and matching shared GPU groups.
+custom:
+  Author: "gaoyk19"
+  Issue: "2939"
