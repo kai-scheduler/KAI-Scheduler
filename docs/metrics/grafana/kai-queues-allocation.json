@@ -57,7 +57,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_allocated_gpus{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_allocated_gpus{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
           "legendFormat": "{{queue_name}}",
           "range": true,
           "refId": "A"
@@ -102,7 +102,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_allocated_cpu_cores{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_allocated_cpu_cores{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
           "legendFormat": "{{queue_name}}",
           "range": true,
           "refId": "A"
@@ -147,7 +147,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_allocated_memory_bytes{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_allocated_memory_bytes{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
           "legendFormat": "{{queue_name}}",
           "range": true,
           "refId": "A"
@@ -192,7 +192,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_deserved_gpus{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_deserved_gpus{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
           "legendFormat": "deserved {{queue_name}}",
           "range": true,
           "refId": "A"
@@ -203,7 +203,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_fair_share_gpu{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_fair_share_gpu{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
           "legendFormat": "fair share {{queue_name}}",
           "range": true,
           "refId": "B"
@@ -248,7 +248,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_quota_cpu_cores{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_quota_cpu_cores{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
           "legendFormat": "quota {{queue_name}}",
           "range": true,
           "refId": "A"
@@ -259,7 +259,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_fair_share_cpu_cores{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_fair_share_cpu_cores{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
           "legendFormat": "fair share {{queue_name}}",
           "range": true,
           "refId": "B"
@@ -304,7 +304,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_quota_memory_bytes{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_quota_memory_bytes{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
           "legendFormat": "quota {{queue_name}}",
           "range": true,
           "refId": "A"
@@ -315,7 +315,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_fair_share_memory_gb{namespace=~\"$namespace\", queue_name=~\"$queue\"}) * 1024 * 1024 * 1024",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_fair_share_memory_gb{namespace=~\"$namespace\", queue_name=~\"$queue\"}) * 1024 * 1024 * 1024",
           "legendFormat": "fair share {{queue_name}}",
           "range": true,
           "refId": "B"
@@ -360,7 +360,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_gpu_usage{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_gpu_usage{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
           "legendFormat": "gpu {{queue_name}}",
           "range": true,
           "refId": "A"
@@ -371,7 +371,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_cpu_usage{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_cpu_usage{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
           "legendFormat": "cpu {{queue_name}}",
           "range": true,
           "refId": "B"
@@ -382,7 +382,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_memory_usage{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_memory_usage{namespace=~\"$namespace\", queue_name=~\"$queue\"})",
           "legendFormat": "memory {{queue_name}}",
           "range": true,
           "refId": "C"
@@ -427,7 +427,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "max by (queue_name) (kai_queue_allocated_gpus{namespace=~\"$namespace\", queue_name=~\"$queue\"}) / clamp_min(max by (queue_name) (kai_queue_deserved_gpus{namespace=~\"$namespace\", queue_name=~\"$queue\"}), 1)",
+          "expr": "max by (queue_name) (${metrics_prefix}_queue_allocated_gpus{namespace=~\"$namespace\", queue_name=~\"$queue\"}) / clamp_min(max by (queue_name) (${metrics_prefix}_queue_deserved_gpus{namespace=~\"$namespace\", queue_name=~\"$queue\"}), 1)",
           "legendFormat": "allocated / deserved {{queue_name}}",
           "range": true,
           "refId": "A"
@@ -472,7 +472,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "topk(10, max by (queue_name) (kai_queue_allocated_gpus{namespace=~\"$namespace\", queue_name=~\"$queue\"}))",
+          "expr": "topk(10, max by (queue_name) (${metrics_prefix}_queue_allocated_gpus{namespace=~\"$namespace\", queue_name=~\"$queue\"}))",
           "legendFormat": "gpu {{queue_name}}",
           "range": true,
           "refId": "A"
@@ -483,7 +483,7 @@
             "uid": "$datasource"
           },
           "editorMode": "code",
-          "expr": "topk(10, max by (queue_name) (kai_queue_allocated_cpu_cores{namespace=~\"$namespace\", queue_name=~\"$queue\"}))",
+          "expr": "topk(10, max by (queue_name) (${metrics_prefix}_queue_allocated_cpu_cores{namespace=~\"$namespace\", queue_name=~\"$queue\"}))",
           "legendFormat": "cpu {{queue_name}}",
           "range": true,
           "refId": "B"
@@ -522,6 +522,32 @@
       {
         "current": {
           "selected": false,
+          "text": "kai",
+          "value": "kai"
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$datasource"
+        },
+        "definition": "label_values({__name__=~\"(kai|runai)_queue_info\"}, __name__)",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Metrics prefix",
+        "multi": false,
+        "name": "metrics_prefix",
+        "options": [],
+        "query": {
+          "query": "label_values({__name__=~\"(kai|runai)_queue_info\"}, __name__)",
+          "refId": "StandardVariableQuery"
+        },
+        "refresh": 1,
+        "regex": "/^(.*)_queue_info$/",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "current": {
+          "selected": false,
           "text": "kai-scheduler",
           "value": "kai-scheduler"
         },
@@ -529,7 +555,7 @@
           "type": "prometheus",
           "uid": "$datasource"
         },
-        "definition": "label_values(kai_queue_info, namespace)",
+        "definition": "label_values(${metrics_prefix}_queue_info, namespace)",
         "hide": 0,
         "includeAll": false,
         "label": "Namespace",
@@ -537,7 +563,7 @@
         "name": "namespace",
         "options": [],
         "query": {
-          "query": "label_values(kai_queue_info, namespace)",
+          "query": "label_values(${metrics_prefix}_queue_info, namespace)",
           "refId": "StandardVariableQuery"
         },
         "refresh": 1,
@@ -556,7 +582,7 @@
           "type": "prometheus",
           "uid": "$datasource"
         },
-        "definition": "label_values(kai_queue_info{namespace=~\"$namespace\"}, queue_name)",
+        "definition": "label_values(${metrics_prefix}_queue_info{namespace=~\"$namespace\"}, queue_name)",
         "hide": 0,
         "includeAll": true,
         "label": "Queue",
@@ -564,7 +590,7 @@
         "name": "queue",
         "options": [],
         "query": {
-          "query": "label_values(kai_queue_info{namespace=~\"$namespace\"}, queue_name)",
+          "query": "label_values(${metrics_prefix}_queue_info{namespace=~\"$namespace\"}, queue_name)",
           "refId": "StandardVariableQuery"
         },
         "refresh": 1,

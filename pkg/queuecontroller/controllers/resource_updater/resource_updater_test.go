@@ -115,7 +115,7 @@ func TestUpdateQueue_PodGroupsOnly(t *testing.T) {
 		Client: newFakeClientBuilder(t).WithObjects(objects...).Build(),
 	}
 
-	err := updater.UpdateQueue(context.Background(), &queue)
+	_, err := updater.UpdateQueue(context.Background(), &queue)
 	assert.Nil(t, err)
 
 	expectedGPU := resource.MustParse("1")
@@ -189,7 +189,7 @@ func TestUpdateQueue_PodGroupWithoutQueueLabel(t *testing.T) {
 		Client: newFakeClientBuilder(t).WithObjects(objects...).Build(),
 	}
 
-	err := updater.UpdateQueue(context.Background(), &queue)
+	_, err := updater.UpdateQueue(context.Background(), &queue)
 	assert.Nil(t, err)
 
 	expectedGPU := resource.MustParse("2")
@@ -280,7 +280,7 @@ func TestUpdateQueue_QueuesOnly(t *testing.T) {
 		Client: newFakeClientBuilder(t).WithObjects(objects...).Build(),
 	}
 
-	err := updater.UpdateQueue(context.Background(), &queue)
+	_, err := updater.UpdateQueue(context.Background(), &queue)
 	assert.Nil(t, err)
 
 	expectedGPU := resource.MustParse("1")
@@ -297,6 +297,42 @@ func TestUpdateQueue_QueuesOnly(t *testing.T) {
 	assert.True(t, expectedMemory.Equal(queue.Status.Allocated["memory"]))
 	assert.True(t, expectedMemory.Equal(queue.Status.AllocatedNonPreemptible["memory"]))
 	assert.True(t, expectedMemory.Equal(queue.Status.Requested["memory"]))
+}
+
+func TestUpdateQueue_CountsRunningAndPendingPodGroups(t *testing.T) {
+	objects := []client.Object{
+		&v2alpha2.PodGroup{
+			ObjectMeta: v12.ObjectMeta{Name: "running", Namespace: "proj-1"},
+			Spec:       v2alpha2.PodGroupSpec{Queue: "queue-name"},
+			Status: v2alpha2.PodGroupStatus{
+				ResourcesStatus: v2alpha2.PodGroupResourcesStatus{
+					Allocated: v1.ResourceList{"nvidia.com/gpu": resource.MustParse("1")},
+				},
+			},
+		},
+		&v2alpha2.PodGroup{
+			ObjectMeta: v12.ObjectMeta{Name: "pending-with-request", Namespace: "proj-1"},
+			Spec:       v2alpha2.PodGroupSpec{Queue: "queue-name"},
+			Status: v2alpha2.PodGroupStatus{
+				ResourcesStatus: v2alpha2.PodGroupResourcesStatus{
+					Requested: v1.ResourceList{"nvidia.com/gpu": resource.MustParse("1")},
+				},
+			},
+		},
+		&v2alpha2.PodGroup{
+			ObjectMeta: v12.ObjectMeta{Name: "pending-empty", Namespace: "proj-1"},
+			Spec:       v2alpha2.PodGroupSpec{Queue: "queue-name"},
+		},
+	}
+
+	queue := v2.Queue{ObjectMeta: v12.ObjectMeta{Name: "queue-name"}}
+	updater := ResourceUpdater{
+		Client: newFakeClientBuilder(t).WithObjects(objects...).Build(),
+	}
+
+	counts, err := updater.UpdateQueue(context.Background(), &queue)
+	assert.NoError(t, err)
+	assert.Equal(t, PodGroupCounts{Running: 1, Pending: 2}, counts)
 }
 
 func newFakeClientBuilder(t *testing.T) *fake.ClientBuilder {

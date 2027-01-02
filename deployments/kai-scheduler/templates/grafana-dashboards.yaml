@@ -1,0 +1,26 @@
+# Copyright 2026 NVIDIA CORPORATION
+# SPDX-License-Identifier: Apache-2.0
+{{- /*
+Renders the example Grafana dashboards from docs/metrics/grafana as one ConfigMap
+labeled for the kube-prometheus-stack Grafana dashboard sidecar. The chart carries
+a copy of the dashboards in dashboards/ because Helm cannot read files outside the
+chart; `make check-grafana-dashboards` keeps the two in sync.
+*/ -}}
+{{- if (.Values.grafanaDashboards | default dict).enabled }}
+{{- $dashboards := .Files.Glob "dashboards/*.json" }}
+{{- if not $dashboards }}
+{{- fail "grafanaDashboards.enabled is true but the chart contains no dashboards/*.json files" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kai-grafana-dashboards
+  namespace: {{ .Release.Namespace }}
+  labels:
+    grafana_dashboard: "1"
+data:
+{{- range $path, $_ := $dashboards }}
+  {{ base $path }}: |-
+{{- $.Files.Get $path | nindent 4 }}
+{{- end }}
+{{- end }}

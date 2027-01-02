@@ -20,22 +20,29 @@ type ResourceUpdater struct {
 	client.Client
 }
 
-func (ru *ResourceUpdater) UpdateQueue(ctx context.Context, queue *v2.Queue) error {
+// PodGroupCounts holds the number of PodGroups in a queue by scheduling state.
+type PodGroupCounts struct {
+	Running int
+	Pending int
+}
+
+func (ru *ResourceUpdater) UpdateQueue(ctx context.Context, queue *v2.Queue) (PodGroupCounts, error) {
 	queue.Status.Requested = v1.ResourceList{}
 	queue.Status.Allocated = v1.ResourceList{}
 	queue.Status.AllocatedNonPreemptible = v1.ResourceList{}
 
+	counts := PodGroupCounts{}
 	err := ru.sumChildQueueResources(ctx, queue)
 	if err != nil {
-		return fmt.Errorf("failed to update queue resources status: %v", err)
+		return counts, fmt.Errorf("failed to update queue resources status: %v", err)
 	}
 
-	err = ru.sumPodGroupsResources(ctx, queue)
+	counts, err = ru.sumPodGroupsResources(ctx, queue)
 	if err != nil {
-		return fmt.Errorf("failed to update queue resources status: %v", err)
+		return counts, fmt.Errorf("failed to update queue resources status: %v", err)
 	}
 
-	return nil
+	return counts, nil
 }
 
 func (ru *ResourceUpdater) sumChildQueueResources(ctx context.Context, queue *v2.Queue) error {
@@ -58,21 +65,41 @@ func (ru *ResourceUpdater) sumChildQueueResources(ctx context.Context, queue *v2
 	return nil
 }
 
-func (ru *ResourceUpdater) sumPodGroupsResources(ctx context.Context, queue *v2.Queue) error {
+func (ru *ResourceUpdater) sumPodGroupsResources(ctx context.Context, queue *v2.Queue) (PodGroupCounts, error) {
 	queuePodGroups := v2alpha2.PodGroupList{}
 	err := ru.Client.List(ctx, &queuePodGroups, client.MatchingFields{
 		common.PodGroupQueueIndexName: queue.Name,
 	})
 	if err != nil {
-		return err
+		return PodGroupCounts{}, err
 	}
 
+	counts := PodGroupCounts{}
 	for _, pg := range queuePodGroups.Items {
 		queue.Status.Allocated = resources.SumResources(pg.Status.ResourcesStatus.Allocated, queue.Status.Allocated)
 		queue.Status.AllocatedNonPreemptible = resources.SumResources(pg.Status.ResourcesStatus.AllocatedNonPreemptible,
 			queue.Status.AllocatedNonPreemptible)
 		queue.Status.Requested = resources.SumResources(pg.Status.ResourcesStatus.Requested, queue.Status.Requested)
+		if podGroupHasAllocatedResources(&pg) {
+			counts.Running++
+		} else {
+			counts.Pending++
+		}
 	}
 
-	return nil
+	return counts, nil
+}
+
+func podGroupHasAllocatedResources(podGroup *v2alpha2.PodGroup) bool {
+	for _, quantity := range podGroup.Status.ResourcesStatus.Allocated {
+		if !quantity.IsZero() {
+			return true
+		}
+	}
+	for _, quantity := range podGroup.Status.ResourcesStatus.AllocatedNonPreemptible {
+		if !quantity.IsZero() {
+			return true
+		}
+	}
+	return false
 }

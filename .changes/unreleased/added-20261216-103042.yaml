@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+  Add opt-in Helm value grafanaDashboards.enabled to install the example Grafana dashboards as a sidecar-labeled ConfigMap
+custom:
+  Author: "gabelchinmay"
+  Issue: "2983"

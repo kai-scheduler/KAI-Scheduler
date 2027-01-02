@@ -49,6 +49,8 @@ var (
 	queueLimitGpus                     *prometheus.GaugeVec
 	queueLimitCpus                     *prometheus.GaugeVec
 	queueLimitMemory                   *prometheus.GaugeVec
+	queueRunningPodGroups              *prometheus.GaugeVec
+	queuePendingPodGroups              *prometheus.GaugeVec
 
 	additionalQueueLabelKeys       []string
 	additionalMetricLabelKeys      []string
@@ -223,11 +225,28 @@ func InitMetrics(namespace string, queueLabelToMetricLabelMap, queueLabelToDefau
 		}, queueMetricsLabels,
 	)
 
+	queueRunningPodGroups = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "queue_running_podgroups",
+			Help:      "Number of PodGroups in the queue with allocated resources",
+		}, queueMetricsLabels,
+	)
+
+	queuePendingPodGroups = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: namespace,
+			Name:      "queue_pending_podgroups",
+			Help:      "Number of PodGroups in the queue without allocated resources",
+		}, queueMetricsLabels,
+	)
+
 	metrics.Registry.MustRegister(queueInfo, queueDeservedGPUs, queueQuotaCPU, queueQuotaMemory,
 		queueAllocatedGpus, queueAllocatedCpus, queueAllocatedMemory,
 		queueAllocatedNonPreemptibleGpus, queueAllocatedNonPreemptibleCpus, queueAllocatedNonPreemptibleMemory,
 		queueRequestedGpus, queueRequestedCpus, queueRequestedMemory,
-		queueLimitGpus, queueLimitCpus, queueLimitMemory)
+		queueLimitGpus, queueLimitCpus, queueLimitMemory,
+		queueRunningPodGroups, queuePendingPodGroups)
 }
 
 func SetQueueMetrics(queue *v2.Queue) {
@@ -237,8 +256,6 @@ func SetQueueMetrics(queue *v2.Queue) {
 
 	ResetQueueMetrics(queue.Name)
 
-	queueName := queue.Name
-	queueDisplayName := queue.Spec.DisplayName
 	gpuQuota := getGpuQuota(queue.Spec.Resources)
 	cpuQuota := getCpuQuotaCores(queue.Spec.Resources)
 	memoryQuota := getMemoryQuotaBytes(queue.Spec.Resources)
@@ -246,14 +263,7 @@ func SetQueueMetrics(queue *v2.Queue) {
 	cpuLimit := getCpuLimitCores(queue.Spec.Resources)
 	memoryLimit := getMemoryLimitBytes(queue.Spec.Resources)
 
-	queueLabels := prometheus.Labels{
-		queueNameLabel:         queueName,
-		queueMetadataNameLabel: queueName,
-		queueDisplayNameLabel:  queueDisplayName,
-	}
-	for metricLabelKey, value := range getAdditionalMetricLabelValues(queue.Labels) {
-		queueLabels[metricLabelKey] = value
-	}
+	queueLabels := getQueueMetricLabels(queue)
 
 	queueInfo.With(queueLabels).Set(1)
 	queueDeservedGPUs.With(queueLabels).Set(gpuQuota)
@@ -271,6 +281,29 @@ func SetQueueMetrics(queue *v2.Queue) {
 	queueLimitGpus.With(queueLabels).Set(gpuLimit)
 	queueLimitCpus.With(queueLabels).Set(cpuLimit)
 	queueLimitMemory.With(queueLabels).Set(memoryLimit)
+}
+
+// SetQueuePodGroupMetrics sets the running and pending PodGroup counts for a queue.
+func SetQueuePodGroupMetrics(queue *v2.Queue, running, pending int) {
+	if queue == nil {
+		return
+	}
+
+	queueLabels := getQueueMetricLabels(queue)
+	queueRunningPodGroups.With(queueLabels).Set(float64(running))
+	queuePendingPodGroups.With(queueLabels).Set(float64(pending))
+}
+
+func getQueueMetricLabels(queue *v2.Queue) prometheus.Labels {
+	queueLabels := prometheus.Labels{
+		queueNameLabel:         queue.Name,
+		queueMetadataNameLabel: queue.Name,
+		queueDisplayNameLabel:  queue.Spec.DisplayName,
+	}
+	for metricLabelKey, value := range getAdditionalMetricLabelValues(queue.Labels) {
+		queueLabels[metricLabelKey] = value
+	}
+	return queueLabels
 }
 
 func ResetQueueMetrics(queueName string) {
@@ -291,6 +324,8 @@ func ResetQueueMetrics(queueName string) {
 	queueLimitGpus.DeletePartialMatch(queueLabelIdentifier)
 	queueLimitCpus.DeletePartialMatch(queueLabelIdentifier)
 	queueLimitMemory.DeletePartialMatch(queueLabelIdentifier)
+	queueRunningPodGroups.DeletePartialMatch(queueLabelIdentifier)
+	queuePendingPodGroups.DeletePartialMatch(queueLabelIdentifier)
 }
 
 func getGpuQuota(queueSpecResources *v2.QueueResources) float64 {

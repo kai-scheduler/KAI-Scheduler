@@ -38,6 +38,11 @@ Metrics related to Queue resource management and resource quota tracking.
 | `queue_limit_gpus` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | GPU limit of the queue. Value of -1 indicates no limit. |
 | `queue_limit_cpu_cores` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | CPU limit of the queue in cores. Value of -1 indicates no limit. |
 | `queue_limit_memory_bytes` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Memory limit of the queue in bytes. Value of -1 indicates no limit. |
+| `queue_running_podgroups` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Number of PodGroups in the queue with allocated resources. |
+| `queue_pending_podgroups` | Gauge | `queue_name`, `queue_metadata_name`, `queue_display_name`, `endpoint`, `instance`, `job`, `namespace`, `pod`, `service` | Number of PodGroups in the queue without allocated resources. |
+
+`queue_running_podgroups` counts PodGroups in the queue with non-zero allocated
+resources; `queue_pending_podgroups` counts the remaining PodGroups in the queue.
 
 ### Label Definitions
 
