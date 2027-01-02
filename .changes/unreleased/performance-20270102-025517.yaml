@@ -1,0 +1,5 @@
+kind: Performance
+body: |-
+  NodeLocalGreedy and MultiNodeGang skip nodes that no pending task may run on by its node selector and required node affinity
+custom:
+  Author: "sam-huang1223"

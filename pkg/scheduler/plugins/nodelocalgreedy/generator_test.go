@@ -15,6 +15,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/informers"
+	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/utils/ptr"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers"
@@ -29,7 +31,9 @@ import (
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/podgroup_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/queue_info"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/resource_info"
+	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/cache"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/framework"
+	k8splugins "github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/k8s_internal/plugins"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/plugins/multinodegang"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/scheduler_util"
 	"github.com/kai-scheduler/api/constants"
@@ -224,6 +228,32 @@ func TestNodeLocalGreedySkipsNodesThatCannotHostAPendingTask(t *testing.T) {
 
 	require.NotNil(t, generator)
 	require.Equal(t, [][]string{podNames(largeVictimTasks)}, drainPotentialVictimNames(t, generator))
+}
+
+func TestNodeLocalGreedySkipsNodesNoPendingTaskMayRunOn(t *testing.T) {
+	// Both nodes are full. The pending task may run only in pool a, on node-1, so evicting node-2's victim, first in
+	// the queue, cannot make room for it.
+	ssn := newGeneratorTestSession(t, map[string]int{"node-1": 2, "node-2": 2})
+	withGeneratorTestK8sPlugins(t, ssn)
+	ssn.ClusterInfo.Nodes["node-1"].Node.Labels = map[string]string{"pool": "a"}
+	outsideVictim, _ := addGeneratorTestJob(t, ssn, 1, 1, "team-victim", "node-2")
+	insideVictim, insideVictimTasks := addGeneratorTestJob(t, ssn, 1, 2, "team-victim", "node-1")
+	addGeneratorTestJob(t, ssn, 2, 3, "team-other", "node-1", "node-2")
+	pendingJob := addGeneratorTestPendingJob(t, ssn, 1, 10, "team-pending")
+	for _, task := range pendingJob.GetAllPodsMap() {
+		task.Pod.Spec.NodeSelector = map[string]string{"pool": "a"}
+	}
+
+	generator := NewNodeLocalGreedyGenerator(&SolveContext{
+		Session:              ssn,
+		ActionType:           framework.Reclaim,
+		PartialPendingJob:    pendingJob,
+		GenerateVictimsQueue: generatorTestVictimsQueueFactory(ssn, outsideVictim, insideVictim),
+		FeasibleNodes:        ssn.ClusterInfo.Nodes,
+	})
+
+	require.NotNil(t, generator)
+	require.Equal(t, [][]string{podNames(insideVictimTasks)}, drainPotentialVictimNames(t, generator))
 }
 
 func TestNodeLocalGreedyCountsTheNodesFreeGPUs(t *testing.T) {
@@ -598,6 +628,22 @@ func newGeneratorTestNodes(t *testing.T, nodeGPUs map[string]int) map[string]*no
 		nodes[name] = node_info.NewNodeInfo(node, nodePodAffinityInfo, vectorMap)
 	}
 	return nodes
+}
+
+// withGeneratorTestK8sPlugins gives ssn the cache that the node affinity filter reads the k8s plugins from.
+func withGeneratorTestK8sPlugins(t *testing.T, ssn *framework.Session) {
+	t.Helper()
+
+	cacheMock := cache.NewMockCache(gomock.NewController(t))
+	client := fake.NewSimpleClientset()
+	informerFactory := informers.NewSharedInformerFactory(client, 0)
+	lister := cache.NewK8sClusterPodAffinityInfo()
+	cacheMock.EXPECT().KubeClient().AnyTimes().Return(client)
+	cacheMock.EXPECT().KubeInformerFactory().AnyTimes().Return(informerFactory)
+	cacheMock.EXPECT().SnapshotSharedLister().AnyTimes().Return(lister)
+	cacheMock.EXPECT().InternalK8sPlugins().AnyTimes().Return(
+		k8splugins.InitializeInternalPlugins(client, informerFactory, lister))
+	ssn.Cache = cacheMock
 }
 
 func generatorTestNodeResources(gpus int) v1.ResourceList {

@@ -40,6 +40,9 @@ type PodAccumulatedScenarioBuilder struct {
 	// outer state. Each Get*Scenario call drains one sub-scenario from it; when it
 	// returns nil, outer accumulation resumes.
 	subEmitter *subScenarioEmitter
+
+	// placement is computed once for the pending tasks and shared by every sub-scenario emitter.
+	placement *pendingTaskPlacement
 }
 
 func NewPodAccumulatedScenarioBuilder(
@@ -92,6 +95,7 @@ func NewPodAccumulatedScenarioBuilder(
 		lastScenario:         scenario,
 		scenarioFilters:      scenarioFilters,
 		feasibleNodes:        feasibleNodes,
+		placement:            newPendingTaskPlacement(session, scenario),
 	}
 }
 
@@ -158,7 +162,7 @@ func (asb *PodAccumulatedScenarioBuilder) iterate(advanceFirst bool) *solverscen
 		if len(asb.lastScenario.PotentialVictimsTasks()) == 0 {
 			return asb.lastScenario
 		}
-		asb.subEmitter = newSubScenarioEmitter(asb.session, asb.lastScenario, asb.feasibleNodes)
+		asb.subEmitter = newSubScenarioEmitter(asb.session, asb.lastScenario, asb.feasibleNodes, asb.placement)
 	}
 }
 

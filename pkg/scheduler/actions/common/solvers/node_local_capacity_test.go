@@ -15,9 +15,28 @@ import (
 )
 
 func TestNodeLocalCapacityMatchesTheEmitterRule(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		nodeSelector map[string]string
+	}{
+		{name: "pending task may run on every node"},
+		// node-3, the only node the pool leaves out, would otherwise host the pending task.
+		{name: "pending task may run only in its pool", nodeSelector: map[string]string{"pool": "a"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			requireNodeLocalCapacityMatchesTheEmitterRule(t, tt.nodeSelector)
+		})
+	}
+}
+
+func requireNodeLocalCapacityMatchesTheEmitterRule(t *testing.T, nodeSelector map[string]string) {
 	// A gang spans node-1 and node-2, the recorded victim is on node-2, node-3 gains two victims
 	// next to a pod that is no victim, and node-4 is idle, so the accumulated filter passes.
 	ssn := newGeneratorTestSession(t, map[string]int{"node-1": 2, "node-2": 2, "node-3": 3, "node-4": 2})
+	withGeneratorTestK8sPlugins(t, ssn)
+	for _, nodeName := range []string{"node-1", "node-2", "node-4"} {
+		ssn.ClusterInfo.Nodes[nodeName].Node.Labels = map[string]string{"pool": "a"}
+	}
 	gang, _ := addGeneratorTestJob(t, ssn, 2, 1, "team-gang", "node-1", "node-2")
 	setGeneratorTestMinAvailable(gang, 2)
 	recorded, _ := addGeneratorTestJob(t, ssn, 1, 5, "team-recorded", "node-2")
@@ -27,6 +46,9 @@ func TestNodeLocalCapacityMatchesTheEmitterRule(t *testing.T) {
 	pendingJob, _ := createJobWithTasks(1, 10, "team-pending", v1.PodPending, []v1.ResourceRequirements{{
 		Requests: v1.ResourceList{resource_info.GPUResourceName: resource.MustParse("2")},
 	}})
+	for _, task := range pendingJob.GetAllPodsMap() {
+		task.Pod.Spec.NodeSelector = nodeSelector
+	}
 	addGeneratorTestQueue(ssn, "team-pending")
 	ssn.ClusterInfo.PodGroupInfos[pendingJob.UID] = pendingJob
 
@@ -41,8 +63,9 @@ func TestNodeLocalCapacityMatchesTheEmitterRule(t *testing.T) {
 		_, minPendingTask := pendingTaskGpuStats(base)
 		batches, nodeBatches, _ := buildVictimBatches(base)
 		emitterCapacity := nodeCapacities(ssn, batches, nodeBatches, recordedFreedByNode(base))
+		placement := newPendingTaskPlacement(ssn, base)
 		for nodeName := range nodeBatches {
-			expected := canHostSmallestPendingTask(emitterCapacity[nodeName], minPendingTask)
+			expected := canHostAPendingTask(placement, nodeName, emitterCapacity[nodeName], minPendingTask)
 			require.Equal(t, expected, capacity.CanHostPendingTask(base, nodeName), "node %s", nodeName)
 			outcomes[expected]++
 		}
