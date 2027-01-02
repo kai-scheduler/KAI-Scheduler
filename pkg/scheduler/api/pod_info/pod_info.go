@@ -430,6 +430,18 @@ func (pi *PodInfo) requiresGPUCapacity() bool {
 		pi.IsGpuMemoryRequest() || pi.IsMigProfileRequest()
 }
 
+// gpuResourceNames shows which vendor's GPUs the pod asks for. ResReqVector counts them all as the same resource.
+func gpuResourceNames(pod *v1.Pod) []v1.ResourceName {
+	var names []v1.ResourceName
+	for name, quantity := range resourcehelpers.PodRequests(pod, resourcehelpers.PodResourcesOptions{}) {
+		if resource_info.IsGpuResourceName(name) && !quantity.IsZero() {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 func (pi *PodInfo) ExtendedResourceClaimAllocation() *schedulingv1alpha2.ExtendedResourceClaimAllocation {
 	if pi.ExtendedResourceClaim == nil {
 		return nil
@@ -439,7 +451,7 @@ func (pi *PodInfo) ExtendedResourceClaimAllocation() *schedulingv1alpha2.Extende
 
 func (pi *PodInfo) GetSchedulingConstraintsSignature() common_info.SchedulingConstraintsSignature {
 	if pi.schedulingConstraintsSignature == "" {
-		pi.schedulingConstraintsSignature = schedulingConstraintsSignature(pi.Pod, pi.storageClaims)
+		pi.schedulingConstraintsSignature = schedulingConstraintsSignature(pi)
 	}
 	return pi.schedulingConstraintsSignature
 }
