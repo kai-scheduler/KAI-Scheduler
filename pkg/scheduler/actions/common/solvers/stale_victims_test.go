@@ -197,7 +197,7 @@ func newMultiNodeGangCoreOnlySubScenario(
 	base := scenario.NewByNodeScenario(ssn, pendingJob, pendingTasks, nil, nil)
 	base.AddPotentialVictimsTasks([]*pod_info.PodInfo{tasks[2]})
 	base.AddPotentialVictimsTasks([]*pod_info.PodInfo{tasks[0], tasks[1]})
-	sub := newSubScenarioEmitter(ssn, base, map[string]*node_info.NodeInfo{}).next()
+	sub := newSubScenarioEmitter(ssn, base, map[string]*node_info.NodeInfo{}, nil).next()
 	require.NotNil(t, sub)
 	return ssn, sub, job
 }

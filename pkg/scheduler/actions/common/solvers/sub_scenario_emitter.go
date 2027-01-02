@@ -4,7 +4,12 @@
 package solvers
 
 import (
+	"slices"
 	"sort"
+
+	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
+	"k8s.io/component-helpers/scheduling/corev1/nodeaffinity"
 
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/actions/common/solvers/scenario"
 	"github.com/kai-scheduler/KAI-scheduler/pkg/scheduler/api/node_info"
@@ -53,13 +58,13 @@ type subScenarioEmitter struct {
 
 func newSubScenarioEmitter(
 	session *framework.Session, base *scenario.ByNodeScenario,
-	baseNodes map[string]*node_info.NodeInfo,
+	baseNodes map[string]*node_info.NodeInfo, placement *pendingTaskPlacement,
 ) *subScenarioEmitter {
 	pendingDemand, minPendingTask := pendingTaskGpuStats(base)
 	recordedFreed := recordedFreedByNode(base)
 	batches, nodeBatches, nodeFirstSeenAt := buildVictimBatches(base)
 	nodeCap := nodeCapacities(session, batches, nodeBatches, recordedFreed)
-	candidates := sortViableCandidates(nodeBatches, nodeCap, nodeFirstSeenAt, minPendingTask)
+	candidates := sortViableCandidates(nodeBatches, nodeCap, nodeFirstSeenAt, minPendingTask, placement)
 	baseline := baselineCapacity(baseNodes, nodeBatches, recordedFreed)
 
 	remaining := pendingDemand - baseline
@@ -207,19 +212,20 @@ func nodeCapacities(
 	return out
 }
 
-// sortViableCandidates filters out nodes whose post-eviction capacity is below the
-// smallest pending-task GPU requirement (they can't host any pending task) and
-// returns the survivors sorted ascending by capacity, with ties broken by
+// sortViableCandidates filters out nodes that can't host any pending task (no pending task
+// may run there, or their post-eviction capacity is below the smallest pending-task GPU
+// requirement) and returns the survivors sorted ascending by capacity, with ties broken by
 // insertion order so equal-capacity candidates are tried in queue order.
 func sortViableCandidates(
 	nodeBatches map[string][]int,
 	nodeCap map[string]float64,
 	nodeFirstSeenAt map[string]int,
 	minPendingTask float64,
+	placement *pendingTaskPlacement,
 ) []string {
 	out := make([]string, 0, len(nodeBatches))
 	for nodeName := range nodeBatches {
-		if !canHostSmallestPendingTask(nodeCap[nodeName], minPendingTask) {
+		if !canHostAPendingTask(placement, nodeName, nodeCap[nodeName], minPendingTask) {
 			continue
 		}
 		out = append(out, nodeName)
@@ -238,10 +244,92 @@ func canHostSmallestPendingTask(nodeCap, minPendingTask float64) bool {
 	return minPendingTask <= 0 || nodeCap >= minPendingTask
 }
 
-// NodeLocalCapacity applies the sortViableCandidates capacity rule to one node at a time.
+// canHostAPendingTask is the rule both generators keep a victim-bearing node by.
+func canHostAPendingTask(placement *pendingTaskPlacement, nodeName string, nodeCap, minPendingTask float64) bool {
+	return placement.allows(nodeName) && canHostSmallestPendingTask(nodeCap, minPendingTask)
+}
+
+// pendingTaskPlacement tells which nodes a pending task may run on by its node selector and
+// required node affinity: evicting victims anywhere else frees nothing a pending task can use.
+type pendingTaskPlacement struct {
+	nodes    map[string]*node_info.NodeInfo
+	required []nodeaffinity.RequiredNodeAffinity
+	allowed  map[string]bool
+}
+
+// newPendingTaskPlacement returns nil, which allows every node, when some pending task may run
+// on any node or the job is a resize stand-in, which stays on its own node.
+func newPendingTaskPlacement(session *framework.Session, base *scenario.ByNodeScenario) *pendingTaskPlacement {
+	if base == nil || (base.GetPreemptor() != nil && base.GetPreemptor().IsResizeStandIn()) {
+		return nil
+	}
+	var seen []placementConstraint
+	placement := &pendingTaskPlacement{nodes: session.ClusterInfo.Nodes, allowed: map[string]bool{}}
+	for _, task := range base.PendingTasks() {
+		if task.Pod == nil {
+			return nil
+		}
+		constraint := placementConstraint{
+			nodeSelector: task.Pod.Spec.NodeSelector, required: requiredNodeSelector(&task.Pod.Spec)}
+		if len(constraint.nodeSelector) == 0 && constraint.required == nil {
+			return nil
+		}
+		if slices.ContainsFunc(seen, constraint.sameAs) {
+			continue
+		}
+		seen = append(seen, constraint)
+		placement.required = append(placement.required, nodeaffinity.GetRequiredNodeAffinity(task.Pod))
+	}
+	if len(placement.required) == 0 {
+		return nil
+	}
+	return placement
+}
+
+// placementConstraint is what GetRequiredNodeAffinity reads from a pod: tasks of one template share it.
+type placementConstraint struct {
+	nodeSelector map[string]string
+	required     *v1.NodeSelector
+}
+
+func (c placementConstraint) sameAs(other placementConstraint) bool {
+	return equality.Semantic.DeepEqual(c.nodeSelector, other.nodeSelector) &&
+		equality.Semantic.DeepEqual(c.required, other.required)
+}
+
+func requiredNodeSelector(spec *v1.PodSpec) *v1.NodeSelector {
+	if spec.Affinity == nil || spec.Affinity.NodeAffinity == nil {
+		return nil
+	}
+	return spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution
+}
+
+// allows reports whether some pending task may run on nodeName. A node it cannot check stays allowed.
+func (p *pendingTaskPlacement) allows(nodeName string) bool {
+	if p == nil {
+		return true
+	}
+	if allowed, found := p.allowed[nodeName]; found {
+		return allowed
+	}
+	node := p.nodes[nodeName]
+	allowed := node == nil || node.Node == nil
+	for _, required := range p.required {
+		if allowed {
+			break
+		}
+		match, err := required.Match(node.Node)
+		allowed = err != nil || match
+	}
+	p.allowed[nodeName] = allowed
+	return allowed
+}
+
+// NodeLocalCapacity applies the sortViableCandidates rule to one node at a time.
 type NodeLocalCapacity struct {
 	session        *framework.Session
 	minPendingTask float64
+	placement      *pendingTaskPlacement
 	recordedFreed  map[string]float64
 	victimGpus     map[string]float64
 	countedVictims int
@@ -253,6 +341,7 @@ func NewNodeLocalCapacity(session *framework.Session, base *scenario.ByNodeScena
 	capacity := &NodeLocalCapacity{
 		session:        session,
 		minPendingTask: minPendingTask,
+		placement:      newPendingTaskPlacement(session, base),
 		victimGpus:     map[string]float64{},
 	}
 	if len(base.RecordedVictimsTasks()) > 0 {
@@ -264,7 +353,7 @@ func NewNodeLocalCapacity(session *framework.Session, base *scenario.ByNodeScena
 // CanHostPendingTask reports whether evicting base's victims on nodeName frees room for a pending task.
 func (c *NodeLocalCapacity) CanHostPendingTask(base *scenario.ByNodeScenario, nodeName string) bool {
 	if c.minPendingTask <= 0 {
-		return true
+		return c.placement.allows(nodeName)
 	}
 	victims := base.PotentialVictimsTasks()
 	if len(victims) < c.countedVictims {
@@ -280,7 +369,7 @@ func (c *NodeLocalCapacity) CanHostPendingTask(base *scenario.ByNodeScenario, no
 	if node := c.session.ClusterInfo.Nodes[nodeName]; node != nil {
 		nodeCap += nodeIdleOrReleasingGpus(node)
 	}
-	return canHostSmallestPendingTask(nodeCap, c.minPendingTask)
+	return canHostAPendingTask(c.placement, nodeName, nodeCap, c.minPendingTask)
 }
 
 // baselineCapacity sums capacity from feasibleNodes that aren't potential-bearing.
