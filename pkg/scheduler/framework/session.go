@@ -574,6 +574,9 @@ func closeSession(ssn *Session) {
 		}
 	}
 
+	// After the job statuses, because detailed fit errors run the plugins' predicates again.
+	ssn.closePlugins()
+
 	ssn.releaseNodeScoringPool()
 	ssn.clear()
 	stopCh := make(chan struct{})

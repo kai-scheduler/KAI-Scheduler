@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  Fix background pod restoration and NUMA accounting with explicit session lifecycle phases.
+custom:
+  Author: "enoodle"
+  Issue: "3168"
