@@ -120,6 +120,7 @@ func (r *ConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) (res
 			err = errors.Join(err, reconcileStatusErr)
 		}
 	}()
+	defaultServiceMonitorEnabled(&kaiConfig.Spec)
 	kaiConfig.Spec.SetDefaultsWhereNeeded()
 
 	if err = r.UpdateStartReconcileStatus(
