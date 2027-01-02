@@ -39,6 +39,18 @@ type testData struct {
 	isInCoolDown      bool
 }
 
+func withNodeSelector(pod *corev1.Pod, gpuType string) *corev1.Pod {
+	pod.Spec.NodeSelector = map[string]string{"gpu-type": gpuType}
+	return pod
+}
+
+func withGPUToleration(pod *corev1.Pod) *corev1.Pod {
+	pod.Spec.Tolerations = append(pod.Spec.Tolerations, corev1.Toleration{
+		Key: constants.NvidiaGpuResource, Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule,
+	})
+	return pod
+}
+
 func TestScaleAdjuster(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Scale Adjuster Test Suite")
@@ -625,6 +637,121 @@ var _ = Describe("Scale Adjuster Test Suite", func() {
 				coolDownSeconds: ptr.To(0),
 				wantErr:         false,
 				isInCoolDown:    false,
+			},
+		),
+		Entry(
+			"different node selectors - create a scaling pod for each",
+			testData{
+				unschedulablePods: []*corev1.Pod{
+					withNodeSelector(testutils.CreateUnschedulableFractionPod("pod1", "ns1", "0.5", 1), "h100"),
+					withNodeSelector(testutils.CreateUnschedulableFractionPod("pod2", "ns2", "0.5", 1), "t4"),
+				},
+				remainingPods: []remainingPod{
+					{namespace: "ns1", name: "pod1"},
+					{namespace: "ns2", name: "pod2"},
+					{
+						namespace:  testutils.ScalingPodNamespace,
+						name:       "scaling.ns1.pod1",
+						numDevices: ptr.To(int64(1)),
+					},
+					{
+						namespace:  testutils.ScalingPodNamespace,
+						name:       "scaling.ns2.pod2",
+						numDevices: ptr.To(int64(1)),
+					},
+				},
+			},
+		),
+		Entry(
+			"different node selectors - existing scaling pod covers only its own node type",
+			testData{
+				unschedulablePods: []*corev1.Pod{
+					withNodeSelector(testutils.CreateUnschedulableFractionPod("pod1", "ns1", "0.5", 1), "h100"),
+					withNodeSelector(testutils.CreateUnschedulableFractionPod("pod2", "ns2", "0.5", 1), "t4"),
+				},
+				scalingPods: []*corev1.Pod{
+					withNodeSelector(testutils.CreateScalingPod("ns1", "pod1", 1), "h100"),
+				},
+				remainingPods: []remainingPod{
+					{namespace: "ns1", name: "pod1"},
+					{namespace: "ns2", name: "pod2"},
+					{
+						namespace:  testutils.ScalingPodNamespace,
+						name:       "scaling.ns1.pod1",
+						numDevices: ptr.To(int64(1)),
+					},
+					{
+						namespace:  testutils.ScalingPodNamespace,
+						name:       "scaling.ns2.pod2",
+						numDevices: ptr.To(int64(1)),
+					},
+				},
+			},
+		),
+		Entry(
+			"same node selector - share one scaling pod",
+			testData{
+				unschedulablePods: []*corev1.Pod{
+					withNodeSelector(testutils.CreateUnschedulableFractionPod("pod1", "ns1", "0.5", 1), "h100"),
+					withNodeSelector(testutils.CreateUnschedulableFractionPod("pod2", "ns2", "0.5", 1), "h100"),
+				},
+				remainingPods: []remainingPod{
+					{namespace: "ns1", name: "pod1"},
+					{namespace: "ns2", name: "pod2"},
+					{
+						namespace:  testutils.ScalingPodNamespace,
+						name:       "scaling.ns1.pod1",
+						numDevices: ptr.To(int64(1)),
+					},
+				},
+			},
+		),
+		Entry(
+			"different node selectors - share a scaling pod only with the same node type",
+			testData{
+				unschedulablePods: []*corev1.Pod{
+					withNodeSelector(testutils.CreateUnschedulableFractionPod("pod1", "ns1", "0.5", 1), "h100"),
+					withNodeSelector(testutils.CreateUnschedulableFractionPod("pod2", "ns2", "0.5", 1), "t4"),
+					withNodeSelector(testutils.CreateUnschedulableFractionPod("pod3", "ns3", "0.5", 1), "h100"),
+					withNodeSelector(testutils.CreateUnschedulableFractionPod("pod4", "ns4", "0.5", 1), "t4"),
+				},
+				remainingPods: []remainingPod{
+					{namespace: "ns1", name: "pod1"},
+					{namespace: "ns2", name: "pod2"},
+					{namespace: "ns3", name: "pod3"},
+					{namespace: "ns4", name: "pod4"},
+					{
+						namespace:  testutils.ScalingPodNamespace,
+						name:       "scaling.ns1.pod1",
+						numDevices: ptr.To(int64(1)),
+					},
+					{
+						namespace:  testutils.ScalingPodNamespace,
+						name:       "scaling.ns2.pod2",
+						numDevices: ptr.To(int64(1)),
+					},
+				},
+			},
+		),
+		Entry(
+			"scaling pod with a toleration added by admission still covers its group",
+			testData{
+				unschedulablePods: []*corev1.Pod{
+					withNodeSelector(testutils.CreateUnschedulableFractionPod("pod1", "ns1", "0.5", 1), "h100"),
+					withNodeSelector(testutils.CreateUnschedulableFractionPod("pod2", "ns2", "0.5", 1), "h100"),
+				},
+				scalingPods: []*corev1.Pod{
+					withGPUToleration(withNodeSelector(testutils.CreateScalingPod("ns1", "pod1", 1), "h100")),
+				},
+				remainingPods: []remainingPod{
+					{namespace: "ns1", name: "pod1"},
+					{namespace: "ns2", name: "pod2"},
+					{
+						namespace:  testutils.ScalingPodNamespace,
+						name:       "scaling.ns1.pod1",
+						numDevices: ptr.To(int64(1)),
+					},
+				},
 			},
 		),
 		Entry(
