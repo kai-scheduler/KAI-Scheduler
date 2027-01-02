@@ -20,7 +20,14 @@ spec:
     singular: config
   scope: Cluster
   versions:
-  - name: v1
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1
     schema:
       openAPIV3Schema:
         description: Config is the Schema for the configs API
@@ -1038,6 +1045,10 @@ spec:
                       image:
                         description: Image is the configuration of the service image
                         properties:
+                          digest:
+                            description: Digest pins the image to an immutable manifest,
+                              for example sha256:<hex>.
+                            type: string
                           name:
                             description: Name is the name of the image
                             type: string
@@ -1366,6 +1377,10 @@ spec:
                         description: Image is the image used by the resource reservation
                           pods
                         properties:
+                          digest:
+                            description: Digest pins the image to an immutable manifest,
+                              for example sha256:<hex>.
+                            type: string
                           name:
                             description: Name is the name of the image
                             type: string
@@ -2817,6 +2832,10 @@ spec:
                       image:
                         description: Image is the configuration of the service image
                         properties:
+                          digest:
+                            description: Digest pins the image to an immutable manifest,
+                              for example sha256:<hex>.
+                            type: string
                           name:
                             description: Name is the name of the image
                             type: string
@@ -4491,6 +4510,10 @@ spec:
                         description: ScalingPodImage is the image to use for the scaling
                           pod
                         properties:
+                          digest:
+                            description: Digest pins the image to an immutable manifest,
+                              for example sha256:<hex>.
+                            type: string
                           name:
                             description: Name is the name of the image
                             type: string
@@ -5439,6 +5462,10 @@ spec:
                       image:
                         description: Image is the configuration of the service image
                         properties:
+                          digest:
+                            description: Digest pins the image to an immutable manifest,
+                              for example sha256:<hex>.
+                            type: string
                           name:
                             description: Name is the name of the image
                             type: string
@@ -6645,6 +6672,10 @@ spec:
                       image:
                         description: Image is the configuration of the service image
                         properties:
+                          digest:
+                            description: Digest pins the image to an immutable manifest,
+                              for example sha256:<hex>.
+                            type: string
                           name:
                             description: Name is the name of the image
                             type: string
@@ -7756,6 +7787,10 @@ spec:
                       image:
                         description: Image is the configuration of the service image
                         properties:
+                          digest:
+                            description: Digest pins the image to an immutable manifest,
+                              for example sha256:<hex>.
+                            type: string
                           name:
                             description: Name is the name of the image
                             type: string
@@ -8986,6 +9021,10 @@ spec:
                       image:
                         description: Image is the configuration of the service image
                         properties:
+                          digest:
+                            description: Digest pins the image to an immutable manifest,
+                              for example sha256:<hex>.
+                            type: string
                           name:
                             description: Name is the name of the image
                             type: string
@@ -10290,6 +10329,10 @@ spec:
                       image:
                         description: Image is the configuration of the service image
                         properties:
+                          digest:
+                            description: Digest pins the image to an immutable manifest,
+                              for example sha256:<hex>.
+                            type: string
                           name:
                             description: Name is the name of the image
                             type: string
@@ -11496,6 +11539,10 @@ spec:
                       image:
                         description: Image is the configuration of the service image
                         properties:
+                          digest:
+                            description: Digest pins the image to an immutable manifest,
+                              for example sha256:<hex>.
+                            type: string
                           name:
                             description: Name is the name of the image
                             type: string
